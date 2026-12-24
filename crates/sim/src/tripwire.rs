@@ -1,5 +1,3 @@
-//! Tripwire and tripwire hooks: `TripWireBlock` and `TripWireHookBlock`.
-
 use crate::Sim;
 use crate::blocks::P;
 use crate::level::flag;
@@ -9,7 +7,6 @@ use rdk_core::Dir;
 use rdk_core::Pos;
 use rdk_core::data::StateId;
 
-/// How far a hook looks along its wire.
 const REACH: i32 = 42;
 
 impl Sim {
@@ -17,7 +14,7 @@ impl Sim {
         self.p.data.get(s, name) == Some("true")
     }
 
-    /// `trySetValue` for a true or false property; a state without it stays as it is.
+    /// A state without the property stays as it is.
     fn with_named(&self, s: StateId, name: &str, v: bool) -> StateId {
         self.p.data.with(s, name, if v { "true" } else { "false" })
     }
@@ -30,12 +27,10 @@ impl Sim {
         self.p.info(s).id == "minecraft:tripwire"
     }
 
-    /// `TripWireBlock.shouldConnectTo`.
     pub(crate) fn tripwire_connects(&self, ns: StateId, dir: Dir) -> bool {
         if self.is_hook(ns) { self.p.dir(ns, P::Facing) == dir.opposite() } else { self.is_tripwire(ns) }
     }
 
-    /// `TripWireBlock.updateSource`: the hooks to the south and west recount the wire.
     pub(crate) fn tripwire_update_source(&mut self, pos: Pos, s: StateId) {
         for d in [Dir::South, Dir::West] {
             for i in 1..REACH {
@@ -54,7 +49,6 @@ impl Sim {
         }
     }
 
-    /// `TripWireBlock.checkPressed`, with whether anything that sets it off is in it.
     pub(crate) fn tripwire_check(&mut self, pos: Pos, pressed: bool) {
         let s = self.get(pos);
         let was = self.p.flag(s, P::Powered);
@@ -71,26 +65,23 @@ impl Sim {
         }
     }
 
-    /// The wire's shape, where it feels entities.
+    /// Where the wire feels entities.
     pub(crate) fn tripwire_box(&self, s: StateId, pos: Pos) -> [f64; 6] {
         let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
         let (lo, hi) = if self.flag_named(s, "attached") { (1.0, 2.5) } else { (0.0, 8.0) };
         [x, y + lo / 16.0, z, x + 1.0, y + hi / 16.0, z + 1.0]
     }
 
-    /// `TripWireBlock.tick`.
     pub(crate) fn tripwire_tick(&mut self, pos: Pos) {
         let s = self.get(pos);
         if self.p.flag(s, P::Powered) {
             let area = self.tripwire_box(s, pos);
-            // `Level.getEntities(null, box)` passes spectators by.
             let found = self.entities_in(&area, |e| !crate::entity::ignores_block_triggers(e));
             let pressed = found.into_iter().any(|i| !self.is_spectator(i));
             self.tripwire_check(pos, pressed);
         }
     }
 
-    /// `TripWireHookBlock.calculateState`.
     pub(crate) fn hook_calculate(
         &mut self,
         pos: Pos,
@@ -168,7 +159,6 @@ impl Sim {
         }
     }
 
-    /// `TripWireHookBlock.emitState`: a sound and a game event for what changed.
     fn hook_emit_state(&mut self, pos: Pos, attached: bool, powered: bool, was_attached: bool, was_powered: bool) {
         let event = if powered && !was_powered {
             GameEvent::BlockActivate
@@ -177,7 +167,7 @@ impl Sim {
         } else if attached && !was_attached {
             GameEvent::BlockAttach
         } else if !attached && was_attached {
-            // RANDOM: `1.2F / (level.getRandom().nextFloat() * 0.2F + 0.9F)`, the sound's pitch.
+            // The sound's pitch.
             self.random.next_float();
             GameEvent::BlockDetach
         } else {
@@ -186,7 +176,6 @@ impl Sim {
         self.game_event_at(event, pos, Context::default());
     }
 
-    /// `TripWireHookBlock.notifyNeighbors`: around the hook, then around the block it hangs on.
     pub(crate) fn hook_notify(&mut self, block: u32, pos: Pos, facing: Dir) {
         let front = facing.opposite();
         let orientation = self.initial_orientation(Some(front), Some(Dir::Up));
@@ -194,7 +183,6 @@ impl Sim {
         self.update_neighbors_toward(pos.offset(front), block, orientation);
     }
 
-    /// `TripWireHookBlock.onRemoved`.
     pub(crate) fn hook_on_removed(&mut self, s: StateId, pos: Pos) {
         let attached = self.flag_named(s, "attached");
         let powered = self.p.flag(s, P::Powered);

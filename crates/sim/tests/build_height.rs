@@ -1,5 +1,4 @@
-//! The bottom and the top of the world in each dimension (`LevelHeightAccessor`). The heights are
-//! read from `DimensionTypes.bootstrap`.
+//! The heights are from `DimensionTypes.bootstrap`.
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Dir, Pos};
@@ -62,8 +61,6 @@ fn there(sim: &Sim, uid: u64) -> bool {
     sim.entities().iter().any(|e| e.uid == uid && e.alive)
 }
 
-/// `LevelHeightAccessor`: from 0 to 255 outside the overworld, with void air beyond, and
-/// `PistonBaseBlock.isPushable` stops at the top.
 #[test]
 fn the_nether_and_the_end_are_256_blocks_high() {
     for (d, low, high) in HEIGHTS {
@@ -88,7 +85,6 @@ fn the_nether_and_the_end_are_256_blocks_high() {
     }
 }
 
-/// `PistonBaseBlock.isPushable`: a block in the lowest layer is not pushed down; one above it is.
 #[test]
 fn a_piston_pushes_nothing_out_of_the_bottom() {
     for (d, low, _) in HEIGHTS {
@@ -106,9 +102,8 @@ fn a_piston_pushes_nothing_out_of_the_bottom() {
     }
 }
 
-/// `FallingBlock.tick` lets sand in the lowest layer fall into the void. `FallingBlockEntity.tick`
-/// never comes to `checkBelowWorld`: the sand gives up in its 101st tick, as it is under the world,
-/// and drops an item, which `checkBelowWorld` then discards.
+/// `FallingBlockEntity.tick` never comes to `checkBelowWorld`. The sand gives up in its 101st tick,
+/// as it is under the world, and drops an item, which `checkBelowWorld` then discards.
 #[test]
 fn sand_falls_out_of_the_bottom() {
     for (d, low, high) in HEIGHTS {
@@ -130,7 +125,6 @@ fn sand_falls_out_of_the_bottom() {
         s.run(1);
         assert!(s.entities().iter().all(|e| !e.alive), "{d:?}: the item is gone too");
 
-        // From the highest layer it lands as anywhere.
         put(&mut s, (3, high - 2, 0), "stone");
         set(&mut s, (3, high, 0), "sand");
         s.run(20);
@@ -138,8 +132,6 @@ fn sand_falls_out_of_the_bottom() {
     }
 }
 
-/// `BlockItem.place` and `Level.setBlock`: a block goes into the lowest and the highest layer and
-/// not beyond.
 #[test]
 fn blocks_are_placed_up_to_the_limits() {
     for (d, low, high) in HEIGHTS {
@@ -176,8 +168,7 @@ fn the_void_hurts_64_blocks_down() {
     }
 }
 
-/// `LevelLightEngine`: light reaches the lowest and the highest layer, and a block in the highest
-/// one keeps the sky off what is under it.
+/// The highest layer still keeps the sky off what is under it.
 #[test]
 fn light_reaches_both_ends() {
     for (d, low, high) in [HEIGHTS[0], HEIGHTS[2]] {
@@ -191,9 +182,9 @@ fn light_reaches_both_ends() {
     }
 }
 
-/// `ChunkSkyLightSources.findLowestSourceY`, which lights a loaded world, looks no lower than the
-/// lowest layer: under a bottom slab there, whose lower face is closed, the sky's sources go on.
-/// One layer up the slab ends them, and the air under it has only its neighbours' light.
+/// `ChunkSkyLightSources.findLowestSourceY` looks no lower than the lowest layer, so the sky's
+/// sources go on under a bottom slab there. One layer up the slab ends them, and the air under it
+/// has only its neighbours' light.
 #[test]
 fn a_loaded_slab_on_the_lowest_layer_leaves_the_sky_below_it() {
     for (d, low, _) in [HEIGHTS[0], HEIGHTS[2]] {
@@ -205,7 +196,6 @@ fn a_loaded_slab_on_the_lowest_layer_leaves_the_sky_below_it() {
     }
 }
 
-/// `BeaconBlockEntity.applyEffects`: the box ends the level's height over the beacon's range.
 #[test]
 fn a_beacon_reaches_the_level_s_height_over_its_range() {
     for (d, height) in [(Overworld, 384.0), (TheNether, 256.0), (TheEnd, 256.0)] {

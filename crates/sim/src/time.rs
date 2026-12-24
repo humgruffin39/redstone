@@ -1,27 +1,5 @@
-//! The time of day: the overworld clock
-//! (`ServerClockManager`), the environment attributes that follow it (`EnvironmentAttributeSystem`
-//! with `Timelines.OVERWORLD_DAY`), the sky darkness (`Level.updateSkyBrightness`), and the blocks
-//! that read them: the daylight detector and the creaking heart.
-//!
-//! # Where it runs in a tick
-//!
-//! `MinecraftServer.tickChildren` ticks the clocks (`ServerClockManager.tick`) before it ticks the
-//! levels. `ServerLevel.tick` then empties the attribute cache (`invalidateTickCache`), runs
-//! `updateSkyBrightness` and only then advances the game time (`tickTime`) and runs block ticks,
-//! fluid ticks, random ticks, block events, entities and block entities. [`Sim::tick`] runs
-//! [`Sim::tick_clocks`] and [`Sim::begin_level_tick`] at that place.
-//!
-//! # Where the values come from
-//!
-//! Timelines and dimension types are data registries. The josanism server runs no data packs, so
-//! the vanilla definitions apply; they are copied here from `Timelines.bootstrap` and
-//! `DimensionTypes.bootstrap` rather than dumped. Of the overworld's timelines (the tag
-//! `in_overworld`: `villager_schedule`, `day`, `moon` and `early_game`) only `day` has tracks for
-//! the attributes copied here, and the overworld dimension type sets none of them. No vanilla
-//! biome sets them either, so none is affected by position and each is read as
-//! `getDimensionValue`. The Nether and the End have only `villager_schedule` of them and no weather
-//! layer. The weather layer (`WeatherAttributes`) reads the level's rain and thunder
-//! levels, which [`weather`](crate::weather) keeps; it darkens the sky and keeps bees in.
+//! The clocks tick before the levels do, and the sky darkness is worked out before the game time
+//! advances. No vanilla biome sets the attributes copied here, so none depends on the position.
 
 use crate::Sim;
 use crate::mob::brain::{Activity, Schedule};
@@ -33,8 +11,6 @@ use rdk_core::data::StateId;
 use std::cell::Cell;
 use std::f64::consts::PI;
 
-/// `ServerClockManager.ServerClockInstance` of the overworld clock (`WorldClocks.OVERWORLD`).
-/// A new world's clock starts at 0 (`PackedClockStates.EMPTY`), with rate 1 and not paused.
 #[derive(Clone, Debug)]
 pub(crate) struct Clock {
     pub(crate) total_ticks: i64,
@@ -43,7 +19,6 @@ pub(crate) struct Clock {
     pub(crate) paused: bool,
 }
 
-/// `WorldClocks`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum WorldClock {
     Overworld,
@@ -70,7 +45,6 @@ impl Default for Clock {
 }
 
 impl Clock {
-    /// `ServerClockInstance.tick`.
     fn tick(&mut self) {
         if !self.paused {
             self.partial_tick += self.rate;
@@ -81,18 +55,16 @@ impl Clock {
     }
 }
 
-/// `Mth.floor(float)`.
 fn mth_floor(v: f32) -> i32 {
     let i = v as i32;
     if v < i as f32 { i - 1 } else { i }
 }
 
-/// `Math.round(float)`: the nearest int, halves up.
 fn java_round(x: f32) -> i32 {
     if x.is_nan() { 0 } else { (x as f64 + 0.5).floor() as i32 }
 }
 
-/// `Math.min(float, float)`, which keeps NaN.
+/// Keeps NaN, unlike `f32::min`.
 fn java_min(a: f32, b: f32) -> f32 {
     if a.is_nan() {
         a
@@ -105,7 +77,7 @@ fn java_min(a: f32, b: f32) -> f32 {
     }
 }
 
-/// `Math.max(float, float)`, which keeps NaN.
+/// Keeps NaN, unlike `f32::max`.
 fn java_max(a: f32, b: f32) -> f32 {
     if a.is_nan() {
         a
@@ -118,14 +90,10 @@ fn java_max(a: f32, b: f32) -> f32 {
     }
 }
 
-/// `Mth.lerp(float, float, float)`.
 fn lerp(alpha: f32, p0: f32, p1: f32) -> f32 {
     p0 + alpha * (p1 - p0)
 }
 
-// Easing.
-
-/// `EasingType.CubicBezier.CubicCurve`.
 #[derive(Clone, Copy, Debug)]
 struct CubicCurve {
     a: f32,
@@ -134,45 +102,35 @@ struct CubicCurve {
 }
 
 impl CubicCurve {
-    /// `CubicBezier.curveFromControls`.
     fn from_controls(v1: f32, v2: f32) -> CubicCurve {
         CubicCurve { a: 3.0 * v1 - 3.0 * v2 + 1.0, b: -6.0 * v1 + 3.0 * v2, c: 3.0 * v1 }
     }
 
-    /// `CubicCurve.sample`.
     fn sample(self, t: f32) -> f32 {
         ((self.a * t + self.b) * t + self.c) * t
     }
 
-    /// `CubicCurve.sampleGradient`.
     fn sample_gradient(self, t: f32) -> f32 {
         (3.0 * self.a * t + 2.0 * self.b) * t + self.c
     }
 }
 
-/// `EasingType`: the ones the copied tracks use.
 #[derive(Clone, Copy, Debug)]
 enum Easing {
-    /// `EasingType.CONSTANT`.
     Constant,
-    /// `EasingType.LINEAR`.
     Linear,
-    /// `EasingType.CubicBezier`.
     CubicBezier { x: CubicCurve, y: CubicCurve },
 }
 
 impl Easing {
-    /// `EasingType.cubicBezier`.
     fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32) -> Easing {
         Easing::CubicBezier { x: CubicCurve::from_controls(x1, x2), y: CubicCurve::from_controls(y1, y2) }
     }
 
-    /// `EasingType.symmetricCubicBezier`.
     fn symmetric_cubic_bezier(x1: f32, y1: f32) -> Easing {
         Easing::cubic_bezier(x1, y1, 1.0 - x1, 1.0 - y1)
     }
 
-    /// `EasingType.apply`.
     fn apply(self, x: f32) -> f32 {
         match self {
             Easing::Constant => 0.0,
@@ -182,7 +140,6 @@ impl Easing {
     }
 }
 
-/// `CubicBezier.solveT`.
 fn solve_t(x_curve: CubicCurve, x: f32) -> f32 {
     let mut t = x;
     for _ in 0..4 {
@@ -199,7 +156,6 @@ fn solve_t(x_curve: CubicCurve, x: f32) -> f32 {
     solve_t_bisect(x_curve, x, t)
 }
 
-/// `CubicBezier.solveTBisect`.
 fn solve_t_bisect(x_curve: CubicCurve, x: f32, initial_t: f32) -> f32 {
     let mut t0 = 0.0f32;
     let mut t1 = 1.0f32;
@@ -219,14 +175,10 @@ fn solve_t_bisect(x_curve: CubicCurve, x: f32, initial_t: f32) -> f32 {
     t
 }
 
-/// `Mth.clamp(float, float, float)`.
 fn mth_clamp_f(value: f32, min: f32, max: f32) -> f32 {
     if value < min { min } else { java_min(value, max) }
 }
 
-// Keyframe tracks.
-
-/// `KeyframeTrackSampler.Segment`.
 #[derive(Clone, Copy, Debug)]
 struct Segment<T> {
     easing: Easing,
@@ -236,8 +188,6 @@ struct Segment<T> {
     to_ticks: i32,
 }
 
-/// `KeyframeTrackSampler`, baked from a `KeyframeTrack` (its keyframes, as `Keyframe` pairs of
-/// ticks and value, and its easing).
 #[derive(Clone, Debug)]
 struct TrackSampler<T> {
     period_ticks: Option<i32>,
@@ -246,14 +196,12 @@ struct TrackSampler<T> {
 }
 
 impl<T: Copy> TrackSampler<T> {
-    /// `KeyframeTrack.Builder.build` with `validateKeyframes`, then `KeyframeTrack.bakeSampler`.
     fn new(keyframes: &[(i32, T)], easing: Easing, period_ticks: Option<i32>, lerp: fn(f32, T, T) -> T) -> Self {
         assert!(!keyframes.is_empty(), "Keyframes must not be empty");
         assert!(keyframes.windows(2).all(|w| w[0].0 <= w[1].0), "Keyframes must be ordered by ticks field");
         TrackSampler { period_ticks, lerp, segments: bake_segments(keyframes, easing, period_ticks) }
     }
 
-    /// `KeyframeTrackSampler.sample`.
     fn sample(&self, ticks: i64) -> T {
         let sample_ticks = self.loop_ticks(ticks);
         let segment = self.segment_at(sample_ticks);
@@ -269,7 +217,6 @@ impl<T: Copy> TrackSampler<T> {
         }
     }
 
-    /// `KeyframeTrackSampler.getSegmentAt`.
     fn segment_at(&self, current_ticks: i64) -> &Segment<T> {
         self.segments
             .iter()
@@ -277,7 +224,6 @@ impl<T: Copy> TrackSampler<T> {
             .unwrap_or_else(|| self.segments.last().unwrap())
     }
 
-    /// `KeyframeTrackSampler.loopTicks`.
     fn loop_ticks(&self, ticks: i64) -> i64 {
         match self.period_ticks {
             Some(p) => ticks.rem_euclid(p as i64),
@@ -286,7 +232,6 @@ impl<T: Copy> TrackSampler<T> {
     }
 }
 
-/// `KeyframeTrackSampler.bakeSegments`, with `addSegmentsFromKeyframes`.
 fn bake_segments<T: Copy>(keyframes: &[(i32, T)], easing: Easing, period_ticks: Option<i32>) -> Vec<Segment<T>> {
     let seg = |from: (i32, T), from_ticks: i32, to: (i32, T), to_ticks: i32| Segment {
         easing,
@@ -324,9 +269,6 @@ fn bake_segments<T: Copy>(keyframes: &[(i32, T)], easing: Easing, period_ticks: 
     segments
 }
 
-// Environment attributes.
-
-/// `TriState`, the value of `EnvironmentAttributes.EYEBLOSSOM_OPEN`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TriState {
     True,
@@ -335,7 +277,6 @@ pub(crate) enum TriState {
 }
 
 impl TriState {
-    /// `TriState.toBoolean`.
     #[allow(dead_code)]
     pub(crate) fn to_boolean(self, default_value: bool) -> bool {
         match self {
@@ -346,8 +287,6 @@ impl TriState {
     }
 }
 
-/// `AttributeTrackSampler`: a timeline's track for one attribute, with the argument it caches
-/// for a tick.
 #[derive(Clone, Debug)]
 struct TrackLayer<T: Copy> {
     modifier: fn(T, T) -> T,
@@ -357,13 +296,10 @@ struct TrackLayer<T: Copy> {
 }
 
 impl<T: Copy> TrackLayer<T> {
-    /// `AttributeTrack.bakeSampler` of `Timeline.createTrackSampler`: the keyframe lerp is the
-    /// modifier's `argumentKeyframeLerp`.
     fn new(modifier: fn(T, T) -> T, argument_sampler: TrackSampler<T>) -> Self {
         TrackLayer { modifier, argument_sampler, cached_tick_id: Cell::new(0), cached_argument: Cell::new(None) }
     }
 
-    /// `AttributeTrackSampler.applyTimeBased`; `total_ticks` is the clock's.
     fn apply_time_based(&self, base_value: T, cache_tick_id: i32, total_ticks: i64) -> T {
         let argument = match self.cached_argument.get() {
             Some(a) if cache_tick_id == self.cached_tick_id.get() => a,
@@ -378,17 +314,14 @@ impl<T: Copy> TrackLayer<T> {
     }
 }
 
-/// The layer `WeatherAttributes.addLayer` adds for an attribute rain or thunder changes.
 #[derive(Clone, Debug)]
 struct WeatherLayer<T> {
     rain: Option<fn(T) -> T>,
     thunder: Option<fn(T) -> T>,
-    /// The attribute type's `stateChangeLerp`.
     state_change_lerp: fn(f32, T, T) -> T,
 }
 
 impl<T: Copy> WeatherLayer<T> {
-    /// The layer's `applyTimeBased`.
     fn apply(&self, mut result: T, weather: Weather) -> T {
         let thunder_level = weather.thunder_level;
         let rain_level = weather.rain_level - thunder_level;
@@ -408,26 +341,22 @@ impl<T: Copy> WeatherLayer<T> {
     }
 }
 
-/// `WeatherAttributes.WeatherAccess`: `getRainLevel(1.0F)` and `getThunderLevel(1.0F)`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Weather {
     pub(crate) rain_level: f32,
     pub(crate) thunder_level: f32,
 }
 
-/// `EnvironmentAttributeLayer`: the time-based layers the copied attributes have.
 #[derive(Clone, Debug)]
 enum Layer<T: Copy> {
     Timeline(TrackLayer<T>),
     Weather(WeatherLayer<T>),
 }
 
-/// `EnvironmentAttributeSystem.ValueSampler` of an attribute no layer of which is positional.
 #[derive(Clone, Debug)]
 struct ValueSampler<T: Copy> {
     base_value: T,
     layers: Vec<Layer<T>>,
-    /// `EnvironmentAttribute.sanitizeValue`, by the attribute's value range.
     sanitize: fn(T) -> T,
     cached_tick_value: Cell<Option<T>>,
     cache_tick_id: i32,
@@ -444,13 +373,11 @@ impl<T: Copy> ValueSampler<T> {
         }
     }
 
-    /// `ValueSampler.invalidateTickCache`.
     fn invalidate_tick_cache(&mut self) {
         self.cached_tick_value.set(None);
         self.cache_tick_id += 1;
     }
 
-    /// `ValueSampler.getDimensionValue`.
     fn dimension_value(&self, total_ticks: i64, weather: Weather) -> T {
         if let Some(v) = self.cached_tick_value.get() {
             return v;
@@ -460,7 +387,6 @@ impl<T: Copy> ValueSampler<T> {
         result
     }
 
-    /// `ValueSampler.computeValueNotPositional`.
     fn compute_value_not_positional(&self, total_ticks: i64, weather: Weather) -> T {
         let mut result = self.base_value;
         for layer in &self.layers {
@@ -473,102 +399,82 @@ impl<T: Copy> ValueSampler<T> {
     }
 }
 
-/// `AttributeRange.any().sanitize`.
 fn any<T>(v: T) -> T {
     v
 }
 
-/// `AttributeRange.ofFloat(0, 15).sanitize`, the range of `SKY_LIGHT_LEVEL`.
 fn sky_light_range(v: f32) -> f32 {
     float_range(v, 0.0, 15.0)
 }
 
-/// `AttributeRange.UNIT_FLOAT.sanitize`.
 fn unit_float(v: f32) -> f32 {
     float_range(v, 0.0, 1.0)
 }
 
-/// `AttributeRange.ofFloat(min, max).sanitize`.
 fn float_range(v: f32, min: f32, max: f32) -> f32 {
     if v >= min && v <= max { v } else { mth_clamp_f(v, min, max) }
 }
 
-/// `AttributeModifier.override()`.
 fn override_modifier<T>(_subject: T, argument: T) -> T {
     argument
 }
 
-/// `FloatModifier.MULTIPLY`.
 fn multiply(a: f32, b: f32) -> f32 {
     a * b
 }
 
-/// `FloatModifier.MAXIMUM`.
 fn maximum(a: f32, b: f32) -> f32 {
     java_max(a, b)
 }
 
-/// `BooleanModifier.OR`.
 fn or(subject: bool, argument: bool) -> bool {
     argument || subject
 }
 
-/// `LerpFunction.ofStep(0.0F)`: the state change lerp of attributes that are not interpolated
-/// (`AttributeType.ofNotInterpolated`), which takes the new value at any level of rain.
+/// The state change lerp of attributes that are not interpolated: the new value counts at any level
+/// of rain.
 fn step_zero<T>(alpha: f32, from: T, to: T) -> T {
     if alpha >= 0.0 { to } else { from }
 }
 
-/// `WeatherAttributes.RAIN` and `THUNDER` set `BEES_STAY_IN_HIVE`.
 fn bees_stay_in(_v: bool) -> bool {
     true
 }
 
-/// `LerpFunction.ofStep(threshold)` with the threshold 1: the keyframe lerp of attributes that
-/// are not interpolated (`AttributeType.ofNotInterpolated`) and `LerpFunction.ofConstant`.
+/// The keyframe lerp of attributes that are not interpolated.
 fn step_one<T>(alpha: f32, from: T, to: T) -> T {
     if alpha >= 1.0 { to } else { from }
 }
 
-/// `WeatherAttributes.RAIN`'s modifier of `SKY_LIGHT_LEVEL`: `ALPHA_BLEND` to 4 by 0.3125.
+/// The `ALPHA_BLEND` of `WeatherAttributes.RAIN`.
 fn rain_sky_light(v: f32) -> f32 {
     lerp(0.3125, v, 4.0)
 }
 
-/// `WeatherAttributes.THUNDER`'s modifier of `SKY_LIGHT_LEVEL`: `ALPHA_BLEND` to 4 by 0.52734375.
+/// The `ALPHA_BLEND` of `WeatherAttributes.THUNDER`.
 fn thunder_sky_light(v: f32) -> f32 {
     lerp(0.52734375, v, 4.0)
 }
 
-/// The world's `EnvironmentAttributeSystem` (`addDefaultLayers`), for the attributes copied.
 #[derive(Clone, Debug)]
 pub(crate) struct Env {
-    /// `EnvironmentAttributes.SKY_LIGHT_LEVEL`.
     sky_light_level: ValueSampler<f32>,
-    /// `EnvironmentAttributes.SUN_ANGLE`.
     sun_angle: ValueSampler<f32>,
-    /// `EnvironmentAttributes.EYEBLOSSOM_OPEN`.
     eyeblossom_open: ValueSampler<TriState>,
-    /// `EnvironmentAttributes.CREAKING_ACTIVE`.
     creaking_active: ValueSampler<bool>,
     bees_stay_in_hive: ValueSampler<bool>,
-    /// `EnvironmentAttributes.MONSTERS_BURN`, which the weather leaves alone.
     monsters_burn: ValueSampler<bool>,
-    /// `EnvironmentAttributes.TURTLE_EGG_HATCH_CHANCE`.
     turtle_egg_hatch_chance: ValueSampler<f32>,
-    /// `EnvironmentAttributes.CAT_WAKING_UP_GIFT_CHANCE`.
     cat_waking_up_gift_chance: ValueSampler<f32>,
-    /// `EnvironmentAttributes.VILLAGER_ACTIVITY` and `BABY_VILLAGER_ACTIVITY`.
     villager_activity: ValueSampler<Activity>,
     baby_villager_activity: ValueSampler<Activity>,
 }
 
-/// `Timelines.OVERWORLD_DAY`'s period.
 const DAY_PERIOD: Option<i32> = Some(24000);
 
 impl Env {
-    /// The overworld's layers: `EnvironmentAttributes`' defaults; `DimensionTypes`' overworld
-    /// sets none of these; `Timelines.OVERWORLD_DAY`'s tracks; the weather layer for the sky light.
+    /// From the defaults of `EnvironmentAttributes`, `Timelines.OVERWORLD_DAY` and
+    /// `WeatherAttributes`.
     pub(crate) fn overworld() -> Env {
         let sky_angle_ease = Easing::symmetric_cubic_bezier(0.362, 0.241);
         let night_start = 12600;
@@ -594,7 +500,6 @@ impl Env {
                 ],
                 sky_light_range,
             ),
-            // `AttributeTypes.ANGLE_DEGREES`' keyframe lerp is `LerpFunction.ofFloat`.
             sun_angle: ValueSampler::new(
                 0.0,
                 vec![track(override_modifier, &[(6000, 360.0), (6000, 0.0)], sky_angle_ease, lerp)],
@@ -621,7 +526,6 @@ impl Env {
                 ))],
                 any,
             ),
-            // Rain and thunder keep bees in too.
             bees_stay_in_hive: ValueSampler::new(
                 false,
                 vec![
@@ -655,7 +559,7 @@ impl Env {
                 vec![track(maximum, &[(362, 0.0), (23667, 0.7)], Easing::Constant, lerp)],
                 unit_float,
             ),
-            // `Timelines.VILLAGER_SCHEDULE`, on the overworld clock with a period of 24000.
+            // `Timelines.VILLAGER_SCHEDULE`.
             villager_activity: ValueSampler::new(
                 Activity::Idle,
                 vec![Layer::Timeline(TrackLayer::new(
@@ -697,9 +601,8 @@ impl Env {
         }
     }
 
-    /// The layers of `dimension`. The Nether's and the End's timelines are only `#universal`, the
-    /// villagers' schedule, and neither has weather (`Level.canHaveWeather`), so every other
-    /// attribute keeps its default or the dimension type's value.
+    /// The Nether and the End have only the villagers' schedule of the timelines and no weather, so
+    /// every other attribute keeps its default or the dimension type's value.
     fn of(dimension: Dimension) -> Env {
         let mut env = Env::overworld();
         if dimension != Dimension::Overworld {
@@ -715,7 +618,6 @@ impl Env {
         env
     }
 
-    /// `EnvironmentAttributeSystem.invalidateTickCache`.
     pub(crate) fn invalidate_tick_cache(&mut self) {
         self.sky_light_level.invalidate_tick_cache();
         self.sun_angle.invalidate_tick_cache();
@@ -730,36 +632,31 @@ impl Env {
     }
 }
 
-/// The overworld's clock, and the dimension's attributes and sky darkness.
 #[derive(Clone, Debug)]
 pub(crate) struct Day {
     clock: Clock,
-    /// The clock of the end, which nothing here reads but commands.
+    /// Only commands read it.
     end_clock: Clock,
     env: Env,
-    /// `Level.skyDarken`.
     sky_darken: i32,
 }
 
-/// No rain and no thunder: a new level's weather.
 pub(crate) const CLEAR: Weather = Weather { rain_level: 0.0, thunder_level: 0.0 };
 
 impl Day {
-    /// A new world's, in `dimension`.
     pub(crate) fn new(dimension: Dimension) -> Day {
         let mut day = Day { clock: Clock::default(), end_clock: Clock::default(), env: Env::of(dimension), sky_darken: 0 };
-        // `ServerLevel`'s constructor ends with `updateSkyBrightness`.
+        // `ServerLevel`'s constructor ends with this.
         day.update_sky_brightness(CLEAR);
         day
     }
 
-    /// Exchanges the clocks, which the server's levels share.
+    /// The server's levels share the clocks.
     pub(crate) fn swap_clocks(&mut self, o: &mut Day) {
         std::mem::swap(&mut self.clock, &mut o.clock);
         std::mem::swap(&mut self.end_clock, &mut o.end_clock);
     }
 
-    /// `Level.updateSkyBrightness`.
     fn update_sky_brightness(&mut self, weather: Weather) {
         let level = self.env.sky_light_level.dimension_value(self.clock.total_ticks, weather);
         self.sky_darken = (15.0 - level) as i32;
@@ -767,25 +664,20 @@ impl Day {
 }
 
 impl Sim {
-    /// The overworld clock's total ticks (`ClockInstance.totalTicks`, as `/time query` shows
-    /// it), which is also `Level.getOverworldClockTime`, in every dimension.
-    /// The time of day is this modulo 24000: 0 is sunrise, 6000 noon,
-    /// 13000 night and 18000 midnight. A new world starts at 0.
+    /// Modulo 24000 this is the time of day: 0 is sunrise, 6000 noon, 13000 night and 18000
+    /// midnight.
     pub fn clock(&self) -> i64 {
         self.day.clock.total_ticks
     }
 
-    /// Sets the overworld clock as if the world had been saved at `total_ticks` and loaded:
-    /// `ServerClockManager.setTotalTicks` (which also empties the attribute cache), then the sky
-    /// darkness as `ServerLevel`'s constructor works it out. `/time set` in a running game leaves
-    /// the sky darkness until the next tick instead.
+    /// Acts as if the world had been saved at `total_ticks` and loaded. `/time set` in a running
+    /// game leaves the sky darkness until the next tick instead.
     pub fn set_clock(&mut self, total_ticks: i64) {
         self.day.clock.total_ticks = total_ticks;
         self.day.clock.partial_tick = 0.0;
         self.each_level(Sim::refresh_sky);
     }
 
-    /// `ServerClockManager.getInstance`.
     pub(crate) fn world_clock(&self, clock: WorldClock) -> &Clock {
         match clock {
             WorldClock::Overworld => &self.day.clock,
@@ -793,7 +685,7 @@ impl Sim {
         }
     }
 
-    /// `ServerClockManager.modifyClock`: the sky darkness follows in the next tick.
+    /// The sky darkness follows in the next tick.
     pub(crate) fn modify_clock(&mut self, clock: WorldClock, change: impl FnOnce(&mut Clock)) {
         change(match clock {
             WorldClock::Overworld => &mut self.day.clock,
@@ -805,42 +697,35 @@ impl Sim {
         }
     }
 
-    /// `ServerClockManager.setTotalTicks`.
     pub(crate) fn move_clock(&mut self, clock: WorldClock, total_ticks: i64) {
         self.modify_clock(clock, |c| (c.total_ticks, c.partial_tick) = (total_ticks, 0.0));
     }
 
-    /// Starts a world that has not run yet at a game time and clock of its own, as a world saved
-    /// then and loaded.
     pub fn start_at(&mut self, game_time: u64, clock: i64) {
         debug_assert_eq!(self.ran, 0, "the world has already run");
         self.time = game_time;
         self.set_clock(clock);
     }
 
-    /// `EnvironmentAttributeSystem.invalidateTickCache`, then `Level.updateSkyBrightness`: for
-    /// a change of the weather's levels outside a tick.
+    /// For a change of the weather's levels outside a tick.
     pub(crate) fn refresh_sky(&mut self) {
         self.day.env.invalidate_tick_cache();
         let weather = self.weather_access();
         self.day.update_sky_brightness(weather);
     }
 
-    /// `Level.getGameTime`: the game time, which scheduled ticks and the daylight detector's
-    /// 20-tick cadence follow. It counts the ticks run and does not follow the clock.
+    /// It counts the ticks run and does not follow the clock.
     pub fn game_time(&self) -> u64 {
         self.time
     }
 
-    /// `Level.getSkyDarken`: how much darker the sky light is than at noon, from 0 by day to 11
-    /// at midnight in clear weather (rain and thunder darken the sky further). Set at the start of
-    /// each tick.
+    /// From 0 by day to 11 at midnight in clear weather; rain and thunder darken it further. Set at
+    /// the start of each tick.
     pub fn sky_darken(&self) -> i32 {
         self.day.sky_darken
     }
 
-    /// `ServerClockManager.moveToTimeMarker` to the marker `at` of a timeline of `period` ticks:
-    /// on to when it comes next, unless it is now.
+    /// `at` is a time within a timeline of `period` ticks.
     pub(crate) fn move_clock_to(&mut self, at: i64, period: i64) {
         let clock = &mut self.day.clock;
         let now = clock.total_ticks % period;
@@ -850,13 +735,10 @@ impl Sim {
         }
     }
 
-    /// The day clock's `totalTicks`.
     pub fn day_time(&self) -> i64 {
         self.day.clock.total_ticks
     }
 
-    /// The `clocks` step of `MinecraftServer.tickChildren`: `ServerClockManager.tick`, which
-    /// stops while the game rule `advance_time` is false.
     pub(crate) fn tick_clocks(&mut self) {
         if self.rules.advance_time {
             self.day.clock.tick();
@@ -864,9 +746,7 @@ impl Sim {
         }
     }
 
-    /// The start of `ServerLevel.tick` before `tickTime`: `invalidateTickCache`, the world
-    /// border, the weather (`advanceWeatherCycle`), then `updateSkyBrightness`. The night is
-    /// skipped before the last.
+    /// The steps of `ServerLevel.tick` before `tickTime`, in its order.
     pub(crate) fn begin_level_tick(&mut self) {
         self.day.env.invalidate_tick_cache();
         self.border.tick();
@@ -876,8 +756,7 @@ impl Sim {
         self.day.update_sky_brightness(weather);
     }
 
-    /// `getValue(attribute, pos)` as a float (`AttributeType.toFloat`), for the float attributes
-    /// the simulator copies; `None` for any other.
+    /// `None` for an attribute the simulator does not copy.
     pub(crate) fn env_float(&self, id: &str, pos: Pos) -> Option<f32> {
         let w = self.weather_access();
         let t = self.day.clock.total_ticks;
@@ -890,8 +769,7 @@ impl Sim {
         })
     }
 
-    /// `EnvironmentAttributeCheck.test`: whether the attribute `id` where `pos` is equals `want`
-    /// as its codec writes it; `None` for an attribute the simulator does not copy.
+    /// `None` for an attribute the simulator does not copy.
     pub(crate) fn env_equals(&self, id: &str, want: &serde_json::Value, pos: Pos) -> Option<bool> {
         let t = self.day.clock.total_ticks;
         let b = |v: bool| want.as_bool() == Some(v);
@@ -907,7 +785,6 @@ impl Sim {
             "gameplay/creaking_active" => b(self.creaking_active(pos)),
             "gameplay/bees_stay_in_hive" => b(self.bees_stay_in_hive(pos)),
             "gameplay/monsters_burn" => b(self.monsters_burn(pos)),
-            // `TriState.CODEC`: a boolean or `"true"`, `"false"`, `"default"`.
             "gameplay/eyeblossom_open" => {
                 let have = self.eyeblossom_open(pos);
                 match want {
@@ -937,36 +814,26 @@ impl Sim {
         })
     }
 
-    /// `getValue(EnvironmentAttributes.SUN_ANGLE, pos)`.
     fn sun_angle(&self, _pos: Pos) -> f32 {
         self.day.env.sun_angle.dimension_value(self.day.clock.total_ticks, self.weather_access())
     }
 
-    /// `getValue(EnvironmentAttributes.CREAKING_ACTIVE, pos)`: night, from 12600 to 23400.
     pub(crate) fn creaking_active(&self, _pos: Pos) -> bool {
         self.day.env.creaking_active.dimension_value(self.day.clock.total_ticks, self.weather_access())
     }
 
-    /// `getValue(EnvironmentAttributes.BEES_STAY_IN_HIVE, pos)`: night, from 12542 to 23459, and
-    /// whenever it rains.
     pub(crate) fn bees_stay_in_hive(&self, _pos: Pos) -> bool {
         self.day.env.bees_stay_in_hive.dimension_value(self.day.clock.total_ticks, self.weather_access())
     }
 
-    /// `getValue(EnvironmentAttributes.MONSTERS_BURN, pos)`: day, from 23460 to 12541.
     pub(crate) fn monsters_burn(&self, _pos: Pos) -> bool {
         self.day.env.monsters_burn.dimension_value(self.day.clock.total_ticks, self.weather_access())
     }
 
-    /// `getValue(EnvironmentAttributes.EYEBLOSSOM_OPEN, pos)`: true from 12600 to 23400, false
-    /// otherwise; `EyeblossomBlock` and `FlowerPotBlock` take `toBoolean` of it.
     pub(crate) fn eyeblossom_open(&self, _pos: Pos) -> TriState {
         self.day.env.eyeblossom_open.dimension_value(self.day.clock.total_ticks, self.weather_access())
     }
 
-    /// `getValue(schedule, pos)` for a brain's schedule: `IDLE` from tick 10, `WORK` from 2000,
-    /// `MEET` from 9000, `IDLE` from 11000, `REST` from 12000 for adults; `IDLE`, `PLAY` from
-    /// 3000, `IDLE` from 6000, `PLAY` from 10000, `REST` from 12000 for babies.
     pub fn scheduled_activity(&self, schedule: Schedule, _pos: Pos) -> Activity {
         let t = self.day.clock.total_ticks;
         match schedule {
@@ -975,8 +842,6 @@ impl Sim {
         }
     }
 
-    /// `Brain.updateActivityFromSchedule(environmentAttributes, gameTime, position)` for mob
-    /// `i`'s brain.
     pub fn brain_update_activity_from_schedule(&mut self, i: usize) {
         let pos = self.entities[i].block_pos();
         let Some(b) = self.brain_of(i) else { return };
@@ -985,20 +850,14 @@ impl Sim {
         self.brain_mut(i).update_activity_from_schedule(time, scheduled);
     }
 
-    /// `getValue(EnvironmentAttributes.TURTLE_EGG_HATCH_CHANCE, pos)`: 1 from 21062 to 21904,
-    /// 0.002 otherwise.
     pub(crate) fn turtle_egg_hatch_chance(&self, _pos: Pos) -> f32 {
         self.day.env.turtle_egg_hatch_chance.dimension_value(self.day.clock.total_ticks, self.weather_access())
     }
 
-    /// `getValue(EnvironmentAttributes.CAT_WAKING_UP_GIFT_CHANCE, pos)`: 0.7 from 23667 to 361,
-    /// 0 otherwise.
     pub(crate) fn cat_waking_up_gift_chance(&self, _pos: Pos) -> f32 {
         self.day.env.cat_waking_up_gift_chance.dimension_value(self.day.clock.total_ticks, self.weather_access())
     }
 
-    /// `LevelReader.getMaxLocalRawBrightness(pos)`: `getRawBrightness` with the sky darkness,
-    /// or 15 beyond the world's horizontal limits.
     pub(crate) fn max_local_raw_brightness(&mut self, pos: Pos) -> i32 {
         if pos.x >= -30000000 && pos.z >= -30000000 && pos.x < 30000000 && pos.z < 30000000 {
             self.raw_brightness(pos, self.sky_darken())
@@ -1007,14 +866,10 @@ impl Sim {
         }
     }
 
-    /// `LevelReader.getEffectiveSkyBrightness`.
     fn effective_sky_brightness(&mut self, pos: Pos) -> i32 {
         (self.sky_light(pos) - self.sky_darken()).max(0)
     }
 
-    // Daylight detectors.
-
-    /// `DaylightDetectorBlock.updateSignalStrength`.
     pub(crate) fn daylight_update_signal_strength(&mut self, s: StateId, pos: Pos) {
         let mut target = self.effective_sky_brightness(pos);
         let mut sun_angle = self.sun_angle(pos) * (PI / 180.0) as f32;
@@ -1032,8 +887,6 @@ impl Sim {
         }
     }
 
-    /// `DaylightDetectorBlock.tickEntity`, the ticker `getTicker` gives only in a dimension
-    /// with sky light.
     pub(crate) fn daylight_tick_entity(&mut self, pos: Pos, s: StateId) {
         if self.dimension_type().has_skylight && self.game_time().is_multiple_of(20) {
             self.daylight_update_signal_strength(s, pos);
@@ -1045,9 +898,9 @@ impl Sim {
 mod tests {
     use super::*;
 
-    /// From the game's `Timeline.createTrackSampler` for `Timelines.OVERWORLD_DAY`, sanitized:
-    /// clock total ticks, then the bits of `SUN_ANGLE`, `SKY_LIGHT_LEVEL` and
-    /// `TURTLE_EGG_HATCH_CHANCE`, then `EYEBLOSSOM_OPEN` as a boolean.
+    /// From the game's `Timeline.createTrackSampler` for `Timelines.OVERWORLD_DAY`: the clock's
+    /// ticks, the bits of `SUN_ANGLE`, `SKY_LIGHT_LEVEL` and `TURTLE_EGG_HATCH_CHANCE`, and
+    /// `EYEBLOSSOM_OPEN` as a boolean.
     #[rustfmt::skip]
     const ROWS: &[(i64, u32, u32, u32, bool)] = &[
         (0, 0x438d2fea, 0x41630467, 0x3b03126f, false),
@@ -1146,7 +999,6 @@ mod tests {
         }
     }
 
-    /// `Timelines.OVERWORLD_DAY`'s `CAT_WAKING_UP_GIFT_CHANCE`, which other dimensions lack.
     #[test]
     fn cats_bring_gifts_in_the_early_morning() {
         for (clock, chance) in [(0, 0.7), (361, 0.7), (362, 0.0), (23666, 0.0), (23667, 0.7), (24000, 0.7)] {

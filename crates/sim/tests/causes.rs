@@ -1,4 +1,4 @@
-//! What led to a change, against what the game's own code sends and in which order.
+//! The expected chains follow what the game's own code sends, and in which order.
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{Area, BlockState, Dir, Pos};
@@ -86,7 +86,6 @@ fn places(chain: &[Step]) -> Vec<At> {
     chain.iter().filter(|s| s.what.contains(" -> ")).map(|s| (s.pos.x, s.pos.y, s.pos.z)).collect()
 }
 
-/// A lever, four wires in a row and a lamp on the last one's way.
 fn line(t: &mut T) {
     t.place((0, 1, 0), "lever[face=floor,facing=east]");
     for x in 1..=4 {
@@ -97,8 +96,7 @@ fn line(t: &mut T) {
     assert_eq!(t.prop((5, 1, 0), "lit"), "true");
 }
 
-/// `DefaultRedstoneWireEvaluator.updatePowerStrength` sets a wire and then tells what is around
-/// it, so each wire is what the next one hears from.
+/// Each wire tells what is around it as soon as it is set, so each hears from the one before.
 #[test]
 fn a_lamp_goes_back_through_every_plain_wire() {
     let mut t = traced(Wires::Vanilla);
@@ -110,7 +108,7 @@ fn a_lamp_goes_back_through_every_plain_wire() {
 }
 
 /// `ExperimentalRedstoneWireEvaluator.causeNeighborUpdates` sets every wire first and then lets
-/// each tell its neighbours; the wires themselves all change on the lever's update.
+/// each tell its neighbours, so every wire changes on the lever's update.
 #[test]
 fn a_lamp_goes_back_to_the_wire_that_told_it_in_the_experiment() {
     let mut t = T::with(Rules { redstone_experiments: true, ..T::new(Wires::Vanilla).sim.rules().clone() });
@@ -119,8 +117,8 @@ fn a_lamp_goes_back_to_the_wire_that_told_it_in_the_experiment() {
     assert_eq!(places(&why(&t, (5, 1, 0))), [(5, 1, 0), (4, 1, 0), (0, 1, 0)]);
 }
 
-/// `WireHandler.powerNetwork` sets a wire, queues its neighbours, and tells each later on behalf
-/// of that wire (`Node.neighborWire`).
+/// `WireHandler.powerNetwork` tells a wire's neighbours later, on behalf of that wire
+/// (`Node.neighborWire`).
 #[test]
 fn a_lamp_goes_back_to_the_wire_that_told_it_in_alternate_current() {
     let mut t = traced(Wires::AlternateCurrent);
@@ -128,11 +126,10 @@ fn a_lamp_goes_back_to_the_wire_that_told_it_in_alternate_current() {
     assert_eq!(places(&why(&t, (5, 1, 0))), [(5, 1, 0), (4, 1, 0), (0, 1, 0)]);
 }
 
-/// Blocks that change and then tell what is around them or around the block they power through.
 #[test]
 fn what_a_block_tells_after_it_changed_goes_back_to_it() {
     let press = |t: &mut T| t.use_at((0, 2, 0));
-    // `ButtonBlock.press`, `LeverBlock.pull`: through the block below, two away from the lamp.
+    // Told through the block below, two away from the lamp.
     for what in ["stone_button[face=floor]", "lever[face=floor,facing=east]"] {
         let mut t = traced(Wires::Vanilla);
         t.put((0, 1, 0), "stone");
@@ -143,7 +140,7 @@ fn what_a_block_tells_after_it_changed_goes_back_to_it() {
         assert_eq!(places(&chain), [(1, 1, 0), (0, 2, 0)], "{what}");
         assert_eq!(chain[0].via, Via::Neighbor, "{what}");
     }
-    // `ObserverBlock.tick`, then `updateNeighborsInFront`: straight on and through a block.
+    // `updateNeighborsInFront`: straight on and through a block.
     let mut t = traced(Wires::Vanilla);
     t.put((0, 1, 0), "observer[facing=west]");
     t.put((1, 1, 0), "stone");
@@ -154,7 +151,7 @@ fn what_a_block_tells_after_it_changed_goes_back_to_it() {
     assert_eq!(places(&chain), [(2, 1, 0), (0, 1, 0), (-1, 1, 0)]);
     assert_eq!(chain[2].what, "scheduled tick of observer");
     assert_eq!(chain[2].after, Some(Via::Shape));
-    // `DiodeBlock.tick` of a repeater, told from `onPlace`-like updates while it is set.
+    // `DiodeBlock.tick`.
     let mut t = traced(Wires::Vanilla);
     t.place((0, 1, 0), "lever[face=floor,facing=east]");
     t.place((1, 1, 0), "repeater[facing=west]");
@@ -172,7 +169,7 @@ fn what_a_block_tells_after_it_changed_goes_back_to_it() {
     t.use_at((0, 1, 0));
     t.sim.run(4);
     assert_eq!(places(&why(&t, (3, 1, 0))), [(3, 1, 0), (1, 1, 0), (0, 1, 0)]);
-    // `PoweredRailBlock.updateState`: the rail along the line hears from the one before it.
+    // `PoweredRailBlock.updateState`: each rail hears from the one before it.
     let mut t = traced(Wires::Vanilla);
     for x in 0..4 {
         t.place((x, 1, 0), "powered_rail[shape=east_west]");
@@ -195,18 +192,17 @@ fn a_piston_s_updates_go_back_to_the_block_that_left() {
     t.sim.run(8);
     assert_eq!(t.prop((1, 1, 1), "lit"), "false");
     let chain = why(&t, (1, 1, 1));
-    // The lamp's tick was scheduled on the update around the place the redstone block left.
+    // The lamp's tick was scheduled by the update around the place the redstone block left.
     let from = chain.iter().position(|s| s.what == "scheduled tick of redstone_lamp").expect("the lamp waits");
     assert_eq!(chain[from].after, Some(Via::Neighbor));
     assert_eq!(chain[from + 1].pos, Pos::new(1, 1, 0), "{chain:?}");
     assert!(chain[from + 1].what.starts_with("redstone_block") || chain[from + 1].what.contains("moving_piston"));
 }
 
-/// The reasons a chain has no more steps are told apart.
 #[test]
 fn the_start_of_a_chain_tells_why_it_is_one() {
     let last = |t: &T, at: At| why(t, at).last().unwrap().clone();
-    // Waiting before causes were recorded.
+    // The tick was waiting before causes were recorded.
     let mut t = T::new(Wires::Vanilla);
     t.place((0, 1, 0), "lever[face=floor,facing=east]");
     t.place((1, 1, 0), "repeater[facing=west,delay=4]");
@@ -215,29 +211,25 @@ fn the_start_of_a_chain_tells_why_it_is_one() {
     t.sim.run(9);
     let s = last(&t, (1, 1, 0));
     assert_eq!((s.via, s.start), (Via::Scheduled, Some(Start::Before)));
-    // A step let go of.
+    // The step was forgotten.
     t.use_at((0, 1, 0));
     t.sim.forget_causes(0);
     t.sim.run(9);
     assert_eq!(last(&t, (1, 1, 0)).start, Some(Start::Forgotten));
-    // A player, told by who acts through the simulator.
     t.sim.begin_action(Some((Pos::new(0, 1, 0), "clicks")));
     t.use_at((0, 1, 0));
     t.sim.end_action();
     let s = last(&t, (0, 1, 0));
     assert_eq!((s.via, s.what.as_str(), s.start), (Via::Player, "a player clicks", None));
-    // A function that runs every tick, and commands.
     t.sim.add_function("test:mark", "setblock 5 5 5 gold_block").unwrap();
     t.sim.add_function_tag("minecraft:tick", &["test:mark"]);
     t.sim.run(1);
     let s = last(&t, (5, 5, 5));
     assert_eq!((s.via, s.what.as_str(), s.phase), (Via::Command, "function test:mark", rdk_sim::Phase::Tick));
-    // A chain cut by the depth asked for says that there is more.
     let id = t.sim.take_changes().iter().rfind(|c| c.pos == Pos::new(5, 5, 5)).unwrap().cause.unwrap();
     assert!(describe(&t.sim.why_upto(id, 1)).contains("goes further back"));
 }
 
-/// Commands stand between a command block and what they change, a chain's each its own.
 #[test]
 fn a_command_block_s_changes_go_back_to_its_command() {
     let mut t = traced(Wires::Vanilla);
@@ -257,7 +249,6 @@ fn a_command_block_s_changes_go_back_to_its_command() {
     }
 }
 
-/// Ticks of entities and block entities that nothing came of leave no step.
 #[test]
 fn idle_ticks_are_not_recorded() {
     let mut t = traced(Wires::Vanilla);
@@ -269,7 +260,7 @@ fn idle_ticks_are_not_recorded() {
     assert_eq!(t.sim.causes_kept(), kept);
 }
 
-/// `TripWireHookBlock.calculateState` sets every wire and both hooks and tells both ends after.
+/// `TripWireHookBlock.calculateState` sets every wire and both hooks, and tells both ends after.
 #[test]
 fn a_tripwire_s_lamps_go_back_to_the_hooks() {
     let mut t = traced(Wires::Vanilla);
@@ -291,8 +282,8 @@ fn a_tripwire_s_lamps_go_back_to_the_hooks() {
     }
 }
 
-/// `DetectorRailBlock.checkPressed` sets the rail and tells what is below it, in a world with the
-/// minecart experiment as in one without.
+/// `DetectorRailBlock.checkPressed` tells what is below the rail, with the minecart experiment or
+/// without.
 #[test]
 fn a_detector_rail_s_lamp_goes_back_to_the_rail_and_the_cart() {
     for improved in [false, true] {
@@ -322,8 +313,7 @@ fn a_pressure_plate_s_lamp_goes_back_to_the_plate() {
     assert_eq!(chain[2].via, Via::Entity);
 }
 
-/// The same place in another dimension is another block, and a chain that leaves its dimension
-/// says where it went.
+/// A chain that leaves its dimension says where it went.
 #[test]
 fn causes_keep_to_their_dimension() {
     let mut levels = Levels::new(data(), Rules::detect(&data()));
@@ -342,8 +332,8 @@ fn causes_keep_to_their_dimension() {
     assert!(describe(&chain).contains("in minecraft:overworld"), "{}", describe(&chain));
 }
 
-/// What a restart or an unloaded chunk leaves waiting keeps what scheduled it; entities read from
-/// a save have nothing before them.
+/// What is left waiting keeps what scheduled it, but entities read from a save have nothing before
+/// them.
 #[test]
 fn causes_go_on_over_a_restart_and_an_unloaded_chunk() {
     let mut t = traced(Wires::Vanilla);

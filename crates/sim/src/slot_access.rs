@@ -1,6 +1,3 @@
-//! `SlotAccess`: the numbered slots of an entity or a block that commands and loot tables read
-//! and set (`SlotProvider.getSlot`).
-
 use crate::attached::AttachedKind;
 use crate::entity::EntityKind;
 use crate::items::{Cont, Rules};
@@ -11,7 +8,6 @@ use crate::world::Stack;
 use crate::{Sim, mob::kinds};
 use rdk_core::Pos;
 
-/// `ItemStack.EMPTY`.
 pub(crate) fn empty() -> Stack {
     Stack { item: "minecraft:air".into(), count: 0, max: 64, components: None }
 }
@@ -21,8 +17,8 @@ fn full(st: Option<Stack>) -> Option<Stack> {
 }
 
 impl Sim {
-    /// `Entity.getSlot(slot).get()`: `Ok(None)` for a slot the entity does not have, an air stack
-    /// for an empty one, and an error for one the simulator does not answer for.
+    /// `Ok(None)` for a slot the entity does not have, an air stack for an empty one, and an error
+    /// for one the simulator does not model.
     pub(crate) fn entity_slot(&self, j: usize, slot: i32) -> Result<Option<Stack>, ()> {
         let some = |st: Option<Stack>| Ok(Some(full(st).unwrap_or_else(empty)));
         let single = |st: Option<Stack>| if slot == 0 { some(st) } else { Ok(None) };
@@ -65,7 +61,7 @@ impl Sim {
             if let Some(st) = inside(500, self.mount_chests(j)) {
                 return some(st);
             }
-            // These two have an inventory that is not kept.
+            // The simulator keeps no inventory for these two.
             let size = match l.id.as_str() {
                 "minecraft:pillager" => 5,
                 "minecraft:wandering_trader" => 8,
@@ -84,7 +80,7 @@ impl Sim {
         }
     }
 
-    /// `Entity.getSlot(slot).set(stack)`, whether the slot takes it; it has to be there.
+    /// Returns whether the slot takes the stack. The slot must exist.
     pub(crate) fn set_entity_slot(&mut self, j: usize, slot: i32, st: Option<Stack>) -> bool {
         let st = full(st);
         let k = slot as usize;
@@ -153,7 +149,6 @@ impl Sim {
                 return true;
             }
         }
-        // `createEquipmentSlotAccess`: armor goes only where it belongs.
         let Some(at) = equipment_slot(slot) else { return false };
         let free = matches!(at, Slot::Head | Slot::MainHand | Slot::OffHand);
         if !free && st.as_ref().is_some_and(|s| self.equipment_slot_for_item(j, s) != at) {
@@ -163,7 +158,6 @@ impl Sim {
         true
     }
 
-    /// `AbstractVillager.inventory` and `Piglin.inventory`.
     fn mob_inventory(&self, i: usize) -> Option<&[Option<Stack>]> {
         let piglin = || self.mob_ext::<kinds::PiglinExt>(i).map(|e| &e.inventory);
         self.villager_ext(i).map(|e| &e.inventory).or_else(piglin).map(|inv| &inv.items[..])
@@ -176,8 +170,7 @@ impl Sim {
         self.mob_ext_mut::<kinds::PiglinExt>(i).map(|e| &mut e.inventory.items)
     }
 
-    /// The container that the block entity at `pos` is itself, the other half of a double chest
-    /// left out.
+    /// Leaves out the other half of a double chest.
     pub(crate) fn block_container(&mut self, pos: Pos) -> Option<Cont> {
         self.bes.get(pos)?;
         let centre = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];

@@ -1,5 +1,3 @@
-//! Redstone wire. Mirrors `RedstoneWireBlock` and `DefaultRedstoneWireEvaluator`.
-
 use crate::blocks::{Kind, P};
 use crate::level::flag;
 use crate::orientation::Orientation;
@@ -7,7 +5,6 @@ use crate::{Sim, Wires};
 use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 
-/// A wire side's property value: `up`, `side` or `none`, by value index.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[allow(clippy::enum_variant_names)]
 pub(crate) enum Side {
@@ -39,8 +36,8 @@ fn side_prop(d: Dir) -> P {
     }
 }
 
-/// The iteration order of a Java `HashSet` (or `HashMap` keys) of positions added in this order:
-/// by bucket, then by insertion. The table starts at 16 buckets and doubles past three quarters full.
+/// The iteration order of a Java `HashSet`: by bucket, then by insertion. The table starts at 16
+/// buckets and doubles past three quarters full.
 pub(crate) fn java_hash_order(ps: &[Pos]) -> Vec<Pos> {
     let mut unique: Vec<Pos> = Vec::with_capacity(ps.len());
     for &p in ps {
@@ -64,7 +61,6 @@ pub(crate) fn java_hash_order(ps: &[Pos]) -> Vec<Pos> {
     v.into_iter().map(|e| e.2).collect()
 }
 
-/// `Vec3i.hashCode`.
 pub(crate) fn java_pos_hash(p: Pos) -> i32 {
     p.y.wrapping_add(p.z.wrapping_mul(31)).wrapping_mul(31).wrapping_add(p.x)
 }
@@ -78,7 +74,7 @@ impl Sim {
         if self.is(s, self.p.t.wire) { self.p.index(s, P::Power) as i32 } else { 0 }
     }
 
-    /// `ExperimentalRedstoneWireEvaluator.isConnected`: whether the wire sends power that way.
+    /// `ExperimentalRedstoneWireEvaluator.isConnected`.
     pub(crate) fn wire_points(&self, s: StateId, d: Dir) -> bool {
         if d.is_horizontal() { self.side(s, d).connected() } else { d == Dir::Down }
     }
@@ -115,7 +111,6 @@ impl Sim {
         self.p.with_index(self.p.default_of(self.p.t.wire), P::Power, self.p.index(s, P::Power))
     }
 
-    /// `getConnectionState`.
     pub(crate) fn connection_state(&self, state: StateId, pos: Pos) -> StateId {
         let was_dot = self.is_dot(state);
         let mut s = self.missing_connections(self.wire_default_with_power(state), pos);
@@ -143,7 +138,6 @@ impl Sim {
         s
     }
 
-    /// `getMissingConnections`.
     fn missing_connections(&self, mut s: StateId, pos: Pos) -> StateId {
         // The game asks the state above about the wire's own position, so an open shulker box
         // there still counts.
@@ -157,7 +151,6 @@ impl Sim {
         s
     }
 
-    /// `getConnectingSide`.
     fn connecting_side(&self, pos: Pos, d: Dir, can_up: bool) -> Side {
         let rel = pos.offset(d);
         let rs = self.get(rel);
@@ -179,7 +172,6 @@ impl Sim {
         }
     }
 
-    /// `canSurviveOn`: the block below can hold wire.
     pub(crate) fn wire_can_survive_on(&self, below: Pos) -> bool {
         self.sturdy_at(below, Dir::Up) || self.is(self.get(below), self.p.t.hopper)
     }
@@ -188,7 +180,6 @@ impl Sim {
         self.wire_can_survive_on(pos.below())
     }
 
-    /// `RedstoneWireBlock.getSignal`.
     pub(crate) fn wire_signal(&self, s: StateId, pos: Pos, dir: Dir) -> i32 {
         if !self.should_signal || dir == Dir::Down {
             return 0;
@@ -200,7 +191,6 @@ impl Sim {
         if dir != Dir::Up && !self.side(self.connection_state(s, pos), dir.opposite()).connected() { 0 } else { power }
     }
 
-    /// `RedstoneWireBlock.updateShape`.
     pub(crate) fn wire_update_shape(&self, s: StateId, pos: Pos, dir: Dir, _ns: StateId) -> StateId {
         match dir {
             Dir::Down => {
@@ -223,7 +213,6 @@ impl Sim {
         }
     }
 
-    /// `RedstoneWireBlock.updateIndirectNeighbourShapes`.
     pub(crate) fn wire_indirect_shapes(&mut self, s: StateId, pos: Pos, fl: u32, limit: i32) {
         for d in Dir::HORIZONTAL {
             if self.side(s, d) != Side::None && !self.is_wire(self.get(pos.offset(d))) {
@@ -239,8 +228,7 @@ impl Sim {
         }
     }
 
-    /// `RedstoneWireBlock.updatePowerStrength`; Alternate Current replaces it with nothing,
-    /// whichever evaluator the world has.
+    /// Alternate Current replaces it with nothing, whichever evaluator the world has.
     fn update_power_strength(&mut self, pos: Pos, s: StateId, orientation: Option<Orientation>, shapes: bool) {
         if self.rules.wires == Wires::AlternateCurrent {
             return;
@@ -262,13 +250,13 @@ impl Sim {
         }
     }
 
-    /// `DefaultRedstoneWireEvaluator.calculateTargetStrength`; Lithium computes the same value.
+    /// Lithium computes the same value.
     fn wire_target(&mut self, pos: Pos) -> i32 {
         let block = self.wire_block_signal(pos);
         if block == 15 { 15 } else { block.max(self.incoming_wire_signal(pos, |_, s| self.wire_power(s))) }
     }
 
-    /// `RedstoneWireBlock.getBlockSignal`: the power from everything but wire.
+    /// The power from everything but wire.
     pub(crate) fn wire_block_signal(&mut self, pos: Pos) -> i32 {
         self.count_at(crate::meter::Work::WireStep, pos);
         self.should_signal = false;
@@ -277,7 +265,7 @@ impl Sim {
         s
     }
 
-    /// `RedstoneWireEvaluator.getIncomingWireSignal`, with the evaluator's `getWireSignal`.
+    /// `power` is the evaluator's `getWireSignal`.
     pub(crate) fn incoming_wire_signal(&self, pos: Pos, power: impl Fn(Pos, StateId) -> i32) -> i32 {
         let mut ws = 0;
         for d in Dir::HORIZONTAL {
@@ -369,7 +357,7 @@ impl Sim {
         }
     }
 
-    /// `RedstoneWireBlock.useWithoutItem`: toggles a dot or a cross.
+    /// Toggles between a dot and a cross.
     pub(crate) fn wire_use(&mut self, s: StateId, pos: Pos) -> bool {
         if !(self.is_cross(s) || self.is_dot(s)) {
             return false;
@@ -380,7 +368,6 @@ impl Sim {
             return false;
         }
         self.set_block(pos, new, flag::ALL);
-        // `updatesOnShapeChange`.
         let orientation = self.initial_orientation(None, Some(Dir::Up));
         for d in Dir::HORIZONTAL {
             let rel = pos.offset(d);
@@ -392,7 +379,6 @@ impl Sim {
         true
     }
 
-    /// The wire state a player places here, as `getStateForPlacement`.
     pub(crate) fn wire_placement(&self, pos: Pos) -> StateId {
         self.connection_state(self.cross_state(), pos)
     }

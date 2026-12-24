@@ -1,31 +1,6 @@
-//! Weather, as `ServerLevel` runs it: the cycle of clear weather, rain and thunder
-//! (`advanceWeatherCycle` over `WeatherData`), the rain and thunder levels that follow it
-//! (`Level.rainLevel`, `thunderLevel` and their old values), lightning in a thunderstorm
-//! (`tickThunder`, `findLightningTargetAround`, with lightning rods and the skeleton horse trap),
-//! snow, ice and filling cauldrons (`tickPrecipitation`), and where it rains (`isRainingAt`).
-//! [`Sim::set_weather`] is `/weather`.
-//!
-//! # Where it runs in a tick
-//!
-//! `ServerLevel.tick` runs `advanceWeatherCycle` after it empties the attribute cache and before
-//! `updateSkyBrightness`, so the sky darkens with this tick's rain (see [`time`](crate::time)).
-//! `ServerChunkCache.tickChunks` runs `tickThunder` for each chunk that can spawn mobs, before it
-//! runs `tickChunk` (whose first draws are `tickPrecipitation`'s) for every ticking chunk. The
-//! simulator takes every chunk it holds blocks in, in the order of their coordinates, for both,
-//! as if a player were near each: the game shuffles its spawning chunks (those near a player)
-//! with the level's generator (`Util.shuffle`, a draw per chunk the simulator does not take) and
-//! walks the rest in the order of its chunk map, neither of which the simulator can know unless
-//! [`Rules::chunks`](crate::Rules::chunks) says which chunks tick; then it does both.
-//!
-//! Lightning finds the nearest rod through the point of interest manager; the simulator looks
-//! through the blocks it holds instead. The loot condition `weather_check` reads the weather too.
-//!
-//! # What is assumed
-//!
-//! Only the overworld can have weather (`canHaveWeather`). The biome
-//! is the world-wide [`Rules::biome`](crate::Rules::biome) (see [`biome`](crate::biome)). A new
-//! world's weather data is all zero: clear, with the first durations drawn on the first tick the
-//! game rule `advance_weather` allows. Sleeping through the night ends it.
+//! Every chunk the simulator holds blocks in gets thunder and precipitation, in the order of their
+//! coordinates. The game shuffles the chunks near players, which needs
+//! [`Rules::chunks`](crate::Rules::chunks) to say which chunks tick.
 
 use crate::Sim;
 use crate::biome::Precipitation;
@@ -36,38 +11,32 @@ use crate::vibration::{Context, GameEvent};
 use rdk_core::Pos;
 use rdk_core::data::{StateId, flags};
 
-/// `ServerLevel.RAIN_DELAY`: `UniformInt.of(12000, 180000)`.
 const RAIN_DELAY: (i32, i32) = (12000, 180000);
-/// `ServerLevel.RAIN_DURATION`: `UniformInt.of(12000, 24000)`.
 const RAIN_DURATION: (i32, i32) = (12000, 24000);
-/// `ServerLevel.THUNDER_DELAY`: `UniformInt.of(12000, 180000)`.
 const THUNDER_DELAY: (i32, i32) = (12000, 180000);
-/// `ServerLevel.THUNDER_DURATION`: `UniformInt.of(3600, 15600)`.
 const THUNDER_DURATION: (i32, i32) = (3600, 15600);
 
-/// The weather: `WeatherData` (what the world saves) and the level's rain and thunder levels.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Weather {
-    /// `clearWeatherTime`: ticks of clear weather `/weather clear` asked for.
+    /// Ticks left of what `/weather clear` asked for.
     pub clear_weather_time: i32,
-    /// `rainTime`: ticks until it starts or stops raining.
+    /// Ticks until it starts or stops raining.
     pub rain_time: i32,
-    /// `thunderTime`: ticks until thunder starts or stops.
+    /// Ticks until thunder starts or stops.
     pub thunder_time: i32,
-    /// `raining`: whether it is to rain; the rain level follows it.
+    /// What the rain level moves toward.
     pub raining: bool,
-    /// `thundering`: whether it is to thunder; the thunder level follows it.
+    /// What the thunder level moves toward.
     pub thundering: bool,
-    /// `Level.oRainLevel` and `rainLevel`: 0 to 1, a hundredth a tick toward `raining`.
+    /// The levels go from 0 to 1, by a hundredth a tick.
     pub o_rain_level: f32,
     pub rain_level: f32,
-    /// `Level.oThunderLevel` and `thunderLevel`.
     pub o_thunder_level: f32,
     pub thunder_level: f32,
 }
 
 impl Weather {
-    /// Exchanges `WeatherData`, which the server's levels share.
+    /// Exchanges what the server's levels share.
     pub(crate) fn swap_data(&mut self, o: &mut Weather) {
         std::mem::swap(&mut self.clear_weather_time, &mut o.clear_weather_time);
         std::mem::swap(&mut self.rain_time, &mut o.rain_time);
@@ -77,7 +46,6 @@ impl Weather {
     }
 }
 
-/// What `/weather` asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Forecast {
     Clear,
@@ -85,21 +53,16 @@ pub enum Forecast {
     Thunder,
 }
 
-/// `Mth.lerp(float, float, float)`.
 fn lerp(alpha: f32, p0: f32, p1: f32) -> f32 {
     p0 + alpha * (p1 - p0)
 }
 
 impl Sim {
-    /// The weather now.
     pub fn weather(&self) -> &Weather {
         &self.weather
     }
 
-    /// Sets the weather as if the world had been saved with this `WeatherData` and loaded:
-    /// `ServerLevel`'s constructor runs `prepareWeather`, which starts the rain level at 1 if it
-    /// rains and the thunder level at 1 if it also thunders, then the sky darkness is worked out
-    /// again.
+    /// Acts as if the world had been saved with this `WeatherData` and loaded.
     pub fn load_weather(
         &mut self,
         clear_weather_time: i32,
@@ -110,7 +73,6 @@ impl Sim {
     ) {
         self.weather =
             Weather { clear_weather_time, rain_time, thunder_time, raining, thundering, ..Weather::default() };
-        // `prepareWeather`.
         if raining {
             self.weather.rain_level = 1.0;
             self.weather.o_rain_level = 1.0;
@@ -122,10 +84,7 @@ impl Sim {
         self.refresh_sky();
     }
 
-    /// `/weather clear|rain|thunder [duration]` (`WeatherCommand`), through
-    /// `MinecraftServer.setWeatherParameters`. Without a duration, one is drawn from the level's
-    /// generator: `RAIN_DELAY` for clear weather, `RAIN_DURATION` for rain, `THUNDER_DURATION`
-    /// for thunder. The levels then move a hundredth a tick, from the next tick. Returns the
+    /// `/weather`. Without a duration, one is drawn from the level's generator. Returns the
     /// duration given, or -1, as the command does.
     pub fn set_weather(&mut self, forecast: Forecast, duration: Option<i32>) -> i32 {
         let provider = match forecast {
@@ -133,15 +92,12 @@ impl Sim {
             Forecast::Rain => RAIN_DURATION,
             Forecast::Thunder => THUNDER_DURATION,
         };
-        // RANDOM: `defaultDistribution.sample(source.getLevel().getRandom())` when no duration
-        // is given (`WeatherCommand.getDuration`).
         let d = duration.unwrap_or_else(|| self.random.next_int_between(provider.0, provider.1));
         let (clear, time, raining, thundering) = match forecast {
             Forecast::Clear => (d, 0, false, false),
             Forecast::Rain => (0, d, true, false),
             Forecast::Thunder => (0, d, true, true),
         };
-        // `setWeatherParameters`: the thunder time is set to the rain time.
         let w = &mut self.weather;
         w.clear_weather_time = clear;
         w.rain_time = time;
@@ -151,7 +107,6 @@ impl Sim {
         duration.unwrap_or(-1)
     }
 
-    /// `ServerLevel.resetWeatherCycle`: stops rain and thunder, with no time left on either.
     pub fn reset_weather_cycle(&mut self) {
         let w = &mut self.weather;
         w.rain_time = 0;
@@ -160,7 +115,6 @@ impl Sim {
         w.thundering = false;
     }
 
-    /// `Level.setRainLevel`: both the level and its old value, clamped to 0 to 1.
     pub fn set_rain_level(&mut self, level: f32) {
         let v = level.clamp(0.0, 1.0);
         self.weather.o_rain_level = v;
@@ -168,7 +122,6 @@ impl Sim {
         self.refresh_sky();
     }
 
-    /// `Level.setThunderLevel`.
     pub fn set_thunder_level(&mut self, level: f32) {
         let v = level.clamp(0.0, 1.0);
         self.weather.o_thunder_level = v;
@@ -176,28 +129,22 @@ impl Sim {
         self.refresh_sky();
     }
 
-    /// `Level.getRainLevel(a)`.
     pub fn rain_level(&self, a: f32) -> f32 {
         lerp(a, self.weather.o_rain_level, self.weather.rain_level)
     }
 
-    /// `Level.getThunderLevel(a)`: the thunder level scaled by the rain level.
     pub fn thunder_level(&self, a: f32) -> f32 {
         lerp(a, self.weather.o_thunder_level, self.weather.thunder_level) * self.rain_level(a)
     }
 
-    /// `Level.isRaining`: a rain level over 0.2, in a dimension that can have weather.
     pub fn is_raining(&self) -> bool {
         self.dimension().can_have_weather() && self.rain_level(1.0) as f64 > 0.2
     }
 
-    /// `Level.isThundering`: a thunder level over 0.9, in a dimension that can have weather.
     pub fn is_thundering(&self) -> bool {
         self.dimension().can_have_weather() && self.thunder_level(1.0) as f64 > 0.9
     }
 
-    /// `Level.precipitationAt`: while it rains, where the sky is in sight and nothing below
-    /// the top of the column blocks it, the biome's rain or snow.
     pub fn precipitation_at(&self, pos: Pos) -> Precipitation {
         if !self.is_raining() || !self.can_see_sky(pos) || self.heightmap_motion_blocking(pos.x, pos.z) > pos.y {
             Precipitation::None
@@ -206,23 +153,18 @@ impl Sim {
         }
     }
 
-    /// `Level.isRainingAt`.
     pub fn is_raining_at(&self, pos: Pos) -> bool {
         self.precipitation_at(pos) == Precipitation::Rain
     }
 
-    /// `WeatherAttributes.WeatherAccess.from(level)`, for the attribute layers.
     pub(crate) fn weather_access(&self) -> crate::time::Weather {
         crate::time::Weather { rain_level: self.rain_level(1.0), thunder_level: self.thunder_level(1.0) }
     }
 
-    // Heightmaps.
-
-    /// The height of a column by `Heightmap.Types`' predicate: one above the highest block that
-    /// meets it, or the bottom of the world. Sections the simulator does not hold are air.
+    /// One above the highest block that meets the predicate, or the bottom of the world. Sections
+    /// the simulator does not hold are air.
     fn heightmap(&self, x: i32, z: i32, meets: impl Fn(&Sim, StateId) -> bool) -> i32 {
         let (cx, cz) = (x >> 4, z >> 4);
-        // `Level.getHeight`: the bottom of a chunk that is not loaded.
         if !self.chunks.has((cx, cz)) {
             return self.min_y();
         }
@@ -239,8 +181,6 @@ impl Sim {
         self.min_y()
     }
 
-    /// `Heightmap.Types.MOTION_BLOCKING`: blocks that block motion (`blocksMotion`: solid, but
-    /// not cobwebs or bamboo saplings) or hold a fluid.
     pub(crate) fn heightmap_motion_blocking(&self, x: i32, z: i32) -> i32 {
         self.heightmap(x, z, |sim, s| {
             let id = &sim.p.info(s).id;
@@ -250,7 +190,6 @@ impl Sim {
         })
     }
 
-    /// `Heightmap.Types.OCEAN_FLOOR`: blocks that block motion, fluids aside.
     pub(crate) fn heightmap_ocean_floor(&self, x: i32, z: i32) -> i32 {
         self.heightmap(x, z, |sim, s| {
             let id = &sim.p.info(s).id;
@@ -258,16 +197,10 @@ impl Sim {
         })
     }
 
-    /// `Heightmap.Types.WORLD_SURFACE`: anything but air.
     pub(crate) fn heightmap_world_surface(&self, x: i32, z: i32) -> i32 {
         self.heightmap(x, z, |sim, s| !sim.is_air(s))
     }
 
-    // The cycle.
-
-    /// `ServerLevel.advanceWeatherCycle`, in a dimension that can have weather. While the game rule
-    /// `advance_weather` holds, the times run down and new ones are drawn from the level's
-    /// generator; then the levels move a hundredth toward what the data says.
     pub(crate) fn advance_weather_cycle(&mut self) {
         if !self.dimension().can_have_weather() {
             return;
@@ -292,10 +225,8 @@ impl Sim {
                         thundering = !thundering;
                     }
                 } else if thundering {
-                    // RANDOM: `THUNDER_DURATION.sample(this.random)`.
                     thunder_time = self.random.next_int_between(THUNDER_DURATION.0, THUNDER_DURATION.1);
                 } else {
-                    // RANDOM: `THUNDER_DELAY.sample(this.random)`.
                     thunder_time = self.random.next_int_between(THUNDER_DELAY.0, THUNDER_DELAY.1);
                 }
                 if rain_time > 0 {
@@ -304,10 +235,8 @@ impl Sim {
                         raining = !raining;
                     }
                 } else if raining {
-                    // RANDOM: `RAIN_DURATION.sample(this.random)`.
                     rain_time = self.random.next_int_between(RAIN_DURATION.0, RAIN_DURATION.1);
                 } else {
-                    // RANDOM: `RAIN_DELAY.sample(this.random)`.
                     rain_time = self.random.next_int_between(RAIN_DELAY.0, RAIN_DELAY.1);
                 }
             }
@@ -325,30 +254,20 @@ impl Sim {
         w.o_rain_level = w.rain_level;
         w.rain_level += if w.raining { 0.01 } else { -0.01 };
         w.rain_level = w.rain_level.clamp(0.0, 1.0);
-        // The rest only tells the players.
     }
 
-    // Lightning.
-
-    /// `ServerLevel.tickThunder` for the chunk at `(cx, cz)`: in a thunderstorm, one chance in
-    /// 100000 of lightning at a spot drawn in it, drawn toward a lightning rod or a living entity
-    /// under the sky; where it rains there, it strikes, and may come as a skeleton horse trap.
     pub(crate) fn tick_thunder(&mut self, cx: i32, cz: i32) {
         let raining = self.is_raining();
         let (min_x, min_z) = (cx * 16, cz * 16);
-        // RANDOM: `this.random.nextInt(100000) == 0`, only in a thunderstorm.
         if !(raining && self.is_thundering() && self.random.next_int(100000) == 0) {
             return;
         }
-        // RANDOM: `this.getBlockRandomPos(minX, 0, minZ, 15)` (`randValue`).
         let (x, y, z) = self.tick_positions.next(min_x, 0, min_z, 15);
         self.thunder_strike(Pos::new(x, y, z));
     }
 
-    /// The rest of `ServerLevel.tickThunder`, once it has drawn lightning at `pos`: the target
-    /// [`find_lightning_target_around`](Sim::find_lightning_target_around) gives, and if it
-    /// rains there, a bolt, which comes as a skeleton horse trap (and only for show) by a draw
-    /// while mobs spawn, unless it strikes a lightning rod. Returns the bolt.
+    /// The rest of `ServerLevel.tickThunder`, once it has drawn lightning at `pos`. Returns the
+    /// bolt.
     pub fn thunder_strike(&mut self, pos: Pos) -> Option<u64> {
         let pos = self.find_lightning_target_around(pos);
         if !self.is_raining_at(pos) {
@@ -357,23 +276,19 @@ impl Sim {
         self.chance(pos, "lightning struck in a thunderstorm, by chance");
         let is_trap = self.rule_on("spawn_mobs", true)
             && {
-                // `getCurrentDifficultyAt(pos).getEffectiveDifficulty()`.
                 let difficulty = self.effective_difficulty(pos);
-                // RANDOM: `this.random.nextDouble() < difficulty.getEffectiveDifficulty() * 0.01`.
+                // Drawn even above a lightning rod.
                 self.random.next_double() < difficulty as f64 * 0.01
             }
             && !self.p.info(self.get(pos.below())).has_tag("minecraft:lightning_rods");
         if is_trap {
             self.spawn_trap_horse(pos);
         }
-        // `bolt.snapTo(Vec3.atBottomCenterOf(pos))`, `setVisualOnly(isTrap)`.
         let at = [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5];
         Some(self.summon_lightning(at, is_trap))
     }
 
-    /// The skeleton horse of `tickThunder`'s trap: `EntityTypes.SKELETON_HORSE.create` (its
-    /// constructor alone, no `finalizeSpawn`), `setTrap(true)`, `setAge(0)`, placed at the
-    /// corner of the block.
+    /// The horse stands at the corner of the block and gets no `finalizeSpawn`.
     fn spawn_trap_horse(&mut self, pos: Pos) {
         let opts = MobOptions { reason: None, age: Some(0), ..MobOptions::default() };
         let at = [pos.x as f64, pos.y as f64, pos.z as f64];
@@ -388,15 +303,12 @@ impl Sim {
         }
     }
 
-    /// `ServerLevel.findLightningTargetAround`: the lightning rod `findLightningRod` finds, else
-    /// a living entity under the sky in the column (by three blocks around), drawn, else the top
-    /// of the column.
     pub fn find_lightning_target_around(&mut self, pos: Pos) -> Pos {
         let mut center = Pos::new(pos.x, self.heightmap_motion_blocking(pos.x, pos.z), pos.z);
         if let Some(rod) = self.find_lightning_rod(center) {
             return rod;
         }
-        // `AABB.encapsulatingFullBlocks(center, center.atY(getMaxY() + 1)).inflate(3.0)`.
+        // The full blocks of the column up to one above the world, inflated by 3.
         let top = (self.max_y() + 1).max(center.y);
         let bottom = (self.max_y() + 1).min(center.y);
         let area = [
@@ -413,7 +325,6 @@ impl Sim {
             .filter(|&j| self.is_living(j) && self.is_alive(j) && self.can_see_sky(self.entities[j].block_pos()))
             .collect();
         if !found.is_empty() {
-            // RANDOM: `entities.get(this.random.nextInt(entities.size()))`.
             let k = self.random.next_int(found.len() as i32) as usize;
             self.chance(center, "lightning picks one of the living entities under the sky by chance");
             return self.entities[found[k]].block_pos();
@@ -424,14 +335,10 @@ impl Sim {
         center
     }
 
-    /// `ServerLevel.findLightningRod`: the block above the nearest lightning rod within 128
-    /// blocks that tops its column (`WORLD_SURFACE`), from the point of interest manager. The
-    /// manager's order among rods equally near (`getInRange`: chunks by rows, sections upward,
-    /// then the section's own set) is only followed down to the section.
+    /// Rods equally near are in the order of the game's point of interest manager, but only down to
+    /// the section.
     fn find_lightning_rod(&mut self, center: Pos) -> Option<Pos> {
         const RADIUS: i32 = 128;
-        // `getInSquare` takes the chunks within `floorDiv(128, 16) + 1`, then keeps what is
-        // within 128 on x and z; `getInRange` keeps what is within 128.
         let mut rods: Vec<Pos> = self
             .world
             .iter()
@@ -463,12 +370,6 @@ impl Sim {
         Some(first.above())
     }
 
-    // Precipitation.
-
-    /// `ServerLevel.tickPrecipitation` at the spot `tickChunk` drew: water at the top of the
-    /// column freezes where it is cold enough, even in clear weather; while it rains, snow falls
-    /// or builds up where it snows, and the block under the top catches the rain or snow
-    /// (`handlePrecipitation`: cauldrons fill).
     pub fn tick_precipitation(&mut self, pos: Pos) {
         let top = Pos::new(pos.x, self.heightmap_motion_blocking(pos.x, pos.z), pos.z);
         let below = top.below();
@@ -506,8 +407,6 @@ impl Sim {
         }
     }
 
-    /// `Block.handlePrecipitation`, by the class that declares it: an empty cauldron fills with
-    /// a level of water or powder snow, a filled one by another level of its own.
     fn handle_precipitation(&mut self, s: StateId, pos: Pos, precipitation: Precipitation) {
         let p = self.p.clone();
         let info = p.info(s);
@@ -524,7 +423,6 @@ impl Sim {
                 let Some(b) = self.p.data.block_index(id) else { return };
                 self.chance(pos, "a cauldron caught the rain or snow, by chance");
                 self.set_block(pos, self.p.default_of(b), flag::ALL);
-                // `level.gameEvent(null, GameEvent.BLOCK_CHANGE, pos)`.
                 self.game_event_at(GameEvent::BlockChange, pos, Context::default());
             }
             Some("LayeredCauldronBlock") => {
@@ -536,7 +434,6 @@ impl Sim {
                     _ => Precipitation::None,
                 };
                 if handled && level != 3 && precipitation == own {
-                    // `state.cycle(LEVEL)`.
                     let new = self.p.data.with(s, "level", &(level + 1).to_string());
                     self.chance(pos, "a cauldron caught the rain or snow, by chance");
                     self.set_block(pos, new, flag::ALL);
@@ -547,20 +444,14 @@ impl Sim {
         }
     }
 
-    /// `CauldronBlock.shouldHandlePrecipitation`.
     fn should_handle_precipitation(&mut self, precipitation: Precipitation) -> bool {
         match precipitation {
-            // RANDOM: `level.getRandom().nextFloat() < 0.05F` for rain.
             Precipitation::Rain => self.random.next_float() < 0.05,
-            // RANDOM: `level.getRandom().nextFloat() < 0.1F` for snow.
             Precipitation::Snow => self.random.next_float() < 0.1,
             Precipitation::None => false,
         }
     }
 
-    // Entities.
-
-    /// `Entity.isInRain`: rain at its block or at the block of the top of its box.
     pub(crate) fn is_in_rain(&self, i: usize) -> bool {
         if !self.is_raining() {
             return false;
@@ -571,12 +462,10 @@ impl Sim {
         self.is_raining_at(pos) || self.is_raining_at(top)
     }
 
-    /// `Entity.isInWaterOrRain`.
     pub(crate) fn is_in_water_or_rain(&self, i: usize) -> bool {
         self.is_in_water(i) || self.is_in_rain(i)
     }
 
-    /// `FireBlock.isNearRain`: rain at the spot or beside it.
     pub(crate) fn is_near_rain(&self, pos: Pos) -> bool {
         use rdk_core::Dir;
         self.is_raining_at(pos)

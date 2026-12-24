@@ -1,6 +1,3 @@
-//! Boats: floating, sliding, standing solid for other entities, breaking, chest boats with
-//! hoppers, and dispensers putting them in the water.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::world::Stack;
@@ -119,7 +116,7 @@ fn a_boat_dropped_into_still_water_settles_floating() {
 fn a_boat_slides_further_on_ice_than_on_stone() {
     let mut t = T::new();
     t.floor(0, "stone");
-    // The ground friction is the mean over a ring of blocks around the boat, so the ice is wide.
+    // The friction is the mean over a ring of blocks around the boat, so the ice is wide.
     for x in -4..40 {
         for z in 1..8 {
             t.put((x, 0, z), "ice");
@@ -127,7 +124,6 @@ fn a_boat_slides_further_on_ice_than_on_stone() {
     }
     let on_stone = t.boat("oak_boat", [0.5, 1.0, -2.0]);
     let on_ice = t.boat("oak_boat", [0.5, 1.0, 4.5]);
-    // Give both the same push along x.
     t.sim.run(2);
     for e in t.sim.entities_mut_for_tests() {
         if matches!(e.kind, EntityKind::Boat(_)) {
@@ -160,7 +156,7 @@ fn a_boat_on_a_cactus_breaks() {
     t.put((0, 1, 0), "cactus");
     let b = t.boat("birch_boat", [0.5, 2.0, 0.5]);
     t.sim.run(30);
-    // Its own item falls onto the cactus too, and burns up there.
+    // Its own item also falls onto the cactus and is destroyed there.
     assert!(!t.alive(b));
 }
 
@@ -170,7 +166,7 @@ fn a_boat_in_lava_breaks_on_its_first_tick_there() {
     t.floor(0, "stone");
     t.put((0, 1, 0), "lava");
     let b = t.boat("oak_boat", [0.5, 1.0, 0.5]);
-    // `applyEffectsFromBlocks` runs twice a tick, so the lava hurts it twice: 40, then 80.
+    // `applyEffectsFromBlocks` runs twice a tick, so the lava hurts it twice.
     t.sim.run(1);
     assert!(!t.alive(b));
     assert_eq!(t.items("minecraft:oak_boat"), 1);
@@ -216,7 +212,7 @@ fn a_dispenser_puts_a_boat_on_the_water_and_throws_it_onto_land() {
     t.floor(1, "water");
     t.put((0, 2, 0), "dispenser[facing=east]");
     t.sim.load_block_entity(Pos::new(0, 2, 0), items_tag("minecraft:spruce_boat", 1));
-    // Facing air over water, the boat goes 1.25 out at the dispenser's middle height.
+    // Facing air over water, the boat goes 1.25 out.
     t.place((0, 2, 1), "redstone_block");
     t.sim.run(4);
     let boats = t.boats();
@@ -234,15 +230,15 @@ fn a_dispenser_puts_a_boat_on_the_water_and_throws_it_onto_land() {
     let _ = Dir::East;
 }
 
-/// `Entity.restituteMovementAfterCollisions` with `AbstractBoat.getAirDrag`, 1: slime gives a boat
-/// back four fifths of its speed, with nothing taken off for the air.
+/// `AbstractBoat.getAirDrag` is 1, so slime gives a boat back four fifths of its speed with nothing
+/// taken off for the air.
 #[test]
 fn a_boat_bounces_on_slime_without_air_drag() {
     let mut t = T::new();
     t.put((0, 1, 0), "slime_block");
     let boat = t.boat("oak_boat", [0.5, 2.25, 0.5]);
     t.sim.run(1);
-    // `floatBoat` leaves -0.04 a tick; it falls until it meets the slime.
+    // `floatBoat` takes 0.04 off the speed each tick.
     let (mut y, mut v) = (t.pos(boat)[1], t.vel(boat)[1]);
     for _ in 0..20 {
         let next = v - 0.04;

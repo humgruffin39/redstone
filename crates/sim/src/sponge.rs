@@ -1,6 +1,3 @@
-//! Sponges, as `SpongeBlock` and `WetSpongeBlock`: a dry sponge soaks up the water around it,
-//! walking it breadth first, and turns wet.
-
 use crate::Sim;
 use crate::blocks::Kind;
 use crate::fluids::FluidKind;
@@ -9,11 +6,9 @@ use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 use std::collections::{HashSet, VecDeque};
 
-/// `SpongeBlock.MAX_DEPTH` and the count `removeWaterBreadthFirstSearch` passes.
 const MAX_DEPTH: i32 = 6;
 const MAX_COUNT: i32 = 65;
 
-/// `BlockPos.TraversalNodeStatus`.
 #[derive(PartialEq, Eq)]
 enum Node {
     Accept,
@@ -21,24 +16,21 @@ enum Node {
 }
 
 impl Sim {
-    /// `SpongeBlock.onPlace`.
     pub(crate) fn sponge_on_place(&mut self, s: StateId, pos: Pos, old: StateId) {
         if self.block(old) != self.block(s) {
             self.sponge_try_absorb(pos);
         }
     }
 
-    /// `WetSpongeBlock.onPlace`: it dries where water evaporates.
     pub(crate) fn wet_sponge_on_place(&mut self, pos: Pos) {
         if self.dimension_type().water_evaporates {
             let Some(b) = self.p.data.block_index("minecraft:sponge") else { return };
             self.set_block(pos, self.p.default_of(b), flag::ALL);
-            // The sound's pitch: `(1.0F + random.nextFloat() * 0.2F) * 0.7F`.
+            // The sound's pitch.
             self.random.next_float();
         }
     }
 
-    /// `SpongeBlock.tryAbsorbWater`.
     pub(crate) fn sponge_try_absorb(&mut self, pos: Pos) {
         if self.sponge_remove_water(pos) {
             let Some(b) = self.p.data.block_index("minecraft:wet_sponge") else { return };
@@ -46,7 +38,6 @@ impl Sim {
         }
     }
 
-    /// `SpongeBlock.removeWaterBreadthFirstSearch`, with `BlockPos.breadthFirstTraversal`.
     fn sponge_remove_water(&mut self, start: Pos) -> bool {
         let mut nodes = VecDeque::from([(start, 0)]);
         let mut visited = HashSet::new();
@@ -63,7 +54,6 @@ impl Sim {
                 return count > 1;
             }
             if depth < MAX_DEPTH {
-                // `Direction.values()`.
                 for d in Dir::ALL {
                     nodes.push_back((at.offset(d), depth + 1));
                 }
@@ -82,7 +72,7 @@ impl Sim {
         }
         let p = self.p.clone();
         let info = p.info(s);
-        // `BucketPickup.pickupBlock` with no user: a barrier gives nothing then.
+        // `BucketPickup.pickupBlock` without a user gives nothing for a barrier.
         if info.is_a("BucketPickup") && !info.is_a("BarrierBlock") && self.pickup(at).is_some() {
             return Node::Accept;
         }
@@ -93,7 +83,6 @@ impl Sim {
             if !["minecraft:kelp", "minecraft:kelp_plant", "minecraft:seagrass", "minecraft:tall_seagrass"].contains(&id) {
                 return Node::Skip;
             }
-            // `dropResources`.
             self.drop_at(at, s);
             self.set_block(at, self.air(), flag::ALL);
         }

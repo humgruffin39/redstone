@@ -1,6 +1,6 @@
-//! Collision shapes as moving entities meet them (`VoxelShape.collide`). A shape is a grid of
-//! cells, not a set of boxes: an entity stuck in a solid stops at the next full cell inside it.
-//! The game data holds a shape's boxes, from which `Shapes.box` and `Shapes.or` make its grid.
+//! A shape is a grid of cells, not a set of boxes: an entity stuck in a solid stops at the next
+//! full cell inside it. The game data holds only boxes, from which the grid is rebuilt as
+//! `Shapes.box` and `Shapes.or` make it.
 
 use crate::Sim;
 use crate::blocks::Kind;
@@ -10,14 +10,14 @@ use crate::offset::Offset;
 use rdk_core::Pos;
 use rdk_core::data::StateId;
 
-/// The full cells of a shape in the world, and its grid's planes along y.
+/// `ys` holds the grid's planes along y.
 #[derive(Clone, Debug)]
 pub(crate) struct Solid {
     cells: Vec<Aabb>,
     pub(crate) ys: Vec<f64>,
 }
 
-/// `Shapes.findBits`: how many times an axis is halved for the box to lie on the grid.
+/// How many times an axis is halved for the box to lie on the grid.
 fn find_bits(min: f64, max: f64) -> Option<u32> {
     if min < -EPS || max > 1.0000001 {
         return None;
@@ -29,7 +29,6 @@ fn find_bits(min: f64, max: f64) -> Option<u32> {
     })
 }
 
-/// The planes along each axis of the grid of `boxes` joined with `Shapes.or`.
 fn planes(boxes: &[Aabb]) -> [Vec<f64>; 3] {
     let mut out = [Vec::new(), Vec::new(), Vec::new()];
     for b in boxes {
@@ -51,7 +50,6 @@ fn planes(boxes: &[Aabb]) -> [Vec<f64>; 3] {
     out
 }
 
-/// The cells of the grid `planes` that `boxes` fill.
 fn cells(boxes: &[Aabb], planes: &[Vec<f64>; 3]) -> Vec<Aabb> {
     let mut out = Vec::new();
     for b in boxes {
@@ -67,8 +65,8 @@ fn cells(boxes: &[Aabb], planes: &[Vec<f64>; 3]) -> Vec<Aabb> {
     out
 }
 
-/// `VoxelShape.optimize` of boxes that do not overlap: their space cut into boxes as
-/// `BitSetDiscreteVoxelShape.forAllBoxes` cuts it, by y, then x, then z.
+/// `VoxelShape.optimize` of boxes that do not overlap, cut by y, then x, then z as
+/// `BitSetDiscreteVoxelShape.forAllBoxes` does.
 fn optimized(boxes: &[Aabb]) -> Vec<Aabb> {
     let g = planes(boxes);
     let n = [g[0].len() - 1, g[1].len() - 1, g[2].len() - 1];
@@ -113,7 +111,6 @@ fn optimized(boxes: &[Aabb]) -> Vec<Aabb> {
     out
 }
 
-/// `Shapes.or` of two shapes given as boxes.
 pub(crate) fn joined(a: Vec<Aabb>, b: Vec<Aabb>) -> Vec<Aabb> {
     if a.is_empty() || b.is_empty() {
         return if a.is_empty() { b } else { a };
@@ -122,12 +119,10 @@ pub(crate) fn joined(a: Vec<Aabb>, b: Vec<Aabb>) -> Vec<Aabb> {
 }
 
 impl Solid {
-    /// A box in the world, as `Shapes.create` makes one of an entity's or the border's.
     pub(crate) fn one(b: Aabb) -> Solid {
         Solid { cells: vec![b], ys: vec![b[1], b[4]] }
     }
 
-    /// The shape of `boxes`, moved by each of `moves` in turn.
     fn of(boxes: &[Aabb], moves: &[[f64; 3]]) -> Solid {
         let g = planes(boxes);
         let mut s = Solid { cells: cells(boxes, &g), ys: g.into_iter().nth(1).unwrap_or_default() };
@@ -140,7 +135,6 @@ impl Solid {
         s
     }
 
-    /// `VoxelShape.collide`: how much of `d` along `axis` the shape leaves `b` to go.
     fn collide(&self, axis: usize, b: &Aabb, d: f64) -> f64 {
         if d.abs() < EPS {
             return 0.0;
@@ -156,7 +150,6 @@ impl Solid {
     }
 }
 
-/// `Shapes.collide` along one axis.
 pub(crate) fn collide_axis(axis: usize, b: &Aabb, solids: &[Solid], mut d: f64) -> f64 {
     for s in solids {
         if d.abs() < EPS {
@@ -167,7 +160,7 @@ pub(crate) fn collide_axis(axis: usize, b: &Aabb, solids: &[Solid], mut d: f64) 
     d
 }
 
-/// `Entity.collideWithShapes`: each axis in `Direction.axisStepOrder`.
+/// Axes go in `Direction.axisStepOrder`.
 pub(crate) fn collide_with(d: [f64; 3], b: &Aabb, solids: &[Solid]) -> [f64; 3] {
     if solids.is_empty() {
         return d;
@@ -183,8 +176,7 @@ pub(crate) fn collide_with(d: [f64; 3], b: &Aabb, solids: &[Solid]) -> [f64; 3] 
 }
 
 impl Sim {
-    /// The blocks whose collision shapes meet `area`, as `BlockCollisions` finds them, with
-    /// their boxes relative to them. `Cursor3D` goes along x first, then y, then z.
+    /// Blocks come in `Cursor3D` order: x first, then y, then z. Boxes are relative to their block.
     pub(crate) fn touched_blocks(&self, area: &Aabb, ctx: &CollCtx, mut found: impl FnMut(Pos, StateId, Vec<Aabb>)) {
         let mut chunk = None;
         for z in cell(area[2] - EPS) - 1..=cell(area[5] + EPS) + 1 {
@@ -205,8 +197,8 @@ impl Sim {
                     let s = self.world.get(p);
                     let (fx, fy, fz) = (x as f64, y as f64, z as f64);
                     let boxes = self.collision_boxes(s, p, ctx);
-                    // `Shapes.block()` by `AABB.intersects`, other shapes by
-                    // `Shapes.joinIsNotEmpty`, which an overlap of 1e-7 or less is not enough for.
+                    // Whole blocks use `AABB.intersects`. Others use `Shapes.joinIsNotEmpty`, which
+                    // ignores an overlap of 1e-7 or less.
                     let whole = boxes == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
                     let meets = |b: &Aabb| {
                         let w = moved_box(b, [fx, fy, fz]);
@@ -221,28 +213,27 @@ impl Sim {
         }
     }
 
-    /// `Level.getBlockCollisions`: the shapes a box moving through `area` may run into.
     pub(crate) fn block_solids(&self, area: &Aabb, ctx: &CollCtx) -> Vec<Solid> {
         let mut out = Vec::new();
         self.touched_blocks(area, ctx, |p, s, boxes| out.push(self.block_solid(p, s, &boxes)));
         out
     }
 
-    /// The shape of block `s` at `p` in the world, of its collision `boxes`.
     fn block_solid(&self, p: Pos, s: StateId, boxes: &[Aabb]) -> Solid {
         let at = [p.x as f64, p.y as f64, p.z as f64];
         if boxes == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] {
             return Solid::one(moved_box(&boxes[0], at));
         }
-        // `BlockState.getOffset` moves the whole shape, grid and all.
+        // `BlockState.getOffset` moves the whole shape, so the grid comes from the boxes without
+        // it.
         if self.p.offset(s) != Offset::None && self.p.kind(s) != Kind::MovingPiston {
             let origin = self.block_offset(s, Pos::new(0, 0, 0));
             let still: Vec<Aabb> =
                 self.p.data.boxes(s).iter().map(|b| std::array::from_fn(|k| b[k] - origin[k % 3])).collect();
             return Solid::of(&still, &[self.block_offset(s, p), at]);
         }
-        // `AnvilBlock.SHAPES`: along x it is the shape along z turned, whose grid is not the one
-        // its own boxes would make.
+        // `AnvilBlock.SHAPES`: along x it is the turned shape along z, whose grid its own boxes
+        // would not make.
         if self.p.info(s).is_a("AnvilBlock") && matches!(self.p.data.get(s, "facing"), Some("east" | "west")) {
             let along_z = self.p.data.with(s, "facing", "north");
             let mut solid = Solid::of(self.p.data.boxes(along_z), &[]);
@@ -252,7 +243,7 @@ impl Sim {
             solid.ys.iter_mut().for_each(|y| *y += at[1]);
             return solid;
         }
-        // `PistonHeadBlock.SHAPES`: likewise a long head facing up is the one facing north turned.
+        // `PistonHeadBlock.SHAPES`: likewise, a long head facing up is the turned one facing north.
         let prop = |key| self.p.data.get(s, key);
         if self.p.info(s).is_a("PistonHeadBlock") && prop("facing") == Some("up") && prop("short") == Some("false") {
             let north = self.p.data.with(s, "facing", "north");
@@ -268,13 +259,10 @@ impl Sim {
         Solid::of(boxes, &[at])
     }
 
-    /// `Entity.collectAllColliders`: what entity `ctx.who`, or nothing, may run into in `area`.
     pub(crate) fn all_solids(&self, area: &Aabb, ctx: &CollCtx) -> Vec<Solid> {
         self.solids_with(&self.entity_colliders(ctx.who, area), area, ctx)
     }
 
-    /// `Entity.collectCollidersIgnoringWorldBorder`: the entities found already, the border when
-    /// close to it, and the blocks.
     pub(crate) fn solids_with(&self, entities: &[Aabb], area: &Aabb, ctx: &CollCtx) -> Vec<Solid> {
         let mut out: Vec<Solid> = entities.iter().map(|b| Solid::one(*b)).collect();
         let border = self.border_colliders(ctx.who.map(|i| self.entities[i].pos), area);
@@ -290,27 +278,25 @@ impl Sim {
 mod tests {
     use super::*;
 
-    /// A bottom step with its upper half to the south, `StairBlock.SHAPE_STRAIGHT`: joined from
-    /// boxes on a grid of halves.
     const STAIRS: [Aabb; 2] = [[0.0, 0.0, 0.0, 1.0, 0.5, 1.0], [0.0, 0.5, 0.5, 1.0, 1.0, 1.0]];
 
     #[test]
     fn a_box_stuck_in_stairs_stops_at_the_cells_inside() {
         let s = Solid::of(&STAIRS, &[]);
         assert_eq!(s.ys, [0.0, 0.5, 1.0]);
-        // Its front is in the lower north cell, so the lower south cell is ahead of it.
+        // The box starts in the lower north cell, so the lower south cell is ahead of it.
         let b = [0.4, 0.1, 0.1, 0.6, 0.3, 0.3];
         assert_eq!(collide_axis(2, &b, &[s], 1.0), 0.2);
-        // A single slab has no cell inside to stop at.
+        // A slab has no cell inside to stop at.
         let slab = Solid::of(&STAIRS[..1], &[]);
         assert_eq!(collide_axis(2, &b, &[slab], 1.0), 1.0);
     }
 
     #[test]
     fn a_box_off_the_eighths_has_one_cell() {
-        // Three quarters high is on the grid of quarters: three cells.
+        // Three quarters is on the grid of quarters.
         assert_eq!(Solid::of(&[[0.0, 0.0, 0.0, 1.0, 0.75, 1.0]], &[]).cells.len(), 3);
-        // Fifteen sixteenths is on none.
+        // Fifteen sixteenths is on no grid.
         let s = Solid::of(&[[0.0, 0.0, 0.0, 1.0, 0.9375, 1.0]], &[]);
         assert_eq!((s.cells.len(), s.ys), (1, vec![0.0, 0.9375]));
     }

@@ -1,10 +1,6 @@
-//! Entities going from one level of a server to another: the exits of Nether and End portals
-//! (`NetherPortalBlock` and `EndPortalBlock.getPortalDestination`, `PortalForcer`,
-//! `EndPlatformFeature`), and `Entity.teleport` across dimensions. A [`Sim`] without other levels
-//! does not come here: see [`Sim::take_departed`].
-//!
-//! An entity that crosses is saved, made anew in the other level and loaded, as `restoreFrom` does,
-//! under the UUID it had and a new `Entity.getId`. A player is carried over as it is.
+//! A [`Sim`] without other levels does not come here: see [`Sim::take_departed`]. An entity that
+//! crosses is saved, made anew in the other level and loaded, with the UUID it had and a new
+//! `Entity.getId`. A player is carried over as it is.
 
 use crate::living::look_at_yaw;
 use crate::mob::player_sleep::Respawn;
@@ -20,10 +16,8 @@ use rdk_core::data::{StateId, flags};
 use rdk_core::nbt::Nbt;
 use rdk_core::{Axis, Dir, Pos};
 
-/// `ServerLevel.END_SPAWN_POINT`.
 const END_SPAWN_POINT: Pos = Pos::new(100, 50, 0);
 
-/// `BlockUtil.FoundRectangle` in an upright plane.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Rectangle {
     min: Pos,
@@ -31,7 +25,6 @@ struct Rectangle {
     height: i32,
 }
 
-/// `PositionMoveRotation` of an entity before it goes.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Stance {
     pub(crate) pos: [f64; 3],
@@ -40,14 +33,12 @@ pub(crate) struct Stance {
     pub(crate) x_rot: f32,
 }
 
-/// Where a portal leads: the level and the place.
 type Exit = (Dimension, Transition);
 
 fn along(p: Pos, axis: Axis) -> i32 {
     if axis == Axis::X { p.x } else { p.z }
 }
 
-/// `Vec3.xRot` then `Vec3.yRot`.
 fn turn(v: [f64; 3], x_rot: f32, y_rot: f32) -> [f64; 3] {
     let radians = |d: f32| (d as f64).to_radians() as f32 as f64;
     let (c, s) = (cos(radians(x_rot)) as f64, sin(radians(x_rot)) as f64);
@@ -56,7 +47,7 @@ fn turn(v: [f64; 3], x_rot: f32, y_rot: f32) -> [f64; 3] {
     [v[0] * c + v[2] * s, v[1], v[2] * c - v[0] * s]
 }
 
-/// `BlockUtil.getMaxRectangleLocation`: the first and last column, and the height.
+/// The first and last column, and the height.
 fn max_rectangle(columns: &[i32]) -> (usize, usize, i32) {
     let (mut start, mut end, mut tallest) = (0, 0, 0);
     let mut stack = vec![0];
@@ -83,17 +74,12 @@ fn max_rectangle(columns: &[i32]) -> (usize, usize, i32) {
 }
 
 impl Sim {
-    /// The level where entity `uid` is alive, this one first.
     pub(crate) fn level_of(&self, uid: u64) -> Option<Dimension> {
         std::iter::once(self).chain(self.other_levels()).find(|s| s.index_of(uid).is_some()).map(|s| s.dimension())
     }
 
-    // Where portals lead.
-
-    /// `PortalProcessor.getPortalDestination` and `Entity.teleportToPortalDestination` for a portal
-    /// to another level, which makes the way out before it asks whether the entity may go. Returns
-    /// the index the entity goes on with: a player's is that in the level it is in now, which is
-    /// then the level worked on; anything else stays behind as a removed entity.
+    /// The way out is made before it is asked whether the entity may go. Returns the index the
+    /// entity goes on with: a player's is that in its new level, which is then the level worked on.
     pub(crate) fn go_through_portal(&mut self, i: usize, portal: Portal, entry: Pos) -> usize {
         let exit = match portal {
             Portal::Nether => self.nether_portal_exit(i, entry),
@@ -101,7 +87,6 @@ impl Sim {
             Portal::Gateway => None,
         };
         let Some((to, transition)) = exit else { return i };
-        // `ServerLevel.isAllowedToEnterPortal`.
         if to == Dimension::TheNether && !self.rule_on("allow_entering_nether_using_portals", true) {
             return i;
         }
@@ -117,8 +102,7 @@ impl Sim {
         i
     }
 
-    /// `Entity.canTeleport` and `ThrownEnderpearl.canTeleport`: a player yet to see the credits
-    /// keeps what it rides and its pearls in the End.
+    /// A player yet to see the credits keeps what it rides and its pearls in the End.
     fn may_change_dimension(&self, i: usize, to: Dimension) -> bool {
         if self.dimension() != Dimension::TheEnd || to != Dimension::Overworld {
             return true;
@@ -135,12 +119,9 @@ impl Sim {
         !owner.is_some_and(|u| std::iter::once(self).chain(self.other_levels()).any(|s| unseen(s, u)))
     }
 
-    /// `NetherPortalBlock.getPortalDestination`: the portal nearest the place the dimensions' scales
-    /// give, or a new one there, and in it the place the entity had in the portal it entered.
     fn nether_portal_exit(&mut self, i: usize, entry: Pos) -> Option<Exit> {
         let here = self.dimension();
         let to = if here == Dimension::TheNether { Dimension::Overworld } else { Dimension::TheNether };
-        // `DimensionType.getTeleportationScale`.
         let scale = here.kind().coordinate_scale / to.kind().coordinate_scale;
         let pos = self.entities[i].pos;
         let (w, h) = self.entities[i].size();
@@ -150,7 +131,6 @@ impl Sim {
             Some(axis) => {
                 let area = self.portal_rectangle(entry, axis);
                 let mut offset = relative_position(&area, axis, pos, w, h);
-                // `resetForwardDirectionOfRelativePortalPosition`.
                 if matches!(self.entities[i].kind, EntityKind::Living(_) | EntityKind::Boat(_) | EntityKind::Minecart(_)) {
                     offset[2] = 0.0;
                 }
@@ -172,7 +152,6 @@ impl Sim {
         Some((to, transition))
     }
 
-    /// `createDimensionTransition`.
     fn portal_transition(&self, area: &Rectangle, from: Axis, offset: [f64; 3], (w, h): (f32, f32), ctx: CollCtx) -> Transition {
         let axis = self.portal_axis(area.min).unwrap_or(Axis::X);
         let (wd, ht) = (w as f64, h as f64);
@@ -204,7 +183,7 @@ impl Sim {
         }
     }
 
-    /// `HORIZONTAL_AXIS` of the portal block at `pos`, the only block with that property.
+    /// Only Nether portal blocks have `HORIZONTAL_AXIS`.
     fn portal_axis(&self, pos: Pos) -> Option<Axis> {
         let s = self.get(pos);
         if self.p.info(s).id != "minecraft:nether_portal" {
@@ -213,8 +192,8 @@ impl Sim {
         Some(if self.p.data.get(s, "axis") == Some("z") { Axis::Z } else { Axis::X })
     }
 
-    /// `BlockUtil.getLargestRectangleAround(center, axis, 21, Y, 21, ...)` over the blocks in the
-    /// same state as the one at `center`.
+    /// `BlockUtil.getLargestRectangleAround` over the blocks in the same state as the one at
+    /// `center`.
     fn portal_rectangle(&self, center: Pos, axis: Axis) -> Rectangle {
         let state = self.get(center);
         let right = if axis == Axis::X { Dir::East } else { Dir::South };
@@ -249,7 +228,6 @@ impl Sim {
         Rectangle { min, width: size.0, height: size.1 }
     }
 
-    /// `PortalForcer.findClosestPortalPosition`.
     fn closest_portal(&self, near: Pos, to_nether: bool) -> Option<Pos> {
         let radius = if to_nether { 16 } else { 128 };
         let far = |p: Pos| {
@@ -264,13 +242,11 @@ impl Sim {
             .min_by(|&a, &b| far(a).total_cmp(&far(b)).then(a.y.cmp(&b.y)))
     }
 
-    /// `PortalForcer.canPortalReplaceBlock`.
     fn portal_replaces(&self, pos: Pos) -> bool {
         let s = self.get(pos);
         self.p.has_flag(s, flags::REPLACEABLE) && !self.p.has_flag(s, flags::FLUID)
     }
 
-    /// `PortalForcer.canHostFrame`.
     fn can_host_frame(&self, origin: Pos, dir: Dir, offset: i32) -> bool {
         let base = origin.offset_n(dir.clockwise(), offset);
         (-1..3).all(|w| {
@@ -281,8 +257,6 @@ impl Sim {
         })
     }
 
-    /// `PortalForcer.createPortal`: the nearest place within 16 columns with room for the frame, with
-    /// room on both sides if there is any such, or else a platform in the air.
     fn create_portal(&mut self, origin: Pos, axis: Axis) -> Option<Rectangle> {
         self.note(
             origin,
@@ -362,8 +336,6 @@ impl Sim {
         Some(Rectangle { min: at, width: 2, height: 3 })
     }
 
-    /// `EndPortalBlock.getPortalDestination`: to the End's platform, which is made whole but for
-    /// spectators, or from the End to the world's spawn point, or to where a player comes back.
     fn end_portal_exit(&mut self, i: usize) -> Option<Exit> {
         let player = self.is_player(i);
         let kept = Transition {
@@ -386,12 +358,11 @@ impl Sim {
             })?;
             let [x, y, z] = bottom_center(END_SPAWN_POINT);
             let pos = [x, if player { y - 1.0 } else { y }, z];
-            // `Direction.WEST.toYRot()`.
             return Some((Dimension::TheEnd, Transition { pos, y_rot: 90.0, ..kept }));
         }
         let at = self.entities[i].block_pos();
-        // `findRespawnPositionAndUseSpawnBlock(false, DO_NOTHING)`, whose transition has no
-        // relatives and places no ticket.
+        // The transition of `findRespawnPositionAndUseSpawnBlock` has no relatives and places no
+        // ticket.
         let respawn = Transition {
             keeps_y_rot: false,
             keeps_x_rot: false,
@@ -415,14 +386,13 @@ impl Sim {
         }
         let (to, x, z, yaw, pitch) =
             spawn.map_or((Dimension::Overworld, 0, 0, 0.0, 0.0), |s| (s.dimension, s.pos.x, s.pos.z, s.yaw, s.pitch));
-        // `Entity.adjustSpawnLocation`.
         let top = self.in_level(to, |s| s.heightmap_pos(Pos::new(x, 0, z), true))?;
         let relatives = if player { respawn } else { Transition { keeps_y_rot: true, ..kept } };
         Some((to, Transition { pos: bottom_center(top), y_rot: yaw, x_rot: pitch, ..relatives }))
     }
 
-    /// `ServerPlayer.findRespawnAndUseSpawnBlock` in this level, without using up an anchor's
-    /// charge: where the player stands, its yaw and its pitch, or `None` when its bed is gone.
+    /// Uses up no charge of an anchor. Returns where the player stands, its yaw and its pitch, or
+    /// `None` when its bed or anchor is gone.
     fn respawn_place(&self, at: &Respawn) -> Option<([f64; 3], f32, f32)> {
         let (pos, s) = (at.pos, self.get(at.pos));
         let beside = |stand: [f64; 3]| (stand, look_at_yaw(stand, pos), 0.0);
@@ -434,7 +404,6 @@ impl Sim {
             let facing = self.p.data.get(s, "facing").and_then(Dir::parse)?;
             return self.find_stand_up_position("minecraft:player", pos, facing, at.y_rot).map(beside);
         }
-        // `Block.isPossibleToRespawnInThis`.
         let free = |p: Pos| {
             let info = self.p.info(self.get(p));
             let always = ["BasePressurePlateBlock", "SignBlock", "AbstractBannerBlock"];
@@ -444,7 +413,6 @@ impl Sim {
         (at.forced && free(pos) && free(pos.above())).then_some(([x, y, z], at.y_rot, at.x_rot))
     }
 
-    /// `EndPlatformFeature.createEndPlatform(level, origin, true)`.
     fn create_end_platform(&mut self, origin: Pos) {
         let Some(obsidian) = self.default_by_id("minecraft:obsidian") else { return };
         for dz in -2..=2 {
@@ -462,10 +430,8 @@ impl Sim {
         }
     }
 
-    // Changing levels.
-
-    /// `Entity.teleport`, to a level of the server that may be this one. Returns the entity's id if
-    /// it went; its index is then one of the level `to`.
+    /// `to` may be this level. Returns the entity's id if it went; its index is then one of the
+    /// level `to`.
     pub(crate) fn teleport_to(&mut self, i: usize, to: Dimension, t: &Transition, as_passenger: bool) -> Option<u64> {
         let uid = self.entities[i].uid;
         if to == self.dimension() {
@@ -478,7 +444,6 @@ impl Sim {
         if self.is_player(i) { self.carry_player(i, to, t, as_passenger) } else { self.remake_entity(i, to, t, as_passenger) }
     }
 
-    /// `ServerPlayer.teleport` to another level: the same player goes on there.
     fn carry_player(&mut self, i: usize, to: Dimension, t: &Transition, as_passenger: bool) -> Option<u64> {
         if !as_passenger {
             self.remove_vehicle(i);
@@ -488,7 +453,6 @@ impl Sim {
             self.close_container(i);
         }
         let from = self.stance(i);
-        // `Entity.setRemoved`: what rides it gets off.
         for uid in self.entities[i].passengers.clone() {
             if let Some(p) = self.index_of(uid) {
                 self.entity_stop_riding(p);
@@ -509,10 +473,8 @@ impl Sim {
         })
     }
 
-    /// `Entity.teleportCrossDimension`, with the overrides of `teleport` and `restoreFrom`.
     fn remake_entity(&mut self, i: usize, to: Dimension, t: &Transition, as_passenger: bool) -> Option<u64> {
         if self.is_mob(i) {
-            // `AbstractVillager.teleport` ends a trade.
             self.mob_kind(i).clear_trading_player(self, i);
         }
         if !as_passenger {
@@ -544,7 +506,6 @@ impl Sim {
         self.in_level(to, |s| s.arrive(&id, &tag, kept, &from, t, &crossed)).flatten()
     }
 
-    /// The half of `teleportCrossDimension` that runs in the level gone to.
     fn arrive(&mut self, id: &str, tag: &Map, kept: Kept, from: &Stance, t: &Transition, riders: &[u64]) -> Option<u64> {
         let uid = kept.uid;
         let j = self.restore_entity(id, tag, uid)?;
@@ -572,13 +533,12 @@ impl Sim {
         Some(uid)
     }
 
-    /// `RemovalReason.CHANGED_DIMENSION`, which neither drops anything nor loses the scores.
+    /// `RemovalReason.CHANGED_DIMENSION` neither drops anything nor loses the scores.
     fn leave_for(&mut self, i: usize, to: Dimension) {
         self.entities[i].alive = false;
         self.entities[i].moved_to = Some(to);
     }
 
-    /// `PositionMoveRotation.of(entity)`.
     fn stance(&self, i: usize) -> Stance {
         let e = &self.entities[i];
         Stance { pos: e.pos, vel: self.known_movement(i), y_rot: self.entity_y_rot(i), x_rot: self.entity_rot(i).1 }
@@ -594,19 +554,16 @@ struct Kept {
     by_player: bool,
 }
 
-/// `PositionMoveRotation.calculateAbsolute` of the movement.
 pub(crate) fn turned_delta(from: &Stance, t: &Transition, y_rot: f32, x_rot: f32) -> [f64; 3] {
     let vel = if t.turns_delta { turn(from.vel, from.x_rot - x_rot, from.y_rot - y_rot) } else { from.vel };
     std::array::from_fn(|k| if t.keeps_delta[k] { vel[k] } else { 0.0 })
 }
 
-/// `Vec3.atBottomCenterOf`.
 fn bottom_center(p: Pos) -> [f64; 3] {
     [p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5]
 }
 
-/// `PortalShape.getRelativePosition`: how far right and up in the portal, 0 to 1, and how far
-/// before its middle.
+/// How far right and up in the portal, 0 to 1, and how far before its middle.
 fn relative_position(area: &Rectangle, axis: Axis, pos: [f64; 3], w: f32, h: f32) -> [f64; 3] {
     let (wd, ht) = (w as f64, h as f64);
     let (width, height) = (area.width as f64 - wd, area.height as f64 - ht);
@@ -642,7 +599,7 @@ fn spiral(center: Pos, radius: i32) -> Vec<Pos> {
 mod tests {
     use super::*;
 
-    /// Worked out from `spiralAround`: it starts at the centre and winds east, south, west, north.
+    /// Worked out from `spiralAround`.
     #[test]
     fn the_spiral_winds_out_from_the_centre() {
         let all = spiral(Pos::new(0, 0, 0), 16);

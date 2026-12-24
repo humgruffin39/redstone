@@ -1,7 +1,3 @@
-//! Item frames, paintings, leash knots and cushions: their boxes, their checks every hundred
-//! ticks, breaking by explosions, projectiles and pistons, comparators reading frames, and
-//! players placing and using them. Expected values are worked out from the game's code.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::{Nbt, from_snbt};
 use rdk_core::{BlockState, Dir, Pos};
@@ -25,7 +21,6 @@ struct T {
 }
 
 impl T {
-    /// A stone floor at y = 0; seed 1.
     fn new() -> T {
         T::with(data())
     }
@@ -109,8 +104,8 @@ fn tag(text: &str) -> Nbt {
     from_snbt(text).expect("snbt")
 }
 
-/// `ItemFrame.createBoundingBox`: 0.75 square and a sixteenth deep, against the block behind;
-/// the entity sits at the box's centre.
+/// `ItemFrame.createBoundingBox`: 0.75 square and a sixteenth deep. The entity sits at the box's
+/// centre.
 #[test]
 fn an_item_frame_box_lies_against_the_block_behind() {
     let mut t = T::new();
@@ -127,8 +122,7 @@ fn an_item_frame_box_lies_against_the_block_behind() {
     assert_eq!(t.entity(with_map).aabb(), [4.0, 1.0, 0.0, 4.0625, 2.0, 1.0]);
 }
 
-/// `Painting.calculateBoundingBox`: even sizes shift half a block to the left (counter-clockwise
-/// of the facing) and up.
+/// `Painting.calculateBoundingBox`: left is counter-clockwise of the facing.
 #[test]
 fn a_painting_box_grows_left_and_up_for_even_sizes() {
     let mut t = T::new();
@@ -142,8 +136,7 @@ fn a_painting_box_grows_left_and_up_for_even_sizes() {
     assert_eq!(painting_size("skeleton"), Some((4, 3)));
 }
 
-/// `LeashFenceKnotEntity.recalculateBoundingBox`: 0.375 wide and half a block tall, 0.375 up the
-/// fence.
+/// `LeashFenceKnotEntity.recalculateBoundingBox`.
 #[test]
 fn a_leash_knot_sits_on_its_fence() {
     let mut t = T::new();
@@ -153,7 +146,7 @@ fn a_leash_knot_sits_on_its_fence() {
     assert_eq!(t.entity(knot).pos, [0.5, 1.375, 0.5]);
     t.sim.run(101);
     assert!(t.alive(knot));
-    // Without the fence it goes at the next check, dropping nothing.
+    // It goes only at the next check, dropping nothing.
     t.set((0, 1, 0), "air");
     t.sim.run(100);
     assert!(t.alive(knot));
@@ -162,9 +155,8 @@ fn a_leash_knot_sits_on_its_fence() {
     assert!(t.sim.entities().iter().all(|e| !matches!(e.kind, EntityKind::Item { .. })));
 }
 
-/// `BlockAttachedEntity.tick`: the check runs when `ticksSinceLastCheck++ >= 100`, so on the
-/// 101st tick; with the block behind gone the frame breaks and drops itself and its item 0.15
-/// out from the wall (`HangingEntity.spawnAtLocation`).
+/// `BlockAttachedEntity.tick` checks when `ticksSinceLastCheck++ >= 100`, so on the 101st tick. The
+/// drops start 0.15 out from the wall (`HangingEntity.spawnAtLocation`).
 #[test]
 fn an_item_frame_breaks_on_its_check_when_its_block_is_gone() {
     let mut t = T::new();
@@ -196,8 +188,8 @@ fn an_item_frame_on_a_solid_block_or_a_diode_stays() {
     assert!(t.alive(beside_repeater));
 }
 
-/// `canCoexist`: two frames in one place facing the same way each see the other, but they check
-/// in turn, so the first breaks and the second, alone by then, stays.
+/// `canCoexist`: each frame sees the other, but the first breaks at its check, and the second is
+/// alone by then.
 #[test]
 fn of_two_frames_in_one_place_the_first_to_check_breaks() {
     let mut t = T::new();
@@ -210,8 +202,8 @@ fn of_two_frames_in_one_place_the_first_to_check_breaks() {
     assert_eq!(t.items("minecraft:item_frame").len(), 1);
 }
 
-/// `ItemFrame.getAnalogOutput` through a block: nothing in the frame reads 0, an item reads its
-/// rotation plus one, and the eighth turn comes back to 1.
+/// `ItemFrame.getAnalogOutput`: an empty frame reads 0, an item its rotation plus one, and the
+/// eighth turn is back at 1.
 #[test]
 fn a_comparator_reads_an_item_frame_through_a_block() {
     let mut t = T::new();
@@ -231,7 +223,7 @@ fn a_comparator_reads_an_item_frame_through_a_block() {
         t.sim.run(4);
         assert_eq!(t.prop((0, 1, 3), "power"), want.to_string());
     }
-    // A frame there facing another way is not read: turning it changes nothing.
+    // A frame there facing another way is not read.
     let f2 = t.frame((0, 1, 0), Dir::East, Some("minecraft:stick"), 3);
     assert!(t.sim.use_entity(f2, None));
     t.sim.run(4);
@@ -250,8 +242,6 @@ fn a_comparator_reads_nothing_from_two_frames() {
     assert_eq!(t.prop((0, 1, 3), "power"), "0");
 }
 
-/// `HangingEntityItem.useOn` with `ItemFrameItem.mayPlace`: in front of the face clicked, on any
-/// face; a frame facing the same way already there keeps another out.
 #[test]
 fn a_player_hangs_item_frames_on_any_face() {
     let mut t = T::new();
@@ -264,7 +254,6 @@ fn a_player_hangs_item_frames_on_any_face() {
     // `CONSUME` with no frame made: the place is taken.
     assert!(t.sim.use_item_on(Pos::new(0, 1, 1), &frame, Dir::North, [0.5, 1.5, 1.0], Dir::South));
     assert_eq!(t.sim.entities().iter().filter(|e| matches!(e.kind, EntityKind::Attached(_))).count(), 1);
-    // On the top of the floor.
     let glow = t.stack("minecraft:glow_item_frame");
     assert!(t.sim.use_item_on(Pos::new(3, 0, 0), &glow, Dir::Up, [3.5, 1.0, 0.5], Dir::South));
     let up = t.sim.entities().iter().find(|e| e.pos == [3.5, 1.03125, 0.5]).expect("a glow frame");
@@ -277,8 +266,7 @@ fn a_player_hangs_item_frames_on_any_face() {
     }
 }
 
-/// `Painting.create`: of the placeable variants that fit, the largest are kept; on one block
-/// only 1x1 paintings fit, on two blocks side by side the 2x1 ones.
+/// `Painting.create`: of the placeable variants that fit, only the largest are drawn from.
 #[test]
 fn a_placed_painting_is_the_largest_that_fits() {
     let mut t = T::new();
@@ -306,12 +294,11 @@ fn a_placed_painting_is_the_largest_that_fits() {
     t.put((-1, 1, 1), "stone");
     assert!(t.sim.use_item_on(Pos::new(0, 1, 1), &painting, Dir::North, [0.5, 1.5, 1.0], Dir::South));
     assert_eq!(painting_size(&variant(&t)), Some((2, 1)));
-    // Not on a floor.
     assert!(!t.sim.use_item_on(Pos::new(3, 0, 0), &painting, Dir::Up, [3.5, 1.0, 0.5], Dir::South));
 }
 
-/// `Painting.create` picks from the `#placeable` tag of the variants the game has loaded, a data
-/// pack's too, and one that is not there leaves a loaded painting with the first of them.
+/// `Painting.create` takes the `#placeable` variants of the game data. A saved variant that is not
+/// there becomes the first of them.
 #[test]
 fn a_data_packs_paintings_are_placed_and_loaded() {
     let mut d = dump();
@@ -334,8 +321,6 @@ fn a_data_packs_paintings_are_placed_and_loaded() {
     assert_eq!(saved(&t, gone.expect("a painting")), Some(Nbt::String("minecraft:kebab".into())));
 }
 
-/// An explosion's damage is `minecraft:explosion`, so a frame with an item breaks with both; a
-/// painting drops itself.
 #[test]
 fn an_explosion_breaks_frames_and_paintings() {
     let mut t = T::new();
@@ -353,7 +338,6 @@ fn an_explosion_breaks_frames_and_paintings() {
     assert_eq!(t.items("minecraft:painting").len(), 1);
 }
 
-/// `BlockAttachedEntity.ignoreExplosion`: what explodes in water leaves them be.
 #[test]
 fn tnt_exploding_in_water_leaves_a_frame_be() {
     let mut t = T::new();
@@ -366,8 +350,7 @@ fn tnt_exploding_in_water_leaves_a_frame_be() {
     assert!(t.alive(f));
 }
 
-/// An invulnerable painting takes no damage, but the explosion's push (`pushFromExplosion`)
-/// moves it, and `BlockAttachedEntity.push` breaks it.
+/// It takes no damage, but `pushFromExplosion` moves it and `BlockAttachedEntity.push` breaks it.
 #[test]
 fn an_explosion_pushes_an_invulnerable_painting_off_its_wall() {
     let mut t = T::new();
@@ -384,7 +367,7 @@ fn an_explosion_pushes_an_invulnerable_painting_off_its_wall() {
 }
 
 /// `PistonMovingBlockEntity.moveCollidedEntities` moves the frame, and `BlockAttachedEntity.move`
-/// breaks it; a fixed frame does not move.
+/// breaks it.
 #[test]
 fn a_piston_pushing_into_a_frame_breaks_it_unless_fixed() {
     for fixed in [false, true] {
@@ -404,7 +387,6 @@ fn a_piston_pushing_into_a_frame_breaks_it_unless_fixed() {
     }
 }
 
-/// A dispensed snowball's `hurt` of nothing still breaks a painting.
 #[test]
 fn a_snowball_breaks_a_painting() {
     let mut t = T::new();
@@ -420,8 +402,7 @@ fn a_snowball_breaks_a_painting() {
     assert_eq!(t.items("minecraft:painting").len(), 1);
 }
 
-/// `ItemFrame.hurtServer`: an arrow's damage is no explosion, so a frame with an item gives up
-/// only the item and stays; the arrow is used up.
+/// `ItemFrame.hurtServer`: only an explosion breaks a frame that still holds an item.
 #[test]
 fn an_arrow_knocks_the_item_out_of_a_frame() {
     let mut t = T::new();
@@ -440,8 +421,7 @@ fn an_arrow_knocks_the_item_out_of_a_frame() {
     assert!(t.sim.entities().iter().all(|e| !matches!(e.kind, EntityKind::Arrow { .. }) || !e.alive));
 }
 
-/// `Cushion.wouldSurviveAt`: something under it; without, it breaks at its check and drops its
-/// item where it was (`Entity.spawnAtLocation`).
+/// `Cushion.wouldSurviveAt`. It drops its item where it was.
 #[test]
 fn a_cushion_falls_apart_without_a_block_under_it() {
     let mut t = T::new();
@@ -457,7 +437,6 @@ fn a_cushion_falls_apart_without_a_block_under_it() {
     assert_eq!(t.items("minecraft:white_cushion"), vec![[0.5, 1.0, 0.5]]);
 }
 
-/// `Cushion.tickAtCheckInterval`: lava at its block hurts it at its check (`lavaHurt`).
 #[test]
 fn a_cushion_in_lava_burns_at_its_check() {
     let mut t = T::new();
@@ -470,7 +449,6 @@ fn a_cushion_in_lava_burns_at_its_check() {
     assert_eq!(t.items("minecraft:red_cushion").len(), 1);
 }
 
-/// `CushionItem.useOn`: only on a top face, and not where a cushion already is.
 #[test]
 fn a_player_puts_a_cushion_on_a_block() {
     let mut t = T::new();
@@ -488,12 +466,12 @@ fn a_player_puts_a_cushion_on_a_block() {
         .collect();
     assert_eq!(found, vec![([0.5, 1.0, 0.5], AttachedKind::Cushion { color: "blue".to_string() })]);
     assert!(!t.sim.use_item_on(Pos::new(0, 0, 0), &cushion, Dir::Up, [0.5, 1.0, 0.5], Dir::South));
-    // Under a full block it would be buried.
+    // There the cushion would be buried.
     t.put((2, 1, 0), "stone");
     assert!(!t.sim.use_item_on(Pos::new(2, 0, 0), &cushion, Dir::Up, [2.5, 1.0, 0.5], Dir::South));
 }
 
-/// `Entity.interact`: a knot with no mobs and a painting pass the click; a fixed frame passes too.
+/// `Entity.interact`: a fixed frame passes the click too.
 #[test]
 fn a_leash_knot_and_a_painting_pass_a_players_click() {
     let mut t = T::new();
@@ -504,7 +482,6 @@ fn a_leash_knot_and_a_painting_pass_a_players_click() {
     let p = t.sim.summon_painting(Pos::new(2, 1, 0), Dir::North, "kebab").unwrap();
     let diamond = t.stack("minecraft:diamond");
     assert!(!t.sim.use_entity(p, Some(&diamond)));
-    // A fixed frame takes nothing.
     let f = t.sim.load_attached(&tag(r#"{id:"minecraft:item_frame",block_pos:[I;4,1,0],Facing:2b,Fixed:1b}"#)).unwrap();
     assert!(!t.sim.use_entity(f, Some(&diamond)));
     assert_eq!(t.frame_item(f), None);
@@ -535,8 +512,8 @@ fn a_frame_facing_down_drops_lower() {
     }
 }
 
-/// `DoubleTag.byteValue` holds a large number to 127 and `IntTag.byteValue` cuts it to its low
-/// bits; `ItemFrame.setRotation` takes the rest by 8.
+/// `DoubleTag.byteValue` holds a large number to 127, and `IntTag.byteValue` cuts it to its low
+/// bits. `ItemFrame.setRotation` takes the rest by 8.
 #[test]
 fn a_frame_reads_its_rotation_as_a_byte() {
     for (number, rotation) in [("300.0d", 127 % 8), ("300", 44 % 8), ("5b", 5)] {
@@ -548,8 +525,7 @@ fn a_frame_reads_its_rotation_as_a_byte() {
     }
 }
 
-/// `ItemFrame.createBoundingBox`: a summoned frame sits against the block it hangs on, not where
-/// the command put it.
+/// `ItemFrame.createBoundingBox`: the frame sits against its block, not where the command put it.
 #[test]
 fn a_summoned_frame_goes_to_the_middle_of_its_box() {
     for (facing, want) in [(0, [2.5, 3.96875, 2.5]), (1, [2.5, 3.03125, 2.5]), (2, [2.5, 3.5, 2.96875]), (5, [2.03125, 3.5, 2.5])] {

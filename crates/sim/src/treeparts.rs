@@ -1,7 +1,3 @@
-//! The parts of a growing tree, as [`tree`](crate::tree) reads them from the game data: the trunk
-//! placers, foliage placers, mangrove roots and tree decorators of the trees saplings grow into,
-//! each copied with its draws in the game's order.
-
 use crate::Sim;
 use crate::explosion::shuffle;
 use crate::placing::{cos, sin};
@@ -10,27 +6,20 @@ use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
 
-/// `Direction.AxisDirection.POSITIVE`.
 fn positive(d: Dir) -> bool {
     matches!(d, Dir::East | Dir::South | Dir::Up)
 }
 
 impl Sim {
-    // Trunks.
-
-    /// `TrunkPlacer.validTreePos`, which the upwards branching placer widens to the blocks it
-    /// grows through.
     fn trunk_valid(&self, t: &Tree, pos: Pos) -> bool {
         self.valid_tree_pos(pos)
             || matches!(&t.trunk.kind, TrunkKind::UpwardsBranching { grows_through, .. } if self.in_blocks(grows_through, self.get(pos)))
     }
 
-    /// `TrunkPlacer.isFree`: valid for the trunk, or a log.
     pub(crate) fn tree_free(&self, t: &Tree, pos: Pos) -> bool {
         self.trunk_valid(t, pos) || self.p.info(self.get(pos)).has_tag("minecraft:logs")
     }
 
-    /// `TrunkPlacer.placeLog`, turning the log to `axis` when given.
     fn place_log(&mut self, t: &Tree, g: &mut Grown, pos: Pos, axis: Option<Dir>) -> bool {
         if !self.trunk_valid(t, pos) {
             return false;
@@ -43,31 +32,27 @@ impl Sim {
         true
     }
 
-    /// `TrunkPlacer.placeLogIfFree`.
     fn place_log_if_free(&mut self, t: &Tree, g: &mut Grown, pos: Pos) {
         if self.tree_free(t, pos) {
             self.place_log(t, g, pos, None);
         }
     }
 
-    /// `TrunkPlacer.placeBelowTrunkBlock`.
     fn below_trunk(&mut self, t: &Tree, g: &mut Grown, pos: Pos) {
         if let Some(s) = self.provide_optional(&t.below_trunk, pos) {
             self.tree_set(&mut g.trunks, pos, s);
         }
     }
 
-    /// `Direction.Plane.HORIZONTAL.getRandomDirection`.
     fn random_horizontal(&mut self) -> Dir {
         Dir::HORIZONTAL[self.random.next_int(4) as usize]
     }
 
-    /// `TrunkPlacer.placeTrunk`: the logs, and where foliage goes.
     pub(crate) fn place_trunk(&mut self, t: &Tree, g: &mut Grown, height: i32, origin: Pos) -> Vec<Attachment> {
         match &t.trunk.kind {
             TrunkKind::Straight { width } => {
-                // The north-west corner of a trunk of two is `(width - 1) / 2` off: at the origin.
-                // `BlockPos.betweenClosed` goes along x first.
+                // A trunk of two has its north-west corner at the origin, as `(width - 1) / 2` is
+                // 0. `BlockPos.betweenClosed` goes along x first.
                 let columns: Vec<Pos> =
                     (0..*width).flat_map(|z| (0..*width).map(move |x| at(origin, x, 0, z))).collect();
                 for &p in &columns {
@@ -153,7 +138,7 @@ impl Sim {
                 for y in 0..height {
                     let log = origin.offset_n(Dir::Up, y);
                     self.place_log(t, g, log, None);
-                    // `Direction.allShuffled`, every log, of which the horizontal ones are kept.
+                    // All directions are shuffled for every log, even where no branch goes.
                     let mut dirs = Dir::ALL;
                     shuffle(&mut dirs, &mut self.random);
                     let dirs: Vec<Dir> = dirs.into_iter().filter(|d| d.is_horizontal()).collect();
@@ -169,7 +154,6 @@ impl Sim {
         }
     }
 
-    /// `ForkingTrunkPlacer.placeTrunk`: the acacia's leaning trunk and its branch.
     fn forking_trunk(&mut self, t: &Tree, g: &mut Grown, height: i32, origin: Pos) -> Vec<Attachment> {
         self.below_trunk(t, g, origin.below());
         let mut out = Vec::new();
@@ -217,7 +201,6 @@ impl Sim {
         out
     }
 
-    /// `GiantTrunkPlacer.placeTrunk`: a 2x2 trunk whose top lacks three corners.
     fn giant_trunk(&mut self, t: &Tree, g: &mut Grown, height: i32, origin: Pos) -> Vec<Attachment> {
         let below = origin.below();
         for p in [below, below.offset(Dir::East), below.offset(Dir::South), below.offset(Dir::South).offset(Dir::East)] {
@@ -234,7 +217,6 @@ impl Sim {
         vec![Attachment::new(origin.offset_n(Dir::Up, height), 0, true)]
     }
 
-    /// `DarkOakTrunkPlacer.placeTrunk`.
     fn dark_oak_trunk(&mut self, t: &Tree, g: &mut Grown, height: i32, origin: Pos) -> Vec<Attachment> {
         let mut out = Vec::new();
         let below = origin.below();
@@ -254,7 +236,6 @@ impl Sim {
                 lean_steps -= 1;
             }
             let p = Pos::new(tx, y + dy, tz);
-            // `TreeFeature.isAirOrLeaves`.
             let s = self.get(p);
             if self.is_air(s) || self.p.info(s).has_tag("minecraft:leaves") {
                 self.place_log(t, g, p, None);
@@ -278,7 +259,6 @@ impl Sim {
         out
     }
 
-    /// `FancyTrunkPlacer.placeTrunk`: the large oak's limbs toward clusters of foliage.
     fn fancy_trunk(&mut self, t: &Tree, g: &mut Grown, tree_height: i32, origin: Pos) -> Vec<Attachment> {
         let height = tree_height + 2;
         let trunk_height = floor_d(height as f64 * 0.618);
@@ -321,8 +301,7 @@ impl Sim {
         coords.into_iter().filter(|&(_, base)| trim(base)).map(|(pos, _)| Attachment::new(pos, 0, false)).collect()
     }
 
-    /// `FancyTrunkPlacer.makeLimb`: logs along the line from `start` to `end`, or whether they
-    /// would all be free.
+    /// With `place` false, only tells whether the logs would all be free.
     fn make_limb(&mut self, t: &Tree, g: &mut Grown, start: Pos, end: Pos, place: bool) -> bool {
         if !place && start == end {
             return true;
@@ -348,7 +327,6 @@ impl Sim {
         true
     }
 
-    /// `UpwardsBranchingTrunkPlacer.placeBranch`.
     #[allow(clippy::too_many_arguments)]
     fn upwards_branch(&mut self, t: &Tree, g: &mut Grown, height: i32, out: &mut Vec<Attachment>, log: Pos, y: i32, dir: Dir, start: i32, steps: i32) {
         let mut along = y + start;
@@ -376,7 +354,6 @@ impl Sim {
         }
     }
 
-    /// `CherryTrunkPlacer.placeTrunk`.
     fn cherry_trunk(&mut self, t: &Tree, g: &mut Grown, height: i32, origin: Pos) -> Vec<Attachment> {
         let TrunkKind::Cherry { count, start, .. } = &t.trunk.kind else { unreachable!() };
         self.below_trunk(t, g, origin.below());
@@ -411,7 +388,7 @@ impl Sim {
         out
     }
 
-    /// `CherryTrunkPlacer.generateBranch`; sideways logs lie along the tree's direction.
+    /// Sideways logs lie along the tree's direction, not the branch's.
     #[allow(clippy::too_many_arguments)]
     fn cherry_branch(&mut self, t: &Tree, g: &mut Grown, height: i32, origin: Pos, tree_dir: Dir, dir: Dir, offset: i32, middle_up: bool) -> Attachment {
         let TrunkKind::Cherry { end, horizontal, .. } = &t.trunk.kind else { unreachable!() };
@@ -437,15 +414,11 @@ impl Sim {
         }
     }
 
-    // Roots.
-
-    /// `MangroveRootPlacer.canPlaceRoot`.
     fn can_place_root(&self, r: &Roots, pos: Pos) -> bool {
         self.valid_tree_pos(pos) || self.in_blocks(&r.grows_through, self.get(pos))
     }
 
-    /// `MangroveRootPlacer.placeRoots`: the column up to the trunk must be free, then each side's
-    /// roots are found before any is placed.
+    /// The roots of every side are found before any is placed.
     pub(crate) fn place_roots(&mut self, r: &Roots, g: &mut Grown, origin: Pos, trunk_origin: Pos) -> bool {
         let mut column = origin;
         while column.y < trunk_origin.y {
@@ -470,7 +443,6 @@ impl Sim {
         true
     }
 
-    /// `MangroveRootPlacer.simulateRoots`.
     fn simulate_roots(&mut self, r: &Roots, pos: Pos, dir: Dir, origin: Pos, out: &mut Vec<Pos>, layer: i32) -> bool {
         if layer == r.max_length || out.len() as i32 > r.max_length {
             return false;
@@ -486,7 +458,6 @@ impl Sim {
         true
     }
 
-    /// `MangroveRootPlacer.potentialRootPositions`.
     fn potential_roots(&mut self, r: &Roots, pos: Pos, dir: Dir, origin: Pos) -> Vec<Pos> {
         let (below, next) = (pos.below(), pos.offset(dir));
         let width = pos.manhattan(origin);
@@ -501,8 +472,6 @@ impl Sim {
         }
     }
 
-    /// `MangroveRootPlacer.placeRoot`: muddy roots in mud, else `RootPlacer.placeRoot`, with moss
-    /// above by chance.
     fn place_root(&mut self, r: &Roots, g: &mut Grown, pos: Pos) {
         if self.in_blocks(&r.muddy_in, self.get(pos)) {
             let s = self.provide(&r.muddy, pos);
@@ -526,7 +495,6 @@ impl Sim {
         }
     }
 
-    /// `RootPlacer.getPotentiallyWaterloggedState`: waterlogged where any water is.
     fn maybe_waterlogged(&self, pos: Pos, s: StateId) -> StateId {
         if self.p.data.get(s, "waterlogged").is_none() {
             return s;
@@ -535,9 +503,6 @@ impl Sim {
         self.p.data.with(s, "waterlogged", if water { "true" } else { "false" })
     }
 
-    // Foliage.
-
-    /// `FoliagePlacer.foliageHeight`.
     pub(crate) fn foliage_height(&mut self, f: &crate::tree::Foliage, tree_height: i32) -> i32 {
         match &f.kind {
             FoliageKind::Blob { height } | FoliageKind::Fancy { height } | FoliageKind::MegaJungle { height } => *height,
@@ -549,8 +514,6 @@ impl Sim {
         }
     }
 
-    /// `FoliagePlacer.tryPlaceLeaf`: not over persistent leaves, only where a tree may grow, and
-    /// waterlogged in a water source.
     fn try_place_leaf(&mut self, t: &Tree, g: &mut Grown, pos: Pos) -> bool {
         if self.p.data.get(self.get(pos), "persistent") == Some("true") || !self.valid_tree_pos(pos) {
             return false;
@@ -564,7 +527,6 @@ impl Sim {
         true
     }
 
-    /// `FoliagePlacer.shouldSkipLocation` of each kind.
     fn skip_leaf(&mut self, t: &Tree, dx: i32, y: i32, dz: i32, r: i32, double: bool) -> bool {
         match &t.foliage.kind {
             FoliageKind::Blob { .. } => dx == r && dz == r && (self.random.next_int(2) == 0 || y == 0),
@@ -604,7 +566,6 @@ impl Sim {
         }
     }
 
-    /// `FoliagePlacer.shouldSkipLocationSigned`, which the dark oak's widens on a double trunk.
     fn skip_leaf_signed(&mut self, t: &Tree, dx: i32, y: i32, dz: i32, r: i32, double: bool) -> bool {
         if matches!(t.foliage.kind, FoliageKind::DarkOak)
             && y == 0
@@ -618,7 +579,6 @@ impl Sim {
         self.skip_leaf(t, mx, y, mz, r, double)
     }
 
-    /// `FoliagePlacer.placeLeavesRow`.
     #[allow(clippy::too_many_arguments)]
     fn leaves_row(&mut self, t: &Tree, g: &mut Grown, origin: Pos, r: i32, y: i32, double: bool) {
         let off = double as i32;
@@ -631,7 +591,6 @@ impl Sim {
         }
     }
 
-    /// `FoliagePlacer.placeLeavesRowWithHangingLeavesBelow`.
     #[allow(clippy::too_many_arguments)]
     fn leaves_row_hanging(&mut self, t: &Tree, g: &mut Grown, origin: Pos, r: i32, y: i32, double: bool, hang: f32, extend: f32) {
         self.leaves_row(t, g, origin, r, y, double);
@@ -653,7 +612,6 @@ impl Sim {
         }
     }
 
-    /// `FoliagePlacer.tryPlaceExtension`.
     fn try_hanging(&mut self, t: &Tree, g: &mut Grown, chance: f32, log: Pos, pos: Pos) -> bool {
         if pos.manhattan(log) >= 7 || self.random.next_float() > chance {
             return false;
@@ -661,7 +619,6 @@ impl Sim {
         self.try_place_leaf(t, g, pos)
     }
 
-    /// `FoliagePlacer.createFoliage`: the offset drawn, then the kind's leaves.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn create_foliage(&mut self, t: &Tree, g: &mut Grown, a: Attachment, fh: i32, lr: i32) {
         let offset = t.foliage.offset.sample(&mut self.random);
@@ -767,7 +724,6 @@ impl Sim {
         }
     }
 
-    /// `PoplarFoliagePlacer.placeLeavesRow`: rhombus rows with holes drawn in their sides.
     #[allow(clippy::too_many_arguments)]
     fn poplar_row(&mut self, t: &Tree, g: &mut Grown, origin: Pos, r: i32, y: i32, double: bool, fh: i32, flip: bool, side_hole: f32) {
         let off = double as i32;
@@ -789,8 +745,7 @@ impl Sim {
         }
     }
 
-    /// `PoplarFoliagePlacer.replaceLeavesWithLog`: the long arms of a wide row turn to sideways
-    /// logs, where the leaves are still as placed.
+    /// Only leaves that are still as placed turn into logs.
     #[allow(clippy::too_many_arguments)]
     fn poplar_logs(&mut self, t: &Tree, g: &mut Grown, origin: Pos, r: i32, y: i32, double: bool, fh: i32, flip: bool) {
         let off = double as i32;
@@ -812,9 +767,6 @@ impl Sim {
         }
     }
 
-    // Decorators.
-
-    /// `TreeDecorator.place`, with the context's lists of logs, leaves and roots.
     pub(crate) fn decorate(&mut self, d: &Decorator, logs: &[Pos], leaves: &[Pos], roots: &[Pos], g: &mut Grown) {
         match d {
             Decorator::TrunkVine => {
@@ -830,7 +782,6 @@ impl Sim {
                 for &p in leaves {
                     for (side, face) in [(Dir::West, "east"), (Dir::East, "west"), (Dir::North, "south"), (Dir::South, "north")] {
                         if self.random.next_float() < *chance && self.is_air(self.get(p.offset(side))) {
-                            // `addHangingVine`: up to four more below while there is air.
                             let mut at_pos = p.offset(side);
                             self.place_vine(g, at_pos, face);
                             at_pos = at_pos.below();
@@ -845,7 +796,6 @@ impl Sim {
                 }
             }
             Decorator::AlterGround { provider } => {
-                // `TreeFeature.getLowestTrunkOrRootOfTree`.
                 let lowest: Vec<Pos> = if roots.is_empty() {
                     logs.to_vec()
                 } else if !logs.is_empty() && roots[0].y == logs[0].y {
@@ -892,15 +842,12 @@ impl Sim {
         }
     }
 
-    /// `TreeDecorator.Context.placeVine`.
     fn place_vine(&mut self, g: &mut Grown, pos: Pos, face: &str) {
         let Some(vine) = self.p.data.block_index("minecraft:vine") else { return };
         let s = self.p.data.with(self.p.default_of(vine), face, "true");
         self.tree_set(&mut g.decorations, pos, s);
     }
 
-    /// `AlterGroundDecorator.placeCircle` and `placeBlockAt`: from two above to three below, the
-    /// first block the provider replaces, stopping at a solid block below the start.
     fn ground_circle(&mut self, provider: &crate::tree::Provider, g: &mut Grown, c: Pos) {
         for xx in -2i32..=2 {
             for zz in -2i32..=2 {
@@ -922,7 +869,6 @@ impl Sim {
         }
     }
 
-    /// `BeehiveDecorator.place`: a nest facing south beside a log, with two or three bees.
     fn beehive(&mut self, chance: f32, logs: &[Pos], leaves: &[Pos], g: &mut Grown) {
         if logs.is_empty() || self.random.next_float() >= chance {
             return;
@@ -947,7 +893,6 @@ impl Sim {
         let n = 2 + self.random.next_int(2);
         let mut bees = Vec::new();
         for _ in 0..n {
-            // `Occupant.create`: a bee in for a drawn time, out after at least 600 ticks.
             let ticks = self.random.next_int(599);
             let mut entity = std::collections::HashMap::new();
             entity.insert("id".to_string(), Nbt::String("minecraft:bee".to_string()));
@@ -960,7 +905,6 @@ impl Sim {
         self.set_be_tag(hive, "bees", Some(Nbt::List(bees)));
     }
 
-    /// `ShelfMushroomDecorator.place`.
     fn shelf_mushrooms(&mut self, chance: f32, logs: &[Pos], g: &mut Grown) {
         if self.random.next_float() >= chance || logs.is_empty() {
             return;
@@ -1004,8 +948,6 @@ impl Sim {
         self.p.info(self.get(pos)).id == "minecraft:shelf_mushroom"
     }
 
-    /// `ShelfMushroomDecorator.isBlockReplaceableWithShelfMushroom`: replaceable, with no water
-    /// there or beside it.
     fn shelf_replaceable(&self, pos: Pos) -> bool {
         let water = |p: Pos| self.p.info(self.get(p)).id == "minecraft:water";
         self.p.has_flag(self.get(pos), rdk_core::data::flags::REPLACEABLE)
@@ -1021,7 +963,6 @@ impl Sim {
     }
 }
 
-/// `PoplarFoliagePlacer.getCornerBlocksToCutForRhombusShape`.
 fn rhombus_cut(dx: i32, dz: i32, r: i32, partial: bool, flip: bool) -> i32 {
     let small = if flip { dx > 0 && dz > 0 || dz < 0 && dx < 0 } else { dx > 0 && dz < 0 || dz > 0 && dx < 0 };
     if small {
@@ -1033,8 +974,7 @@ fn rhombus_cut(dx: i32, dz: i32, r: i32, partial: bool, flip: bool) -> i32 {
     }
 }
 
-/// `FancyTrunkPlacer.treeShape`: the radius of foliage clusters at height `y`, or below zero
-/// where there are none.
+/// Below zero where there are no clusters.
 fn tree_shape(height: i32, y: i32) -> f32 {
     if (y as f32) < height as f32 * 0.3f32 {
         return -1.0;

@@ -1,4 +1,4 @@
-//! Scheduled block ticks, drained in the game's order. Mirrors `LevelTicks` and `LevelChunkTicks`.
+//! Mirrors `LevelTicks` and `LevelChunkTicks`.
 
 use crate::chunks::table::Table;
 use crate::world::{Fx, FxMap};
@@ -6,7 +6,7 @@ use rdk_core::Pos;
 use std::collections::{BTreeMap, HashSet};
 use std::hash::BuildHasherDefault;
 
-/// `TickPriority`, ordered as the game compares it: extremely high first.
+/// `TickPriority`. The lowest runs first.
 pub mod priority {
     pub const EXTREMELY_HIGH: i8 = -3;
     pub const VERY_HIGH: i8 = -2;
@@ -14,7 +14,6 @@ pub mod priority {
     pub const NORMAL: i8 = 0;
 }
 
-/// One scheduled tick.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Tick {
     pub pos: Pos,
@@ -26,19 +25,18 @@ pub struct Tick {
     pub cause: crate::causes::Ctx,
 }
 
-/// The last part tells ticks apart that a copied area gave the same order.
+/// The last part tells apart ticks that a copied area gave the same order.
 type Key = (u64, i8, i64, u64);
 
-/// The ticks of one chunk column, in `ScheduledTick.DRAIN_ORDER`.
+/// `queue` is in `ScheduledTick.DRAIN_ORDER`.
 #[derive(Clone, Default)]
 struct Container {
     queue: BTreeMap<Key, (Pos, u32, crate::causes::Ctx)>,
     set: HashSet<(Pos, u32), BuildHasherDefault<Fx>>,
-    /// `pendingTicks`: those saved with the chunk, which are counted from when it next ticks.
+    /// Saved with the chunk. Their delays count from when it next ticks.
     pending: Vec<SavedTick>,
 }
 
-/// `SavedTick`.
 #[derive(Clone, Copy)]
 pub(crate) struct SavedTick {
     pub(crate) pos: Pos,
@@ -68,29 +66,27 @@ impl Container {
     }
 }
 
-/// The game's limit on ticks run per game tick.
 const MAX_PER_TICK: usize = 65536;
 
-/// Order of ticks due in the same game tick: priority, then the order they were scheduled.
+/// Priority, then the order of scheduling, among ticks due in the same game tick.
 type Intra = (i8, i64);
 
 #[derive(Clone)]
 pub struct Ticks {
     chunks: FxMap<(i32, i32), Container>,
-    /// `nextTickForContainer`. Ticks of two chunks with the same priority and order, as chunks that
-    /// were loaded have, run in the order this lists the chunks in.
+    /// `nextTickForContainer`. Chunks whose first ticks tie in priority and order, as those of
+    /// loaded chunks can, run in this table's order.
     next: Table<u64>,
-    /// No time in `next` is before this one.
+    /// No time in `next` is earlier.
     soonest: u64,
-    /// Ticks collected for this game tick and not yet run, as `toRunThisTick`.
+    /// Collected for this game tick and not yet run (`toRunThisTick`).
     pub due: std::collections::VecDeque<Tick>,
     due_set: HashSet<(Pos, u32), BuildHasherDefault<Fx>>,
-    /// `alreadyRunThisTick`.
     ran: Vec<Tick>,
-    /// How many ticks were ever scheduled.
+    /// Count of all ticks ever scheduled, which gives the last part of each [`Key`].
     scheduled: u64,
-    /// `LevelChunkTicksMixin.dirty` of Moonrise, where that is kept: the chunks whose ticks changed
-    /// since they were saved.
+    /// The chunks whose ticks changed since they were saved, as `LevelChunkTicksMixin.dirty` of
+    /// Moonrise. `None` when it is not kept.
     dirty: Option<HashSet<(i32, i32), BuildHasherDefault<Fx>>>,
 }
 
@@ -109,13 +105,11 @@ impl Default for Ticks {
     }
 }
 
-/// `containersToTick`: a `PriorityQueue` of chunks by their first tick, whose order among equals
-/// is that of its heap.
+/// `containersToTick`. Equal chunks must come out in the heap order of `java.util.PriorityQueue`.
 #[derive(Default)]
 struct ToTick(Vec<(Intra, (i32, i32))>);
 
 impl ToTick {
-    /// `PriorityQueue.siftUp`.
     fn add(&mut self, e: (Intra, (i32, i32))) {
         let mut k = self.0.len();
         self.0.push(e);
@@ -129,7 +123,6 @@ impl ToTick {
         }
     }
 
-    /// `PriorityQueue.poll`, with `siftDown`.
     fn poll(&mut self) -> Option<(i32, i32)> {
         let last = self.0.pop()?;
         let Some(first) = self.0.first_mut() else { return Some(last.1) };
@@ -155,23 +148,20 @@ fn chunk(p: Pos) -> (i32, i32) {
 }
 
 impl Ticks {
-    /// Keeps which chunks' ticks change, for [`Ticks::unsaved`].
     pub(crate) fn keep_changes(&mut self) {
         self.dirty = Some(HashSet::default());
     }
 
-    /// `LevelChunkTicksMixin.moonrise$isDirty`: whether chunk `c` is to be saved for its ticks. One
-    /// that was saved in this very tick is counted too, as what is saved again is the same.
+    /// `LevelChunkTicksMixin.moonrise$isDirty`. A chunk saved in this very tick counts too, as
+    /// saving the same ticks again changes nothing.
     pub(crate) fn unsaved(&self, c: (i32, i32)) -> bool {
         self.dirty.as_ref().is_some_and(|d| d.contains(&c)) || self.chunks.get(&c).is_some_and(|c| !c.queue.is_empty())
     }
 
-    /// Chunk `c` was saved or read.
     pub(crate) fn saved(&mut self, c: (i32, i32)) {
         self.dirty.iter_mut().for_each(|d| _ = d.remove(&c));
     }
 
-    /// Adds a tick unless the same block already has one waiting at that position.
     pub fn schedule(&mut self, t: Tick) {
         let c = self.chunks.entry(chunk(t.pos)).or_default();
         if c.set.insert((t.pos, t.block)) {
@@ -179,7 +169,6 @@ impl Ticks {
             self.scheduled += 1;
             let key = (t.trigger, t.priority, t.sub, self.scheduled);
             c.queue.insert(key, (t.pos, t.block, t.cause));
-            // `chunkScheduleUpdater`.
             if c.queue.first_key_value().is_some_and(|(k, _)| *k == key) {
                 self.next.insert(chunk(t.pos), t.trigger);
                 self.soonest = self.soonest.min(t.trigger);
@@ -187,8 +176,7 @@ impl Ticks {
         }
     }
 
-    /// The ticks of the box from `min` to `max`, those already run in this game tick too, for
-    /// [`copy_from`](Self::copy_from).
+    /// Includes ticks already run in this game tick, for [`copy_from`](Self::copy_from).
     pub fn in_area(&self, min: Pos, max: Pos) -> Vec<Tick> {
         let inside = |p: Pos| {
             (min.x..=max.x).contains(&p.x) && (min.y..=max.y).contains(&p.y) && (min.z..=max.z).contains(&p.z)
@@ -199,8 +187,7 @@ impl Ticks {
         found
     }
 
-    /// `copyAreaFrom`: the ticks `found` in an area of a level again at `offset`, after every one
-    /// of them.
+    /// `copyAreaFrom`: the copies come after every one of `found`.
     pub fn copy_from(&mut self, found: Vec<Tick>, offset: Pos) {
         let subs = || found.iter().map(|t| t.sub);
         let (Some(least), Some(most)) = (subs().min(), subs().max()) else { return };
@@ -209,18 +196,15 @@ impl Ticks {
         }
     }
 
-    /// `hasScheduledTick`: a tick is waiting that has not been collected for running.
+    /// False for a tick already collected for running.
     pub fn has(&self, pos: Pos, block: u32) -> bool {
         self.chunks.get(&chunk(pos)).is_some_and(|c| c.set.contains(&(pos, block)))
     }
 
-    /// `willTickThisTick`: collected for this game tick and not yet run.
     pub fn will_tick_this_tick(&self, pos: Pos, block: u32) -> bool {
         self.due_set.contains(&(pos, block))
     }
 
-    /// Collects the ticks due at `now` in the chunks that `runs` lets, merging chunks as
-    /// `LevelTicks.collectTicks` does.
     pub fn collect(&mut self, now: u64, runs: impl Fn((i32, i32)) -> bool) {
         if self.soonest > now {
             return;
@@ -228,7 +212,6 @@ impl Ticks {
         let intra = |t: &Tick| (t.priority, t.sub);
         let mut heap = ToTick::default();
         let chunks = &mut self.chunks;
-        // `sortContainersToTick`.
         self.next.retain(|k, next| {
             if *next > now {
                 return true;
@@ -242,7 +225,6 @@ impl Ticks {
             }
             true
         });
-        // `drainContainers`.
         while self.due.len() < MAX_PER_TICK {
             let Some(k) = heap.poll() else { break };
             let next_best = heap.0.first().map(|(o, _)| *o);
@@ -267,7 +249,6 @@ impl Ticks {
                 }
             }
         }
-        // `rescheduleLeftoverContainers`.
         for (_, k) in heap.0 {
             if let Some(t) = chunks.get(&k).and_then(Container::peek) {
                 self.next.insert(k, t.trigger);
@@ -277,7 +258,6 @@ impl Ticks {
         self.due_set = self.due.iter().map(|t| (t.pos, t.block)).collect();
     }
 
-    /// Takes the next collected tick to run.
     pub fn next_due(&mut self) -> Option<Tick> {
         let t = self.due.pop_front()?;
         self.due_set.remove(&(t.pos, t.block));
@@ -292,8 +272,6 @@ impl Ticks {
         self.chunks.retain(|_, c| !c.set.is_empty());
     }
 
-    /// `LevelChunkTicks.pack`: the ticks of chunk `c` as they are saved at `now`, by how long they
-    /// have left.
     pub(crate) fn pack(&self, c: (i32, i32), now: u64) -> Vec<SavedTick> {
         let Some(c) = self.chunks.get(&c) else { return Vec::new() };
         let mut ticks: Vec<_> = c.queue.iter().collect();
@@ -308,7 +286,7 @@ impl Ticks {
         c.pending.iter().copied().chain(left).collect()
     }
 
-    /// Chunk `c` is read again with the ticks `saved`, which wait for [`Ticks::unpack`].
+    /// The ticks wait for [`Ticks::unpack`].
     pub(crate) fn read(&mut self, c: (i32, i32), saved: Vec<SavedTick>) {
         self.next.remove(c);
         self.saved(c);
@@ -320,7 +298,6 @@ impl Ticks {
         self.chunks.insert(c, Container { queue: BTreeMap::new(), set, pending: saved });
     }
 
-    /// Every chunk is saved at `now` and read again.
     pub(crate) fn unload_all(&mut self, now: u64) {
         for c in self.chunks.keys().copied().collect::<Vec<_>>() {
             let saved = self.pack(c, now);
@@ -328,8 +305,7 @@ impl Ticks {
         }
     }
 
-    /// `LevelChunkTicks.unpack`: the saved ticks of chunk `c` start at `now`, before any other in
-    /// their order.
+    /// `LevelChunkTicks.unpack`: the saved ticks come before any other in their order.
     pub(crate) fn unpack(&mut self, c: (i32, i32), now: u64) {
         let at = c;
         let Some(c) = self.chunks.get_mut(&c) else { return };
@@ -347,14 +323,12 @@ impl Ticks {
         }
     }
 
-    /// The most ticks waiting in one chunk.
     pub(crate) fn most_in_a_chunk(&self) -> usize {
         self.chunks.values().map(|c| c.queue.len()).max().unwrap_or(0)
     }
 
-    /// `LevelChunkTicks.pack` and `unpack`: each chunk's ticks again, `later` ticks on, numbered
-    /// in the order they were scheduled so that the last comes just before `base`. The chunks come
-    /// back in `order`.
+    /// `LevelChunkTicks.pack` and `unpack`: each chunk's ticks again, `later` ticks on, numbered in
+    /// their old order so that the last comes just before `base`. The chunks come back in `order`.
     pub(crate) fn reload(&mut self, base: i64, later: u64, order: &[(i32, i32)]) {
         self.next = Table::new(16);
         for k in order {
@@ -372,12 +346,11 @@ impl Ticks {
         }
     }
 
-    /// The chunks that hold ticks.
     pub(crate) fn places(&self) -> impl Iterator<Item = (i32, i32)> {
         self.chunks.keys().copied()
     }
 
-    /// Every waiting tick, in drain order.
+    /// In drain order.
     pub fn all(&self) -> Vec<Tick> {
         let mut v: Vec<Tick> = self
             .chunks
@@ -415,7 +388,7 @@ mod tests {
                 match step.split_at(1) {
                     ("+", t) => {
                         let n: Vec<i64> = t.split(',').map(|n| n.parse().unwrap()).collect();
-                        // The place in the chunk only tells the ticks apart.
+                        // The position in the chunk only tells the ticks apart.
                         let pos = Pos::new(n[0] as i32 * 16 + id % 16, id / 16, n[1] as i32 * 16);
                         let cause = (None, crate::causes::Via::Action);
                         let (trigger, priority) = (n[2] as u64, n[3] as i8);

@@ -1,8 +1,6 @@
-//! What depends on the biome: mob variants, sheep colours, villager types, spawn rules, and what
-//! bone meal grows. Game data may be dumped before biomes were, and a server's packs change them,
-//! so most tests put in what `Registry.java` writes for the game's own, taken from its
-//! `BiomeTagsProvider`, `OverworldBiomes` and the variants' `bootstrap`s; the last ones take the
-//! instance's biomes as they are.
+//! The game data may have been dumped before biomes were, and a server's packs change them. Most
+//! tests therefore put in the values of `BiomeTagsProvider`, `OverworldBiomes` and the variants'
+//! `bootstrap`s; those that use `real` take the instance's own.
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Dir, Pos};
@@ -18,7 +16,7 @@ fn load() -> GameData {
     GameData::from_json(&text).expect("game data")
 }
 
-/// The game data alone, or `None` where it was dumped before the biomes were.
+/// `None` where the game data was dumped before the biomes were.
 fn real() -> Option<Arc<GameData>> {
     static DATA: OnceLock<Option<Arc<GameData>>> = OnceLock::new();
     DATA.get_or_init(|| Some(load()).filter(|d| !d.biomes.is_empty()).map(Arc::new)).clone()
@@ -51,7 +49,7 @@ fn data() -> Arc<GameData> {
         ] {
             d.biomes.insert(format!("minecraft:{id}"), def);
         }
-        // `VegetationFeatures.FOREST_FLOWERS` and its like pick one of several placed features.
+        // As `VegetationFeatures.FOREST_FLOWERS`, which picks one of several placed features.
         let one = |block: &str| {
             let feature = json!({ "type": "minecraft:simple_block", "to_place": { "id": block } });
             json!({ "feature": feature, "placement": [{ "type": "minecraft:count", "count": 1 }] })
@@ -133,7 +131,7 @@ fn no_note(sim: &Sim, what: &str) {
     assert!(sim.notes().iter().all(|n| !n.what.contains(what)), "{:?}", sim.notes());
 }
 
-/// What six bone meals on the grass of `s` grow besides grass, and how much of each.
+/// What six bone meals on the grass grow besides grass, and how much of each.
 fn flowers(mut s: Sim) -> std::collections::BTreeMap<String, i32> {
     let held = s.held("minecraft:bone_meal");
     for _ in 0..6 {
@@ -166,8 +164,6 @@ fn a_biome_gives_its_climate_and_attributes() {
     assert!(!rules.set_biome(&data, "minecraft:nowhere"), "the game data does not have it");
 }
 
-/// `VariantUtils.selectVariantToSpawn`, `Rabbit.getRandomRabbitVariant`,
-/// `Fox.Variant.byBiome`, `SheepColorSpawnRules.getSheepColor` and `VillagerType.byBiome`.
 #[test]
 fn mobs_take_the_variant_of_the_biome() {
     let spawn = |sim: &mut Sim, id: &str| {
@@ -218,25 +214,24 @@ fn mobs_take_the_variant_of_the_biome() {
     assert_eq!(format!("{:?}", s.villager_data(i).kind), "Desert");
 }
 
-/// `GrassBlock.placeBonemealEffect`: one time in eight a flower of the biome's features, placed at
-/// the spot itself; a biome without any grows nothing there, and draws nothing for it.
+/// `GrassBlock.placeBonemealEffect`: one time in eight it places a flower of the biome's features.
 #[test]
 fn bone_meal_on_grass_grows_the_biomes_flowers() {
     let grown = |biome: &str| flowers(sim(biome, "grass_block[snowy=false]"));
     assert_eq!(grown("swamp").keys().collect::<Vec<_>>(), ["blue_orchid"]);
     assert!(grown("desert").is_empty());
-    // `NoiseThresholdProvider`: the noise near the origin is over -0.8, so the high states or
-    // dandelions.
+    // `NoiseThresholdProvider`: the noise near the origin is over -0.8, so only the high states or
+    // dandelions grow.
     let plains = grown("plains");
     assert!(plains["dandelion"] >= 2 && plains.len() >= 3, "{plains:?}");
     let high = ["dandelion", "poppy", "azure_bluet", "oxeye_daisy", "cornflower"];
     assert!(plains.keys().all(|k| high.contains(&k.as_str())), "{plains:?}");
-    // `SimpleRandomSelectorFeature`: one of its features at a time, drawn evenly.
+    // `SimpleRandomSelectorFeature` draws one of its features evenly.
     assert_eq!(grown("forest").keys().collect::<Vec<_>>(), ["allium", "cornflower", "poppy"]);
 }
 
-/// `BoneMealItem.growWaterPlant` in a warm ocean: the first try against the side of a block is a
-/// wall coral facing the way clicked, and later ones may be corals.
+/// `BoneMealItem.growWaterPlant`: the first try against the side of a block is a wall coral facing
+/// the way clicked, and later ones may be corals.
 #[test]
 fn bone_meal_in_a_warm_ocean_grows_coral() {
     let grown = |biome: &str| {
@@ -263,7 +258,6 @@ fn bone_meal_in_a_warm_ocean_grows_coral() {
     assert!(corals == 0 && !beside.contains("coral"), "{beside}");
 }
 
-/// `OverworldBiomes` and `NetherBiomes` as the game dumps them: the rules start as in its plains.
 #[test]
 fn the_games_biomes_give_their_climates() {
     let Some(d) = real() else { return };
@@ -285,7 +279,6 @@ fn the_games_biomes_give_their_climates() {
     assert_eq!(d.biomes.len(), 68);
 }
 
-/// The variants' `bootstrap`s and `BiomeTagsProvider`, as the game dumps them.
 #[test]
 fn mobs_take_the_variant_of_the_games_biome() {
     let Some(d) = real() else { return };
@@ -316,8 +309,7 @@ fn mobs_take_the_variant_of_the_games_biome() {
     assert_eq!(s.rabbit_variant(r), Some(RabbitVariant::Gold));
 }
 
-/// Bone meal on grass grows what each of the instance's biomes says, packs' own features among
-/// them, and the simulator copies every one.
+/// The biomes may have features of the packs too, and the simulator copies every one.
 #[test]
 fn bone_meal_grows_the_flowers_of_every_biome() {
     let Some(d) = real() else { return };

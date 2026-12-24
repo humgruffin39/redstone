@@ -1,12 +1,8 @@
-//! `StatsCounter`: what a player has done, which commands, predicates and the objectives that
-//! count a statistic look at, and the objectives the game itself keeps up (`ObjectiveCriteria`).
-
 use crate::Sim;
 use crate::living::DamageSource;
 use crate::world::Stack;
 use rdk_core::data::StateId;
 
-/// `Stats.CUSTOM`.
 pub(crate) const CUSTOM: &[&str] = &[
     "leave_game", "play_time", "total_world_time", "time_since_death", "time_since_rest", "sneak_time", "walk_one_cm",
     "crouch_one_cm", "sprint_one_cm", "walk_on_water_one_cm", "fall_one_cm", "climb_one_cm", "fly_one_cm",
@@ -24,12 +20,10 @@ pub(crate) const CUSTOM: &[&str] = &[
     "raid_win", "interact_with_anvil", "interact_with_grindstone", "target_hit", "interact_with_smithing_table",
 ];
 
-/// The custom statistics nothing here awards.
 const NOT_AWARDED: &[&str] =
     &["leave_game", "talked_to_villager", "traded_with_villager", "enchant_item", "raid_trigger", "raid_win"];
 
-/// What a player's use of a block without an item counts, by the block's class. A subclass
-/// comes before the class it extends.
+/// A subclass comes before the class it extends.
 const USED_BLOCKS: &[(&str, &str)] = &[
     ("BeaconBlock", "interact_with_beacon"),
     ("DropperBlock", "inspect_dropper"),
@@ -57,8 +51,7 @@ const USING_BLOCKS: &[&str] = &[
     "BeehiveBlock", "PumpkinBlock", "ChiseledBookShelfBlock", "DecoratedPotBlock", "CakeBlock",
 ];
 
-/// `Player`'s scores last told to the objectives that show them: `lastRecordedHealthAndAbsorption`
-/// and the rest, none of which a new player has told.
+/// The scores last told to the objectives. A new player has told none.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Recorded {
     health: Option<f32>,
@@ -69,13 +62,12 @@ pub(crate) struct Recorded {
     level: Option<i32>,
 }
 
-/// `Stat.buildName`: the name an objective counts the statistic by.
 fn stat_name(kind: &str, what: &str) -> String {
     let what = crate::living::full_id(what).replace(':', ".");
     format!("minecraft.{kind}:{what}")
 }
 
-/// Whether the simulator counts the statistic of this name.
+/// Whether the simulator counts this statistic.
 pub(crate) fn follows(name: &str) -> bool {
     match name.split_once(':') {
         Some(("minecraft.custom", what)) => !NOT_AWARDED.iter().any(|n| what.strip_prefix("minecraft.") == Some(*n)),
@@ -90,12 +82,11 @@ fn tenths(damage: f32) -> i32 {
 }
 
 impl Sim {
-    /// The value of a player's statistic, such as `minecraft.custom:minecraft.jump`.
+    /// A name looks like `minecraft.custom:minecraft.jump`.
     pub fn player_stat(&self, uid: u64, name: &str) -> i32 {
         self.index_of(uid).and_then(|i| self.player_state(i)).and_then(|p| p.stats.get(name).copied()).unwrap_or(0)
     }
 
-    /// `ServerPlayer.awardStat`; nothing for an entity that is no player.
     pub(crate) fn award_stat(&mut self, i: usize, kind: &str, what: &str, count: i32) {
         if self.entities[i].stand_in {
             self.with_original(i, |s, j| s.award_stat(j, kind, what, count));
@@ -113,7 +104,6 @@ impl Sim {
         self.score_all(&name, i, |v| v.wrapping_add(count));
     }
 
-    /// `forAllObjectives` for the entity `i`.
     fn score_all(&mut self, criteria: &str, i: usize, change: impl Fn(i32) -> i32) {
         if self.scoreboard.has_criteria(criteria) {
             let who = self.scoreboard_name(i);
@@ -125,7 +115,6 @@ impl Sim {
         self.award_stat(i, "custom", what, count);
     }
 
-    /// `ServerPlayer.resetStat`.
     pub(crate) fn reset_stat(&mut self, i: usize, what: &str) {
         let name = stat_name("custom", what);
         let Some(p) = self.living_player_mut(i) else { return };
@@ -143,30 +132,27 @@ impl Sim {
         }
     }
 
-    /// `ITEM_USED` of a stack of player `i`.
     pub(crate) fn award_used(&mut self, i: usize, item: &str) {
         self.award_stat(i, "used", item, 1);
     }
 
-    /// `ITEM_USED` of what is left of the stack in `hand`: air once it is used up.
+    /// Counts air once the stack is used up.
     pub(crate) fn award_used_left(&mut self, i: usize, hand: crate::Slot) {
         let left = self.living(i).item(hand).filter(|s| s.count > 0).map(|s| s.item.clone());
         self.award_used(i, left.as_deref().unwrap_or("minecraft:air"));
     }
 
-    /// Damage a statistic takes, in tenths: nothing for none or for all there is.
+    /// `f32::MAX` stands for all the health there is and is not counted.
     pub(crate) fn award_damage(&mut self, i: usize, what: &str, damage: f32) {
         if damage > 0.0 && damage < f32::MAX {
             self.award_custom(i, what, tenths(damage));
         }
     }
 
-    /// The player that causes `src`, for the statistics of the damage it deals.
     pub(crate) fn dealing_player(&self, src: &DamageSource) -> Option<usize> {
         src.causing.and_then(|u| self.met(u)).filter(|&k| self.is_player(k))
     }
 
-    /// `ServerPlayer.doTick`: the time statistics after `Player.tick`.
     pub(crate) fn award_time_stats(&mut self, i: usize) {
         self.award_custom(i, "play_time", 1);
         self.award_custom(i, "total_world_time", 1);
@@ -184,8 +170,7 @@ impl Sim {
         }
     }
 
-    /// `ServerPlayer.doTick`: `updateScoreForCriteria` of whatever has changed since it was last
-    /// told, so that an objective made later has no score until then.
+    /// Only changes are told, so an objective made later has no score until the next one.
     pub(crate) fn update_player_criteria(&mut self, i: usize) {
         let l = self.living(i);
         let Some(p) = l.player.as_ref() else { return };
@@ -216,7 +201,6 @@ impl Sim {
         }
     }
 
-    /// `ServerPlayer.die`: what it counts, and what its killer does.
     pub(crate) fn award_player_death(&mut self, i: usize, killer: Option<usize>) {
         self.score_all("deathCount", i, |v| v.wrapping_add(1));
         if let Some(k) = killer {
@@ -229,7 +213,6 @@ impl Sim {
         self.reset_stat(i, "time_since_rest");
     }
 
-    /// `awardKillScore`, which only players count, and not of themselves.
     pub(crate) fn award_kill_score(&mut self, killer: usize, victim: usize) {
         if killer == victim || !self.is_player(killer) {
             return;
@@ -242,7 +225,7 @@ impl Sim {
         } else {
             self.award_custom(killer, "mob_kills", 1);
         }
-        // `handleTeamKill` of each by the colour of the other's team.
+        // `handleTeamKill`: each is scored by the colour of the other's team.
         let colour = |sim: &Sim, i: usize| sim.team_of(i).and_then(|t| t.colour.clone());
         if let Some(c) = colour(self, victim) {
             self.score_all(&format!("teamkill.{c}"), killer, more);
@@ -252,7 +235,6 @@ impl Sim {
         }
     }
 
-    /// `checkRidingStatistics`: how far its vehicle took player `i` from `from`.
     pub(crate) fn award_riding(&mut self, i: usize, from: [f64; 3]) {
         let Some(v) = self.entities[i].vehicle.and_then(|u| self.index_of(u)) else { return };
         let to = self.entities[i].pos;
@@ -274,8 +256,6 @@ impl Sim {
         }
     }
 
-    /// What a block counts of a player's use without an item: a chest, an ender chest, a
-    /// shulker box or a lectern only when it `opens`.
     pub(crate) fn award_block_use(&mut self, i: usize, s: StateId, opens: bool) {
         let info = self.p.info(s);
         let what = if info.is_a("TrappedChestBlock") {
@@ -296,7 +276,6 @@ impl Sim {
         }
     }
 
-    /// What a block counts of a player's use with the stack `held`, which it took.
     pub(crate) fn award_block_item_use(&mut self, i: usize, s: StateId, held: &Stack) {
         let info = self.p.info(s);
         let item = held.item.as_str();
@@ -310,8 +289,8 @@ impl Sim {
                 _ => return self.award_custom(i, "clean_armor", 1),
             };
             self.award_custom(i, what, 1);
-            // Water poured onto water counts what the hand has left, which the last bottle leaves
-            // as air; the other interactions remember the item.
+            // Water poured onto water counts what is left in the hand, which is air after the last
+            // bottle.
             let last = held.count == 1 && !self.is_creative(i);
             let pours = item == "minecraft:potion" && self.p.info(s).id == "minecraft:water_cauldron";
             self.award_used(i, if last && pours { "minecraft:air" } else { item });
@@ -327,7 +306,7 @@ impl Sim {
         } else if info.is_a("JukeboxBlock") {
             self.award_custom(i, "play_record", 1);
         } else if info.is_a("SignBlock") {
-            // `SignApplicator`: anything else ran the sign's commands.
+            // `SignApplicator`: any other item ran the sign's commands.
             let applies = item.ends_with("_dye") || item.ends_with("ink_sac") || item == "minecraft:honeycomb";
             if applies {
                 self.award_used(i, item);

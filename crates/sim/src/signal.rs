@@ -1,5 +1,3 @@
-//! Reading signals, as `SignalGetter` and each block's `getSignal` and `getDirectSignal`.
-
 use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::meter::Work;
@@ -8,12 +6,11 @@ use rdk_core::data::{StateId, Support, flags};
 use rdk_core::{Dir, Pos};
 
 impl Sim {
-    /// `isRedstoneConductor`.
     pub(crate) fn conductor(&self, s: StateId) -> bool {
         self.p.has_flag(s, flags::CONDUCTOR)
     }
 
-    /// `isSignalSource`; wire stops being one while it measures its own input.
+    /// Wire is no source while it measures its own input.
     pub(crate) fn signal_source(&self, s: StateId) -> bool {
         if self.p.kind(s) == Kind::Wire { self.should_signal } else { self.p.has_flag(s, flags::SIGNAL_SOURCE) }
     }
@@ -22,13 +19,11 @@ impl Sim {
         self.p.data.state(s).sturdy(face, support)
     }
 
-    /// `isFaceSturdy` with full support.
     pub(crate) fn sturdy_at(&self, pos: Pos, face: Dir) -> bool {
         self.sturdy_pos(pos, face, Support::Full)
     }
 
-    /// `isFaceSturdy` of the block at `pos`. A moving piston has no fixed shape: its block
-    /// entity's collision shape, which follows the move's progress, holds things up.
+    /// A moving piston supports with its block entity's collision shape, which follows the move.
     pub(crate) fn sturdy_pos(&self, pos: Pos, face: Dir, support: Support) -> bool {
         let s = self.get(pos);
         if self.p.kind(s) == Kind::MovingPiston
@@ -46,7 +41,7 @@ impl Sim {
         matches!(self.p.kind(s), Kind::Repeater | Kind::Comparator)
     }
 
-    /// The face a lever or button is attached through, as `getConnectedDirection`.
+    /// `getConnectedDirection`, which points away from the supporting block.
     pub(crate) fn attached_dir(&self, s: StateId) -> Dir {
         match self.p.text(s, P::Face) {
             "ceiling" => Dir::Down,
@@ -55,7 +50,6 @@ impl Sim {
         }
     }
 
-    /// `ownSignal`.
     pub(crate) fn own_signal(&self, s: StateId, pos: Pos) -> i32 {
         let p = &self.p;
         match p.kind(s) {
@@ -99,7 +93,6 @@ impl Sim {
             }
             Kind::Target | Kind::DaylightDetector => p.index(s, P::Power) as i32,
             _ if p.info(s).is_a("JukeboxBlock") => self.jukebox_signal(pos),
-            // `TrappedChestBlock.getSignal`: how many hold it open.
             _ if p.info(s).is_a("TrappedChestBlock") => self.chest_open_count(pos).clamp(0, 15),
             _ if p.info(s).is_a("TestBlock") => self.test_signal(s, pos),
             _ => self.data_signal(s, Dir::Up, false),
@@ -119,7 +112,7 @@ impl Sim {
         a.map_or(0, |a| a[dir.index()] as i32)
     }
 
-    /// `BlockState.getSignal`. `dir` points from the asking block to this one, as the game passes it.
+    /// `dir` points from the asking block to this one, as the game passes it.
     pub(crate) fn state_signal(&self, s: StateId, pos: Pos, dir: Dir) -> i32 {
         let p = &self.p;
         match p.kind(s) {
@@ -153,13 +146,11 @@ impl Sim {
             | Kind::DaylightDetector => self.own_signal(s, pos),
             _ if p.info(s).is_a("JukeboxBlock") => self.jukebox_signal(pos),
             _ if p.info(s).is_a("TrappedChestBlock") => self.own_signal(s, pos),
-            // `BlockBehaviour.getSignal` is `ownSignal`.
             _ if p.info(s).is_a("TestBlock") => self.test_signal(s, pos),
             _ => self.data_signal(s, dir, false),
         }
     }
 
-    /// `BlockState.getDirectSignal`.
     pub(crate) fn state_direct_signal(&self, s: StateId, pos: Pos, dir: Dir) -> i32 {
         let p = &self.p;
         match p.kind(s) {
@@ -193,7 +184,6 @@ impl Sim {
                 }
             }
             Kind::Target | Kind::DaylightDetector => 0,
-            // `TrappedChestBlock.getDirectSignal`: upward only.
             _ if p.info(s).is_a("TrappedChestBlock") => {
                 if dir == Dir::Up {
                     self.own_signal(s, pos)
@@ -205,12 +195,10 @@ impl Sim {
         }
     }
 
-    /// `SignalGetter.getDirectSignal`.
     pub(crate) fn direct_signal(&self, pos: Pos, dir: Dir) -> i32 {
         self.state_direct_signal(self.get(pos), pos, dir)
     }
 
-    /// `SignalGetter.getDirectSignalTo`: the strongest strong power into a block.
     pub(crate) fn direct_signal_to(&self, pos: Pos) -> i32 {
         let mut best = 0;
         for d in Dir::ALL {
@@ -223,7 +211,6 @@ impl Sim {
         best
     }
 
-    /// `SignalGetter.getSignal`: the signal from the block at `pos` toward `dir`, counting strong power through conductors.
     pub(crate) fn signal(&self, pos: Pos, dir: Dir) -> i32 {
         let s = self.get(pos);
         self.count_doing(Work::SignalLook, 1);
@@ -235,12 +222,10 @@ impl Sim {
         self.signal(pos, dir) > 0
     }
 
-    /// `SignalGetter.hasNeighborSignal`.
     pub(crate) fn has_neighbor_signal(&self, pos: Pos) -> bool {
         Dir::ALL.iter().any(|&d| self.signal(pos.offset(d), d) > 0)
     }
 
-    /// `SignalGetter.getBestNeighborSignal`.
     pub(crate) fn best_neighbor_signal(&self, pos: Pos) -> i32 {
         let mut best = 0;
         for d in Dir::ALL {
@@ -253,14 +238,12 @@ impl Sim {
         best
     }
 
-    /// `SignalGetter.getBestOwnOrNeighbourSignal`.
     pub(crate) fn best_own_or_neighbour_signal(&self, pos: Pos) -> i32 {
         let s = self.get(pos);
         let own = if self.signal_source(s) { self.own_signal(s, pos) } else { 0 };
         self.best_neighbor_signal(pos).max(own)
     }
 
-    /// `SignalGetter.getControlInputSignal`: a diode's side input.
     pub(crate) fn control_input_signal(&self, pos: Pos, dir: Dir, only_diodes: bool) -> i32 {
         self.count_doing(Work::SignalLook, 1);
         let s = self.get(pos);
@@ -277,7 +260,6 @@ impl Sim {
         }
     }
 
-    /// `shouldRedstoneWireConnectTo`.
     pub(crate) fn wire_connects(&self, s: StateId, dir: Option<Dir>) -> bool {
         let p = &self.p;
         match p.kind(s) {
@@ -291,20 +273,18 @@ impl Sim {
         }
     }
 
-    /// The strongest signal the block at `pos` gets from its neighbours, as `getBestNeighborSignal`.
     pub fn neighbor_signal(&self, pos: Pos) -> i32 {
         self.best_neighbor_signal(pos)
     }
 
-    /// What a comparator reads from the block at `pos`, or `None` when it has nothing to read. A
-    /// shelf is read from behind, the one side that answers.
+    /// `None` when there is nothing to read. A shelf answers only from behind.
     pub fn read_by_comparator(&self, pos: Pos) -> Option<i32> {
         let s = self.get(pos);
         let from = if self.p.info(s).is_a("ShelfBlock") { self.p.dir(s, P::Facing).opposite() } else { Dir::North };
         self.p.has_flag(s, flags::ANALOG).then(|| self.analog(s, pos, from))
     }
 
-    /// `getAnalogOutputSignal`, read from the side `from` (the direction the game passes).
+    /// `from` is the direction the game passes.
     pub(crate) fn analog(&self, s: StateId, pos: Pos, from: Dir) -> i32 {
         let info = self.p.info(s);
         if info.is_a("ChestBlock") {
@@ -316,7 +296,7 @@ impl Sim {
         if let Some(n) = self.be_analog(s, pos) {
             return n;
         }
-        // Blocks whose output the game reads from the world, which the data cannot hold.
+        // The game reads these outputs from the world, so the state data cannot hold them.
         if self.p.kind(s) == Kind::CopperBulb {
             return if self.p.flag(self.get(pos), P::Lit) { 15 } else { 0 };
         }
@@ -389,7 +369,6 @@ impl Sim {
         }
     }
 
-    /// A decorated pot holds one stack, read as a one-slot container.
     fn pot_signal(&self, pos: Pos) -> i32 {
         let tag = self.bes.get(pos).and_then(|b| b.nbt.as_ref());
         let item = match tag {
@@ -400,8 +379,8 @@ impl Sim {
         lerp_discrete(st.count as f32 / st.max.clamp(1, 99) as f32)
     }
 
-    /// `LecternBlockEntity.getRedstoneSignal`: how far through its book it is open. A lectern
-    /// that says it has a book but holds none reads 14, as an empty book counts as at its end.
+    /// A lectern whose state has a book but which holds none reads 14, as an empty book counts as
+    /// at its end.
     fn lectern_signal(&self, pos: Pos) -> i32 {
         let has = self.lectern_book(pos).is_some();
         let (page, count) = (self.lectern_page(pos), self.lectern_page_count(pos));
@@ -419,8 +398,7 @@ impl Sim {
         }
     }
 
-    /// `ChestBlock.getContainer`: a blocked chest reads as empty; a double chest reads both halves,
-    /// slot after slot into one `float`.
+    /// A blocked chest reads as empty. Both halves are summed slot by slot into one `float`.
     fn chest_signal(&self, _s: StateId, pos: Pos) -> i32 {
         let Some(halves) = self.chest_halves(pos, false) else { return 0 };
         let (mut total, mut size) = (0.0f32, 0usize);
@@ -435,7 +413,6 @@ impl Sim {
     }
 }
 
-/// The summed fullness of each slot, as `getRedstoneSignalFromContainer` adds it up.
 pub(crate) fn fill(inv: &crate::world::Inventory) -> f32 {
     fullness(inv).sum()
 }

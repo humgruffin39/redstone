@@ -1,7 +1,3 @@
-//! Brains: memories, sensors, activities and behaviors, and the armadillo that runs on one.
-//! Expected draws and timings are worked out from the game's Java (named in each test), not
-//! recorded from a running game.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::brain::{Activity, Brain, Memory, MemoryValue};
@@ -24,9 +20,8 @@ struct T {
 }
 
 impl T {
-    /// A sim on the instance's difficulty with no random ticks, and a stone floor with grass on
-    /// top from -16 to 16 at y 0; seeded with `seed`, or left with the generators `Sim::new`
-    /// makes (entity seeds from `new LegacyRandom(1)`) for `None`.
+    /// A grass floor from -16 to 16 at y 0. With `None` the generators stay as `Sim::new` makes
+    /// them, with entity seeds from `new LegacyRandom(1)`.
     fn new(seed: Option<u64>) -> T {
         let data = data();
         let mut rules = Rules::detect(&data);
@@ -75,11 +70,8 @@ impl T {
     }
 }
 
-/// `MemorySlot.tick` (run by `Brain.forgetOutdatedMemories`): a value set with a time to live of
-/// 3 counts down to 0 over three ticks and is still there; the fourth tick finds it expired
-/// (`timeToLive <= 0`) and clears it, leaving the time to live at `NEVER_EXPIRE`. Set during a
-/// tick (as behaviors and `actuallyHurt` set them), it is gone at the start of the TTL + 1st
-/// tick after. A value set with no expiry stays.
+/// `MemorySlot.tick` clears a value it finds with a `timeToLive` of 0, so the value is still there
+/// after its last countdown.
 #[test]
 fn a_memory_with_a_time_to_live_expires() {
     let mut b = Brain::new();
@@ -96,8 +88,8 @@ fn a_memory_with_a_time_to_live_expires() {
     assert!(!b.has_memory(Memory::DangerDetectedRecently));
     assert_eq!(b.time_until_expiry(Memory::DangerDetectedRecently), i64::MAX);
     assert!(b.has_memory(Memory::IsPanicking));
-    // `setMemoryInternal`: an unregistered memory is not kept, and `checkMemory` is false for it
-    // whatever the status asked.
+    // An unregistered memory is not kept, and `checkMemory` is false for it whatever the status
+    // asked.
     b.set(Memory::BreedTarget, MemoryValue::Entity(1));
     assert!(!b.has_memory(Memory::BreedTarget));
     assert!(!b.check(Memory::BreedTarget, rdk_sim::mob::brain::MemoryStatus::ValueAbsent));
@@ -107,13 +99,9 @@ fn a_memory_with_a_time_to_live_expires() {
     assert!(!b.has_memory(Memory::NearestLivingEntities));
 }
 
-/// `/summon` makes the armadillo: `Entity`'s generator (seeded from the unique seeds, then
-/// `createInsecureUUID`'s two `nextLong`s), `LivingEntity`'s yaw (`nextFloat`), then
-/// `Armadillo.makeBrain`: the `Brain` constructor makes the sensors in order, each drawing
-/// `randomlyDelayStart`'s `nextInt(scanRate)` from the armadillo's generator: 20 for
-/// `NEAREST_LIVING_ENTITIES`, `HURT_BY`, `FOOD_TEMPTATIONS` and `NEAREST_ADULT`, 5 for
-/// `ARMADILLO_SCARE_DETECTED`. Then the constructor's `pickNextScuteDropTime`:
-/// `nextInt(6000) + 6000`. `finalizeSpawn` draws only from the level's generator.
+/// The draws in order: two `nextLong`s of `createInsecureUUID`, the yaw, `randomlyDelayStart` of
+/// each sensor in the `Brain` constructor, and `pickNextScuteDropTime`. `finalizeSpawn` draws only
+/// from the level's generator.
 #[test]
 fn an_armadillo_draws_its_sensor_delays_when_made() {
     let mut t = T::new(None);
@@ -140,9 +128,8 @@ fn an_armadillo_draws_its_sensor_delays_when_made() {
     assert_eq!(t.brain(uid).active_non_core_activity(), Some(Activity::Idle));
 }
 
-/// `Armadillo` does not override `finalizeSpawn`; `AgeableMob.finalizeSpawn` with no group data
-/// draws nothing, and `Mob.finalizeSpawn` draws `triangle(0, 0.11485)` (two `nextDouble`s) for
-/// the follow range and `nextFloat() < 0.05F` for the left hand from the level's generator.
+/// `Mob.finalizeSpawn` draws the follow range and the left hand. `AgeableMob.finalizeSpawn` with no
+/// group data draws nothing.
 #[test]
 fn summoning_an_armadillo_draws_from_the_level() {
     let mut t = T::new(Some(1));
@@ -154,13 +141,8 @@ fn summoning_an_armadillo_draws_from_the_level() {
     assert_eq!(t.sim.level_random().next_long(), r.next_long());
 }
 
-/// `Armadillo.actuallyHurt`: hurt by a living entity, it remembers `DANGER_DETECTED_RECENTLY`
-/// for 80 ticks and `rollUp`s at once (`ROLLING`). `ArmadilloAi.updateActivity` then makes
-/// `PANIC` active, where `ArmadilloBallUp` starts (on the ground) and turns it `SCARED` once it
-/// has been rolling more than 10 ticks. The player who hurt it is `getLastHurtByMob` for 100
-/// ticks, which `isScaredBy` counts, so the scare sensor keeps the danger fresh; after that
-/// the danger runs out, it starts `UNROLLING` below 30 ticks left, and when the memory is gone
-/// `ARMADILLO_ROLLING_OUT` rolls it out (`IDLE`).
+/// `isScaredBy` counts the player as `getLastHurtByMob` for 100 ticks, which keeps the danger
+/// fresh. The armadillo starts to unroll when less than 30 ticks of danger are left.
 #[test]
 fn a_hurt_armadillo_rolls_up_and_later_unrolls() {
     let mut t = T::new(Some(1));
@@ -190,10 +172,8 @@ fn a_hurt_armadillo_rolls_up_and_later_unrolls() {
     assert_eq!(t.brain(arm).active_non_core_activity(), Some(Activity::Idle));
 }
 
-/// `Armadillo.hurtServer`: a scared armadillo takes `(damage - 1) / 2`. A zombie (`#undead`)
-/// that hits it keeps it scared while it stays within 7 blocks (`isScaredBy`); once the zombie
-/// is dead (no longer alive, so the living entity sensor drops it) the danger runs out and the
-/// armadillo unrolls.
+/// `isScaredBy` holds for an undead mob within 7 blocks. A dead zombie is dropped by the living
+/// entity sensor.
 #[test]
 fn an_armadillo_hit_by_a_zombie_stays_rolled_up_while_it_is_near() {
     let mut t = T::new(Some(1));
@@ -206,7 +186,8 @@ fn an_armadillo_hit_by_a_zombie_stays_rolled_up_while_it_is_near() {
     t.sim.run(300);
     assert_eq!(t.state(arm), ArmadilloState::Scared);
     let health = t.sim.living_by_id(arm).unwrap().health;
-    // Past the hurt cooldown, a hit of 5 takes (5 - 1) / 2 = 2.
+    // `Armadillo.hurtServer`: a scared armadillo takes (5 - 1) / 2 = 2. The hurt cooldown is over
+    // by now.
     assert!(t.sim.damage_entity(arm, "generic", 5.0));
     assert_eq!(t.sim.living_by_id(arm).unwrap().health, health - 2.0);
     assert!(t.sim.damage_entity(zombie, "generic_kill", 1000.0));
@@ -214,10 +195,8 @@ fn an_armadillo_hit_by_a_zombie_stays_rolled_up_while_it_is_near() {
     assert_eq!(t.state(arm), ArmadilloState::Idle);
 }
 
-/// `ArmadilloAi.ArmadilloPanic`: hurt by a type in `#panic_environmental_causes` (here
-/// `cactus`), `HurtBySensor` remembers it at its next scan, and the armadillo panics:
-/// `IS_PANICKING`, running to places `LandRandomPos.getPos(mob, 5, 4)` picks at twice its speed.
-/// It does not roll up (`actuallyHurt` with no living attacker rolls out instead).
+/// `ArmadilloAi.ArmadilloPanic`: `cactus` is in `#panic_environmental_causes`. Without a living
+/// attacker, `actuallyHurt` does not roll it up.
 #[test]
 fn an_armadillo_panics_from_a_cactus() {
     let mut t = T::new(Some(1));
@@ -238,8 +217,6 @@ fn an_armadillo_panics_from_a_cactus() {
     assert!(d > 1.5, "the armadillo did not run: {d}");
 }
 
-/// Left alone, an armadillo looks about and strolls (`RunOne` of `RandomStroll.stroll`,
-/// `SetWalkTargetFromLookTarget` and `DoNothing`, then `MoveToTargetSink`).
 #[test]
 fn an_armadillo_wanders() {
     let mut t = T::new(Some(1));
@@ -258,9 +235,8 @@ fn an_armadillo_wanders() {
     assert_eq!(t.state(arm), ArmadilloState::Idle);
 }
 
-/// `TemptingSensor` (`FOOD_TEMPTATIONS`, `#armadillo_food`) and `FollowTemptation`: an armadillo
-/// follows a player holding a spider eye to within 2 blocks (`closeEnoughDistance` for an
-/// adult), unless its `RunOne` picks `BabyFollowAdult`, which does nothing for an adult.
+/// `FollowTemptation` stops 2 blocks from the player. The armadillo pauses when its `RunOne` picks
+/// `BabyFollowAdult`, which does nothing for an adult.
 #[test]
 fn an_armadillo_follows_a_spider_eye() {
     let mut t = T::new(Some(1));
@@ -273,8 +249,8 @@ fn an_armadillo_follows_a_spider_eye() {
     assert!(d < 3.5, "the armadillo is {d} from the player");
 }
 
-/// `Sensor.updateTargetingConditionRanges` sets one range for the sensors of every mob, which stays
-/// when the mob that set it is gone. A warden's follow range is 24 (`Warden.createAttributes`).
+/// `Sensor.updateTargetingConditionRanges` sets one range for the sensors of every mob. A warden's
+/// follow range is 24.
 #[test]
 fn the_sensors_range_outlives_the_mob_that_set_it() {
     let mut t = T::new(Some(1));

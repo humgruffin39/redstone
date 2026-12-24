@@ -1,6 +1,5 @@
-//! A player entity using what it holds on nothing in particular (`ServerPlayerGameMode.useItem`
-//! and each item's `Item.use`): buckets and boats by where it looks, thrown items, bows,
-//! crossbows and tridents, food and drink, and armour put on from the hand.
+//! A player's use of an item on nothing in particular: `ServerPlayerGameMode.useItem` and each
+//! `Item.use`.
 
 use crate::Sim;
 use crate::actor::UseResult;
@@ -16,7 +15,7 @@ use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Stack;
 use rdk_core::nbt::Nbt;
 
-/// `FoodProperties` of each food: its nutrition and saturation modifier.
+/// The nutrition and the saturation modifier.
 fn food_of(item: &str) -> Option<(i32, f32)> {
     Some(match item.trim_start_matches("minecraft:") {
         "apple" => (4, 0.3),
@@ -44,7 +43,6 @@ fn food_of(item: &str) -> Option<(i32, f32)> {
     })
 }
 
-/// The `USE_REMAINDER` `Items` gives an item.
 fn default_use_remainder(item: &str) -> Option<&'static str> {
     match item.trim_start_matches("minecraft:") {
         "mushroom_stew" | "rabbit_stew" | "beetroot_soup" | "suspicious_stew" => Some("minecraft:bowl"),
@@ -54,7 +52,7 @@ fn default_use_remainder(item: &str) -> Option<&'static str> {
     }
 }
 
-/// The ticks an item rests after a use with the `USE_COOLDOWN` `Items` gives it.
+/// In ticks.
 fn default_use_cooldown(item: &str) -> Option<i32> {
     match item.trim_start_matches("minecraft:") {
         "ender_pearl" | "chorus_fruit" => Some(20),
@@ -63,10 +61,9 @@ fn default_use_cooldown(item: &str) -> Option<i32> {
     }
 }
 
-/// Whether `Item.use` with this result counts the item as used: not one that is held in use for
-/// something, which counts once that is done, nor those that count only some uses.
+/// An item held in use for something counts when that is done, and some items count only certain
+/// uses.
 fn counts_at_once(st: &Stack, result: UseResult) -> bool {
-    // A spyglass and a horn count as they start to be used.
     let starts = matches!(st.item.as_str(), "minecraft:spyglass" | "minecraft:goat_horn");
     if result != UseResult::Success && !(starts && result.consumes_action()) {
         return false;
@@ -78,21 +75,17 @@ fn counts_at_once(st: &Stack, result: UseResult) -> bool {
     !late && !st.item.ends_with("bundle") && !consumable(st) && !st.item.ends_with("_spear")
 }
 
-/// `BowItem.getPowerForTime`.
 fn bow_power(held: i32) -> f32 {
     let pow = held as f32 / 20.0;
     ((pow * pow + pow * 2.0) / 3.0).min(1.0)
 }
 
-/// Whether the item is in `minecraft:arrows`.
 fn is_arrow_item(item: &str) -> bool {
     matches!(item, "minecraft:arrow" | "minecraft:tipped_arrow" | "minecraft:spectral_arrow")
 }
 
 impl Sim {
-    /// A player entity's right click with what `hand` holds that met no block
-    /// (`ServerGamePacketListenerImpl.handleUseItem`): the item's own use, the way the player
-    /// looks. A success swings the arm.
+    /// The click met no block.
     pub fn player_use_item(&mut self, player: u64, hand: Slot) -> UseResult {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && self.is_alive(i)) else {
             return UseResult::Pass;
@@ -115,8 +108,6 @@ impl Sim {
         result
     }
 
-    /// `ServerboundPlayerActionPacket.RELEASE_USE_ITEM`: a player lets go of the item it is
-    /// using, which looses a bow or throws a trident.
     pub fn player_release_item(&mut self, player: u64) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && self.mob_is_using_item(i)) else {
             return false;
@@ -125,7 +116,6 @@ impl Sim {
         true
     }
 
-    /// `UseCooldown.ticks` of a stack: its own component's seconds, or its item's.
     fn use_cooldown_ticks(&self, st: &Stack) -> Option<i32> {
         if let Some(c) = self.item_component(st, "minecraft:use_cooldown") {
             let seconds = c.get("seconds").and_then(serde_json::Value::as_f64)? as f32;
@@ -134,7 +124,6 @@ impl Sim {
         default_use_cooldown(&st.item).filter(|_| !component_removed(st, "minecraft:use_cooldown"))
     }
 
-    /// `UseCooldown.apply`.
     pub(crate) fn apply_use_cooldown(&mut self, i: usize, used: &Stack) {
         if let Some(ticks) = self.use_cooldown_ticks(used) {
             let group = self.cooldown_group(used);
@@ -144,15 +133,12 @@ impl Sim {
         }
     }
 
-    /// `ItemStack.applyAfterUseComponentSideEffects` for player `i`, whose `hand` held `used`
-    /// before the use: what the item leaves behind, then its cooldown.
+    /// `used` is what `hand` held before the use.
     pub(crate) fn after_use_side_effects(&mut self, i: usize, hand: Slot, used: &Stack) {
         self.convert_into_remainder(i, hand, used);
         self.apply_use_cooldown(i, used);
     }
 
-    /// `UseRemainder.convertIntoRemainder` for player `i`: a use that took from the stack `used`
-    /// leaves the remainder in the emptied hand, else in the inventory.
     pub(crate) fn convert_into_remainder(&mut self, i: usize, hand: Slot, used: &Stack) {
         let left = self.living(i).item(hand).map_or(0, |s| s.count);
         if left >= used.count || self.is_creative(i) {
@@ -166,7 +152,6 @@ impl Sim {
         }
     }
 
-    /// `UseRemainder.convertInto` of a stack: its own component's, or its item's.
     pub(crate) fn use_remainder(&self, st: &Stack) -> Option<Stack> {
         const KEY: &str = "minecraft:use_remainder";
         match component(Some(st), KEY) {
@@ -177,7 +162,6 @@ impl Sim {
         }
     }
 
-    /// `Item.use` of the acting player `i`'s stack `held`.
     fn use_in_air(&mut self, i: usize, hand: Slot, held: &Stack) -> UseResult {
         let id = held.item.trim_start_matches("minecraft:");
         let here = self.entities[i].block_pos();
@@ -185,7 +169,7 @@ impl Sim {
             "bucket" => self.use_bucket(i, held, None),
             "water_bucket" => self.use_bucket(i, held, Some(FluidKind::Water)),
             "lava_bucket" => self.use_bucket(i, held, Some(FluidKind::Lava)),
-            // `MobBucketItem`: water, but for a sulfur cube's, which holds none.
+            // Unlike the other mob buckets, a sulfur cube's holds no water.
             "sulfur_cube_bucket" => self.use_bucket(i, held, None),
             _ if id.ends_with("_bucket") && !matches!(id, "powder_snow_bucket" | "milk_bucket") => {
                 self.use_bucket(i, held, Some(FluidKind::Water))
@@ -219,7 +203,7 @@ impl Sim {
                 UseResult::Consume
             }
             "goat_horn" => {
-                // `InstrumentItem.use`; every goat horn plays for seven seconds and does not wear.
+                // Every goat horn plays for seven seconds.
                 self.mob_start_using_item(i, hand);
                 let (at, uid) = (self.entities[i].pos, self.entities[i].uid);
                 self.game_event(GameEvent::InstrumentPlay, at, Context::of(Some(Source::Entity(uid)), None));
@@ -237,7 +221,6 @@ impl Sim {
                 self.note(here, "opens a book, whose screen is not simulated");
                 UseResult::Success
             }
-            // `KnowledgeBookItem.use`: it teaches nothing if any of its recipes is not there.
             "knowledge_book" => {
                 let ids: Vec<String> = match component(Some(held), "minecraft:recipes") {
                     Some(Nbt::List(l)) => l
@@ -260,7 +243,6 @@ impl Sim {
                 self.change_recipes(uid, &ids, true);
                 UseResult::Success
             }
-            // `PlaceOnFluidBlockItem.use`: over the block or still fluid it looks at.
             "lily_pad" | "frogspawn" => {
                 let hit = self.player_pov_hit(i, PickFluid::SourceOnly);
                 if hit.miss {
@@ -293,7 +275,6 @@ impl Sim {
         }
     }
 
-    /// `Item.use`: what the item's components make of it.
     fn item_use_components(&mut self, i: usize, hand: Slot, held: &Stack) -> UseResult {
         if consumable(held) {
             return self.start_consuming(held);
@@ -308,7 +289,6 @@ impl Sim {
         UseResult::Pass
     }
 
-    /// `Equippable.swapWithEquipmentSlot`.
     fn swap_with_equipment(&mut self, i: usize, hand: Slot, held: &Stack, slot: Slot) -> UseResult {
         if !self.living_can_use_slot(i, slot) || !self.equippable_allows(held, i) {
             return UseResult::Pass;
@@ -337,22 +317,18 @@ impl Sim {
         UseResult::Success
     }
 
-    /// `Player.setItemSlot`.
     fn put_on(&mut self, i: usize, slot: Slot, st: Stack) {
         let old = self.living_mut(i).equipment[slot as usize].replace(st.clone());
         self.living_on_equip_item(i, slot, old.as_ref(), Some(&st));
     }
 
-    /// `BucketItem.use`: a filled bucket is emptied where the player looks and an empty one
-    /// fills from the source it looks at. `content` is `None` for a bucket without a fluid.
+    /// `content` is `None` for a bucket without a fluid.
     fn use_bucket(&mut self, i: usize, held: &Stack, content: Option<FluidKind>) -> UseResult {
-        // `getFluidContext`.
         let hit = self.player_pov_hit(i, if held.item == "minecraft:bucket" { PickFluid::SourceOnly } else { PickFluid::None });
         if hit.miss {
             return UseResult::Pass;
         }
         let (pos, beside) = (hit.pos, hit.pos.offset(hit.dir));
-        // `Level.mayInteract`.
         if !self.border.contains_block(pos) || !self.may_use_item_at(i, beside, hit.dir, held) {
             return UseResult::Fail;
         }
@@ -368,7 +344,6 @@ impl Sim {
         let mob_bucket = !matches!(held.item.as_str(), "minecraft:water_bucket" | "minecraft:lava_bucket");
         if let Some(kind) = content {
             let Some(poured) = self.empty_bucket(at, kind, Some((pos, hit.dir))) else { return UseResult::Fail };
-            // `playEmptySound`: a mob bucket's makes no game event.
             if !mob_bucket && !self.evaporates(kind) {
                 self.player_event(GameEvent::FluidPlace, poured, None);
             }
@@ -376,7 +351,6 @@ impl Sim {
         if mob_bucket {
             self.mob_bucket_spawn(held, at);
         }
-        // `getEmptySuccessItem`: a creative player keeps the bucket it holds.
         if !self.is_creative(i) {
             let empty = self.stack_of("minecraft:bucket");
             self.hand_fill(empty, true);
@@ -384,8 +358,6 @@ impl Sim {
         UseResult::Success
     }
 
-    /// `BottleItem.use`: fills with the dragon's breath of a cloud by the player, or with the water
-    /// source it looks at.
     fn use_glass_bottle(&mut self, i: usize) -> UseResult {
         let area = crate::mob::sensing::inflate(&self.entities[i].aabb(), 2.0, 2.0, 2.0);
         let of_dragon = |o: Option<u64>| {
@@ -419,8 +391,6 @@ impl Sim {
         UseResult::Success
     }
 
-    /// `BoatItem.use`: the boat goes where the player looks, water and lava included, unless an
-    /// entity is at its eyes or the boat would not fit.
     fn use_boat(&mut self, i: usize, held: &Stack) -> UseResult {
         let hit = self.player_pov_hit(i, PickFluid::Any);
         if hit.miss {
@@ -435,7 +405,7 @@ impl Sim {
             if k < 3 { b[k] + v[k].min(0.0) - 1.0 } else { b[k] + v[k - 3].max(0.0) + 1.0 }
         });
         let near = self.entities_in(&area, |_| true);
-        // `getPickRadius` is 0 but for hurting projectiles' one.
+        // `getPickRadius` is 1 for hurting projectiles and 0 for everything else.
         let in_the_way = near.into_iter().filter(|&j| j != i && self.pickable(j)).any(|j| {
             let grow = if crate::projectile::is_projectile(&self.entities[j]) { 1.0 } else { 0.0 };
             let b = self.entities[j].aabb();
@@ -444,13 +414,13 @@ impl Sim {
         if in_the_way {
             return UseResult::Pass;
         }
-        // `getBoat` makes it and gives it the item's data, which may move it, before the look round.
+        // The item's data may move the boat, so it is applied before the check for room.
         let l = hit.loc;
         let Some(boat) = self.summon_boat(&held.item, l, y_rot) else { return UseResult::Fail };
         let b = self.index_of(boat).expect("the new boat");
         self.apply_stack_config(b, held);
         self.boat_mut_at(b).y_rot = y_rot;
-        // `noCollision(boat, boat.getBoundingBox())`: a boat also bumps into what can be pushed.
+        // A boat also bumps into what can be pushed.
         let bb = self.entities[b].aabb();
         let ctx = CollCtx { bottom: bb[1], ..crate::projectile::empty_ctx() };
         let mut near = self.entities_in(&bb, |e| crate::entity::can_be_collided_with(e, None) || self.pushable(e));
@@ -465,8 +435,7 @@ impl Sim {
         UseResult::Success
     }
 
-    /// `SpawnEggItem.use`: a mob goes in the fluid source the player looks at; a click on a
-    /// block was `useOn`'s.
+    /// Only for a fluid source: a click on a block is `useOn`'s.
     fn use_spawn_egg(&mut self, i: usize, held: &Stack) -> UseResult {
         let hit = self.player_pov_hit(i, PickFluid::SourceOnly);
         if hit.miss {
@@ -482,7 +451,6 @@ impl Sim {
         self.spawn_egg_mob(&kind, held, hit.pos, false, false)
     }
 
-    /// `Projectile.spawnProjectileFromRotation` for player `i`'s new projectile `k`.
     fn shoot_from_player(&mut self, i: usize, k: usize, item: &Stack, y_offset: f32, power: f32) {
         let (x_rot, y_rot) = (self.living(i).x_rot, self.living(i).y_rot);
         self.shoot_from_rotation(k, i, x_rot, y_rot, y_offset, power, 1.0);
@@ -491,9 +459,8 @@ impl Sim {
         self.chance(at, "a player throws something whose spread is drawn by chance");
     }
 
-    /// The `use` of a `ThrowableItemProjectile`'s item.
     fn use_throwable(&mut self, i: usize, held: &Stack, what: Throwable, y_offset: f32, power: f32) -> UseResult {
-        // RANDOM: 0.4F / (level.getRandom().nextFloat() * 0.4F + 0.8F), the throw's pitch.
+        // The sound's pitch.
         self.random.next_float();
         let k = self.new_thrown(i, what, Stack { count: 1, ..held.clone() });
         self.shoot_from_player(i, k, held, y_offset, power);
@@ -501,7 +468,6 @@ impl Sim {
         UseResult::Success
     }
 
-    /// `WindChargeItem.use`: from the player's eyes; its sound is drawn after the throw.
     fn use_wind_charge(&mut self, i: usize) -> UseResult {
         let [x, _, z] = self.entities[i].pos;
         let at = [x, self.eye_y(i), z];
@@ -510,18 +476,15 @@ impl Sim {
         self.set_projectile_owner(k, Some(i));
         let st = self.stack_of("minecraft:wind_charge");
         self.shoot_from_player(i, k, &st, 0.0, 1.5);
-        // RANDOM: 0.4F / (level.getRandom().nextFloat() * 0.4F + 0.8F), the throw's pitch.
+        // The sound's pitch, here drawn after the throw.
         self.random.next_float();
         self.hand_consume(1);
         UseResult::Success
     }
 
-    // Bows, crossbows and tridents.
-
-    /// `Player.getProjectile(weapon)`: what the weapon would shoot, and the inventory slot it is
-    /// in; a creative player without any has a plain arrow of no slot.
+    /// A creative player without any has a plain arrow of no slot.
     pub(crate) fn player_projectile(&self, i: usize, crossbow: bool) -> Option<(Option<usize>, Stack)> {
-        // `ProjectileWeaponItem.getHeldProjectile`: a crossbow takes held rockets too.
+        // A crossbow takes held rockets too, but none from the inventory.
         let selected = self.player_state(i).map_or(0, |p| p.inventory.selected);
         for (slot, at) in [(Slot::OffHand, 40), (Slot::MainHand, selected)] {
             if let Some(s) = self.living(i).item(slot).filter(|s| s.count > 0)
@@ -535,15 +498,12 @@ impl Sim {
             .or_else(|| self.is_creative(i).then(|| (None, self.stack_of("minecraft:arrow"))))
     }
 
-    /// `CrossbowItem.use`: a charged crossbow shoots, else it starts to charge if there is
-    /// something to load.
     fn use_crossbow(&mut self, i: usize, hand: Slot, held: &Stack) -> UseResult {
         if crossbow_charged(held) {
             let mut weapon = held.clone();
             let projectiles = crate::shooter::charged_projectiles(&weapon);
             crate::mob::using::set_crossbow_charged(&mut weapon, false);
             self.living_mut(i).equipment[hand as usize] = Some(weapon);
-            // `getShootingPower`.
             let rocket = projectiles.iter().any(|p| p.item == "minecraft:firework_rocket");
             let power = if rocket { 1.6 } else { 3.15 };
             self.weapon_shoot(i, hand, &projectiles, power, 1.0, true, Aim::Crossbow(None));
@@ -558,14 +518,13 @@ impl Sim {
         UseResult::Consume
     }
 
-    /// `ItemStack.releaseUsing` for player `i`, letting go of `held` after `time` ticks. A
-    /// crossbow loads while it is used and does nothing here.
+    /// A crossbow loads while it is used, so nothing is loaded here.
     pub(crate) fn player_release_using(&mut self, i: usize, hand: Slot, held: &Stack, time: i32) {
         let released = match held.item.as_str() {
             "minecraft:bow" => self.release_bow(i, hand, held, time),
             "minecraft:trident" => self.release_trident(i, hand, held, time),
             "minecraft:crossbow" => {
-                // RANDOM: the charge time is worked out again, `getPowerForTime`.
+                // The game works out the charge time again here, which can draw.
                 let full = time >= crossbow_charge_duration(self, i, Some(held));
                 let charged = component(Some(held), "minecraft:charged_projectiles");
                 full && matches!(charged, Some(Nbt::List(l)) if !l.is_empty())
@@ -580,7 +539,7 @@ impl Sim {
         }
     }
 
-    /// `BowItem.releaseUsing`: whether it shot.
+    /// Returns whether it shot.
     fn release_bow(&mut self, i: usize, hand: Slot, bow: &Stack, time: i32) -> bool {
         if self.player_projectile(i, false).is_none() {
             return false;
@@ -593,24 +552,22 @@ impl Sim {
         if !drawn.is_empty() {
             self.weapon_shoot(i, hand, &drawn, pow * 3.0, 1.0, pow == 1.0, Aim::Rotation);
         }
-        // RANDOM: 1.0F / (level.getRandom().nextFloat() * 0.4F + 1.2F) + pow * 0.5F, the pitch.
+        // The sound's pitch.
         self.random.next_float();
         true
     }
 
-    /// `ItemStack.nextDamageWillBreak`.
     pub(crate) fn next_damage_will_break(&self, st: &Stack) -> bool {
         let max = self.max_damage(&st);
         crate::mob::equipment::damageable(self, st) && self.damage_value(st) >= max - 1
     }
 
-    /// `EnchantmentHelper.getTridentSpinAttackStrength` (riptide).
+    /// Riptide.
     fn trident_spin_strength(&mut self, i: usize, st: &Stack) -> f32 {
         self.ench_unfiltered(st, "minecraft:trident_spin_attack_strength", i, 0.0).max(0.0)
     }
 
-    /// `TridentItem.releaseUsing`: thrown after half a second, or with riptide in water or rain
-    /// the player is flung along with it. Whether it went.
+    /// Returns whether it was thrown or flung the player along.
     fn release_trident(&mut self, i: usize, hand: Slot, held: &Stack, time: i32) -> bool {
         if time < 10 {
             return false;
@@ -621,7 +578,6 @@ impl Sim {
         {
             return false;
         }
-        // `hurtWithoutBreaking(1, player)`.
         let mut worn = held.clone();
         let at = self.entities[i].pos;
         let wears = crate::mob::equipment::damageable(self, held) && !self.is_creative(i);
@@ -633,7 +589,6 @@ impl Sim {
             self.living_mut(i).equipment[hand as usize] = Some(worn.clone());
         }
         if spin == 0.0 {
-            // `consumeAndReturn(1, player)`.
             let thrown = Stack { count: 1, ..worn };
             self.player_consume(i, hand, 1);
             let k = self.new_trident(i, thrown.clone());
@@ -645,7 +600,6 @@ impl Sim {
             }
             return true;
         }
-        // The push is worked out in floats.
         let (x_rot, y_rot) = (self.living(i).x_rot, self.living(i).y_rot);
         let r = std::f32::consts::PI / 180.0;
         let (sin, cos) = (crate::placing::sin, crate::placing::cos);
@@ -655,7 +609,7 @@ impl Sim {
         let dist = (xd * xd + yd * yd + zd * zd).sqrt();
         let push = [xd, yd, zd].map(|c| (c * (spin / dist)) as f64);
         self.entity_push_by(i, push);
-        // `startAutoSpinAttack(20, 8.0F, itemStack)`.
+        // `startAutoSpinAttack`: the ticks, the damage and the weapon.
         if let Some(p) = self.living_mut(i).player.as_mut() {
             p.spin_attack = Some((20, 8.0, worn));
         }
@@ -666,7 +620,6 @@ impl Sim {
         true
     }
 
-    /// `BundleItem.dropContent`: throws the first stack out of the bundle in `hand`.
     pub(crate) fn drop_from_bundle(&mut self, i: usize, hand: Slot) {
         const KEY: &str = "minecraft:bundle_contents";
         let Some(mut bundle) = self.living(i).item(hand).cloned() else { return };
@@ -686,10 +639,6 @@ impl Sim {
         }
     }
 
-    // Eating and drinking.
-
-    /// `Consumable.onConsume` when player `i` has eaten or drunk the stack in `hand`, then what
-    /// the item leaves behind and its cooldown (`applyAfterUseComponentSideEffects`).
     pub(crate) fn player_finish_consuming(&mut self, i: usize, hand: Slot) {
         let Some(st) = self.living(i).item(hand).cloned() else { return };
         let id = st.item.trim_start_matches("minecraft:").to_string();
@@ -698,9 +647,9 @@ impl Sim {
         self.award_used(i, &st.item);
         if let Some((nutrition, saturation)) = food_of(&st.item) {
             let r = &mut self.entities[i].random;
-            // RANDOM: `FoodProperties.onConsume`: random.triangle(1.0F, 0.4F), the eating pitch.
+            // The sound's pitch.
             r.triangle_f(1.0, 0.4);
-            // RANDOM: Mth.randomBetween(random, 0.9F, 1.0F), the burp's pitch.
+            // The burp's pitch.
             r.next_float();
             self.player_eat(i, nutrition, saturation);
         }
@@ -710,36 +659,33 @@ impl Sim {
         self.after_use_side_effects(i, hand, &st);
     }
 
-    /// `Consumable.emitParticlesAndSounds`, on the user's generator: only food has particles.
+    /// Only food has particles.
     pub(crate) fn consume_sounds(&mut self, i: usize, drink: bool, particles: i32) {
         let r = &mut self.entities[i].random;
         if drink {
-            // RANDOM: `Mth.randomBetween(random, 0.9F, 1.0F)`, the drinking pitch.
+            // The pitch.
             r.next_float();
             return;
         }
         for _ in 0..particles * 4 {
-            // RANDOM: `LivingEntity.spawnItemParticles`: four `nextFloat`s for each.
+            // `LivingEntity.spawnItemParticles` draws four for each.
             r.next_float();
         }
-        // RANDOM: `random.nextBoolean() ? 0.5F : 1.0F`, the eating volume.
+        // The volume.
         r.next_bool();
-        // RANDOM: `random.triangle(1.0F, 0.2F)`, the eating pitch.
+        // The pitch.
         r.triangle_f(1.0, 0.2);
     }
 
-    /// The effects of the item `st`: its potion's, stew's or bottle's, then its own
-    /// `onConsumeEffects`.
     fn consume_effects(&mut self, i: usize, st: &Stack, id: &str) {
         match id {
             "potion" => {
-                // `PotionContents.applyToLivingEntity`.
                 let scale = crate::shooter::potion_duration_scale(st);
                 for mut e in crate::shooter::potion_effects(st) {
                     if crate::living::tables::EFFECTS.iter().any(|x| x.id == e.id && x.instantaneous) {
                         self.instantaneous_effect(Some(i), Some(i), i, e.id, e.amplifier, 1.0);
                     } else {
-                        // `withScaledDuration`.
+                        // A duration of -1 never ends.
                         if e.duration != -1 {
                             e.duration = ((e.duration as f32 * scale).floor() as i32).max(1);
                         }
@@ -754,7 +700,6 @@ impl Sim {
                 }
             }
             "ominous_bottle" => {
-                // `OminousBottleAmplifier.onConsume`.
                 let amplifier = match crate::loot::component(st, "minecraft:ominous_bottle_amplifier") {
                     Some(Nbt::Int(n)) => n,
                     Some(Nbt::Byte(n)) => n as i32,
@@ -775,7 +720,6 @@ impl Sim {
             }
             _ => {
                 if let Some((probability, effects)) = crate::mob::kinds::fox::food_effects(id) {
-                    // RANDOM: `user.getRandom().nextFloat() >= this.probability`.
                     if self.entities[i].random.next_float() < probability {
                         for &(effect, duration, amplifier) in effects {
                             self.living_add_effect(i, EffectInstance::new(effect, duration, amplifier));
@@ -787,7 +731,7 @@ impl Sim {
     }
 }
 
-/// `Equippable.swappable`: heads, carved pumpkins and shields stay in the hand.
+/// Heads, carved pumpkins and shields are equippable but not `swappable`.
 fn swappable(item: &str) -> bool {
     !(item == "minecraft:carved_pumpkin"
         || item == "minecraft:shield"
@@ -801,8 +745,6 @@ mod tests {
     use rdk_core::data::GameData;
     use std::sync::Arc;
 
-    /// `Consumable.emitParticlesAndSounds`: a drink draws its pitch alone, and food its particles,
-    /// then its volume and its pitch.
     #[test]
     fn a_drink_draws_one_number_and_food_its_particles_first() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");

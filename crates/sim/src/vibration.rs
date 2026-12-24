@@ -1,7 +1,5 @@
-//! Game events and the vibration system: `GameEvent`, `GameEventDispatcher.post`, and
-//! `VibrationSystem` with its `Listener`, `VibrationSelector` and `Ticker`, for the sculk sensors and
-//! shriekers that hear them. The game's tags of game events are copied here as the game's data
-//! generator writes them, since the game data does not hold them.
+//! The game data does not hold the tags of game events, so they are copied here as the game's data
+//! generator writes them.
 
 use crate::Sim;
 use crate::world::Data;
@@ -9,7 +7,6 @@ use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
 
-/// A game event, as `GameEvent` registers them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GameEvent {
     BlockActivate,
@@ -58,13 +55,13 @@ pub enum GameEvent {
     Swim,
     Teleport,
     Unequip,
-    /// `RESONATE_1` to `RESONATE_15`.
+    /// From 1 to 15.
     Resonate(u8),
 }
 
 use GameEvent as E;
 
-/// The events by name, but for the resonances.
+/// Without the resonances.
 const NAMES: &[(GameEvent, &str)] = &[
     (E::BlockActivate, "block_activate"),
     (E::BlockAttach, "block_attach"),
@@ -115,7 +112,6 @@ const NAMES: &[(GameEvent, &str)] = &[
 ];
 
 impl GameEvent {
-    /// The event a game event's id names.
     pub fn from_id(id: &str) -> Option<GameEvent> {
         let name = id.strip_prefix("minecraft:").unwrap_or(id);
         if let Some(n) = name.strip_prefix("resonate_") {
@@ -124,7 +120,7 @@ impl GameEvent {
         NAMES.iter().find(|(_, n)| *n == name).map(|(e, _)| *e)
     }
 
-    /// The event's id, without its namespace.
+    /// Without the namespace.
     pub(crate) fn name(self) -> String {
         match self {
             E::Resonate(n) => format!("resonate_{n}"),
@@ -132,7 +128,6 @@ impl GameEvent {
         }
     }
 
-    /// `notificationRadius`.
     pub fn radius(self) -> i32 {
         match self {
             E::JukeboxPlay | E::JukeboxStopPlay => 10,
@@ -141,7 +136,7 @@ impl GameEvent {
         }
     }
 
-    /// `VibrationSystem.getGameEventFrequency`, from `VIBRATION_FREQUENCY_FOR_EVENT`.
+    /// From `VIBRATION_FREQUENCY_FOR_EVENT`.
     pub fn frequency(self) -> i32 {
         match self {
             E::Step | E::Swim | E::Flap => 1,
@@ -164,7 +159,7 @@ impl GameEvent {
         }
     }
 
-    /// In `#minecraft:vibrations`: every event but these.
+    /// In `#minecraft:vibrations`.
     pub(crate) fn is_vibration(self) -> bool {
         !matches!(
             self,
@@ -172,28 +167,26 @@ impl GameEvent {
         )
     }
 
-    /// `VibrationSystem.getResonanceEventByFrequency`.
     pub fn resonance(frequency: i32) -> GameEvent {
         E::Resonate(frequency as u8)
     }
 }
 
-/// What made a game event: the player acting, or an entity by its id. `Other` is an entity a
-/// loaded vibration names that the simulator does not have.
+/// `Player` is the acting player. `Other` is an entity that a loaded vibration names but the
+/// simulator does not have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     Player,
     Entity(u64),
-    /// The item or projectile that `VibrationInfo` holds even after it leaves the level.
+    /// `VibrationInfo` holds an item or a projectile even after it leaves the level.
     Retained { uid: u64, owner: Option<u64>, projectile: bool, dampens: bool },
-    /// A broken block-attached entity, or an armour stand (`stand`), with the entity of its
-    /// `getLastDamageSource()`: `by`, or with `by_hand` the player acting.
+    /// A broken block-attached entity, or an armour stand (`stand`). `by` is the entity of its
+    /// `getLastDamageSource()`; with `by_hand` that is the acting player.
     Broken { uid: u64, stand: bool, by: Option<u64>, by_hand: bool },
     Other,
 }
 
 impl Source {
-    /// The entity `uid` that the damage of `by` broke.
     pub(crate) fn broken(uid: u64, stand: bool, by: Option<Source>) -> Source {
         let entity = match by {
             Some(Source::Entity(u)) => Some(u),
@@ -203,7 +196,6 @@ impl Source {
     }
 }
 
-/// `GameEvent.Context`: the entity that made the event and the block state it affected.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Context {
     pub source: Option<Source>,
@@ -224,32 +216,27 @@ impl Context {
     }
 }
 
-/// `VibrationInfo`: the event, its distance to the listener, where it came from and what made it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VibrationInfo {
     pub event: GameEvent,
     pub distance: f32,
     pub pos: [f64; 3],
     pub source: Option<Source>,
-    /// `projectileOwnerUuid`: when what made it is a projectile, its owner then.
+    /// The owner a projectile had when it made the event.
     pub owner: Option<u64>,
 }
 
-/// A sculk sensor's or shrieker's `VibrationSystem.Data`, with the field its block entity keeps
-/// beside it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Listening {
-    /// `currentVibration`.
     pub current: Option<VibrationInfo>,
-    /// `travelTimeInTicks`.
+    /// In ticks.
     pub travel: i32,
-    /// `VibrationSelector.currentVibrationData`: the chosen candidate and the game time it came.
+    /// With the game time at which it came.
     pub candidate: Option<(VibrationInfo, i64)>,
     /// A sensor's `lastVibrationFrequency`, or a shrieker's `warningLevel`.
     pub level: i32,
 }
 
-/// Which `VibrationSystem.User` a block entity has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum User {
     Sensor,
@@ -258,7 +245,6 @@ pub(crate) enum User {
 }
 
 impl User {
-    /// `getListenerRadius`.
     fn radius(self) -> i32 {
         match self {
             User::Calibrated => 16,
@@ -267,24 +253,20 @@ impl User {
     }
 }
 
-/// `BlockPos.containing`.
 pub(crate) fn containing(v: [f64; 3]) -> Pos {
     Pos::new(v[0].floor() as i32, v[1].floor() as i32, v[2].floor() as i32)
 }
 
-/// `Vec3.atCenterOf`.
 pub(crate) fn center(p: Pos) -> [f64; 3] {
     [p.x as f64 + 0.5, p.y as f64 + 0.5, p.z as f64 + 0.5]
 }
 
-/// `BlockPos.distSqr`.
 fn dist_sqr(a: Pos, b: Pos) -> f64 {
     let (dx, dy, dz) = ((a.x - b.x) as f64, (a.y - b.y) as f64, (a.z - b.z) as f64);
     dx * dx + dy * dy + dz * dz
 }
 
-/// `VibrationSelector.addCandidate`: the nearest event of a game time wins, and of two as near
-/// the one of higher frequency.
+/// The nearest event of a game time wins, and of two as near the one of higher frequency.
 fn select_candidate(l: &mut Listening, info: VibrationInfo, time: i64) {
     let replace = match &l.candidate {
         None => true,
@@ -299,28 +281,23 @@ fn select_candidate(l: &mut Listening, info: VibrationInfo, time: i64) {
     }
 }
 
-/// `VibrationSystem.getRedstoneStrengthForDistance`.
 pub(crate) fn strength_for_distance(distance: f32, radius: i32) -> i32 {
     let scale = 15.0 / radius as f64;
     1.max(15 - (scale * distance as f64).floor() as i32)
 }
 
 impl Sim {
-    /// `ServerLevel.gameEvent` at the centre of a block.
     pub(crate) fn game_event_at(&mut self, event: GameEvent, pos: Pos, ctx: Context) {
         self.game_event(event, center(pos), ctx);
     }
 
-    /// `ServerLevel.gameEvent` at a position for the player acting.
     pub(crate) fn player_event(&mut self, event: GameEvent, pos: Pos, state: Option<StateId>) {
         self.game_event(event, center(pos), Context::of(Some(self.actor_source()), state));
     }
 
-    /// `GameEventDispatcher.post`: every listener in the sections the event's radius reaches and
-    /// within its own radius hears it. Sculk sensors and shriekers handle it at once and in no
-    /// order that matters, as each only chooses among what it hears; sculk catalysts, which
-    /// hear only living entities dying, are told after them, nearest first
-    /// (`DeliveryMode.BY_DISTANCE`).
+    /// The order of sculk sensors and shriekers does not matter, as each only chooses among what it
+    /// hears. Sculk catalysts, which hear only living entities dying, are told after them, nearest
+    /// first.
     pub(crate) fn game_event(&mut self, event: GameEvent, at: [f64; 3], ctx: Context) {
         self.post_to_listeners(event, at, ctx);
         if event == E::EntityDie
@@ -330,12 +307,11 @@ impl Sim {
         }
     }
 
-    /// `post` for every listener but the sculk catalysts.
     fn post_to_listeners(&mut self, event: GameEvent, at: [f64; 3], ctx: Context) {
         let r = event.radius();
         let c = containing(at);
         if self.chunks.on {
-            // `getChunkNow` of each, whoever listens there.
+            // The game asks `getChunkNow` for each, whoever listens there.
             for x in (c.x - r) >> 4..=(c.x + r) >> 4 {
                 for z in (c.z - r) >> 4..=(c.z + r) >> 4 {
                     self.chunks.now((x, z));
@@ -355,8 +331,8 @@ impl Sim {
                 && (lo.y..=hi.y).contains(&(p.y >> 4))
                 && (lo.z..=hi.z).contains(&(p.z >> 4))
         };
-        // Entities' listeners, in the section of where they listen from: the ones told at once,
-        // then the vibration listeners.
+        // An entity listens in the section of its eyes. Its direct listener is told before its
+        // vibration listener.
         for i in entities {
             if !self.entities[i].alive {
                 continue;
@@ -390,7 +366,6 @@ impl Sim {
             .filter(|&p| in_sections(p) && self.chunks.now((p.x >> 4, p.z >> 4)))
             .collect();
         for p in near {
-            // `getPostableListenerPosition`.
             let Some(user) = self.vibration_user(p) else { continue };
             if dist_sqr(p, c) <= (user.radius() * user.radius()) as f64 {
                 self.handle_game_event(p, user, event, ctx, at);
@@ -398,7 +373,6 @@ impl Sim {
         }
     }
 
-    /// The mobs with game event listeners of their own.
     fn entity_listeners(&self) -> Vec<usize> {
         (0..self.entities.len())
             .filter(|&i| self.entities[i].alive && self.is_mob(i))
@@ -409,13 +383,11 @@ impl Sim {
             .collect()
     }
 
-    /// `EntityPositionSource(entity, getEyeHeight())`: where an entity listens from.
     pub(crate) fn listener_position(&self, i: usize) -> [f64; 3] {
         let p = self.entities[i].pos;
         [p[0], p[1] + self.entities[i].eye_height() as f64, p[2]]
     }
 
-    /// `VibrationSystem.Listener.handleGameEvent` for an entity's listener.
     fn entity_handle_vibration(&mut self, i: usize, event: GameEvent, ctx: Context, from: [f64; 3]) {
         let kind = self.mob_kind(i);
         let Some(l) = self.mob(i).vibration.as_ref() else { return };
@@ -433,9 +405,8 @@ impl Sim {
         }
     }
 
-    /// `VibrationSystem.Ticker.tick` for an entity's listener: the chosen candidate of an
-    /// earlier game time sets off, travels a tick a block, then is received where the entity is
-    /// by then.
+    /// The candidate of an earlier game time travels a tick a block, then is received where the
+    /// entity is by then.
     pub(crate) fn entity_vibration_tick(&mut self, i: usize) {
         let time = self.time as i64;
         let Some(l) = self.mob_mut(i).vibration.as_mut() else { return };
@@ -464,7 +435,6 @@ impl Sim {
         }
     }
 
-    /// The user of the listening block entity at `pos`.
     pub(crate) fn vibration_user(&self, pos: Pos) -> Option<User> {
         let info = self.p.info(self.get(pos));
         if info.is_a("CalibratedSculkSensorBlock") {
@@ -478,7 +448,6 @@ impl Sim {
         }
     }
 
-    /// The vibration data of the block entity at `pos`.
     pub(crate) fn listening(&self, pos: Pos) -> Option<&Listening> {
         match self.bes.get(pos).map(|b| &b.data) {
             Some(Data::Listener(l)) => Some(l),
@@ -493,7 +462,6 @@ impl Sim {
         }
     }
 
-    /// `VibrationSystem.Listener.handleGameEvent`.
     fn handle_game_event(&mut self, pos: Pos, user: User, event: GameEvent, ctx: Context, from: [f64; 3]) {
         let Some(l) = self.listening(pos) else { return };
         if l.current.is_some() || !self.valid_vibration(user, event, ctx) {
@@ -506,13 +474,10 @@ impl Sim {
         self.schedule_vibration(pos, event, ctx, from, dest);
     }
 
-    /// `VibrationSystem.Listener.forceScheduleVibration`.
     pub(crate) fn force_schedule_vibration(&mut self, pos: Pos, event: GameEvent, ctx: Context, from: [f64; 3]) {
         self.schedule_vibration(pos, event, ctx, from, center(pos));
     }
 
-    /// `scheduleVibration`, with `VibrationSelector.addCandidate`: the nearest event of a game
-    /// time wins, and of two as near the one of higher frequency.
     fn schedule_vibration(&mut self, pos: Pos, event: GameEvent, ctx: Context, from: [f64; 3], dest: [f64; 3]) {
         let info = self.vibration_info(event, ctx.source, from, dest);
         let time = self.time as i64;
@@ -520,7 +485,6 @@ impl Sim {
         select_candidate(l, info, time);
     }
 
-    /// `VibrationSystem.User.isValidVibration`, with the user's `getListenableEvents`.
     fn valid_vibration(&self, user: User, event: GameEvent, ctx: Context) -> bool {
         let listens = match user {
             User::Shrieker => event == E::SculkSensorTendrilsClicking,
@@ -529,9 +493,8 @@ impl Sim {
         listens && self.valid_source(event, ctx)
     }
 
-    /// The rest of `isValidVibration`: what made the event and the state it affected. A
-    /// spectator makes none. A crouching player, cat or ocelot (`isSteppingCarefully`) makes
-    /// none in `#minecraft:ignore_vibrations_sneaking`.
+    /// The part of `isValidVibration` about the source and the state. `sneaking_event` is
+    /// `#minecraft:ignore_vibrations_sneaking`.
     fn valid_source(&self, event: GameEvent, ctx: Context) -> bool {
         if matches!(ctx.source, Some(Source::Retained { dampens: true, .. })) {
             return false;
@@ -553,8 +516,6 @@ impl Sim {
         ctx.state.is_none_or(|s| !self.p.info(s).has_tag("minecraft:dampens_vibrations"))
     }
 
-    /// `Entity.dampensVibrations`: an item whose stack is in `#minecraft:dampens_vibrations`,
-    /// and a warden.
     fn entity_dampens(&self, e: &crate::entity::Entity) -> bool {
         match &e.kind {
             crate::entity::EntityKind::Item { stack, .. } => {
@@ -565,8 +526,8 @@ impl Sim {
         }
     }
 
-    /// `VibrationInfo` keeps a reference to the source, not just its id. A thrown item may be
-    /// picked up or a projectile discarded before a sensor passes it on with its click.
+    /// Items and projectiles are kept with what is needed of them, as they may be gone before a
+    /// sensor passes the vibration on.
     fn vibration_info(&self, event: GameEvent, source: Option<Source>, from: [f64; 3], dest: [f64; 3]) -> VibrationInfo {
         let d = [from[0] - dest[0], from[1] - dest[1], from[2] - dest[2]];
         let distance = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() as f32;
@@ -580,7 +541,7 @@ impl Sim {
                 source = Some(Source::Retained { uid, owner: e.owner, projectile, dampens: self.entity_dampens(e) });
             }
         }
-        // Only a projectile has a separate `projectileOwnerUuid`, never a dropped item.
+        // A dropped item has no `projectileOwnerUuid`.
         let owner = match source {
             Some(Source::Retained { projectile: true, owner, .. }) => owner.filter(|&o| self.index_of(o).is_some()),
             _ => None,
@@ -588,8 +549,8 @@ impl Sim {
         VibrationInfo { event, distance, pos: from, source, owner }
     }
 
-    /// `VibrationInfo.getEntity` and `getProjectileOwner` at receipt: use the source as it is
-    /// now, with the saved projectile owner as a fallback if the current owner cannot be found.
+    /// The source as it is at receipt. The saved owner stands in for a projectile's owner that
+    /// cannot be found.
     fn resolve_vibration(&self, mut info: VibrationInfo) -> VibrationInfo {
         if let Some(Source::Retained { uid, projectile, .. }) = info.source
             && let Some(j) = self.index_of(uid)
@@ -603,11 +564,10 @@ impl Sim {
         info
     }
 
-    /// `VibrationSystem.User.canReceiveVibration` of each user; `at` is where the event came from.
+    /// `at` is where the event came from.
     pub(crate) fn can_receive_vibration(&self, pos: Pos, user: User, at: Pos, event: GameEvent, ctx: Context) -> bool {
         let s = self.get(pos);
         match user {
-            // `tryGetPlayer(context.sourceEntity()) != null`.
             User::Shrieker => {
                 self.p.data.get(s, "shrieking") != Some("true")
                     && match ctx.source {
@@ -616,7 +576,6 @@ impl Sim {
                         Some(Source::Retained { owner, .. }) => {
                             owner.and_then(|u| self.index_of(u)).is_some_and(|j| self.is_player(j))
                         }
-                        // `getLastDamagingEntity`.
                         Some(Source::Broken { by, by_hand, .. }) => {
                             by_hand || by.and_then(|u| self.index_of(u)).is_some_and(|j| self.is_player(j))
                         }
@@ -624,7 +583,6 @@ impl Sim {
                     }
             }
             User::Calibrated => {
-                // `getBackSignal`.
                 let d = self.p.dir(s, crate::blocks::P::Facing).opposite();
                 let wanted = self.signal(pos.offset(d), d);
                 (wanted == 0 || event.frequency() == wanted) && self.sensor_can_receive(s, pos, at, event)
@@ -633,7 +591,6 @@ impl Sim {
         }
     }
 
-    /// `SculkSensorBlockEntity.VibrationUser.canReceiveVibration`.
     fn sensor_can_receive(&self, s: StateId, pos: Pos, at: Pos, event: GameEvent) -> bool {
         if at == pos && matches!(event, E::BlockDestroy | E::BlockPlace) {
             false
@@ -642,8 +599,8 @@ impl Sim {
         }
     }
 
-    /// `VibrationSystem.Listener.isOccluded`: whether wool lies across every line to the
-    /// listener, from the source block's centre nudged toward each side.
+    /// Wool must lie across every line to the listener, from the source block's centre nudged
+    /// toward each side.
     fn occluded(&self, origin: [f64; 3], dest: [f64; 3]) -> bool {
         let from = center(containing(origin));
         let to = center(containing(dest));
@@ -658,8 +615,6 @@ impl Sim {
         })
     }
 
-    /// `VibrationSystem.Ticker.tick`: the chosen candidate of an earlier game time sets off,
-    /// travels a tick a block, then is received.
     pub(crate) fn vibration_tick(&mut self, pos: Pos) {
         let time = self.time as i64;
         let Some(l) = self.listening_mut(pos) else { return };
@@ -667,7 +622,6 @@ impl Sim {
             && let Some((info, tick)) = l.candidate
             && tick < time
         {
-            // `trySelectAndScheduleVibration`, with `calculateTravelTimeInTicks`.
             l.current = Some(info);
             l.travel = info.distance.floor() as i32;
             l.candidate = None;
@@ -679,7 +633,7 @@ impl Sim {
         if l.travel > 0 {
             self.block_entity_changed(pos);
         } else {
-            // `receiveVibration` waits until the chunks around the listener tick.
+            // It waits until the chunks around the listener tick.
             if !self.adjacent_chunks_ticking(pos) {
                 return;
             }
@@ -694,7 +648,6 @@ impl Sim {
         }
     }
 
-    /// `VibrationSystem.User.onReceiveVibration` of each user.
     fn receive_vibration(&mut self, pos: Pos, _origin: Pos, info: VibrationInfo, distance: f32) {
         let (event, source) = (info.event, info.source);
         let s = self.get(pos);
@@ -714,7 +667,6 @@ impl Sim {
         }
     }
 
-    /// Reads a listener's saved `listener` and `last_vibration_frequency` or `warning_level`.
     pub(crate) fn load_listening(&self, tag: &Nbt) -> Listening {
         let Nbt::Compound(m) = tag else { return Listening::default() };
         let int = |v: Option<&Nbt>| match v {
@@ -744,7 +696,7 @@ impl Sim {
                 }
                 _ => return None,
             };
-            // Found by its UUID when the vibration arrives, as one that left the level is.
+            // Looked up again when the vibration arrives, like a source that left the level.
             let source = e.get("source").map(|v| match self.entity_by_uuid(v) {
                 Some(uid) => {
                     let projectile = self.index_of(uid).is_some_and(|j| crate::projectile::is_projectile(&self.entities[j]));

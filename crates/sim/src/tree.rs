@@ -1,9 +1,5 @@
-//! Saplings and mangrove propagules growing into trees: `SaplingBlock.advanceTree`,
-//! `TreeGrower.growTree` and `TreeFeature.place`, read from the configured features of the game
-//! data. Every draw is the level's generator, in the game's order; the sets the game keeps
-//! positions in are [`PosSet`]s, as `java.util.HashSet` orders them, because their order decides
-//! which leaf or log takes which draw. The placers and decorators are in
-//! [`treeparts`](crate::treeparts).
+//! Every draw is from the level's generator, in the game's order. Positions are kept in
+//! [`PosSet`]s, as their `java.util.HashSet` order decides which leaf or log takes which draw.
 
 use crate::Sim;
 use crate::jhash::PosSet;
@@ -14,35 +10,29 @@ use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 use serde_json::{Map, Value};
 
-/// `TreeFeature.BLOCK_UPDATE_FLAGS`: neighbours and clients, no shape updates.
 pub(crate) const TREE_FLAGS: u32 = flag::NEIGHBORS | flag::CLIENTS | flag::KNOWN_SHAPE;
 
-/// The position `x`, `y`, `z` from `p`.
 pub(crate) fn at(p: Pos, x: i32, y: i32, z: i32) -> Pos {
     Pos::new(p.x + x, p.y + y, p.z + z)
 }
 
-/// `Mth.floor` of a float.
 pub(crate) fn floor_f(v: f32) -> i32 {
     let i = v as i32;
     if v < i as f32 { i - 1 } else { i }
 }
 
-/// `Mth.floor` of a double.
 pub(crate) fn floor_d(v: f64) -> i32 {
     let i = v as i32;
     if v < i as f64 { i - 1 } else { i }
 }
 
-/// An `IntProvider`.
 #[derive(Clone, Debug)]
 pub(crate) enum IntP {
     Const(i32),
-    /// `UniformInt`: `nextInt(max - min + 1) + min`, a draw even when the two are equal.
+    /// Takes a draw even when the two are equal.
     Uniform(i32, i32),
-    /// `WeightedListInt`: an entry by weight, then its own sample.
     Weighted(Vec<(IntP, i32)>),
-    /// `TrapezoidInt`: `min`, `max` and `plateau`.
+    /// `min`, `max` and `plateau`.
     Trapezoid(i32, i32, i32),
 }
 
@@ -52,7 +42,7 @@ impl IntP {
             Value::Number(n) => Some(IntP::Const(n.as_i64()? as i32)),
             Value::Object(m) => match m.get("type").and_then(Value::as_str) {
                 Some("minecraft:constant") => Some(IntP::Const(int(m, "value")?)),
-                // `UniformInt.CODEC` on its own, as the cherry trunk's offsets, has no type.
+                // `UniformInt.CODEC` on its own, as for the cherry trunk's offsets, has no type.
                 Some("minecraft:uniform") | None => Some(IntP::Uniform(int(m, "min_inclusive")?, int(m, "max_inclusive")?)),
                 Some("minecraft:weighted_list") => {
                     let list = m.get("distribution")?.as_array()?;
@@ -98,8 +88,7 @@ impl IntP {
     }
 }
 
-/// `WeightedList.getRandom`: no draw for an empty list, else `nextInt` of the total weight, which
-/// the weights in order take their shares of.
+/// An empty list takes no draw.
 pub(crate) fn pick(weights: impl Iterator<Item = i32> + Clone, r: &mut LegacyRandom) -> Option<usize> {
     let total: i32 = weights.clone().sum();
     if total == 0 {
@@ -123,7 +112,6 @@ fn float(m: &Map<String, Value>, key: &str) -> Option<f32> {
     Some(m.get(key)?.as_f64()? as f32)
 }
 
-/// A block predicate, as the providers of the grown trees use them.
 #[derive(Clone, Debug)]
 pub(crate) enum Pred {
     Tag(String, Pos),
@@ -134,7 +122,6 @@ pub(crate) enum Pred {
     True,
 }
 
-/// A `HolderSet<Block>`: a `#tag`, one block or a list of them.
 #[derive(Clone, Debug)]
 pub(crate) enum Blocks {
     Tag(String),
@@ -154,7 +141,6 @@ impl Blocks {
     }
 }
 
-/// A `BlockStateProvider`.
 #[derive(Clone, Debug)]
 pub(crate) enum Provider {
     Simple(StateId),
@@ -162,34 +148,27 @@ pub(crate) enum Provider {
     RandomizedInt { source: Box<Provider>, prop: String, values: IntP },
     RuleBased { fallback: Option<Box<Provider>>, rules: Vec<(Pred, Provider)> },
     Rotated { state: Box<Provider>, dir: Option<Dir> },
-    /// `CopyPropertiesProvider`: the source's state with the properties of the block there.
     CopyProperties(Box<Provider>),
-    /// `NoiseProvider`: the state its noise points at.
     Noise { noise: NormalNoise, scale: f32, states: Vec<StateId> },
-    /// `DualNoiseProvider`: some of the states by a slow noise, then one of those as above.
     DualNoise { variety: (i32, i32), slow: NormalNoise, slow_scale: f32, noise: NormalNoise, scale: f32, states: Vec<StateId> },
-    /// `NoiseThresholdProvider`: a low state under the threshold, else a high one by chance.
     NoiseThreshold { noise: NormalNoise, scale: f32, threshold: f32, high_chance: f32, default: StateId, low: Vec<StateId>, high: Vec<StateId> },
 }
 
-/// `NoiseProvider.getRandomState`.
 fn state_by_noise(states: &[StateId], noise: f32) -> StateId {
     let at = ((1.0 + noise) / 2.0).clamp(0.0, 0.9999);
     states[(at * states.len() as f32) as usize]
 }
 
-/// `DualNoiseProvider.getSlowNoiseValue`, which multiplies as floats.
+/// `DualNoiseProvider.getSlowNoiseValue` multiplies as floats.
 fn slow_noise_at(noise: &NormalNoise, pos: Pos, scale: f32) -> f32 {
     noise.get((pos.x as f32 * scale) as f64, (pos.y as f32 * scale) as f64, (pos.z as f32 * scale) as f64)
 }
 
-/// `NoiseBasedStateProvider.getNoiseValue`.
 fn noise_at(noise: &NormalNoise, pos: Pos, scale: f32) -> f32 {
     let scale = scale as f64;
     noise.get(pos.x as f64 * scale, pos.y as f64 * scale, pos.z as f64 * scale)
 }
 
-/// A tree's `FoliagePlacer`: its radius and offset, and its kind.
 #[derive(Clone, Debug)]
 pub(crate) struct Foliage {
     pub radius: IntP,
@@ -211,7 +190,6 @@ pub(crate) enum FoliageKind {
     Poplar { height: IntP, side_hole: f32 },
 }
 
-/// A tree's `TrunkPlacer`: its heights and kind.
 #[derive(Clone, Debug)]
 pub(crate) struct Trunk {
     pub base: i32,
@@ -222,7 +200,7 @@ pub(crate) struct Trunk {
 
 #[derive(Clone, Debug)]
 pub(crate) enum TrunkKind {
-    /// `trunk_width` blocks wide, 1 or 2.
+    /// 1 or 2 blocks wide.
     Straight { width: i32 },
     Forking,
     Giant,
@@ -235,7 +213,6 @@ pub(crate) enum TrunkKind {
     Poplar { above_branches: IntP, branches: IntP },
 }
 
-/// `MangroveRootPlacer`, the only root placer of the grown trees.
 #[derive(Clone, Debug)]
 pub(crate) struct Roots {
     pub trunk_offset_y: IntP,
@@ -249,7 +226,6 @@ pub(crate) struct Roots {
     pub skew_chance: f32,
 }
 
-/// A `FeatureSize`.
 #[derive(Clone, Debug)]
 pub(crate) enum Size {
     Two { limit: i32, lower: i32, upper: i32 },
@@ -266,7 +242,6 @@ pub(crate) enum Decorator {
     ShelfMushroom { chance: f32 },
 }
 
-/// A `TreeFeature`.
 #[derive(Clone, Debug)]
 pub(crate) struct Tree {
     pub trunk_provider: Provider,
@@ -281,7 +256,6 @@ pub(crate) struct Tree {
     pub below_trunk: Provider,
 }
 
-/// `FoliagePlacer.FoliageAttachment`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Attachment {
     pub pos: Pos,
@@ -296,7 +270,6 @@ impl Attachment {
     }
 }
 
-/// The positions `TreeFeature.place` keeps as it sets them.
 #[derive(Default)]
 pub(crate) struct Grown {
     pub roots: PosSet,
@@ -306,9 +279,6 @@ pub(crate) struct Grown {
 }
 
 impl Sim {
-    // Reading the configured features.
-
-    /// A block state written as `{"id", "properties"}`, or a bare block id for its default.
     pub(crate) fn json_state(&self, v: &Value) -> Option<StateId> {
         let (id, props) = match v {
             Value::String(s) => (s.as_str(), None),
@@ -324,7 +294,6 @@ impl Sim {
         Some(s)
     }
 
-    /// A provider: a name in the registry of providers, a plain state, or one with a type.
     pub(crate) fn json_provider(&self, v: &Value) -> Option<Provider> {
         if let Value::String(name) = v
             && let Some(named) = self.p.data.block_state_providers.get(name)
@@ -405,7 +374,7 @@ impl Sim {
         })
     }
 
-    /// A tree feature from the game data, or `None` for a kind the simulator does not copy.
+    /// `None` for a kind the simulator does not copy.
     pub(crate) fn tree_feature(&self, key: &str) -> Option<Tree> {
         let v = self.p.data.features.get(key)?.clone();
         let m = v.as_object()?;
@@ -526,9 +495,6 @@ impl Sim {
         })
     }
 
-    // Providers and predicates.
-
-    /// `BlockStateProvider.getState`.
     pub(crate) fn provide(&mut self, p: &Provider, pos: Pos) -> StateId {
         match p {
             Provider::RuleBased { .. } => self.provide_optional(p, pos).unwrap_or_else(|| self.get(pos)),
@@ -539,7 +505,7 @@ impl Sim {
             }
             Provider::RandomizedInt { source, prop, values } => {
                 let s = self.provide(source, pos);
-                // Only an integer property of that name takes the value; without one, no draw.
+                // Without an integer property of that name there is no draw.
                 let ints = self.p.info(s).props.iter().any(|(n, vs)| n == prop && vs.iter().all(|v| v.parse::<i32>().is_ok()));
                 if !ints {
                     return s;
@@ -550,18 +516,16 @@ impl Sim {
             Provider::Rotated { state, dir } => {
                 let d = match dir {
                     Some(d) => *d,
-                    // `Direction.getRandom`.
                     None => Dir::ALL[self.random.next_int(6) as usize],
                 };
                 let s = self.provide(state, pos);
                 let s = self.p.data.with(s, "axis", axis_name(d));
-                // `FACING`, or `HORIZONTAL_FACING` for a horizontal direction; both are `facing`.
+                // `FACING` and `HORIZONTAL_FACING` are both named `facing`.
                 self.p.data.with(s, "facing", d.name())
             }
             Provider::CopyProperties(source) => {
                 let mut s = self.provide(source, pos);
                 let there = self.get(pos);
-                // `BlockState.withPropertiesOf`.
                 for (name, _) in &self.p.clone().info(s).props {
                     if let Some(v) = self.p.data.get(there, name) {
                         s = self.p.data.with(s, name, v);
@@ -588,10 +552,8 @@ impl Sim {
             }
             Provider::NoiseThreshold { noise, scale, threshold, high_chance, default, low, high } => {
                 if (noise_at(noise, pos, *scale) as f64) < *threshold as f64 {
-                    // RANDOM: `Util.getRandom(lowStates, random)`.
                     low[self.random.next_int(low.len() as i32) as usize]
                 } else if self.random.next_float() < *high_chance {
-                    // RANDOM: `random.nextFloat() < highChance`, then `Util.getRandom(highStates, random)`.
                     high[self.random.next_int(high.len() as i32) as usize]
                 } else {
                     *default
@@ -600,7 +562,6 @@ impl Sim {
         }
     }
 
-    /// `BlockStateProvider.getOptionalState`: only a rule-based provider has none to give.
     pub(crate) fn provide_optional(&mut self, p: &Provider, pos: Pos) -> Option<StateId> {
         let Provider::RuleBased { fallback, rules } = p else { return Some(self.provide(p, pos)) };
         for (pred, then) in rules {
@@ -632,16 +593,11 @@ impl Sim {
         }
     }
 
-    // `TreeFeature`.
-
-    /// `TreeFeature.validTreePos`: air or a block trees replace.
     pub(crate) fn valid_tree_pos(&self, pos: Pos) -> bool {
         let s = self.get(pos);
         self.is_air(s) || self.p.info(s).has_tag("minecraft:replaceable_by_trees")
     }
 
-    /// `TreeFeature.place`: the tree, its decorators, the distances of its leaves and the shape
-    /// updates at its edges. False when it does not fit.
     pub(crate) fn place_tree(&mut self, t: &Tree, origin: Pos) -> bool {
         let mut g = Grown::default();
         let placed = self.do_place_tree(t, &mut g, origin);
@@ -649,7 +605,7 @@ impl Sim {
             return false;
         }
         if !t.decorators.is_empty() {
-            // `TreeDecorator.Context`: lists in the sets' order, sorted by height, stably.
+            // `TreeDecorator.Context`: lists in the sets' order, stably sorted by height.
             let sorted = |set: &PosSet| {
                 let mut v = set.list();
                 v.sort_by_key(|p| p.y);
@@ -669,11 +625,9 @@ impl Sim {
         true
     }
 
-    /// `TreeFeature.doPlace`.
     fn do_place_tree(&mut self, t: &Tree, g: &mut Grown, origin: Pos) -> bool {
         let tree_height = t.trunk.base + self.random.next_int(t.trunk.rand_a + 1) + self.random.next_int(t.trunk.rand_b + 1);
         let foliage_height = self.foliage_height(&t.foliage, tree_height);
-        // `foliageRadius`, given the trunk's height, which only the pine's uses.
         let leaf_radius = t.foliage.radius.sample(&mut self.random);
         let trunk_origin = match &t.roots {
             Some(r) => origin.offset_n(Dir::Up, r.trunk_offset_y.sample(&mut self.random)),
@@ -700,7 +654,6 @@ impl Sim {
         true
     }
 
-    /// `TreeFeature.getMaxFreeTreeHeight`: two below the first height the trunk is not free at.
     fn max_free_tree_height(&self, t: &Tree, height: i32, at_pos: Pos) -> i32 {
         for y in 0..=height + 1 {
             let r = match t.size {
@@ -733,13 +686,11 @@ impl Sim {
         height
     }
 
-    /// Sets a block the tree grows, as the setters of `TreeFeature.place` do, keeping its position.
     pub(crate) fn tree_set(&mut self, set: &mut PosSet, pos: Pos, s: StateId) {
         set.add(pos);
         self.set_block(pos, s, TREE_FLAGS);
     }
 
-    /// `LeavesBlock.getOptionalDistanceAt`.
     fn leaf_distance(&self, s: StateId) -> Option<usize> {
         let info = self.p.info(s);
         if info.has_tag("minecraft:prevents_nearby_leaf_decay") {
@@ -753,9 +704,8 @@ impl Sim {
         self.p.data.get(s, "distance")?.parse().ok()
     }
 
-    /// `TreeFeature.updateLeaves`: the leaves' distances from the logs, a step at a time and in
-    /// each step the last found first, and the shape of what was filled. Leaves that are nearer to
-    /// a log already keep their distance and pass nothing on.
+    /// In each step the last found is taken first. Leaves already nearer to a log keep their
+    /// distance and pass nothing on.
     fn update_leaves(&mut self, lo: Pos, hi: Pos, g: &Grown) -> Shape {
         let mut shape = Shape::new(lo, hi);
         for p in g.trunks.iter().chain(g.decorations.iter()).chain(g.roots.iter()) {
@@ -791,11 +741,9 @@ impl Sim {
         }
     }
 
-    /// `StructureTemplate.updateShapeAtEdge` with flags 3: each face of the filled shape updates
-    /// the block on it and the one beyond, as `DiscreteVoxelShape.forAllFaces` walks them.
     fn update_shape_at_edge(&mut self, shape: &Shape, lo: Pos) {
         let [xs, ys, zs] = shape.size;
-        // North and south faces along z, then down and up along y, then west and east along x.
+        // The order of `DiscreteVoxelShape.forAllFaces`: along z, then y, then x.
         let passes: [(Dir, Dir, [i32; 3], Cycle); 3] = [
             (Dir::North, Dir::South, [xs, ys, zs], |a, b, c| (a, b, c)),
             (Dir::Down, Dir::Up, [zs, xs, ys], |a, b, c| (b, c, a)),
@@ -838,9 +786,6 @@ impl Sim {
         }
     }
 
-    // Saplings.
-
-    /// `SaplingBlock.advanceTree`: a sapling at stage 0 moves to stage 1, one at stage 1 grows.
     pub(crate) fn advance_tree(&mut self, s: StateId, pos: Pos) {
         if self.p.data.get(s, "stage") == Some("0") {
             self.set_block(pos, self.p.data.with(s, "stage", "1"), flag::INVISIBLE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS);
@@ -853,8 +798,7 @@ impl Sim {
         self.grow_tree(&grower, s, pos);
     }
 
-    /// `TreeGrower.growTree`: a mega tree drawn first, grown from a 2x2 of saplings if one is
-    /// found; else a tree drawn among those with flowers near or the plain ones.
+    /// The mega tree is drawn even without a 2x2 of saplings.
     pub(crate) fn grow_tree(&mut self, grower: &str, s: StateId, pos: Pos) -> bool {
         let Some(g) = self.p.data.tree_growers.get(grower).cloned() else {
             self.note(pos, "grows a tree the simulator does not know");
@@ -892,7 +836,6 @@ impl Sim {
         false
     }
 
-    /// Places the configured tree `key` at `pos`, noting one the simulator cannot read.
     pub(crate) fn grow_feature(&mut self, key: &str, pos: Pos) -> bool {
         match self.tree_feature(key) {
             Some(t) => self.place_tree(&t, pos),
@@ -903,14 +846,12 @@ impl Sim {
         }
     }
 
-    /// `TreeGrower.removeSapling`: the fluid it held, or air, without updates.
     fn remove_sapling(&mut self, pos: Pos) {
         let empty = self.legacy_block(self.fluid_at(pos));
         let fl = flag::CLIENTS | flag::KNOWN_SHAPE | flag::SUPPRESS_DROPS | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS | flag::SKIP_ON_PLACE;
         self.set_block(pos, empty, fl);
     }
 
-    /// `TreeGrower.findTwoByTwoSaplingPos`: the first 2x2 of the same block that holds `pos`.
     #[allow(clippy::type_complexity)]
     pub(crate) fn two_by_two(&self, s: StateId, pos: Pos) -> Option<(i32, i32, Vec<(StateId, Pos)>)> {
         let block = self.block(s);
@@ -926,13 +867,11 @@ impl Sim {
         None
     }
 
-    /// `TreeGrower.hasFlowers`: a flower within two blocks across and one up or down.
     pub(crate) fn has_flowers(&self, pos: Pos) -> bool {
         !self.find_blocks_in(at(pos, -2, -1, -2), at(pos, 2, 1, 2), |s| self.p.info(s).has_tag("minecraft:flowers")).is_empty()
     }
 }
 
-/// `Direction.Axis` names.
 pub(crate) fn axis_name(d: Dir) -> &'static str {
     match d {
         Dir::East | Dir::West => "x",
@@ -988,10 +927,9 @@ fn json_foliage(m: &Map<String, Value>) -> Option<Foliage> {
     Some(Foliage { radius: p("radius")?, offset: p("offset")?, kind })
 }
 
-/// An `AxisCycle`: the x, y and z of a face walk's a, b and c.
+/// An `AxisCycle`: from a, b and c of a face walk to x, y and z.
 type Cycle = fn(i32, i32, i32) -> (i32, i32, i32);
 
-/// `BitSetDiscreteVoxelShape` over the tree's bounds.
 pub(crate) struct Shape {
     lo: Pos,
     size: [i32; 3],
@@ -1053,8 +991,6 @@ mod tests {
         sim.p.data.get(sim.get(row(x)), "distance").unwrap_or("-")
     }
 
-    /// `TreeFeature.updateLeaves`: leaves with a greater or the same distance get theirs from the
-    /// trunk and pass it on up to 6. Leaves nearer to another log stay and pass nothing on.
     #[test]
     fn leaves_nearer_to_another_log_keep_their_distance() {
         for (third, want) in [(7, ["1", "2", "3", "4", "5", "6", "7"]), (1, ["1", "2", "1", "7", "7", "7", "7"])] {
@@ -1079,8 +1015,6 @@ mod tests {
         }
     }
 
-    /// `StraightTrunkPlacer.placeTrunk` with a `trunk_width` of 2: four columns from the origin to
-    /// the south-east, and one wide crown.
     #[test]
     fn a_straight_trunk_may_be_two_wide() {
         let trunk = |width: Option<i32>| {

@@ -1,8 +1,3 @@
-//! Shape updates of blocks that have no behaviour of their own in the simulator, chosen by the
-//! class whose `updateShape` the block runs: many only wake their water, which the fluid code
-//! already does; others drop off when what holds them goes (signs, ladders, lanterns, cake, snow,
-//! plants), check again a tick later (cactus, farmland), or count their distance to a log (leaves).
-
 use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::level::flag;
@@ -39,7 +34,7 @@ impl Sim {
         self.p.has_flag(self.get(pos), flags::SOLID)
     }
 
-    /// `canSurvive`, by the class whose version runs; `None` when the simulator does not know it.
+    /// `None` when the simulator does not know the class.
     pub(crate) fn class_can_survive(&self, s: StateId, pos: Pos) -> Option<bool> {
         let info = self.p.info(s);
         let facing = || self.p.dir(s, P::Facing);
@@ -70,7 +65,6 @@ impl Sim {
             }
             "DoublePlantBlock" => self.may_place_on(s, pos.below())?,
             "SmallDripleafBlock" => {
-                // `mayPlaceOn`: its own tag, or water source where it stands on a plant's ground.
                 let below = self.p.info(self.get(pos.below()));
                 below.has_tag("minecraft:supports_small_dripleaf")
                     || self.fluid_at(pos).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water && f.source)
@@ -93,7 +87,6 @@ impl Sim {
                 facing().axis() != Axis::Y && self.sturdy_at(pos.offset(facing().opposite()), facing())
             }
             "LanternBlock" => {
-                // `getConnectedDirection(state).getOpposite()`: up for a hanging lantern.
                 let d = if self.p.flag(s, P::Hanging) { Dir::Up } else { Dir::Down };
                 self.sturdy_pos(pos.offset(d), d.opposite(), Support::Center)
             }
@@ -136,7 +129,6 @@ impl Sim {
                 }
             }
             "VegetationBlock" => self.may_place_on(s, pos.below())?,
-            // `CropBlock.hasSufficientLight`: light 8.
             "CropBlock" => self.raw_brightness(pos, 0) >= 8 && self.may_place_on(s, pos.below())?,
             "PitcherCropBlock" if self.p.data.get(s, "half") == Some("upper") => {
                 let below = self.get(pos.below());
@@ -156,7 +148,7 @@ impl Sim {
             }
             "MangrovePropaguleBlock" | "SeaPickleBlock" | "FrogspawnBlock" => self.may_place_on(s, pos.below())?,
             "MushroomBlock" => {
-                // `canSupportCenter` below it, whatever the light.
+                // The light does not matter.
                 self.sturdy_pos(pos.below(), Dir::Up, Support::Center)
             }
             "AbstractCrystalClusterBlock" | "ShelfMushroomBlock" => {
@@ -189,7 +181,6 @@ impl Sim {
         })
     }
 
-    /// `GrowingPlantBlock.growthDirection`.
     fn growth_dir(&self, s: StateId) -> Option<Dir> {
         match self.p.info(s).fields.get("growthDirection")?.as_str()? {
             "up" => Some(Dir::Up),
@@ -198,17 +189,13 @@ impl Sim {
         }
     }
 
-    /// The head and body blocks of a growing plant: `kelp` and `kelp_plant`, and so on.
     fn plant_parts(&self, s: StateId) -> Option<(u32, u32)> {
         let id = self.p.info(s).id.as_str();
         let head = id.strip_suffix("_plant").unwrap_or(id);
         Some((self.p.data.block_index(head)?, self.p.data.block_index(&format!("{head}_plant"))?))
     }
 
-    /// Whether the collision shape of `s` covers its whole face toward `d` (`Block.isFaceFull`).
-    /// `Block.isFaceFull(getCollisionShape(..), d)`; a moving piston's shape is its block
-    /// entity's.
-    /// Whether the collision shape at `pos` touches its face `d` at all.
+    /// A moving piston's shape is its block entity's.
     fn collision_face_any(&self, pos: Pos, d: Dir) -> bool {
         let s = self.get(pos);
         if self.p.kind(s) == crate::blocks::Kind::MovingPiston {
@@ -233,8 +220,7 @@ impl Sim {
         }
     }
 
-    /// `updateShape` for a block the simulator has no kind for, chosen by its class; `None` when
-    /// it does not know that class's behaviour.
+    /// `None` when the simulator does not know the class.
     pub(crate) fn class_update_shape(&mut self, s: StateId, pos: Pos, dir: Dir, ns: StateId) -> Option<StateId> {
         if let Some(n) = self.nature_update_shape(s, pos, dir, ns) {
             return Some(n);
@@ -253,7 +239,7 @@ impl Sim {
             "StandingSignBlock" | "CakeBlock" | "CandleCakeBlock" | "BannerBlock" | "BaseCoralPlantTypeBlock" => {
                 if dir == Dir::Down && !survives(self)? { air } else { s }
             }
-            // Grindstones, which survive anywhere; levers and buttons have their kinds.
+            // Only grindstones, which survive anywhere; levers and buttons have their own kinds.
             "FaceAttachedHorizontalDirectionalBlock" => {
                 if dir == self.attached_dir(s).opposite() && !survives(self)? { air } else { s }
             }
@@ -308,7 +294,7 @@ impl Sim {
                 }
                 let age = |st: StateId| self.p.data.get(st, "age").and_then(|a| a.parse::<i32>().ok()).unwrap_or(0);
                 if dir == Dir::Up && self.p.info(ns).id == "minecraft:bamboo" && age(ns) > age(s) {
-                    // `cycle(AGE)`: the age runs 0 and 1, so the next is 1.
+                    // `cycle(AGE)` of an age that can only be 0 here.
                     self.p.data.with(s, "age", "1")
                 } else {
                     s
@@ -339,7 +325,6 @@ impl Sim {
                 if !survives(self)? { air } else { s }
             }
             "MangrovePropaguleBlock" => {
-                // Its own check on what it hangs from, then the sapling's on everything.
                 if !survives(self)? { air } else { s }
             }
             "AbstractCrystalClusterBlock" | "ShelfMushroomBlock" => {
@@ -398,7 +383,6 @@ impl Sim {
                 let (head, body) = self.plant_parts(s)?;
                 let to_body = |sim: &Self| {
                     let b = sim.p.default_of(body);
-                    // `CaveVinesBlock.updateBodyAfterConvertedFromHead` keeps the berries.
                     match sim.p.data.get(s, "berries") {
                         Some(v) => sim.p.data.with(b, "berries", v),
                         None => b,
@@ -423,7 +407,6 @@ impl Sim {
                     self.schedule(pos, body, 1, priority::NORMAL);
                 }
                 if dir == grow && !self.is(ns, body) && !self.is(ns, head) {
-                    // `GrowingPlantHeadBlock.getStateForPlacement(random)`: a random age below 25.
                     let age = self.random.next_int(25);
                     self.chance(pos, "becomes a plant tip of an age drawn by chance");
                     let h = self.p.data.with(self.p.default_of(head), "age", &age.to_string());
@@ -446,7 +429,6 @@ impl Sim {
         })
     }
 
-    /// `LeavesBlock.getOptionalDistanceAt`: logs count as 0, other leaves as their distance.
     /// Only leaves carry the 1 to 7 `distance` property, so the class stands in for it.
     pub(crate) fn leaf_distance_at(&self, s: StateId) -> i32 {
         let info = self.p.info(s);
@@ -459,14 +441,12 @@ impl Sim {
         }
     }
 
-    /// A scheduled tick of a block the simulator has no kind for; false when it does not know it.
     fn vine_has_faces(&self, s: StateId) -> bool {
         ["up", "north", "east", "south", "west"].iter().any(|k| self.p.data.get(s, k) == Some("true"))
     }
 
-    /// `VineBlock.getUpdatedState`: each face it has kept while something holds it there, or the
-    /// vine above has the same face. Its top is checked by the top face of the block above, as the
-    /// game passes `DOWN` to `isAcceptableNeighbour`.
+    /// The top is checked against the top face of the block above, as the game passes `DOWN` to
+    /// `isAcceptableNeighbour`.
     fn vine_updated(&self, s: StateId, pos: Pos) -> StateId {
         let mut st = s;
         let on = |st: StateId, k: &str| self.p.data.get(st, k) == Some("true");
@@ -485,27 +465,24 @@ impl Sim {
         st
     }
 
-    /// `DoublePlantBlock.updateShape`: off with its other half, or when it cannot stay.
     fn double_plant_shape(&self, s: StateId, pos: Pos, dir: Dir, ns: StateId) -> Option<StateId> {
         let lower = self.p.data.get(s, "half") == Some("lower");
         let same_other_half = self.is(ns, self.block(s)) && self.p.data.get(ns, "half") != self.p.data.get(s, "half");
         Some(if dir.axis() == Axis::Y && lower == (dir == Dir::Up) && !same_other_half {
             self.air()
         } else if !self.class_can_survive(s, pos)? {
-            // The lower half's own check on its ground, then `VegetationBlock.updateShape`.
             self.air()
         } else {
             s
         })
     }
 
-    /// `mayPlaceOn`: whether a plant may stand on what is at `at`, by the class that decides it.
     fn may_place_on(&self, s: StateId, at: Pos) -> Option<bool> {
         use crate::fluids::FluidKind;
         let info = self.p.info(s);
         let ground = self.get(at);
         let has = |tag: &str| self.p.info(ground).has_tag(tag);
-        // A tag a block keeps in a field, written `#namespace:path`.
+        // These fields hold a tag as `#namespace:path`.
         let field_tag = |name: &str| info.fields.get(name).and_then(|v| v.as_str()?.strip_prefix('#'));
         let water_source = |p: Pos| self.fluid_at(p).is_some_and(|f| f.kind == FluidKind::Water && f.source);
         Some(match info.declarer("mayPlaceOn") {
@@ -537,7 +514,6 @@ impl Sim {
         })
     }
 
-    /// `BellBlock.getConnectedDirection`.
     fn bell_connected(&self, s: StateId) -> Dir {
         match self.p.data.get(s, "attachment") {
             Some("floor") => Dir::Up,
@@ -546,7 +522,6 @@ impl Sim {
         }
     }
 
-    /// `BellBlock.updateShape`: off when what holds it goes, and between one and two walls.
     fn bell_update_shape(&self, s: StateId, pos: Pos, dir: Dir, npos: Pos) -> Option<StateId> {
         let attachment = self.p.data.get(s, "attachment");
         let connected = self.bell_connected(s).opposite();
@@ -605,7 +580,8 @@ impl Sim {
                         break;
                     }
                 }
-                // The game sets it only when it differs, and setting the same state does nothing.
+                // Setting the same state does nothing, so the game's check for a change is not
+                // needed.
                 self.set_block(pos, self.p.with_int(s, P::Distance, d), flag::ALL);
             }
             _ => return false,
@@ -613,8 +589,6 @@ impl Sim {
         true
     }
 
-    /// `FarmlandBlock.turnToBaseBlock` with `Block.pushEntitiesUp`: items lying on it are lifted
-    /// onto the fuller block.
     pub(crate) fn farmland_to_dirt(&mut self, s: StateId, pos: Pos, by: Option<crate::vibration::Source>) {
         let base = self.p.info(s).fields.get("baseBlock").and_then(|v| v.as_str()).unwrap_or("minecraft:dirt");
         let Some(block) = self.p.data.block_index(base) else { return };
@@ -624,8 +598,6 @@ impl Sim {
         self.game_event_at(crate::vibration::GameEvent::BlockChange, pos, crate::vibration::Context::of(by, Some(new)));
     }
 
-    /// `Block.pushEntitiesUp`: entities in the space the fuller block `new` takes over from `s`
-    /// are lifted onto it.
     pub(crate) fn push_entities_up(&mut self, s: StateId, new: StateId, pos: Pos) {
         let old_top = self.p.data.boxes(s).iter().map(|b| b[4]).fold(0.0, f64::max);
         let new_top = self.p.data.boxes(new).iter().map(|b| b[4]).fold(0.0, f64::max);
@@ -633,13 +605,13 @@ impl Sim {
             let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
             let slab = [x, y + old_top, z, x + 1.0, y + new_top, z + 1.0];
             for i in self.entities_in(&slab, |_| true) {
-                // `Shapes.collide` down by up to a block from a block higher.
+                // `Shapes.collide` down by up to a block, from a block higher.
                 let b = self.entities[i].aabb();
                 let down = slab[4] - (b[1] + 1.0);
                 let offset = if down <= 1.0e-7 { down.max(-1.0) } else { -1.0 };
                 let p = self.entities[i].pos;
                 let to = [p[0], p[1] + 1.0 + offset, p[2]];
-                // `teleportRelative`, which an attached entity takes through its own `setPos`.
+                // An attached entity takes `teleportRelative` through its own `setPos`.
                 if matches!(self.entities[i].kind, crate::entity::EntityKind::Attached(_)) {
                     self.attached_set_pos(i, to);
                 } else {

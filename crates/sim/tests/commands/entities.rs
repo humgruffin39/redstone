@@ -1,13 +1,9 @@
-//! Commands that make, move and change entities, and `/clone`.
-
 use super::*;
 
-/// The uid of the one entity with the tag `tag`.
 fn tagged_uid(s: &Sim, tag: &str) -> u64 {
     s.entities().iter().find(|e| e.alive && e.tags.iter().any(|t| t == tag)).expect("a tagged entity").uid
 }
 
-/// The numbers of a list an entity saves.
 fn saved(s: &Sim, tag: &str, key: &str) -> Vec<f64> {
     let data = s.entity_data(tagged_uid(s, tag)).unwrap();
     let Some(Nbt::List(l)) = path(&data, &[key]) else { panic!("no list {key}") };
@@ -28,8 +24,8 @@ fn ok(s: &mut Sim, command: &str) {
 fn teleport_keeps_what_is_relative() {
     let mut s = sim();
     ok(&mut s, "summon minecart 5.0 5 5.0 {Tags:[a],NoGravity:1b,Motion:[0.5,0.25,-0.5],Rotation:[30f,0f]}");
-    // Only relative axes keep their movement, and upwards none is kept. What a minecart is known
-    // to move by is at most 0.4 across (`OldMinecartBehavior.getKnownMovement`).
+    // Only relative axes keep their movement, and upwards none is kept. What a minecart is known to
+    // move by is at most 0.4 across (`OldMinecartBehavior.getKnownMovement`).
     assert_eq!(result(&mut s, "tp @e[tag=a] ~1 ~4 7.0"), 1);
     assert_eq!(saved(&s, "a", "Pos"), [1.5, 5.5, 7.0]);
     assert_eq!(saved(&s, "a", "Motion"), [0.4, 0.0, 0.0]);
@@ -40,7 +36,6 @@ fn teleport_keeps_what_is_relative() {
     ok(&mut s, "execute rotated 40 10 run teleport @e[tag=b] ~ ~ ~ ~5 -15.5");
     // The turn from -170 is wrapped, not where it ends.
     assert_eq!(saved(&s, "b", "Rotation"), [-315.0, -15.5]);
-    // To an entity: where it is and how it is turned.
     ok(&mut s, "execute as @e[tag=a] run tp @e[tag=b,limit=1]");
     assert_eq!((saved(&s, "a", "Pos"), saved(&s, "a", "Rotation")[0]), (saved(&s, "b", "Pos"), 45.0));
     ok(&mut s, "tp @e[tag=b] 0.0 0 0.0 facing 10.0 0 0.0");
@@ -107,7 +102,7 @@ fn damage_and_effects_reach_living_entities() {
     let a = tagged_uid(&s, "a");
     assert_eq!(s.living_by_id(a).unwrap().health, 7.0);
     assert_eq!(result(&mut s, "execute as @e[tag=a] on attacker if entity @s[tag=b]"), 1);
-    // Within the invulnerable time no more than before does nothing.
+    // Within the invulnerable time, damage no greater than before does nothing.
     assert_eq!(run(&mut s, "damage @e[tag=a,limit=1] 3"), failed("commands.damage.invulnerable"));
     ok(&mut s, "damage @e[tag=a,limit=1] 5");
     assert_eq!(s.living_by_id(a).unwrap().health, 5.0);
@@ -134,8 +129,8 @@ fn damage_and_effects_reach_living_entities() {
     assert_eq!(run(&mut s, "damage @e[tag=c,limit=1] 5"), failed("commands.damage.invulnerable"));
 }
 
-/// `DoubleTag.shortValue` and `byteValue`, which entities read their numbers by: a number too large
-/// becomes the largest there is, where a cut would keep the low bits.
+/// `DoubleTag.shortValue` and `byteValue`: a number too large becomes the largest there is, where a
+/// cut would keep the low bits.
 #[test]
 fn entities_hold_doubles_to_the_range() {
     let mut s = sim();
@@ -162,7 +157,6 @@ fn entities_hold_doubles_to_the_range() {
     }
 }
 
-/// `EffectCommands`: `ResourceOrTagArgument`, and the sum of the effects each entity got or lost.
 #[test]
 fn effects_are_given_and_cleared_by_tag() {
     let mut s = sim();
@@ -174,7 +168,7 @@ fn effects_are_given_and_cleared_by_tag() {
         all
     };
     ok(&mut s, "effect give @e[tag=b] speed 60 1");
-    // The one that is already faster gets the other two only.
+    // The one that is already faster gets only the other two.
     assert_eq!(result(&mut s, "effect give @e[tag=a] #t:quick 3"), 5);
     let want = [("minecraft:haste", 60), ("minecraft:instant_health", 3), ("minecraft:speed", 1200)];
     assert_eq!(held(&s, "b"), want);
@@ -235,7 +229,7 @@ fn clone_copies_blocks_data_and_waiting_ticks() {
     assert_eq!(result(&mut s, "clone 5 1 5 7 1 5 5 1 6 filtered #dirt"), 1);
     assert_eq!((state(&s, (5, 1, 6)), state(&s, (6, 1, 6))), ("dirt".into(), "air".into()));
 
-    // The lamp's update reaches the copy only when it is not strict.
+    // The lamp beside the copy is updated only when the clone is not strict.
     put(&mut s, (0, 3, 0), "redstone_block");
     put(&mut s, (3, 3, 3), "redstone_lamp");
     put(&mut s, (3, 3, 6), "redstone_lamp");
@@ -245,8 +239,6 @@ fn clone_copies_blocks_data_and_waiting_ticks() {
     assert_eq!(state(&s, (3, 3, 6)), "redstone_lamp[lit=false]");
 }
 
-/// `CommandBlockEntity.loadAdditional` calls `setAutomatic`, which starts a block that is always
-/// active; one that needs power waits for it.
 #[test]
 fn clone_starts_command_blocks_that_are_always_active() {
     let mut s = sim();
@@ -272,8 +264,8 @@ fn clone_clears_what_is_no_full_block_first() {
     assert!(sub(1) < sub(0));
 }
 
-/// `LevelTicks.copyAreaFrom` takes the waiting ticks and those run in this game tick, and puts
-/// the copies after them all.
+/// `LevelTicks.copyAreaFrom` takes the waiting ticks and those run in this game tick, and puts the
+/// copies after them all.
 #[test]
 fn clone_copies_the_tick_that_runs_it() {
     let mut s = sim();
@@ -302,14 +294,14 @@ fn a_score_given_to_a_removed_entity_stays() {
     run(&mut s, "scoreboard objectives add o dummy");
     run(&mut s, "summon minecart 5 1 5 {UUID:[I;0,0,0,5]}");
     s.add_function("a:b", "scoreboard players set @s o 1\nkill @s\nscoreboard players add @s o 5").unwrap();
-    // The removal takes the 1 away; the 5 comes after it.
+    // The removal takes the 1 away, and the 5 comes after it.
     run(&mut s, "execute as @e[type=minecart] run function a:b");
     s.run(1);
     assert!(s.entities().is_empty());
     assert_eq!(s.score("00000000-0000-0000-0000-000000000005", "o"), Some(5));
 }
 
-/// The same for one that a command removes on its way, not `kill`.
+/// It is not removed by `kill` here.
 #[test]
 fn an_entity_another_command_removes_loses_its_scores_at_once() {
     let mut s = sim();
@@ -324,7 +316,7 @@ fn an_entity_another_command_removes_loses_its_scores_at_once() {
 fn names_come_from_the_items_of_the_type() {
     let mut s = sim();
     if s.data().items.iter().all(|i| i.name.is_none()) {
-        return; // Game data from before the names were dumped.
+        return; // The game data is from before the names were dumped.
     }
     for (kind, name) in [
         ("chest_minecart", "Minecart with Chest"),
@@ -367,7 +359,7 @@ fn frost_walker_on_a_mob_needs_mob_griefing() {
 }
 
 /// `Mob.forceSetRotation` and `lookAt` set `overrideLookControl`: in that tick neither the look
-/// control nor the move control turns the mob, and in the next they do again.
+/// control nor the move control turns the mob.
 #[test]
 fn a_turned_mob_does_not_turn_itself_in_that_tick() {
     for turn in ["rotate @e[tag=a,limit=1] 90 0", "rotate @e[tag=a,limit=1] facing 0.0 5 5.0", "tp @e[tag=a] 5.0 5 5.0 facing 0.0 5 5.0"] {
@@ -387,7 +379,7 @@ fn a_turned_mob_does_not_turn_itself_in_that_tick() {
 }
 
 /// `AbstractDragonSittingPhase.onHurt`: what is in `#cannot_hurt_perching_ender_dragon` does
-/// nothing to a sitting dragon, whatever it came from, and sets that alight for a second.
+/// nothing to a sitting dragon and sets its source alight for a second.
 #[test]
 fn a_perching_dragon_takes_nothing_from_what_is_thrown() {
     for (kind, sits, hurts) in [("thrown", true, false), ("trident", true, false), ("player_attack", true, true), ("thrown", false, true)] {
@@ -422,8 +414,7 @@ fn a_powered_wither_is_immune_to_ice_balls() {
     }
 }
 
-/// `ItemBasedSteering.save` and `load`: a pig or a strider keeps its boost, and one that is not
-/// boosting has no length to boost for.
+/// `ItemBasedSteering.save`: one that is not boosting has no length to boost for.
 #[test]
 fn a_boost_is_saved_and_loaded() {
     for mob in ["pig", "strider"] {

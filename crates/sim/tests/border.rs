@@ -1,5 +1,3 @@
-//! The world border: its size and tests, and what the game keeps inside it.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::border::{MAX_SIZE, WorldBorder};
@@ -22,7 +20,6 @@ struct T {
 }
 
 impl T {
-    /// A level whose border is `size` wide about the origin.
     fn new(size: f64) -> T {
         let data = data();
         let mut sim = Sim::new(data.clone(), Rules::detect(&data));
@@ -72,7 +69,7 @@ fn the_near_edges_are_inside_and_the_far_ones_outside() {
     assert_eq!(b.edges(), [95.0, -25.0, 105.0, -15.0]);
     assert!(b.contains_block(Pos::new(95, 0, -25)) && b.contains_block(Pos::new(104, 0, -16)));
     assert!(!b.contains_block(Pos::new(105, 0, -20)) && !b.contains_block(Pos::new(100, 0, -15)));
-    // A box may end on the far edge: `maxX - 1.0E-5F`.
+    // A box may end on the far edge, as the game tests `maxX - 1.0E-5F`.
     assert!(b.contains_box(&[104.0, 0.0, -16.0, 105.0, 1.0, -15.0]));
     assert!(!b.contains_box(&[104.1, 0.0, -16.0, 105.1, 1.0, -15.0]));
     assert!(!b.contains_box(&[94.9, 0.0, -20.0, 95.5, 1.0, -19.0]));
@@ -88,8 +85,7 @@ fn the_near_edges_are_inside_and_the_far_ones_outside() {
     assert_eq!(b.clamp_to_block([500.0, 7.5, 0.0]), Pos::new(131, 7, 0));
 }
 
-/// `MovingBorderExtent`: the edges are at the size of the tick before, and after its ticks it
-/// stands still at its target.
+/// `MovingBorderExtent`: the edges are at the size of the tick before.
 #[test]
 fn a_growing_border_lags_a_tick_behind_its_size() {
     let mut t = T::new(10.0);
@@ -114,9 +110,9 @@ fn an_entity_inside_stops_at_the_border_and_one_outside_does_not() {
     t.floor(0, "stone");
     let c = t.sim.summon_minecart("minecraft:minecart", [4.2, 1.0, 0.5], [2.0, 0.0, 0.0]).unwrap();
     t.sim.run(20);
-    // Its box, 0.98 wide, ends on the edge at 5.
+    // The minecart is 0.98 wide.
     assert!((t.pos(c)[0] - (5.0 - 0.49)).abs() < 1.0e-6, "{:?}", t.pos(c));
-    // One wholly outside, farther than its margin, walks about freely.
+    // An entity wholly outside, farther than its margin, moves freely.
     let out = t.sim.summon_minecart("minecraft:minecart", [8.5, 1.0, 0.5], [-0.4, 0.0, 0.0]).unwrap();
     t.sim.tick();
     assert!(t.pos(out)[0] < 8.5);
@@ -133,7 +129,6 @@ fn a_border_within_a_block_is_solid_from_the_next_one() {
     assert!((t.pos(c)[0] - (5.0 - 0.49)).abs() < 1.0e-6, "{:?}", t.pos(c));
 }
 
-/// `Entity.collide` keeps the border among what a step up must clear.
 #[test]
 fn a_walking_entity_does_not_step_over_the_border() {
     let mut t = T::new(10.0);
@@ -147,7 +142,7 @@ fn a_walking_entity_does_not_step_over_the_border() {
     assert!((t.pos(m)[0] - (5.0 - 0.3)).abs() < 1.0e-6, "{:?}", t.pos(m));
 }
 
-/// `PistonBaseBlock.isPushable` fails for a block outside; air outside takes one from inside.
+/// `PistonBaseBlock.isPushable` fails for air outside too, so nothing is pushed into it.
 #[test]
 fn a_piston_pushes_nothing_over_the_border() {
     for (x, extends) in [(3, true), (4, false)] {
@@ -162,7 +157,6 @@ fn a_piston_pushes_nothing_over_the_border() {
     }
 }
 
-/// `LevelChunk.isTicking`.
 #[test]
 fn a_block_entity_outside_the_border_does_not_tick() {
     for (x, moves) in [(4, true), (5, false)] {
@@ -176,7 +170,8 @@ fn a_block_entity_outside_the_border_does_not_tick() {
     }
 }
 
-/// `Projectile.hitTargetOrDeflectSelf`: `REVERSE` at a power of 0.2, a tenth of the speed back.
+/// `Projectile.hitTargetOrDeflectSelf`: a `REVERSE` at a power of 0.2 gives a tenth of the speed
+/// back.
 #[test]
 fn an_arrow_bounces_off_the_border_and_a_snowball_breaks() {
     let mut t = T::new(10.0);
@@ -190,7 +185,6 @@ fn an_arrow_bounces_off_the_border_and_a_snowball_breaks() {
     assert!(!t.sim.entities().iter().any(|e| e.uid == s && e.alive));
 }
 
-/// `LivingEntity.baseTick`: past the safe zone, `max(1, floor(-dist * damagePerBlock))`.
 #[test]
 fn a_player_outside_the_border_is_hurt_past_the_safe_zone() {
     for (x, damage) in [(9.5, 0.0), (11.5, 1.0), (25.5, 3.0)] {
@@ -203,7 +197,6 @@ fn a_player_outside_the_border_is_hurt_past_the_safe_zone() {
     }
 }
 
-/// `ServerLevel.mayInteract`.
 #[test]
 fn a_player_uses_and_breaks_nothing_outside_the_border() {
     let mut t = T::new(10.0);
@@ -215,7 +208,7 @@ fn a_player_uses_and_breaks_nothing_outside_the_border() {
     }
 }
 
-/// `DismountHelper.canDismountTo`: the place beside a minecart must be inside the border.
+/// `DismountHelper.canDismountTo`.
 #[test]
 fn a_rider_gets_off_inside_the_border() {
     let mut t = T::new(10.0);
@@ -236,8 +229,8 @@ fn a_rider_gets_off_inside_the_border() {
     assert_eq!(t.pos(m), [3.5, 1.0, 1.5]);
 }
 
-/// `Level.noCollision(x, z, aabb)`: a random teleport counts the border from where it goes, and
-/// finds no room at the edge that `clampVec3ToBound` puts it on.
+/// `Level.noCollision(x, z, aabb)` counts the border from where the teleport goes, and there is no
+/// room at the edge that `clampVec3ToBound` puts it on.
 #[test]
 fn chorus_fruit_takes_nobody_into_the_border() {
     let mut t = T::new(4.0);

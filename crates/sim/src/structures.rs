@@ -1,10 +1,5 @@
-//! Structure blocks and the templates they save and place: `StructureBlockEntity`,
-//! `StructureTemplate` with its `placeInWorld`, and `StructureTemplateManager`.
-//!
-//! The block entity keeps its fields in its saved tag, as `StructureBlockEntity.saveAdditional`
-//! writes them. The world's own structures are what was saved here and what
-//! [`Sim::add_structure`] was given (a `.nbt` file's root); those in the game's jar and in data
-//! packs are not in the game data, so loading one of them does nothing and is noted.
+//! Structures of the game's jar and of data packs are not in the game data, so loading one does
+//! nothing and is noted.
 
 use crate::Sim;
 use crate::entity::EntityKind;
@@ -18,7 +13,6 @@ use rdk_core::transform::{Mirror, Rotation, Style, Turn};
 use rdk_core::{Dir, Pos};
 use std::collections::{HashMap, HashSet};
 
-/// `StructureTemplate.StructureBlockInfo`.
 #[derive(Clone, Debug)]
 struct BlockInfo {
     pos: Pos,
@@ -26,7 +20,6 @@ struct BlockInfo {
     nbt: Option<Map>,
 }
 
-/// `StructureTemplate.StructureEntityInfo`.
 #[derive(Clone, Debug)]
 struct EntityInfo {
     pos: [f64; 3],
@@ -34,7 +27,6 @@ struct EntityInfo {
     nbt: Map,
 }
 
-/// `StructureTemplate`.
 #[derive(Clone, Debug)]
 pub(crate) struct Template {
     palettes: Vec<Vec<BlockInfo>>,
@@ -49,7 +41,7 @@ impl Default for Template {
     }
 }
 
-/// `StructureTemplateManager`: the templates in memory and the world's saved ones.
+/// `repository` holds the templates in memory, `saved` those on disk.
 #[derive(Clone, Default)]
 pub(crate) struct Structures {
     repository: HashMap<String, Template>,
@@ -57,24 +49,21 @@ pub(crate) struct Structures {
 }
 
 impl Structures {
-    /// Drops what was saved to memory alone.
     pub(crate) fn forget_unsaved(&mut self) {
         self.repository.clear();
     }
 }
 
-/// `StructurePlaceSettings`, as far as a structure block sets it.
 #[derive(Clone, Default)]
 struct Settings {
     mirror: Mirror,
     rotation: Rotation,
     ignore_entities: bool,
     known_shape: bool,
-    /// `BlockRotProcessor`'s integrity and the generator it and the palette draw from.
+    /// The integrity of `BlockRotProcessor`, and the generator it and the palette draw from.
     rot: Option<(f32, LegacyRandom)>,
 }
 
-/// What a structure block's screen asks for (`StructureBlockEntity.UpdateType`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StructureUpdate {
     Data,
@@ -83,7 +72,6 @@ pub enum StructureUpdate {
     Scan,
 }
 
-/// The blocks whose `hasDynamicShape` is true.
 fn dynamic_shape(id: &str) -> bool {
     matches!(
         id.trim_start_matches("minecraft:"),
@@ -91,12 +79,10 @@ fn dynamic_shape(id: &str) -> bool {
     ) || id.ends_with("shulker_box")
 }
 
-/// `Mirror.getRotation`: half a turn when the direction is along the mirrored axis.
 fn mirror_rotation(m: Mirror, d: Dir) -> Rotation {
     if m.dir(d) != d { Rotation::Cw180 } else { Rotation::None }
 }
 
-/// `Identifier.tryParse`, with its namespace; `None` when it is no identifier.
 fn identifier(name: &str) -> Option<String> {
     if name.is_empty() {
         return None;
@@ -127,8 +113,8 @@ fn list<'a>(m: &'a Map, k: &str) -> &'a [Nbt] {
     }
 }
 
-/// `StructureBlockEntity.loadAdditional` keeps the corner within 48 blocks and the size to 48; a
-/// scan or a structure's own size may go past that until the block is next loaded.
+/// `StructureBlockEntity.loadAdditional` clamps these, but a scan or a structure's own size does
+/// not, so they may go past 48 until the block is next loaded.
 pub(crate) fn clamp_area(tag: &mut Nbt) {
     let Nbt::Compound(m) = tag else { return };
     for (k, low) in [("posX", -48), ("posY", -48), ("posZ", -48), ("sizeX", 0), ("sizeY", 0), ("sizeZ", 0)] {
@@ -139,8 +125,8 @@ pub(crate) fn clamp_area(tag: &mut Nbt) {
 }
 
 impl Sim {
-    /// Puts a structure among the world's saved ones under `name`, from the root of its `.nbt`
-    /// file (`StructureTemplate.load`). False when the name or the file is no structure's.
+    /// `root` is the root of a `.nbt` file. Returns false when `name` is no identifier or `root` no
+    /// compound.
     pub fn add_structure(&mut self, name: &str, root: &Nbt) -> bool {
         let (Some(id), Nbt::Compound(m)) = (identifier(name), root) else { return false };
         let t = self.load_template(m);
@@ -149,15 +135,13 @@ impl Sim {
         true
     }
 
-    /// The structure a structure block of this name would load, as its `.nbt` file's root
-    /// (`StructureTemplate.save`).
+    /// The structure as the root of its `.nbt` file.
     pub fn structure(&self, name: &str) -> Option<Nbt> {
         let id = identifier(name)?;
         let t = self.structures.repository.get(&id).or_else(|| self.structures.saved.get(&id))?;
         Some(self.save_template(t))
     }
 
-    /// `StructureTemplateManager.get`.
     fn structure_template(&mut self, id: &str) -> Option<Template> {
         if let Some(t) = self.structures.repository.get(id) {
             return Some(t.clone());
@@ -167,8 +151,8 @@ impl Sim {
         Some(t)
     }
 
-    /// `StructureTemplate.addToLists` and `buildInfoList`: whole blocks first, then the others,
-    /// then those with a block entity, each from the bottom up.
+    /// `buildInfoList`: whole blocks first, then the others, then those with a block entity, each
+    /// from the bottom up.
     fn block_info_list(&self, infos: impl Iterator<Item = BlockInfo>) -> Vec<BlockInfo> {
         let mut out: Vec<(u8, BlockInfo)> = infos
             .map(|b| {
@@ -183,7 +167,6 @@ impl Sim {
         out.into_iter().map(|(_, b)| b).collect()
     }
 
-    /// `StructureTemplate.load`.
     fn load_template(&self, m: &Map) -> Template {
         let palettes: Vec<&[Nbt]> = match m.get("palettes") {
             Some(Nbt::List(l)) => l.iter().map(|p| if let Nbt::List(p) = p { p.as_slice() } else { &[] }).collect(),
@@ -192,7 +175,6 @@ impl Sim {
         let air = self.air();
         let blocks = list(m, "blocks");
         let read = |palette: &[Nbt]| {
-            // `NbtUtils.readBlockState`: air for a block that does not exist.
             let states: Vec<StateId> = palette.iter().map(|s| self.state_from_nbt(s).unwrap_or(air)).collect();
             self.block_info_list(blocks.iter().filter_map(|b| {
                 let Nbt::Compound(b) = b else { return None };
@@ -213,12 +195,11 @@ impl Sim {
             palettes: palettes.into_iter().map(read).collect(),
             entities: entities.collect(),
             size: ints(m.get("size")),
-            // The file does not hold it.
+            // The file does not hold the author.
             author: "?".into(),
         }
     }
 
-    /// `StructureTemplate.save`.
     fn save_template(&self, t: &Template) -> Nbt {
         let mut m = Map::new();
         let mut palettes: Vec<Vec<StateId>> = vec![Vec::new(); t.palettes.len().max(1)];
@@ -241,7 +222,7 @@ impl Sim {
                 palettes[p][id] = t.palettes[p].get(i).map_or(air, |b| b.state);
             }
         }
-        // `NbtUtils.writeBlockState`: always a compound.
+        // `NbtUtils.writeBlockState` always writes a compound.
         let entry = |s: &StateId| match self.saved_state(*s) {
             Nbt::String(id) => {
                 let state = self.p.data.to_state(*s);
@@ -274,7 +255,6 @@ impl Sim {
         Nbt::Compound(m)
     }
 
-    /// `StructureTemplate.fillFromWorld`, leaving structure voids out.
     fn fill_template(&mut self, t: &mut Template, at: Pos, size: Pos, entities: bool) {
         if size.x < 1 || size.y < 1 || size.z < 1 {
             return;
@@ -324,8 +304,8 @@ impl Sim {
             {
                 block_pos = a.pos - at;
             }
-            // `Entity.save` writes nothing for a passenger, which its vehicle saves, or for a
-            // type that is never saved: such an entry makes no entity.
+            // `Entity.save` writes nothing for a passenger, which its vehicle saves, or for a type
+            // that is never saved. An entry without NBT makes no entity.
             let mut nbt = Map::new();
             let id = self.entity_type_id(i);
             if self.entities[i].vehicle.is_none()
@@ -339,13 +319,10 @@ impl Sim {
         }
     }
 
-    /// `StructureTemplate.placeInWorld`.
     fn place_template(&mut self, t: &Template, at: Pos, mut set: Settings, mut random: LegacyRandom, mode: u32) -> bool {
         if t.palettes.is_empty() {
             return false;
         }
-        // RANDOM: `getRandomPalette`: `nextInt(palettes)` on the settings' generator, or on one
-        // seeded from the place.
         let n = t.palettes.len() as i32;
         let k = match &mut set.rot {
             Some((_, r)) => r.next_int(n),
@@ -359,10 +336,8 @@ impl Sim {
         {
             return false;
         }
-        // `processBlockInfos`.
         let mut infos = Vec::with_capacity(blocks.len());
         for b in blocks {
-            // RANDOM: `BlockRotProcessor`: `random.nextFloat() <= integrity` keeps the block.
             if let Some((integrity, r)) = &mut set.rot
                 && r.next_float() > *integrity
             {
@@ -395,8 +370,7 @@ impl Sim {
                 && self.bes.get(pos).is_some()
             {
                 if self.randomizable_container(self.get(pos)) {
-                    // RANDOM: a new seed for the container's loot table, drawn whether or not it
-                    // has one.
+                    // Drawn whether or not the container has a loot table.
                     let seed = random.next_long();
                     if nbt.contains_key("LootTable") {
                         nbt.insert("LootTableSeed".into(), Nbt::Long(seed));
@@ -469,8 +443,7 @@ impl Sim {
         true
     }
 
-    /// `StructureTemplate.updateShapeAtEdge` over `DiscreteVoxelShape.forAllFaces`: each face
-    /// between a placed block and one that was not, along z, then x, then y.
+    /// `DiscreteVoxelShape.forAllFaces` over the placed blocks: along z, then x, then y.
     fn update_template_edges(&mut self, mode: u32, placed: &[Pos]) {
         let full: HashSet<Pos> = placed.iter().copied().collect();
         let range = |f: fn(&Pos) -> i32| {
@@ -517,8 +490,7 @@ impl Sim {
         }
     }
 
-    /// `StructureTemplate.placeEntities` for one of them. `EntityType.create` makes only the
-    /// entity itself: what rode it is not placed.
+    /// `EntityType.create` makes only the entity itself, so what rode it is not placed.
     fn place_template_entity(&mut self, e: &EntityInfo, at: Pos, mirror: Mirror, rotation: Rotation) {
         let turn = Turn::new(mirror, rotation);
         let block_pos = turn.pos(e.block_pos) + at;
@@ -536,8 +508,7 @@ impl Sim {
         if let EntityKind::Attached(a) = &mut self.entities[i].kind
             && !matches!(a.kind, crate::attached::AttachedKind::Cushion { .. })
         {
-            // `HangingEntity.rotate` and `mirror` turn its direction; a frame or painting turned
-            // up or down stays.
+            // A frame or painting turned up or down keeps its direction.
             if !matches!(a.kind, crate::attached::AttachedKind::LeashKnot) {
                 a.facing = rotation.dir(a.facing);
                 a.facing = mirror_rotation(mirror, a.facing).dir(a.facing);
@@ -567,11 +538,10 @@ impl Sim {
         }
         self.entities[i].old_pos = pos;
         let (_, x_rot) = self.entity_rot(i);
-        // `snapTo` and the head and body turns take the sum as it is, past a turn too.
+        // The game takes the sum as it is, even past a full turn.
         self.set_entity_rot(i, y_rot, x_rot);
     }
 
-    /// Whether the block's block entity is a `RandomizableContainer`.
     pub(crate) fn randomizable_container(&self, s: StateId) -> bool {
         let info = self.p.info(s);
         ["ChestBlock", "BarrelBlock", "ShulkerBoxBlock", "DispenserBlock", "HopperBlock", "CrafterBlock", "DecoratedPotBlock"]
@@ -579,7 +549,6 @@ impl Sim {
             .any(|c| info.is_a(c))
     }
 
-    /// [`Sim::load_block_entity_in_level`] of a tag that may say where it came from.
     pub(crate) fn load_block_entity_placed(&mut self, pos: Pos, mut tag: Map) {
         for k in ["id", "x", "y", "z"] {
             tag.remove(k);
@@ -587,9 +556,8 @@ impl Sim {
         self.load_block_entity_in_level(pos, Nbt::Compound(tag));
     }
 
-    /// `BlockEntity.loadWithComponents` of a block entity already in the level, as a paste does:
-    /// a structure block's `updateBlockState` shows the mode it was given, and a command block
-    /// may start. [`Sim::load_block_entity`] is one read before its chunk is in the level.
+    /// `BlockEntity.loadWithComponents` of a block entity already in the level, as a paste does.
+    /// [`Sim::load_block_entity`] is for one read before its chunk is in the level.
     pub fn load_block_entity_in_level(&mut self, pos: Pos, tag: Nbt) {
         if self.bes.get(pos).is_none() {
             return;
@@ -606,14 +574,10 @@ impl Sim {
         }
     }
 
-    // The block.
-
-    /// `StructureBlockEntity.getMode`, by its upper-case name.
     pub(crate) fn structure_mode(&self, pos: Pos) -> String {
         self.master_mode(pos, &["DATA", "SAVE", "LOAD", "CORNER"], str::to_uppercase)
     }
 
-    /// Sets a field of the structure block's tag; one made in the world starts with its mode.
     fn set_structure_tag(&mut self, pos: Pos, key: &str, v: Nbt) {
         if self.bes.get(pos).is_some_and(|b| b.nbt.is_none()) {
             let mode = self.structure_mode(pos);
@@ -629,7 +593,6 @@ impl Sim {
         }
     }
 
-    /// The structure's name and corner, and its size.
     fn structure_area(&self, pos: Pos) -> (Option<String>, Pos, Pos) {
         let m = self.structure_tag(pos);
         let input = Input(&m);
@@ -639,7 +602,6 @@ impl Sim {
         (name, pos + off, Pos::new(size("sizeX"), size("sizeY"), size("sizeZ")))
     }
 
-    /// `StructureBlock.trigger`.
     pub(crate) fn structure_trigger(&mut self, pos: Pos, mode: &str) {
         match mode {
             "SAVE" => _ = self.structure_save(pos, false),
@@ -653,7 +615,6 @@ impl Sim {
         }
     }
 
-    /// `StructureBlockEntity.saveStructure(saveToDisk)`.
     fn structure_save(&mut self, pos: Pos, to_disk: bool) -> bool {
         let (Some(id), at, size) = self.structure_area(pos) else { return false };
         let m = self.structure_tag(pos);
@@ -667,7 +628,6 @@ impl Sim {
         true
     }
 
-    /// The template the block names; one the simulator was not given is noted.
     fn structure_named(&mut self, pos: Pos) -> Option<Template> {
         let id = self.structure_area(pos).0?;
         let t = self.structure_template(&id);
@@ -677,14 +637,12 @@ impl Sim {
         t
     }
 
-    /// `StructureBlockEntity.placeStructure(level)`.
     fn structure_place(&mut self, pos: Pos) {
         if let Some(t) = self.structure_named(pos) {
             self.structure_place_template(pos, &t);
         }
     }
 
-    /// `loadStructureInfo`.
     fn structure_load_info(&mut self, pos: Pos, t: &Template) {
         self.set_structure_tag(pos, "author", Nbt::String(t.author.clone()));
         for (k, v) in [("sizeX", t.size.x), ("sizeY", t.size.y), ("sizeZ", t.size.z)] {
@@ -693,7 +651,6 @@ impl Sim {
         self.block_entity_changed(pos);
     }
 
-    /// `StructureBlockEntity.placeStructure(level, template)`.
     fn structure_place_template(&mut self, pos: Pos, t: &Template) {
         self.structure_load_info(pos, t);
         let m = self.structure_tag(pos);
@@ -702,7 +659,7 @@ impl Sim {
         let strict = input.flag("strict");
         let integrity = input.float_or("integrity", 1.0);
         let seed = match input.long("seed").unwrap_or(0) {
-            // `createRandom`: the time of day in milliseconds for 0.
+            // `createRandom` seeds from the clock for 0.
             0 => {
                 if integrity < 1.0 {
                     self.chance(pos, "which blocks of a structure are left out is drawn by chance");
@@ -732,8 +689,7 @@ impl Sim {
         self.place_template(t, at, settings, LegacyRandom::new(seed), mode);
     }
 
-    /// `PlaceCommand.placeTemplate`: whether anything was placed, or `None` for a structure the
-    /// world does not have.
+    /// `None` for a structure the world does not have.
     pub(crate) fn place_named_template(
         &mut self,
         id: &str,
@@ -743,7 +699,7 @@ impl Sim {
         strict: bool,
     ) -> Option<bool> {
         let t = self.structure_template(id)?;
-        // `createRandom`: the time of day in milliseconds for 0, taken once for each generator.
+        // `createRandom` seeds from the clock for 0, once for each generator.
         let mut random = || LegacyRandom::new(if seed == 0 { self.entity_seeds.next_long() } else { seed as i64 });
         let rot = (integrity < 1.0).then(|| (integrity, random()));
         let random = random();
@@ -755,12 +711,9 @@ impl Sim {
         Some(self.place_template(&t, at, settings, random, flag::CLIENTS | if strict { quiet } else { 0 }))
     }
 
-    /// What a structure block's screen does when its player closes or uses it
-    /// (`ServerGamePacketListenerImpl.handleSetStructureBlock`): `data` holds the fields as the
-    /// block entity saves them, those left out keeping their value, and `update` is the button
-    /// pressed. `player` must be an operator in creative mode. Returns whether what was asked was
-    /// done: for a structure to load, whether it was placed (a first press on one of another size
-    /// only takes its size over).
+    /// `data` holds fields as the block entity saves them; those left out keep their value.
+    /// `player` must be an operator in creative mode. Returns whether it was done; the first load
+    /// of a structure of another size only takes over its size.
     pub fn set_structure_block(&mut self, player: u64, pos: Pos, data: &Nbt, update: StructureUpdate) -> bool {
         let allowed = self.index_of(player).and_then(|i| self.player_state(i)).is_some_and(|p| p.creative && p.operator);
         let Nbt::Compound(data) = data else { return false };
@@ -777,7 +730,6 @@ impl Sim {
         let done = match (name, update) {
             (None, _) => false,
             (Some(_), StructureUpdate::Data) => true,
-            // `saveStructure()`, `isStructureLoadable` and `placeStructureIfSameSize`, `detectSize`.
             (Some(_), StructureUpdate::Save) => mode == "SAVE" && self.structure_save(pos, true),
             (Some(_), StructureUpdate::Load) if mode == "LOAD" => match self.structure_named(pos) {
                 None => false,
@@ -799,8 +751,6 @@ impl Sim {
         done
     }
 
-    /// `StructureBlockEntity.detectSize`: the box between the corner blocks of the same name
-    /// within 80 blocks, or between the only one and this block.
     fn structure_detect_size(&mut self, pos: Pos) -> bool {
         let name = self.structure_area(pos).0;
         let level = self.dimension_type();
@@ -841,7 +791,6 @@ impl Sim {
         true
     }
 
-    /// `StructureBlock.setPlacedBy`: the block remembers its placer's name.
     pub(crate) fn structure_placed(&mut self, pos: Pos) {
         if self.bes.get(pos).is_some()
             && let Some(name) = self.actor().and_then(|i| self.entity_plain_name(i))

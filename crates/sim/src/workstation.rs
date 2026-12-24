@@ -1,7 +1,3 @@
-//! The menus of blocks that work on items: `AnvilMenu`, `GrindstoneMenu`, `SmithingMenu`,
-//! `StonecutterMenu`, `EnchantmentMenu`, `LoomMenu`, `CartographyTableMenu` and `BeaconMenu`. Each
-//! keeps its own items and works out what it gives whenever they change.
-
 use crate::Sim;
 use crate::enchant::{Rng, enchantments_in, set_enchantment_levels, upgrade_enchantments};
 use crate::living::component_removed;
@@ -16,25 +12,24 @@ use rdk_core::nbt::Nbt;
 use rdk_core::recipes::{Recipe, RecipeKind};
 use serde_json::Value;
 
-/// What such a menu knows besides its items.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Bench {
-    /// `AnvilMenu`: `cost`, `repairItemCountCost`, `itemName` and `onlyRenaming`.
+    /// For the anvil. `repair_items` is its `repairItemCountCost`.
     cost: i32,
     repair_items: u32,
     name: Option<String>,
     only_renaming: bool,
-    /// `EnchantmentMenu`: `costs`, the clues, and the seed its draws start from.
+    /// For the enchanting table.
     costs: [i32; 3],
     clues: [Option<(String, i32)>; 3],
     seed: i32,
-    /// The recipes or patterns to choose from, by id, and the one chosen.
+    /// The recipes or patterns to choose from, by id.
     choices: Vec<String>,
     chosen: Option<usize>,
-    /// `MerchantContainer`: `selectionHint`, and `activeOffer` by its place among the offers.
+    /// For a merchant. `offer` is a place among the offers.
     pub(crate) hint: i32,
     pub(crate) offer: Option<usize>,
-    /// `StonecutterMenu.input`: the item the recipes were listed for.
+    /// The item the stonecutter's recipes were listed for.
     input: Option<String>,
 }
 
@@ -46,12 +41,10 @@ pub(crate) const MAP_POST_PROCESSING: &str = "minecraft:map_post_processing";
 const CUSTOM_NAME: &str = "minecraft:custom_name";
 const MAX_REPAIR_COST: i64 = i32::MAX as i64;
 
-/// `EnchantmentHelper.getEnchantmentsForCrafting`.
 fn enchantments(st: &Stack) -> Vec<(String, i32)> {
     enchantments_in(st, if st.item == "minecraft:enchanted_book" { STORED } else { ENCHANTMENTS })
 }
 
-/// `EnchantmentHelper.hasAnyEnchantments`.
 fn any_enchantments(st: &Stack) -> bool {
     !enchantments_in(st, ENCHANTMENTS).is_empty() || !enchantments_in(st, STORED).is_empty()
 }
@@ -63,12 +56,11 @@ fn repair_cost(st: &Stack) -> i32 {
     }
 }
 
-/// `AnvilMenu.calculateIncreasedRepairCost`.
 fn increased_repair_cost(base: i32) -> i32 {
     (base as i64 * 2 + 1).min(MAX_REPAIR_COST) as i32
 }
 
-/// `PatchedDataComponentMap.set`: a value that is the item's own leaves the patch.
+/// A value that is the item's own leaves the patch.
 fn tidy(st: &mut Stack) {
     for (key, own) in [("minecraft:damage", 0), (REPAIR_COST, 0)] {
         if matches!(component(st, key), Some(Nbt::Int(n)) if n == own) {
@@ -82,7 +74,7 @@ fn tidy(st: &mut Stack) {
     }
 }
 
-/// `Component.getString` of a plain text component.
+/// Only for plain text components.
 fn text(v: &Nbt) -> String {
     match v {
         Nbt::String(s) => s.clone(),
@@ -92,7 +84,7 @@ fn text(v: &Nbt) -> String {
     }
 }
 
-/// The title `ItemStack.getCustomName` gives a written book without a name of its own.
+/// `ItemStack.getCustomName` gives it to a written book without a name of its own.
 fn book_title(st: &Stack) -> Option<String> {
     let content = component(st, "minecraft:written_book_content")?;
     let title = match rdk_core::nbt::path(&content, &["title"])? {
@@ -105,8 +97,7 @@ fn book_title(st: &Stack) -> Option<String> {
     (!title.trim().is_empty()).then_some(title)
 }
 
-/// The items whose `REPAIRABLE` tag has their material's name, as `ToolMaterial` and
-/// `ArmorMaterials` give it, for game data without the component.
+/// The vanilla `REPAIRABLE` tags, for game data without the component.
 fn repair_tag(item: &str) -> Option<&'static str> {
     Some(match item.trim_start_matches("minecraft:") {
         "elytra" => "minecraft:phantom_membrane",
@@ -139,7 +130,6 @@ fn repair_tag(item: &str) -> Option<&'static str> {
     })
 }
 
-/// `EnchantingTableBlock.BOOKSHELF_OFFSETS`.
 fn bookshelf_offsets() -> impl Iterator<Item = (i32, i32, i32)> {
     (-2..=2)
         .flat_map(|z| (0..=1).flat_map(move |y| (-2..=2).map(move |x| (x, y, z))))
@@ -151,7 +141,7 @@ impl Sim {
         &mut self.menu_mut(i).expect("a player").bench
     }
 
-    /// `ItemStack.is` of an id or `#tag`, or of any of a list of them.
+    /// `what` is an id, a `#tag` or a list of them.
     pub(crate) fn stack_is(&self, st: &Stack, what: &Value) -> bool {
         match what {
             Value::String(s) => match s.strip_prefix('#') {
@@ -167,7 +157,6 @@ impl Sim {
         self.p.data.item(&st.item).is_some_and(|it| it.has_tag(tag))
     }
 
-    /// `ItemStack.isValidRepairItem`.
     fn valid_repair_item(&self, st: &Stack, with: &Stack) -> bool {
         match self.item_component(st, "minecraft:repairable") {
             Some(v) => v.get("items").is_some_and(|items| self.stack_is(with, items)),
@@ -176,7 +165,6 @@ impl Sim {
         }
     }
 
-    /// What a new menu starts with.
     pub(crate) fn bench_opened(&mut self, i: usize) {
         if let Some(p) = self.player_state(i) {
             let seed = p.enchantment_seed;
@@ -198,7 +186,6 @@ impl Sim {
         }
     }
 
-    /// `mayPlace` of the menu's own slot `n`.
     pub(crate) fn bench_may_place(&self, kind: Kind, n: usize, st: &Stack) -> bool {
         match (kind, n) {
             (Kind::Grindstone, _) => damageable(self, st) || any_enchantments(st),
@@ -219,8 +206,8 @@ impl Sim {
         }
     }
 
-    /// `quickMoveStack` out of the inventory: the menu's own slots an item goes to, or none for one
-    /// that only moves between the inventory's rows.
+    /// Returns the menu's own slots the item goes to, or `None` when it only moves between the
+    /// inventory's rows.
     pub(crate) fn bench_quick_move(&self, i: usize, kind: Kind, st: &Stack) -> Option<(usize, usize)> {
         let empty = |n: usize| self.menu_item(i, n).is_none();
         let fits = |n: usize| self.bench_may_place(kind, n, st);
@@ -228,7 +215,6 @@ impl Sim {
         match kind {
             Kind::Anvil => Some((0, 2)),
             Kind::Grindstone => (empty(0) || empty(1)).then_some((0, 2)),
-            // `canMoveIntoInputSlots`.
             Kind::Smithing => (0..3).any(|n| fits(n) && empty(n)).then_some((0, 3)),
             Kind::Stonecutter => (!self.stonecutter_recipes(st).is_empty()).then_some((0, 1)),
             Kind::Beacon => (empty(0) && fits(0) && st.count == 1).then_some((0, 1)),
@@ -238,12 +224,10 @@ impl Sim {
         }
     }
 
-    /// The most items the menu's own slot `n` holds.
     pub(crate) fn bench_slot_max(kind: Kind, n: usize) -> u32 {
         if matches!((kind, n), (Kind::Enchanting, 0) | (Kind::Beacon, 0)) { 1 } else { 99 }
     }
 
-    /// `mayPickup` of the result slot: an anvil's costs levels.
     pub(crate) fn bench_may_take_result(&self, i: usize) -> bool {
         if self.menu(i).is_some_and(|m| m.kind == Kind::Merchant) {
             return self.merchant_may_take(i);
@@ -253,7 +237,6 @@ impl Sim {
         (self.is_creative(i) || level >= m.bench.cost) && m.bench.cost > 0
     }
 
-    /// `slotsChanged` of the menu's own container.
     pub(crate) fn bench_changed(&mut self, i: usize) {
         let Some(kind) = self.menu(i).map(|m| m.kind) else { return };
         match kind {
@@ -275,7 +258,6 @@ impl Sim {
         }
     }
 
-    /// `onTake` of the menu's result slot.
     pub(crate) fn bench_result_taken(&mut self, i: usize) {
         if self.menu(i).is_some_and(|m| m.kind == Kind::Merchant) {
             return self.merchant_taken(i);
@@ -288,7 +270,6 @@ impl Sim {
                     (0..2).filter_map(|n| self.menu_item(i, n)).map(|st| self.grindstone_experience(&st)).sum();
                 if amount > 0 {
                     let half = (amount + 1) / 2;
-                    // RANDOM: the level's generator draws up to half the experience on top.
                     let amount = half + self.random.next_int(half);
                     self.chance(pos, "a grindstone gives experience by chance");
                     self.award_experience(center(pos), amount);
@@ -328,13 +309,11 @@ impl Sim {
         }
     }
 
-    /// `RecipeCraftingHolder.awardUsedRecipes`.
     fn learn_used_recipe(&mut self, i: usize, recipe: Option<String>) {
         let uid = self.entities[i].uid;
         self.change_recipes(uid, recipe.as_slice(), true);
     }
 
-    /// `clickMenuButton`.
     pub(crate) fn bench_button(&mut self, i: usize, id: i32) -> bool {
         let Some(kind) = self.menu(i).map(|m| m.kind) else { return false };
         let chosen = usize::try_from(id).ok().filter(|&n| n < self.bench_menu(i).choices.len());
@@ -361,10 +340,7 @@ impl Sim {
         }
     }
 
-    // The anvil.
-
-    /// Names what is in player `player`'s open anvil, or with nothing takes its name off. Whether
-    /// the name changed. Mirrors `AnvilMenu.setItemName`.
+    /// An empty `name` takes the item's name off. Returns whether the name changed.
     pub fn player_rename_item(&mut self, player: u64, name: &str) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i)) else { return false };
         if self.menu(i).is_none_or(|m| m.kind != Kind::Anvil) || !self.menu_still_valid(i) {
@@ -380,12 +356,11 @@ impl Sim {
         true
     }
 
-    /// The levels player `player`'s open anvil asks for (`getCost`).
+    /// In levels.
     pub fn player_anvil_cost(&self, player: u64) -> i32 {
         self.index_of(player).and_then(|i| self.menu(i)).map_or(0, |m| m.bench.cost)
     }
 
-    /// `AnvilMenu.createResult`.
     fn anvil_create_result(&mut self, i: usize) {
         let b = self.bench_menu(i);
         b.only_renaming = false;
@@ -446,8 +421,7 @@ impl Sim {
         self.set_menu_result(i, Some(result));
     }
 
-    /// The part of `createResult` that repairs `result` with `addition` or gives it its
-    /// enchantments: the price, or none if the two do not go together.
+    /// Returns the price, or `None` if the two do not go together.
     fn anvil_combine(&mut self, i: usize, input: &Stack, addition: &Stack, result: &mut Stack) -> Option<i32> {
         let mut price = 0;
         // Every enchanted book has the component, an empty one too.
@@ -520,7 +494,7 @@ impl Sim {
         Some(price)
     }
 
-    /// `ItemStack.getItemName`, or nothing where the simulator cannot tell.
+    /// `None` where the simulator cannot tell.
     pub(crate) fn own_name(&self, st: &Stack) -> Option<String> {
         if let Some((key, with)) = self.component_name_key(st) {
             let names = &self.p.data.component_names;
@@ -537,9 +511,8 @@ impl Sim {
         self.p.data.item(&st.item)?.name.clone()
     }
 
-    /// The translation key that `Item.getName` of a potion, a tipped arrow, a player's head, a
-    /// shield or a compass takes from its component, with what goes in it. None without one, where
-    /// the item goes by its `ITEM_NAME`.
+    /// The translation key that `Item.getName` takes from a component, with what goes in it. `None`
+    /// where the item goes by its `ITEM_NAME`.
     fn component_name_key(&self, st: &Stack) -> Option<(String, Option<String>)> {
         let id = st.item.strip_prefix("minecraft:")?;
         let word = |v: Option<&Nbt>| match v {
@@ -588,8 +561,7 @@ impl Sim {
         }
     }
 
-    /// Whether `name` is what a stack without a custom name is called (`getHoverName`). Noted
-    /// where game data without the names leaves the simulator unable to tell.
+    /// Leaves a note where game data without the names makes it impossible to tell.
     fn is_own_name(&mut self, i: usize, st: &Stack, name: &str) -> bool {
         if let Some(own) = self.own_name(st) {
             return own == name;
@@ -602,7 +574,6 @@ impl Sim {
         false
     }
 
-    /// Notes game data dumped without the recipes of the kind a menu makes things by.
     fn note_no_recipes(&mut self, i: usize, kind: &str) {
         let has = |r: &rdk_core::recipes::Recipe| matches!(&r.kind, RecipeKind::Special(ty, _) if ty.starts_with(kind));
         if !self.p.data.recipes.iter().any(has) {
@@ -611,7 +582,6 @@ impl Sim {
         }
     }
 
-    /// Notes that no item's own `key` component is in the game data, and what is taken instead.
     fn note_no_component(&mut self, i: usize, key: &str, instead: &str) {
         if !self.p.data.has_component_defaults(key) {
             let at = self.entities[i].block_pos();
@@ -619,7 +589,6 @@ impl Sim {
         }
     }
 
-    /// `AnvilMenu.onTake`.
     fn anvil_taken(&mut self, i: usize, pos: Pos) {
         let creative = self.is_creative(i);
         let b = self.bench_menu(i);
@@ -639,7 +608,6 @@ impl Sim {
             return;
         }
         self.chance(pos, "an anvil wears by chance when used");
-        // RANDOM: the player's generator wears the anvil 12 times in 100.
         if self.entities[i].random.next_float() >= 0.12 {
             return;
         }
@@ -649,9 +617,6 @@ impl Sim {
         }
     }
 
-    // The grindstone.
-
-    /// `GrindstoneMenu.computeResult`.
     fn grindstone_result(&self, input: Option<Stack>, additional: Option<Stack>) -> Option<Stack> {
         match (input, additional) {
             (Some(a), Some(b)) if a.count <= 1 && b.count <= 1 => self.grindstone_merge(&a, &b),
@@ -662,7 +627,6 @@ impl Sim {
         }
     }
 
-    /// `mergeItems`.
     fn grindstone_merge(&self, a: &Stack, b: &Stack) -> Option<Stack> {
         if a.item != b.item {
             return None;
@@ -695,7 +659,7 @@ impl Sim {
         self.p.data.enchantments.tag("minecraft:curse").iter().any(|c| c == id)
     }
 
-    /// `removeNonCursesFrom`.
+    /// Keeps the curses.
     fn without_enchantments(&self, mut st: Stack) -> Stack {
         let all = enchantments(&st);
         let curses = all.iter().filter(|e| self.is_curse(&e.0)).count();
@@ -710,7 +674,6 @@ impl Sim {
         st
     }
 
-    /// `getExperienceFromItem`.
     fn grindstone_experience(&self, st: &Stack) -> i32 {
         enchantments(st)
             .iter()
@@ -719,8 +682,6 @@ impl Sim {
             .sum()
     }
 
-    // The smithing table and the stonecutter.
-
     fn smithing_recipes(&self) -> impl Iterator<Item = (&str, &Value)> {
         self.p.data.recipes.iter().filter_map(|r| match &r.kind {
             RecipeKind::Special(ty, v) if ty.starts_with("smithing_") => Some((ty.as_str(), v)),
@@ -728,7 +689,6 @@ impl Sim {
         })
     }
 
-    /// The first smithing recipe the inputs fit.
     fn smithing_recipe(&self, i: usize) -> Option<&Recipe> {
         let input = [0, 1, 2].map(|n| self.menu_item(i, n));
         let fits = |v: &Value| {
@@ -743,7 +703,6 @@ impl Sim {
         )
     }
 
-    /// `SmithingMenu.createResult`.
     fn smithing_result(&mut self, i: usize) -> Option<Stack> {
         let input = [0, 1, 2].map(|n| self.menu_item(i, n));
         let RecipeKind::Special(ty, recipe) = self.smithing_recipe(i)?.kind.clone() else { return None };
@@ -770,7 +729,7 @@ impl Sim {
         Some(out)
     }
 
-    /// The ids of the stonecutting recipes that take `st`, in the game's order.
+    /// In the game's order.
     pub(crate) fn stonecutter_recipes(&self, st: &Stack) -> Vec<String> {
         let takes = |v: &Value| v.get("ingredient").is_some_and(|w| self.stack_is(st, w));
         self.p
@@ -782,7 +741,6 @@ impl Sim {
             .collect()
     }
 
-    /// `StonecutterMenu.slotsChanged`: another item lists its recipes afresh.
     fn stonecutter_changed(&mut self, i: usize) {
         let input = self.menu_item(i, 0);
         let item = input.as_ref().map(|st| st.item.clone());
@@ -795,7 +753,6 @@ impl Sim {
         self.set_menu_result(i, None);
     }
 
-    /// `StonecutterMenu.setupResultSlot`.
     fn stonecutter_result(&mut self, i: usize) {
         let b = self.bench_menu(i);
         let id = b.chosen.and_then(|n| b.choices.get(n)).cloned();
@@ -805,23 +762,18 @@ impl Sim {
         self.set_menu_result(i, result);
     }
 
-    // The enchanting table.
-
-    /// The levels each of the three offers of player `player`'s enchanting table asks for, 0 for
-    /// none, with the enchantment it shows.
+    /// The levels each offer asks for, 0 for none, with the enchantment it shows.
     pub fn player_enchanting_offers(&self, player: u64) -> [(i32, Option<(String, i32)>); 3] {
         let bench = self.index_of(player).and_then(|i| self.menu(i)).map(|m| &m.bench);
         std::array::from_fn(|n| bench.map_or((0, None), |b| (b.costs[n], b.clues[n].clone())))
     }
 
-    /// `EnchantmentMenu.slotsChanged`.
     fn enchanting_changed(&mut self, i: usize) {
         let Some(pos) = self.menu(i).and_then(|m| m.block) else { return };
         let b = self.bench_menu(i);
         (b.costs, b.clues) = ([0; 3], [None, None, None]);
         let seed = b.seed;
         let Some(st) = self.menu_item(i, 0) else { return };
-        // `ItemStack.isEnchantable`.
         if self.p.data.item(&st.item).is_none_or(|it| it.enchantable <= 0)
             || !enchantments_in(&st, ENCHANTMENTS).is_empty()
         {
@@ -836,7 +788,6 @@ impl Sim {
             .count() as i32;
         self.loot_seeded = crate::random::LegacyRandom::new(seed as i64);
         let costs: [i32; 3] = std::array::from_fn(|n| {
-            // `EnchantmentHelper.getEnchantmentCost`.
             let shelves = shelves.min(15);
             let selected =
                 self.loot_seeded.next_int(8) + 1 + (shelves >> 1) + self.loot_seeded.next_int(shelves + 1);
@@ -859,7 +810,7 @@ impl Sim {
         }
     }
 
-    /// `getEnchantmentList`: what offer `n` adds, from a generator seeded for it.
+    /// The generator is seeded anew for offer `n`, so the offer stays the same when it is taken.
     fn enchanting_list(&mut self, seed: i32, st: &Stack, n: usize, cost: i32) -> Vec<(String, i32)> {
         self.loot_seeded = crate::random::LegacyRandom::new(seed.wrapping_add(n as i32) as i64);
         let source = self.p.data.enchantments.tag("minecraft:in_enchanting_table").to_vec();
@@ -871,7 +822,6 @@ impl Sim {
         list
     }
 
-    /// `EnchantmentMenu.clickMenuButton`.
     fn enchant(&mut self, i: usize, n: usize) -> bool {
         let (item, lapis) = (self.menu_item(i, 0), self.menu_item(i, 1));
         let creative = self.is_creative(i);
@@ -888,8 +838,6 @@ impl Sim {
         if adds.is_empty() {
             return true;
         }
-        // `Player.onEnchantmentPerformed`.
-        // RANDOM: the player's generator draws the seed of its next offers.
         let seed = self.entities[i].random.next_int_any();
         if let Some(p) = self.living_mut(i).player.as_mut() {
             p.experience.give_levels(-price);
@@ -906,19 +854,17 @@ impl Sim {
         }
         self.bench_menu(i).seed = seed;
         self.enchanting_changed(i);
-        // RANDOM: the sound's pitch.
+        // The sound's pitch.
         self.random.next_float();
         true
     }
-
-    // The loom.
 
     pub(crate) fn is_banner(&self, st: &Stack) -> bool {
         let block = self.p.data.item(&st.item).and_then(|it| it.block.as_deref());
         block.and_then(|b| self.p.data.block(b)).is_some_and(|b| b.is_a("AbstractBannerBlock"))
     }
 
-    /// The `DYE` component: the color of a dye.
+    /// Game data without the component goes by the item's id.
     pub(crate) fn dye_of(&self, st: &Stack) -> Option<String> {
         match self.item_component(st, "minecraft:dye") {
             Some(Value::String(color)) => Some(color),
@@ -928,7 +874,7 @@ impl Sim {
         }
     }
 
-    /// The `PROVIDES_BANNER_PATTERNS` component: a tag, by default the one named after the item.
+    /// A tag, by default the one named after the item.
     fn patterns_of(&self, st: &Stack) -> Option<Value> {
         let own = self.item_component(st, "minecraft:provides_banner_patterns");
         if own.is_some() || self.p.data.has_component_defaults("minecraft:provides_banner_patterns") {
@@ -938,7 +884,6 @@ impl Sim {
         Some(Value::from(format!("#minecraft:pattern_item/{name}")))
     }
 
-    /// `LoomMenu.slotsChanged`.
     fn loom_changed(&mut self, i: usize) {
         let [banner, dye, item] = [0, 1, 2].map(|n| self.menu_item(i, n));
         let b = self.bench_menu(i);
@@ -979,7 +924,6 @@ impl Sim {
         }
     }
 
-    /// `LoomMenu.setupResultSlot`.
     fn loom_result(&mut self, i: usize, pattern: &str) {
         let (banner, dye) = (self.menu_item(i, 0), self.menu_item(i, 1));
         let color = dye.and_then(|d| self.dye_of(&d));
@@ -997,10 +941,7 @@ impl Sim {
         self.set_menu_result(i, result);
     }
 
-    // The cartography table.
-
-    /// `CartographyTableMenu.slotsChanged` and `setupResultSlot`: a map the level has no data of
-    /// leaves the result as it was.
+    /// A map the level has no data of leaves the result as it was.
     fn cartography_changed(&mut self, i: usize) {
         let [Some(map), Some(with)] = [0, 1].map(|n| self.menu_item(i, n)) else {
             return self.set_menu_result(i, None);
@@ -1021,8 +962,7 @@ impl Sim {
         self.set_menu_result(i, result);
     }
 
-    /// `Item.onCraftedBy` of a stack taken from slot `n`, if that is a result slot:
-    /// only then does the level get a new map.
+    /// The level gets a new map only when the stack is taken from the result slot.
     pub(crate) fn map_post_process(&mut self, i: usize, n: usize, st: &mut Stack) {
         if self.menu(i).is_none_or(|m| m.kind.result_slot() != Some(n)) {
             return;
@@ -1047,13 +987,11 @@ mod tests {
     use super::*;
     use rdk_core::nbt::from_snbt;
 
-    /// `BlockPos.betweenClosedStream(-2, 0, -2, 2, 1, 2)` less the inner three by three.
     #[test]
     fn a_table_looks_at_thirty_two_bookshelves() {
         assert_eq!(bookshelf_offsets().count(), 32);
     }
 
-    /// `PatchedDataComponentMap.set` drops what the item has of itself.
     #[test]
     fn components_an_item_has_anyway_are_left_out() {
         let snbt = r#"{"minecraft:damage":0,"minecraft:repair_cost":0,"minecraft:enchantments":{}}"#;

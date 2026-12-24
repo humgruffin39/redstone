@@ -1,5 +1,3 @@
-//! Chunk tickets and what they load, against `TicketType`, `TicketStorage` and `ChunkMap`.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::{Nbt, from_snbt};
 use rdk_core::{BlockState, Pos};
@@ -23,7 +21,7 @@ fn sim() -> Sim {
     Sim::new(data(), Rules::detect(&data()))
 }
 
-/// The flags and timeouts `TicketType` registers its types with.
+/// The flags are the bits with which `TicketType` registers its types.
 #[test]
 fn ticket_types_are_the_games() {
     use TicketType::*;
@@ -45,7 +43,6 @@ fn ticket_types_are_the_games() {
     }
 }
 
-/// `TicketStorage.updateChunkForced` tells whether a ticket was added or removed.
 #[test]
 fn forcing_a_chunk_twice_changes_nothing() {
     let mut s = sim();
@@ -67,7 +64,7 @@ fn sim_with(chunks: ChunkRules) -> Sim {
     s
 }
 
-/// Chunks load, with chunk (0, 0) forced, which has been running a while.
+/// Chunk (0, 0) is forced and already loaded.
 fn forced() -> Sim {
     let mut s = sim_with(ChunkRules { forced: vec![(0, 0)], ..Default::default() });
     s.load_chunks();
@@ -87,7 +84,6 @@ fn seen(s: &Sim, p: Pos) -> String {
     s.data().to_state(s.peek(p)).to_string().trim_start_matches("minecraft:").to_string()
 }
 
-/// A place in the middle of the chunk (`cx`, 0).
 fn mid(cx: i32) -> Pos {
     Pos::new(cx * 16 + 8, 1, 8)
 }
@@ -107,8 +103,8 @@ fn age(s: &Sim, uid: u64) -> Option<i64> {
     }
 }
 
-/// A forced chunk's level is 31, and each chunk further away is one more: 32 still ticks blocks,
-/// 33 is only loaded (`ChunkLevel.fullStatus`).
+/// `ChunkLevel.fullStatus`: a forced chunk has level 31, and each chunk further away one more. 32
+/// still ticks blocks, 33 is only loaded.
 #[test]
 fn chunks_around_a_forced_one_run_less_and_less() {
     let mut s = forced();
@@ -167,7 +163,7 @@ fn a_piston_waits_for_its_chunk_to_tick() {
 }
 
 /// `ServerChunkCache.getChunk` leaves an `unknown` ticket, which goes in the second
-/// `purgeStaleTickets` after it: the chunk is there meanwhile, and nothing in it runs.
+/// `purgeStaleTickets` after it.
 #[test]
 fn reading_a_block_loads_its_chunk_for_two_ticks() {
     let mut s = forced();
@@ -181,8 +177,8 @@ fn reading_a_block_loads_its_chunk_for_two_ticks() {
     assert_eq!(s.chunk_status(9, 0), FullStatus::Inaccessible);
 }
 
-/// Neighbour updates read past the edge and so load it; `updateNeighbourForOutputSignal` asks
-/// `hasChunkAt` first and does not.
+/// `updateNeighbourForOutputSignal` asks `hasChunkAt` first, while other neighbour updates read
+/// past the edge.
 #[test]
 fn neighbour_updates_load_chunks_and_comparator_updates_do_not() {
     let edge = Pos::new(2 * 16 + 15, 1, 8);
@@ -195,8 +191,8 @@ fn neighbour_updates_load_chunks_and_comparator_updates_do_not() {
     assert_eq!(s.chunk_status(3, 0), FullStatus::Full);
 }
 
-/// `LevelChunkTicks.pack` saves how long a tick has left and `unpack` counts it from when the
-/// chunk ticks again; items keep their age and themselves.
+/// `LevelChunkTicks.pack` saves how long a tick has left, and `unpack` counts it from when the
+/// chunk ticks again.
 #[test]
 fn an_unloaded_chunk_goes_on_where_it_stopped() {
     let mut s = forced();
@@ -207,7 +203,7 @@ fn an_unloaded_chunk_goes_on_where_it_stopped() {
     s.run(1);
     let power = id(&s, "redstone_block");
     s.set(p + Pos::new(-1, 0, 0), power);
-    // Eight ticks of delay, of which three go by.
+    // Three of the eight ticks of delay go by.
     s.run(3);
     s.set_chunk_forced((0, 0), false);
     // The time goes on in the tick that saves the chunk, so four of the eight are left.
@@ -227,9 +223,9 @@ fn an_unloaded_chunk_goes_on_where_it_stopped() {
     assert!(seen(&s, p).contains("powered=true"));
 }
 
-/// `ServerChunkCache.getChunk` puts a ticket only where none of the last four chunks it found is the
-/// one asked for. What an entity does first in its tick is to find its chunks without a ticket
-/// (`EntityFluidInteraction.hasFluidAndLoaded`), and a block entity has its chunk.
+/// `ServerChunkCache.getChunk` puts no ticket for one of the last four chunks it found. An entity
+/// first finds its chunks without a ticket (`EntityFluidInteraction.hasFluidAndLoaded`), and a
+/// block entity has its chunk.
 #[test]
 fn what_ticks_in_a_chunk_does_not_keep_it_loaded() {
     for system in [Vanilla, Moonrise] {
@@ -248,7 +244,7 @@ fn what_ticks_in_a_chunk_does_not_keep_it_loaded() {
     }
 }
 
-/// `Entity.placePortalTicket`: radius 3, for 300 ticks, gone once they are less than none.
+/// `Entity.placePortalTicket`: radius 3, for 300 ticks, gone once fewer than none are left.
 #[test]
 fn a_portal_keeps_its_chunks_for_300_ticks() {
     let mut s = sim_with(ChunkRules::default());
@@ -259,8 +255,8 @@ fn a_portal_keeps_its_chunks_for_300_ticks() {
     assert_eq!(s.chunk_status(4, 0), FullStatus::Inaccessible);
 }
 
-/// `DistanceManager`: every chunk in view gets a ticket of level 31, and the player's own one of
-/// 31 less the simulation distance.
+/// `DistanceManager`: every chunk in view gets a ticket of level 31, and the player's own chunk one
+/// of 31 less the simulation distance.
 #[test]
 fn players_load_what_they_see_and_run_what_is_near() {
     let mut s = sim_with(ChunkRules { view_distance: 4, simulation_distance: 2, ..Default::default() });
@@ -283,8 +279,8 @@ fn players_load_what_they_see_and_run_what_is_near() {
     assert!(s.entity_data(player).is_some());
 }
 
-/// `ServerLevel.tick`: a level whose tickets do not keep it active, as the dragon's do not,
-/// stops its entities once 300 ticks have gone by.
+/// `ServerLevel.tick`: a level whose tickets do not keep it active, as the dragon's do not, stops
+/// its entities after 300 ticks.
 #[test]
 fn a_level_nobody_is_in_stops_its_entities() {
     let mut s = sim_with(ChunkRules::default());
@@ -334,8 +330,7 @@ fn commands_ask_whether_a_chunk_is_loaded() {
     assert_eq!((seen(&s, Pos::new(1, 1, 1)), seen(&s, Pos::new(2, 1, 1))), ("stone".into(), "air".into()));
 }
 
-/// `EntityStorage` saves a vehicle with its riders, and what a block entity does not save starts
-/// anew: a hopper keeps its `TransferCooldown`.
+/// `EntityStorage` saves a vehicle together with its riders.
 #[test]
 fn riders_and_block_entities_come_back() {
     let mut s = forced();
@@ -368,14 +363,14 @@ fn riders_and_block_entities_come_back() {
     assert_eq!((before, after), (7, 6));
 }
 
-/// In how many ticks a chunk that is not forced any more is unloaded: Moonrise unloads 50 a tick,
-/// and those of two forced chunks and of the 13 chunks around them are 756.
+/// The ticks until a chunk that is no longer forced is unloaded. Moonrise unloads 50 chunks a tick,
+/// and two forced chunks with the 13 around them are 756.
 fn gone(system: ChunkSystem) -> u64 {
     if system == Moonrise { 16 } else { 3 }
 }
 
-/// A repeater in chunk (1, 0) whose input is across the edge, in chunk (0, 0), and which begins
-/// to turn on; both chunks then unload and come back. Whether it turned on in the end.
+/// The repeater is in chunk (1, 0) and its input in chunk (0, 0). Both unload while it waits to
+/// turn on, and come back. Returns whether it turned on in the end.
 fn repeater_across_the_edge(input: [&str; 2], also: Option<&str>, system: ChunkSystem) -> (bool, Sim) {
     let mut s =
         sim_with(ChunkRules { forced: vec![(0, 0), (1, 0)], system: Some(system), ..Default::default() });
@@ -409,8 +404,8 @@ fn repeater_across_the_edge(input: [&str; 2], also: Option<&str>, system: ChunkS
 
 const LEVER: [&str; 2] = ["lever[face=floor,facing=east]", "lever[face=floor,facing=east,powered=true]"];
 
-/// `ChunkMap.save` writes only chunks that `tryMarkSaved`, and scheduling a tick marks none: the
-/// lever's chunk is saved with the lever on, the repeater's is not saved with its tick.
+/// `ChunkMap.save` writes only chunks that `tryMarkSaved`, and scheduling a tick marks none: only
+/// the lever's chunk is saved.
 #[test]
 fn a_tick_scheduled_from_the_next_chunk_is_lost_when_nothing_marks_its_own() {
     let (on, s) = repeater_across_the_edge(LEVER, None, Vanilla);
@@ -418,16 +413,16 @@ fn a_tick_scheduled_from_the_next_chunk_is_lost_when_nothing_marks_its_own() {
     assert!(s.notes().iter().any(|n| n.what.contains("this scheduled tick is lost")), "{:?}", s.notes());
 }
 
-/// `LevelChunk.setBlockState` marks the chunk, and so does light that changes in it
-/// (`ChunkHolder.sectionLightChanged`): a block of redstone shades the block beside it.
+/// Light that changes in a chunk marks it too (`ChunkHolder.sectionLightChanged`), and a block of
+/// redstone shades the block beside it.
 #[test]
 fn a_chunk_marked_by_a_block_or_by_light_is_saved_with_its_ticks() {
     assert!(repeater_across_the_edge(LEVER, Some("stone"), Vanilla).0);
     assert!(repeater_across_the_edge(["air", "redstone_block"], None, Vanilla).0);
 }
 
-/// A hopper with a cooldown of 10000 ticks, as it comes back after its chunk ran `ticks` ticks,
-/// was marked once in the fifth, and unloaded.
+/// The cooldown, from 10000, of a hopper that comes back after its chunk ran `ticks` ticks, was
+/// marked once in the fifth, and unloaded.
 fn cooldown_after(ticks: u64, autosave_in: u32, system: ChunkSystem) -> i32 {
     let system = Some(system);
     let mut s = sim_with(ChunkRules { forced: vec![(0, 0)], autosave_in, system, ..Default::default() });
@@ -451,7 +446,7 @@ fn cooldown_after(ticks: u64, autosave_in: u32, system: ChunkSystem) -> i32 {
 }
 
 /// `saveChunksEagerly` saves a marked chunk again ten seconds after the last time, and
-/// `MinecraftServer.autoSave` all that are marked, whenever they were saved.
+/// `MinecraftServer.autoSave` saves all that are marked.
 #[test]
 fn a_marked_chunk_is_saved_after_ten_seconds_or_with_all_others() {
     // Unloaded with its mark, it is saved as it is.
@@ -462,8 +457,7 @@ fn a_marked_chunk_is_saved_after_ten_seconds_or_with_all_others() {
     assert_eq!(cooldown_after(100, 10, Vanilla), 9990);
 }
 
-/// With `load_delay`, what is asked for comes that many ticks later, and a portal's ticket does
-/// not run out before its chunk is there (`TicketStorage.canTicketExpire`).
+/// `TicketStorage.canTicketExpire`: a portal's ticket does not run out before its chunk is there.
 #[test]
 fn chunks_that_take_ticks_to_load_come_later() {
     let ticks_until_back = |load_delay: u32| {
@@ -490,8 +484,7 @@ fn chunks_that_take_ticks_to_load_come_later() {
     assert_eq!(s.chunk_status(4, 0), FullStatus::Inaccessible);
 }
 
-/// `TicketStorage.packTickets`: a server started again has the forced chunks and what a portal's
-/// ticket had left; what was not loaded stays so, with its ticks and entities.
+/// `TicketStorage.packTickets` keeps the forced chunks and what a portal's ticket had left.
 #[test]
 fn a_restart_loads_what_the_saved_tickets_ask_for() {
     let mut s = forced();
@@ -512,7 +505,7 @@ fn a_restart_loads_what_the_saved_tickets_ask_for() {
     s.run(10);
     assert_eq!((s.chunk_status(20, 0), s.scheduled().len()), (FullStatus::Inaccessible, 0));
     s.run(90);
-    // One that has not run when the server stops waits as long as it had left.
+    // A tick that has not run when the server stops waits as long as it had left.
     let q = mid(0) + Pos::new(0, 1, 4);
     put(&mut s, q.below(), "stone");
     put(&mut s, q, "repeater[facing=west,delay=4]");
@@ -537,7 +530,6 @@ fn a_restart_loads_what_the_saved_tickets_ask_for() {
     assert!(seen(&s, p).contains("powered=true"));
 }
 
-/// Each level of a server has chunks of its own.
 #[test]
 fn levels_load_their_own_chunks() {
     let mut rules = Rules::detect(&data());
@@ -553,7 +545,6 @@ fn levels_load_their_own_chunks() {
     assert_eq!(status(&mut l, Dimension::TheNether, 20), FullStatus::EntityTicking);
 }
 
-/// Without the setting every chunk runs, whatever the tickets are.
 #[test]
 fn every_chunk_runs_by_default() {
     let mut s = sim();
@@ -571,10 +562,9 @@ fn with_moonrise() -> Sim {
     s
 }
 
-/// `ChunkHolderManager.processUnloads` takes 50 of the 729 chunks a tick. They wait in four
-/// sections of 64 chunks a side, in the order the level reaches them: (-1, -1), (0, -1), (-1, 0) and
-/// (0, 0), with 169, 182, 182 and 196 chunks. In each, those that were loaded come last, so 720 go
-/// before chunk (0, 0). A tick that waits there goes on counting.
+/// `ChunkHolderManager.processUnloads` takes 50 of the 729 chunks a tick. In each of its sections
+/// of 64 chunks a side, those that were loaded come last, so 720 go before chunk (0, 0). A tick
+/// that waits there goes on counting.
 #[test]
 fn moonrise_unloads_the_chunks_around_a_forced_one_first() {
     let run = |away: u64| {
@@ -593,12 +583,12 @@ fn moonrise_unloads_the_chunks_around_a_forced_one_first() {
         s.run(1);
         (left, seen(&s, p).contains("powered=true"))
     };
-    // Eight ticks of delay are over by then, and it runs in the first tick that the chunk does.
+    // The eight ticks of delay are over by then, and it runs in the first tick that the chunk does.
     assert_eq!((run(5), run(14), run(15)), ((1, false), (1, true), (0, true)));
 }
 
-/// `removeTicketAtLevel` leaves an `UNKNOWN` ticket for the one removed, which `tickTicket` takes
-/// away after the scheduled ticks of the next tick.
+/// `removeTicketAtLevel` leaves an `UNKNOWN` ticket, which `tickTicket` takes away after the
+/// scheduled ticks of the next tick.
 #[test]
 fn moonrise_lets_go_of_a_chunk_in_the_middle_of_a_tick() {
     for (system, turns_on) in [(Vanilla, false), (Moonrise, true)] {
@@ -624,9 +614,8 @@ fn moonrise_saves_a_chunk_for_its_scheduled_ticks() {
     assert!(on, "{:?}", s.notes());
 }
 
-/// Nothing is saved every ten seconds. What is marked by nothing still goes back to when the server
-/// saved all, or to the chunk's own `autoSave`: 25 chunks are due in the 6000th tick after they
-/// loaded, of which the first 12 are saved, (0, 0) the eleventh by `CoordinateUtils.getChunkKey`.
+/// Moonrise saves nothing every ten seconds. Of the 25 chunks due in the 6000th tick after they
+/// loaded, the first 12 are saved, and (0, 0) is the eleventh by `CoordinateUtils.getChunkKey`.
 #[test]
 fn moonrise_saves_each_chunk_after_five_minutes() {
     assert_eq!(cooldown_after(210, 10_000, Moonrise), 9790);
@@ -634,7 +623,7 @@ fn moonrise_saves_each_chunk_after_five_minutes() {
     assert_eq!(cooldown_after(6100, 10_000, Moonrise), 10_000 - 5999);
 }
 
-/// `ServerChunkCacheMixin.syncLoad` holds a chunk only until it is there; what it leaves lasts
+/// `ServerChunkCacheMixin.syncLoad` holds a chunk only until it is there. What it leaves lasts
 /// until tickets run out next.
 #[test]
 fn moonrise_loads_a_chunk_that_is_read_for_one_tick() {
@@ -645,8 +634,8 @@ fn moonrise_loads_a_chunk_that_is_read_for_one_tick() {
     assert_eq!(s.chunk_status(9, 0), FullStatus::Inaccessible);
 }
 
-/// `NewChunkHolder.unloadStage2` saves entities with their chunk, and they are there as soon as it
-/// is; until then they are only out of reach.
+/// `NewChunkHolder.unloadStage2` saves entities with their chunk. Until then they are only out of
+/// reach.
 #[test]
 fn moonrise_keeps_entities_with_their_chunk() {
     let mut s = with_moonrise();
@@ -674,8 +663,8 @@ fn moonrise_keeps_the_chunk_a_pearl_is_in() {
     assert_eq!(s.chunk_status(x as i32 >> 4, 0), FullStatus::EntityTicking);
 }
 
-/// C2ME has a chunk system of its own, which the simulator does not copy: a world whose chunks load
-/// as it runs says so where the game has the mod, and only there.
+/// The simulator does not copy C2ME's own chunk system, so a world whose chunks load as it runs
+/// says so.
 #[test]
 fn a_game_with_c2me_is_told_of() {
     for has in [true, false] {

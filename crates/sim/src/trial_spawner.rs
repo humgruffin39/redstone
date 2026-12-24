@@ -1,7 +1,4 @@
-//! Trial spawners (`TrialSpawner`, `TrialSpawnerState`, `TrialSpawnerStateData`): a spawner waits
-//! for players it can see, spawns its mobs for them, ejects a reward for each player once the
-//! mobs are dead, then cools down. A player with Bad Omen or Trial Omen makes it ominous. Its
-//! state data lives in the block entity's saved tag, read at the start of each tick and written
+//! The state data lives in the block entity's saved tag, read at the start of each tick and written
 //! back at its end.
 
 use crate::Sim;
@@ -16,26 +13,20 @@ use rdk_core::nbt::{IntArray, Nbt};
 use rdk_core::{Dir, Pos};
 use serde_json::Value;
 
-/// `TrialSpawner.DETECT_PLAYER_SPAWN_BUFFER`.
 const DETECT_PLAYER_SPAWN_BUFFER: i64 = 40;
-/// `TrialSpawner.MAX_MOB_TRACKING_DISTANCE_SQR`.
 const MAX_MOB_TRACKING_DISTANCE_SQR: i64 = 47 * 47;
-/// `TrialSpawnerConfig.ticksBetweenItemSpawners`.
 const TICKS_BETWEEN_ITEM_SPAWNERS: i64 = 160;
-/// `TrialSpawnerStateData.TRIAL_OMEN_PER_BAD_OMEN_LEVEL`.
 const TRIAL_OMEN_PER_BAD_OMEN_LEVEL: i32 = 18000;
-/// `TrialSpawnerState.TIME_BETWEEN_EACH_EJECTION`.
 const TIME_BETWEEN_EACH_EJECTION: f32 = 30.0;
-/// `TrialSpawnerState.DELAY_BEFORE_EJECT_AFTER_KILLING_LAST_MOB`.
 const DELAY_BEFORE_EJECT: f32 = 40.0;
 
-/// An entity's UUID as the game saves it (`UUIDUtil.CODEC`, four ints). The simulator's
-/// entities have no UUID; their id stands in the low half, so a saved one finds its entity.
+/// The entities made here have no UUID: their id stands in the low half, so a saved one finds its
+/// entity.
 pub(crate) fn uuid_nbt(uid: u64) -> Nbt {
     Nbt::IntArray(IntArray::new(vec![0, 0, (uid >> 32) as i32, uid as i32]))
 }
 
-/// The entity id a UUID of [`uuid_nbt`] stands for; [`Sim::entity_by_uuid`] knows the others.
+/// Only for a UUID of [`uuid_nbt`]; [`Sim::entity_by_uuid`] knows the others.
 pub(crate) fn uuid_uid(n: &Nbt) -> Option<u64> {
     let Nbt::IntArray(a) = n else { return None };
     let v: Vec<i32> = a.iter().copied().collect();
@@ -45,7 +36,6 @@ pub(crate) fn uuid_uid(n: &Nbt) -> Option<u64> {
     }
 }
 
-/// A saved list of UUIDs (`UUIDUtil.CODEC_SET`).
 pub(crate) fn uuid_list(n: Option<Nbt>) -> Vec<Nbt> {
     match n {
         Some(Nbt::List(l)) => l.into_iter().filter(|u| matches!(u, Nbt::IntArray(_))).collect(),
@@ -53,13 +43,11 @@ pub(crate) fn uuid_list(n: Option<Nbt>) -> Vec<Nbt> {
     }
 }
 
-/// `BlockPos.distSqr` between two block positions.
 pub(crate) fn block_dist_sqr(a: Pos, b: Pos) -> f64 {
     let (x, y, z) = ((a.x - b.x) as f64, (a.y - b.y) as f64, (a.z - b.z) as f64);
     x * x + y * y + z * z
 }
 
-/// `CollisionContext.empty()`.
 pub(crate) const NO_ENTITY: CollCtx = CollCtx::EMPTY;
 
 fn centre(pos: Pos) -> [f64; 3] {
@@ -78,7 +66,6 @@ fn long(n: Option<Nbt>) -> i64 {
     }
 }
 
-/// The entries of a `WeightedList` as its codec writes them, `{data, weight}`.
 fn weighted<T>(v: Option<&Value>, f: impl Fn(&Value) -> Option<T>) -> Vec<(T, i32)> {
     v.and_then(Value::as_array)
         .into_iter()
@@ -90,13 +77,12 @@ fn weighted<T>(v: Option<&Value>, f: impl Fn(&Value) -> Option<T>) -> Vec<(T, i3
         .collect()
 }
 
-/// `WeightedList.getRandom`: no draw for a list weighing nothing, else `nextInt(totalWeight)`.
+/// A list weighing nothing takes no draw.
 fn pick<T: Clone>(sim: &mut Sim, list: &[(T, i32)]) -> Option<T> {
     let total: i32 = list.iter().map(|(_, w)| *w).sum();
     if total <= 0 {
         return None;
     }
-    // RANDOM: `random.nextInt(totalWeight)` on the level's generator.
     let mut n = sim.random.next_int(total);
     for (d, w) in list {
         n -= w;
@@ -107,7 +93,7 @@ fn pick<T: Clone>(sim: &mut Sim, list: &[(T, i32)]) -> Option<T> {
     None
 }
 
-/// `TrialSpawnerConfig`; a missing field is its builder's default.
+/// A missing field takes the default of the game's builder.
 #[derive(Clone, Debug)]
 struct Config {
     spawn_range: i32,
@@ -116,7 +102,7 @@ struct Config {
     total_mobs_added_per_player: f32,
     simultaneous_mobs_added_per_player: f32,
     ticks_between_spawn: i64,
-    /// Each `SpawnData` as its codec saves it, `{entity, custom_spawn_rules, equipment}`.
+    /// Each is a `SpawnData`: `{entity, custom_spawn_rules, equipment}`.
     spawn_potentials: Vec<(Nbt, i32)>,
     loot_tables_to_eject: Vec<(String, i32)>,
     items_to_drop_when_ominous: String,
@@ -150,23 +136,19 @@ impl Config {
         }
     }
 
-    /// `calculateTargetTotalMobs`.
     fn target_total_mobs(&self, additional_players: i32) -> i32 {
         (self.total_mobs + self.total_mobs_added_per_player * additional_players as f32).floor() as i32
     }
 
-    /// `calculateTargetSimultaneousMobs`.
     fn target_simultaneous_mobs(&self, additional_players: i32) -> i32 {
         (self.simultaneous_mobs + self.simultaneous_mobs_added_per_player * additional_players as f32).floor() as i32
     }
 
-    /// `spawnPotentialsDefinition().isEmpty()`: nothing to draw.
     fn no_potentials(&self) -> bool {
         self.spawn_potentials.iter().map(|(_, w)| *w).sum::<i32>() <= 0
     }
 }
 
-/// `TrialSpawnerStateData`, as `TrialSpawnerStateData.Packed` saves it.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct StateData {
     detected_players: Vec<Nbt>,
@@ -178,7 +160,6 @@ struct StateData {
     ejecting_loot_table: Option<String>,
 }
 
-/// A trial spawner while it ticks: `TrialSpawner` with its full configuration and state data.
 struct Spawner {
     pos: Pos,
     ominous: bool,
@@ -190,18 +171,15 @@ struct Spawner {
 }
 
 impl Spawner {
-    /// `activeConfig`.
     fn active(&self) -> &Config {
         if self.ominous { &self.ominous_config } else { &self.normal }
     }
 }
 
-/// `SpawnData` with no entity: `new SpawnData()`.
 fn empty_spawn_data() -> Nbt {
     Nbt::Compound([("entity".to_string(), Nbt::Compound(Default::default()))].into_iter().collect())
 }
 
-/// The entity tag of a `SpawnData`.
 fn spawn_entity(d: &Nbt) -> std::collections::HashMap<String, Nbt> {
     match d {
         Nbt::Compound(m) => match m.get("entity") {
@@ -212,7 +190,6 @@ fn spawn_entity(d: &Nbt) -> std::collections::HashMap<String, Nbt> {
     }
 }
 
-/// The type a `SpawnData` names, if any.
 fn spawn_id(d: &Nbt) -> Option<String> {
     match spawn_entity(d).get("id") {
         Some(Nbt::String(id)) => Some(id.clone()),
@@ -221,8 +198,8 @@ fn spawn_id(d: &Nbt) -> Option<String> {
 }
 
 impl Sim {
-    /// The trial spawner's configuration `key`, `normal_config` or `ominous_config`: a name in
-    /// the registry or written out; `TrialSpawnerConfig.DEFAULT` when missing.
+    /// `key` is `normal_config` or `ominous_config`, whose value is a name in the registry or
+    /// written out.
     fn trial_config(&self, pos: Pos, key: &str) -> Config {
         let v = match self.be_tag(pos, key) {
             Some(Nbt::String(id)) => self.p.data.trial_spawners.get(&id).cloned().unwrap_or(Value::Null),
@@ -232,7 +209,6 @@ impl Sim {
         Config::from_json(&v)
     }
 
-    /// `TrialSpawner.load`: the full configuration and `TrialSpawnerStateData.apply`.
     fn trial_load(&self, pos: Pos, ominous: bool) -> Spawner {
         let ejecting = match self.be_tag(pos, "ejecting_loot_table") {
             Some(Nbt::String(t)) => Some(t),
@@ -261,8 +237,7 @@ impl Sim {
         }
     }
 
-    /// `TrialSpawner.store` of the state data: a field at its default is left out, as the
-    /// codec writes it; a field that has not changed is not touched.
+    /// A field at its default is left out, as the codec writes it.
     fn trial_store(&mut self, sp: &Spawner) {
         let d = &sp.data;
         let list = |l: &Vec<Nbt>| (!l.is_empty()).then(|| Nbt::List(l.clone()));
@@ -287,8 +262,6 @@ impl Sim {
         }
     }
 
-    /// `TrialSpawner.tickServer`: the mobs it no longer tracks are let go, then
-    /// `TrialSpawnerState.tickAndGetNext` gives the next state.
     pub(crate) fn trial_spawner_tick(&mut self, pos: Pos, s: StateId) {
         let ominous = self.p.data.get(s, "ominous") == Some("true");
         let mut sp = self.trial_load(pos, ominous);
@@ -305,30 +278,26 @@ impl Sim {
         self.trial_set_state(pos, &state, next);
     }
 
-    /// `TrialSpawner.shouldMobBeUntracked`: gone, dead, or more than 47 blocks off.
     fn trial_mob_untracked(&self, pos: Pos, id: &Nbt) -> bool {
         let Some(i) = self.entity_by_uuid(id).and_then(|u| self.index_of(u)) else { return true };
         !self.is_alive(i) || block_dist_sqr(self.entities[i].block_pos(), pos) > MAX_MOB_TRACKING_DISTANCE_SQR as f64
     }
 
-    /// `TrialSpawnerBlockEntity.markUpdated`: `setChanged`; the update sent to clients aside.
     fn trial_mark_updated(&mut self, pos: Pos) {
         self.block_entity_changed(pos);
     }
 
-    /// `TrialSpawner.canSpawnInLevel`.
     fn trial_can_spawn_in_level(&self) -> bool {
         let rule_on = |k: &str| self.game_rule(k) != Some("false");
         rule_on("spawner_blocks_work") && self.difficulty_id() != 0 && rule_on("spawn_mobs")
     }
 
-    /// `TrialSpawnerState.tickAndGetNext`.
     fn trial_tick_and_get_next(&mut self, sp: &mut Spawner, state: &str) -> &'static str {
         let config = sp.active().clone();
         let now = self.time as i64;
         let pos = sp.pos;
         match state {
-            // `getOrCreateDisplayEntity`: a mob to show moves it on.
+            // `getOrCreateDisplayEntity`: having a mob to show moves it on.
             "inactive" => {
                 let d = self.trial_next_spawn_data(sp);
                 let made = spawn_id(&d).and_then(|id| self.known_entity_type(&id)).is_some();
@@ -353,7 +322,7 @@ impl Sim {
                 if !self.trial_has_mob_to_spawn(sp) {
                     return "inactive";
                 }
-                // `countAdditionalPlayers`, before this tick's players join.
+                // Counted before this tick's players join.
                 let additional = (sp.data.detected_players.len() as i32 - 1).max(0);
                 self.trial_try_detect_players(sp, state);
                 if sp.ominous {
@@ -385,7 +354,7 @@ impl Sim {
                 "active"
             }
             "waiting_for_reward_ejection" => {
-                // `isReadyToOpenShutter`, in floats as the game has it.
+                // In floats, as in the game.
                 let started = sp.data.cooldown_ends_at - sp.target_cooldown_length;
                 if now as f32 >= started as f32 + DELAY_BEFORE_EJECT {
                     "ejecting_reward"
@@ -394,7 +363,6 @@ impl Sim {
                 }
             }
             "ejecting_reward" => {
-                // `isReadyToEjectItems`.
                 let started = sp.data.cooldown_ends_at - sp.target_cooldown_length;
                 if (now - started) as f32 % TIME_BETWEEN_EACH_EJECTION != 0.0 {
                     return "ejecting_reward";
@@ -413,7 +381,7 @@ impl Sim {
                 if let Some(table) = sp.data.ejecting_loot_table.clone() {
                     self.trial_eject_reward(pos, &table);
                 }
-                // One reward for each player it saw; the game takes the first in its hash order.
+                // The game takes the first in its hash order.
                 sp.data.detected_players.remove(0);
                 "ejecting_reward"
             }
@@ -424,7 +392,6 @@ impl Sim {
                     sp.data.next_mob_spawns_at = 0;
                     "active"
                 } else if now >= sp.data.cooldown_ends_at {
-                    // `removeOminous`, then `TrialSpawnerStateData.reset`.
                     let now_state = self.get(pos);
                     self.set_block(pos, self.p.data.with(now_state, "ominous", "false"), flag::ALL);
                     sp.ominous = false;
@@ -440,7 +407,6 @@ impl Sim {
         }
     }
 
-    /// `TrialSpawnerBlockEntity.setState`: `setChanged`, then the block's state.
     fn trial_set_state(&mut self, pos: Pos, from: &str, to: &str) {
         if from != to {
             self.block_entity_changed(pos);
@@ -449,9 +415,8 @@ impl Sim {
         }
     }
 
-    /// `TrialSpawnerBlockEntity.setEntityId`, as a spawn egg used on a trial spawner does: its
-    /// state data starts again, both configurations spawn only the type, and it is inactive.
-    /// `setEntityData` spawns it with `extra`.
+    /// `TrialSpawnerBlockEntity.setEntityId`, as a spawn egg does it. `extra` is the egg's own
+    /// entity data.
     pub(crate) fn trial_set_entity(&mut self, pos: Pos, type_id: &str, extra: &Nbt) {
         for key in ["current_mobs", "registered_players", "spawn_data", "total_mobs_spawned", "next_mob_spawns_at", "cooldown_ends_at"] {
             self.set_be_tag(pos, key, None);
@@ -459,7 +424,6 @@ impl Sim {
         let mut entity = Nbt::Compound([("id".to_string(), Nbt::String(type_id.to_string()))].into_iter().collect());
         crate::commands::merge_into(&mut entity, extra);
         for key in ["normal_config", "ominous_config"] {
-            // `TrialSpawnerConfig.withSpawning(type)`.
             let mut config = match self.be_tag(pos, key) {
                 Some(Nbt::String(id)) => self.p.data.trial_spawners.get(&id).map(rdk_core::brewing::json_to_nbt),
                 n => n,
@@ -479,8 +443,6 @@ impl Sim {
         self.block_entity_changed(pos);
     }
 
-    /// `TrialSpawnerStateData.getOrCreateNextSpawnData`: the saved `spawn_data`, or one drawn
-    /// from the active configuration's `spawn_potentials` and kept.
     fn trial_next_spawn_data(&mut self, sp: &mut Spawner) -> Nbt {
         if let Some(d) = &sp.data.next_spawn_data {
             return d.clone();
@@ -496,14 +458,12 @@ impl Sim {
         d
     }
 
-    /// `TrialSpawnerStateData.hasMobToSpawn`.
     fn trial_has_mob_to_spawn(&mut self, sp: &mut Spawner) -> bool {
         let d = self.trial_next_spawn_data(sp);
         spawn_id(&d).is_some() || !sp.active().no_potentials()
     }
 
-    /// `PlayerDetector.inLineOfSight`: a visual ray from `dest` back to `origin` meets nothing
-    /// before the block at `origin`.
+    /// The ray goes from `dest` back to `origin`.
     fn trial_in_line_of_sight(&self, origin: [f64; 3], dest: [f64; 3]) -> bool {
         match self.clip(dest, origin, ClipBlock::Visual, ClipFluid::None, &NO_ENTITY) {
             None => true,
@@ -511,9 +471,7 @@ impl Sim {
         }
     }
 
-    /// `PlayerDetector.NO_CREATIVE_PLAYERS` with `EntitySelector.SELECT_FROM_LEVEL`: the
-    /// players, but for creative ones and spectators, whose block is closer than `range` to
-    /// `pos`, and that see it when `line_of_sight` asks. Player indices, in joining order.
+    /// `PlayerDetector.NO_CREATIVE_PLAYERS`. Returns player indices in joining order.
     fn trial_detect(&self, pos: Pos, range: i32, line_of_sight: bool) -> Vec<usize> {
         self.player_indices()
             .into_iter()
@@ -529,9 +487,7 @@ impl Sim {
             .collect()
     }
 
-    /// `TrialSpawnerStateData.tryDetectPlayers`, once every 20 ticks: the players that see it
-    /// are added, and one with Trial Omen or Bad Omen makes it ominous. While it cools down only
-    /// a spawner that becomes ominous takes players.
+    /// While it cools down, only a spawner that becomes ominous takes players.
     fn trial_try_detect_players(&mut self, sp: &mut Spawner, state: &str) {
         let now = self.time as i64;
         if crate::path::blocks::as_long(sp.pos).wrapping_add(now) % 20 != 0 {
@@ -583,8 +539,6 @@ impl Sim {
         }
     }
 
-    /// `TrialSpawnerStateData.transformBadOmenIntoTrialOmen`: 15 minutes of Trial Omen for each
-    /// level of Bad Omen.
     fn trial_transform_bad_omen(&mut self, j: usize) {
         let Some(amplifier) = self.living(j).effect("minecraft:bad_omen").map(|e| e.amplifier + 1) else { return };
         self.living_remove_effect(j, "minecraft:bad_omen");
@@ -593,9 +547,6 @@ impl Sim {
         self.living_add_effect(j, e);
     }
 
-    /// `TrialSpawner.applyOminous` with `TrialSpawnerStateData.resetAfterBecomingOminous`: the
-    /// block turns ominous, its mobs are gone (dropping what they are sure to drop), and it
-    /// starts over with the ominous configuration.
     fn trial_apply_ominous(&mut self, sp: &mut Spawner) {
         let now = self.time as i64;
         let s = self.get(sp.pos);
@@ -606,7 +557,6 @@ impl Sim {
             if self.is_mob(i) {
                 crate::mob::kinds::drop_preserved_equipment(self, i);
             }
-            // `remove(DISCARDED)`.
             self.remove_entity(i);
         }
         if !sp.ominous_config.no_potentials() {
@@ -619,8 +569,6 @@ impl Sim {
         sp.data.cooldown_ends_at = now + TICKS_BETWEEN_ITEM_SPAWNERS;
     }
 
-    /// `TrialSpawner.spawnMob`: the next mob, at a random spot it can see within its spawn
-    /// range, where the spawn rules let it be. Returns the new mob's id.
     fn trial_spawn_mob(&mut self, sp: &mut Spawner) -> Option<u64> {
         let pos = sp.pos;
         let data = self.trial_next_spawn_data(sp);
@@ -632,8 +580,6 @@ impl Sim {
             }
             _ => {
                 let range = sp.active().spawn_range as f64;
-                // RANDOM: on the level's generator, `nextDouble() - nextDouble()` for x, then
-                // `nextInt(3)` for y, then the two doubles for z.
                 let x = pos.x as f64 + (self.random.next_double() - self.random.next_double()) * range + 0.5;
                 let y = (pos.y + self.random.next_int(3) - 1) as f64;
                 let z = pos.z as f64 + (self.random.next_double() - self.random.next_double()) * range + 0.5;
@@ -649,7 +595,6 @@ impl Sim {
         if !self.check_spawn_rules(&id, SpawnReason::TrialSpawner, block_pos) {
             return None;
         }
-        // `CustomSpawnRules.isValidPosition`.
         if let Nbt::Compound(d) = &data
             && let Some(Nbt::Compound(r)) = d.get("custom_spawn_rules")
         {
@@ -660,12 +605,9 @@ impl Sim {
                 return None;
             }
         }
-        // `EntityType.loadEntityRecursive`.
         let uid = self.load_entity_at(&entity, Some(at))?;
         let i = self.index_of(uid)?;
         let new = self.self_and_passengers(uid);
-        // RANDOM: `random.nextFloat() * 360.0F` on the level's generator, the yaw of it and then
-        // of each rider.
         for u in &new {
             let yaw = self.random.next_float() * 360.0;
             if let Some(j) = self.index_of(*u) {
@@ -677,7 +619,7 @@ impl Sim {
                 self.discard_new(&new);
                 return None;
             }
-            // Only a spawn data naming nothing but the type gets `finalizeSpawn`.
+            // Only spawn data naming nothing but the type gets `finalizeSpawn`.
             if entity.len() == 1 {
                 let kind = self.mob_kind(i);
                 kind.finalize_spawn(self, i, SpawnReason::TrialSpawner);
@@ -691,13 +633,11 @@ impl Sim {
             self.discard_new(&new);
             return None;
         }
-        // The flames are level events for the client.
         let ctx = Context::of(Some(Source::Entity(uid)), None);
         self.game_event_at(GameEvent::EntityPlace, block_pos, ctx);
         Some(uid)
     }
 
-    /// `TrialSpawner.ejectReward`: the table's items thrown up out of the top.
     fn trial_eject_reward(&mut self, pos: Pos, table: &str) {
         let drops = self.loot_table(table, &LootParams::origin(pos));
         for st in drops {
@@ -706,9 +646,7 @@ impl Sim {
         }
     }
 
-    /// `TrialSpawnerState.spawnOminousOminousItemSpawner`: an item drawn from the ominous drops
-    /// each tick, and once the time comes an ominous item spawner holding it over a player or a
-    /// mob of the fight.
+    /// The item is drawn each tick, before the time is checked.
     fn trial_spawn_ominous_item_spawner(&mut self, sp: &mut Spawner) {
         let pos = sp.pos;
         let items = self.trial_dispensing_items(pos, &sp.active().items_to_drop_when_ominous.clone());
@@ -721,14 +659,12 @@ impl Sim {
         }
         let Some(at) = self.trial_item_spawner_position(sp) else { return };
         self.summon_ominous_item_spawner(at, item);
-        // RANDOM: `(nextFloat() - nextFloat()) * 0.2F + 1.0F`, the sound's pitch.
+        // The sound's pitch.
         self.random.next_float();
         self.random.next_float();
         sp.data.cooldown_ends_at = self.time as i64 + TICKS_BETWEEN_ITEM_SPAWNERS;
     }
 
-    /// `TrialSpawnerStateData.getDispensingItems`: the ominous drops, from a generator seeded by
-    /// the world seed and the spawner's region, one of each weighted by its count.
     fn trial_dispensing_items(&mut self, pos: Pos, table: &str) -> Vec<(crate::world::Stack, i32)> {
         let region = Pos::new(
             (pos.x as f32 / 30.0).floor() as i32,
@@ -746,8 +682,6 @@ impl Sim {
             .collect()
     }
 
-    /// `TrialSpawnerState.calculatePositionToSpawnSpawner`: above one of its mobs or one of the
-    /// players it saw, within range.
     fn trial_item_spawner_position(&mut self, sp: &Spawner) -> Option<[f64; 3]> {
         let c = centre(sp.pos);
         let range = (sp.required_player_range as f64).powi(2);
@@ -769,8 +703,7 @@ impl Sim {
         }
         let mobs: Vec<usize> =
             find(self, &sp.data.current_mobs).into_iter().filter(|&j| self.is_alive(j) && near(self, j)).collect();
-        // RANDOM: `random.nextBoolean()`, its mobs or the players; then `Util.getRandom` among
-        // more than one.
+        // A list of one takes no draw.
         let list = if self.random.next_bool() { mobs } else { players };
         let j = match list.len() {
             0 => return None,
@@ -778,9 +711,7 @@ impl Sim {
             n => list[self.random.next_int(n as i32) as usize],
         };
         self.chance(sp.pos, "whom an ominous trial spawner drops its item over is drawn by chance");
-        // `calculatePositionAbove`.
         let from = self.entities[j].pos;
-        // RANDOM: `nextInt(4)`, how far above its head.
         let up = self.entities[j].size().1 + 2.0 + self.random.next_int(4) as f32;
         let to = [from[0], from[1] + up as f64, from[2]];
         let hit = self.clip(from, to, ClipBlock::Visual, ClipFluid::None, &NO_ENTITY).unwrap_or_else(|| containing(to));
@@ -792,7 +723,6 @@ impl Sim {
     }
 }
 
-/// `TrialSpawnerStateData.resetStatistics`.
 fn trial_reset_statistics(d: &mut StateData) {
     d.detected_players.clear();
     d.total_mobs_spawned = 0;
@@ -800,7 +730,6 @@ fn trial_reset_statistics(d: &mut StateData) {
     d.cooldown_ends_at = 0;
 }
 
-/// NBT as JSON, for a configuration written out in a block entity's tag.
 fn nbt_json(n: &Nbt) -> Value {
     match n {
         Nbt::Byte(b) => Value::from(*b),
@@ -826,8 +755,7 @@ mod tests {
 
     const AT: Pos = Pos::new(0, 1, 0);
 
-    /// A dark stone room with a trial spawner of tag `tag` in it, whose equipment table
-    /// `test:gear` gives the same stacks every time.
+    /// The equipment table `test:gear` gives the same stacks every time.
     fn room(state: &str, tag: &str) -> Sim {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
         let mut data = GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
@@ -865,7 +793,6 @@ mod tests {
     const WAITING: &str = "trial_spawner[ominous=false,trial_spawner_state=waiting_for_players]";
     const ACTIVE: &str = "trial_spawner[ominous=false,trial_spawner_state=active]";
 
-    /// `spawnMob` with `spawn_data` of the given SNBT.
     fn spawn(data: &str) -> (Sim, Option<usize>) {
         let mut sim = room(WAITING, &format!("{{spawn_data:{data}}}"));
         let mut sp = sim.trial_load(AT, false);
@@ -873,8 +800,8 @@ mod tests {
         (sim, i)
     }
 
-    /// `EquipmentUser.equip`: `resolveSlot` puts what is not equippable in the main hand, fills a
-    /// slot once, and passes over an empty stack; only a slot with a chance takes one.
+    /// What is not equippable goes in the main hand, a slot is filled only once, and an empty stack
+    /// is passed over.
     #[test]
     fn an_equipment_table_dresses_the_mob() {
         let worn = |sim: &Sim, i: usize| -> Vec<(Slot, String, u32)> {
@@ -908,7 +835,6 @@ mod tests {
         assert_eq!(chances(&sim, i), [0.085; 3]);
     }
 
-    /// The table of an ominous trial chamber spawner: a sword in the hand, dropped never.
     #[test]
     fn an_ominous_chambers_mob_holds_a_sword() {
         let mut sim = room(WAITING, "{ominous_config:\"minecraft:trial_chamber/melee/zombie/ominous\"}");
@@ -919,8 +845,7 @@ mod tests {
         assert_eq!(sim.mob(i).drop_chances[Slot::MainHand as usize], 0.0);
     }
 
-    /// `loadEntityRecursive` turns the mob and then its rider, one `nextFloat() * 360` of the
-    /// level's generator each, puts both at the spot, and nothing is drawn for a saved `Pos`.
+    /// Nothing is drawn for a saved `Pos`, so the two yaws are the only draws.
     #[test]
     fn a_mob_and_its_rider_are_loaded_and_turned_in_order() {
         let mut sim = room(
@@ -939,7 +864,6 @@ mod tests {
         assert_eq!((sim.mob(i).persistent, sim.mob(rider).persistent), (true, false));
     }
 
-    /// `CustomSpawnRules` are read as `InclusiveRange.INT` does, on top of the type's own rules.
     /// The room is dark but for the spawner's own light, 4 while it waits.
     #[test]
     fn custom_spawn_rules_limit_the_light() {
@@ -955,8 +879,7 @@ mod tests {
         }
     }
 
-    /// `current_mobs` are found by the UUIDs they were saved with, whichever is loaded first: with
-    /// all six out it waits for them to die.
+    /// With all six mobs out, it waits for them to die.
     #[test]
     fn a_saved_mob_is_still_one_of_its_mobs() {
         let tag = "{normal_config:\"minecraft:trial_chamber/melee/zombie/normal\",total_mobs_spawned:6,
@@ -977,8 +900,7 @@ mod tests {
         }
     }
 
-    /// `EntityType.by` finds no type: it shows no mob and stays inactive, and a plain spawner
-    /// draws only its next delay and spawn data.
+    /// The plain spawner still draws its next delay and spawn data.
     #[test]
     fn an_unknown_type_is_never_tried() {
         let mut sim = room("trial_spawner[ominous=false,trial_spawner_state=inactive]", "{spawn_data:{entity:{id:\"no_such\"}}}");

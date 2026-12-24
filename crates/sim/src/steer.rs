@@ -1,9 +1,5 @@
-//! Vehicles a player steers: `ServerGamePacketListenerImpl.handleMoveVehicle`, which puts the
-//! vehicle where the player's client says it went, and the client's own half of
-//! `AbstractBoat.tick`, which paddles a boat by the keys the player holds.
-//!
-//! The server never moves a steered vehicle by itself. Mobs' riders are moved only by
-//! [`Sim::move_vehicle`]: what the client works out for a horse or a pig is not copied.
+//! The server never moves a steered vehicle by itself. Only the client's half of
+//! `AbstractBoat.tick` is copied; other mounts move by [`Sim::move_vehicle`].
 
 use crate::Sim;
 use crate::boat::Status;
@@ -14,10 +10,9 @@ use rdk_core::Pos;
 
 type V = [f64; 3];
 
-/// What a player's client knows of the boat it steers that the server does not.
+/// What the client of the player steering a boat knows that the server does not.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Helm {
-    /// The player's entity id.
     player: u64,
     vel: V,
     delta_rotation: f32,
@@ -26,7 +21,6 @@ pub(crate) struct Helm {
 }
 
 impl Helm {
-    /// Sets the vertical speed the client gives the boat.
     pub(crate) fn lift(&mut self, vy: f64) {
         self.vel[1] = vy;
     }
@@ -36,7 +30,6 @@ fn moved(b: Aabb, d: V) -> Aabb {
     [b[0] + d[0], b[1] + d[1], b[2] + d[2], b[3] + d[0], b[4] + d[1], b[5] + d[2]]
 }
 
-/// `AABB.deflate(1.0E-5F)`.
 fn deflated(b: Aabb) -> Aabb {
     let e = 1.0e-5f32 as f64;
     [b[0] + e, b[1] + e, b[2] + e, b[3] - e, b[4] - e, b[5] - e]
@@ -47,7 +40,6 @@ fn minus(a: V, b: V) -> V {
 }
 
 impl Sim {
-    /// The vehicle at the bottom of what player `p` rides, if `p` steers it.
     fn steered_root(&self, p: usize) -> Option<usize> {
         let mut root = p;
         while let Some(v) = self.entities[root].vehicle.and_then(|u| self.index_of(u)) {
@@ -56,8 +48,6 @@ impl Sim {
         (root != p && self.controlling_player(root) == Some(p)).then_some(root)
     }
 
-    /// The end of `ServerGamePacketListenerImpl.tickPlayer`: which vehicle player `p` steers, and
-    /// where it is, for the moves its client sends until the next tick.
     pub(crate) fn note_steered_vehicle(&mut self, p: usize) {
         let good = self.steered_root(p).map(|v| (self.entities[v].uid, self.entities[v].pos));
         if let Some(s) = self.living_mut(p).player.as_mut() {
@@ -65,9 +55,8 @@ impl Sim {
         }
     }
 
-    /// `handleMoveVehicle`: the client of `player` moves the vehicle it steers to `at`, turned to
-    /// `y_rot` and `x_rot`. The vehicle must have been steered when the last tick ended. Returns
-    /// whether the server took the move; one through blocks or over ten blocks it refuses.
+    /// The vehicle must have been steered when the last tick ended. Returns whether the server took
+    /// the move; it refuses one through blocks or over ten blocks.
     pub fn move_vehicle(&mut self, player: u64, at: V, y_rot: f32, x_rot: f32, on_ground: bool) -> bool {
         let Some(p) = self.index_of(player).filter(|&p| self.is_player(p)) else { return false };
         let Some(v) = self.steered_root(p) else { return false };
@@ -102,7 +91,6 @@ impl Sim {
             s.known_movement = went;
             s.received_movement = true;
         }
-        // `setOnGroundWithMovement`.
         self.entities[v].on_ground = on_ground;
         self.check_support(v, on_ground, went);
         self.client_fall(v, went, on_ground);
@@ -115,7 +103,6 @@ impl Sim {
         true
     }
 
-    /// `absSnapTo`.
     fn snap_vehicle(&mut self, v: usize, at: V, y_rot: f32, x_rot: f32) {
         self.set_entity_pos(v, at);
         match &mut self.entities[v].kind {
@@ -129,8 +116,6 @@ impl Sim {
         }
     }
 
-    /// `isEntityCollidingWithAnythingNew`: whether a shape is in its way at `to` that was not
-    /// where it stood.
     pub(crate) fn collides_with_anything_new(&self, v: usize, old: Aabb, to: V) -> bool {
         let new = deflated(moved(self.entities[v].aabb(), minus(to, self.entities[v].pos)));
         let old_in = deflated(old);
@@ -145,10 +130,8 @@ impl Sim {
         blocks.iter().any(|p| before.iter().all(|(q, _)| q != p))
     }
 
-    /// One tick of the client of `player`, which steers a boat with the keys of its
-    /// [`crate::PlayerInput`]: `AbstractBoat.tick` where the client has the say (`floatBoat`,
-    /// `controlBoat` and `move`), the paddles, and the move it sends the server. Call it between
-    /// ticks; the boat starts from rest. Returns whether the server took the move.
+    /// One tick of the client of `player`, which steers a boat by its [`crate::PlayerInput`]. Call
+    /// it between ticks; the boat starts from rest. Returns whether the server took the move.
     pub fn paddle_boat(&mut self, player: u64) -> bool {
         let Some(p) = self.index_of(player).filter(|&p| self.is_player(p)) else { return false };
         let Some(v) = self.steered_root(p).filter(|&v| matches!(self.entities[v].kind, EntityKind::Boat(_))) else {
@@ -175,16 +158,14 @@ impl Sim {
         let paddles = [keys.right && !keys.left || keys.forward, keys.left && !keys.right || keys.forward];
         let b = self.boat_mut_at(v);
         b.helm = Some(Box::new(Helm { player, vel, delta_rotation, status, last_yd }));
-        // `handlePaddleBoat`.
         b.paddles = paddles;
-        // The rest of `positionRider`, for the player the client moves itself.
+        // The rest of `positionRider`, which the client runs for its own player.
         let l = self.living_mut(p);
         l.y_rot += delta_rotation;
         l.y_head_rot += delta_rotation;
         self.move_vehicle(player, at, y_rot, 0.0, on_ground)
     }
 
-    /// `AbstractBoat.controlBoat`.
     fn control_boat(&mut self, v: usize, keys: crate::PlayerInput) {
         let b = self.boat_mut_at(v);
         let mut acceleration = 0.0f32;
@@ -205,8 +186,8 @@ impl Sim {
         vel[2] += (cos(rad as f64) * acceleration) as f64;
     }
 
-    /// `Entity.move` as the client runs it, without what only the server does to the world.
-    /// Returns the vertical speed `AbstractBoat.checkFallDamage` keeps.
+    /// `Entity.move` as the client runs it, without what only the server does to the world. Returns
+    /// the vertical speed `AbstractBoat.checkFallDamage` keeps.
     fn client_move(&mut self, v: usize) -> f64 {
         let mut delta = self.entities[v].vel;
         let stuck = self.entities[v].stuck;

@@ -1,12 +1,10 @@
-//! Block storage, block entities and their tickers.
-
 use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
 
-/// A small fast hasher for positions and ids; the maps never see untrusted keys.
+/// Not safe against chosen keys, which the maps never see.
 #[derive(Default)]
 pub struct Fx(u64);
 
@@ -40,26 +38,24 @@ impl Hasher for Fx {
 
 pub type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
 
-/// `Level.isInSpawnableBounds`: within 20 000 000 up and down and the world's border lines.
 pub fn in_spawnable_bounds(p: Pos) -> bool {
     (-20_000_000..20_000_000).contains(&p.y) && (-30_000_000..30_000_000).contains(&p.x) && (-30_000_000..30_000_000).contains(&p.z)
 }
 
-/// Blocks in 16-cube sections; everything not stored is air.
+/// Everything not stored is air.
 pub struct Blocks {
     /// Shared with copies of the world until one of them writes, so a copy costs little.
     sections: FxMap<(i32, i32, i32), Arc<[StateId; 4096]>>,
     air: StateId,
     void_air: StateId,
-    /// The dimension's build limits.
+    /// The lowest and the highest block.
     min_y: i32,
     max_y: i32,
-    /// Whether each state ticks at random, and how many such blocks each section holds
-    /// (`LevelChunkSection.tickingBlockCount`).
+    /// By state. `ticking` counts such blocks in each section.
     random_ticks: std::sync::Arc<[bool]>,
     ticking: FxMap<(i32, i32, i32), u16>,
-    /// Every change as position, old state and new state, while the light engines want them.
-    /// In cells, so the light engines can take it while the world is only read.
+    /// Every change as position, old state and new state. In cells, so the light engines can take
+    /// it while the world is only read.
     log: std::cell::RefCell<Vec<(Pos, StateId, StateId)>>,
     logging: std::cell::Cell<bool>,
 }
@@ -79,22 +75,18 @@ impl Blocks {
         }
     }
 
-    /// `LevelHeightAccessor.getMinY`: the lowest block.
     pub fn min_y(&self) -> i32 {
         self.min_y
     }
 
-    /// `LevelHeightAccessor.getMaxY`: the highest block.
     pub fn max_y(&self) -> i32 {
         self.max_y
     }
 
-    /// Whether the dimension has a block at `p`.
     pub fn in_bounds(&self, p: Pos) -> bool {
         (self.min_y..=self.max_y).contains(&p.y) && p.x.abs() < 30_000_000 && p.z.abs() < 30_000_000
     }
 
-    /// The chunks holding any stored section, by chunk coordinates.
     pub fn chunks(&self) -> Vec<(i32, i32)> {
         let mut out: Vec<_> = self.sections.keys().map(|&(x, _, z)| (x, z)).collect();
         out.sort_unstable();
@@ -102,31 +94,26 @@ impl Blocks {
         out
     }
 
-    /// The sections holding a block that ticks at random, by section coordinates.
     pub fn ticking_sections(&self) -> Vec<(i32, i32, i32)> {
         let mut out: Vec<_> = self.ticking.iter().filter(|(_, n)| **n > 0).map(|(k, _)| *k).collect();
         out.sort_unstable();
         out
     }
 
-    /// Whether the section at `k` holds a block that ticks at random
-    /// (`LevelChunkSection.isRandomlyTicking`).
     pub(crate) fn section_ticking(&self, k: (i32, i32, i32)) -> bool {
         self.ticking.get(&k).is_some_and(|n| *n > 0)
     }
 
-    /// Whether the section at `k` (section coordinates) is stored; one that is not is all air.
     pub(crate) fn section_stored(&self, k: (i32, i32, i32)) -> bool {
         self.sections.contains_key(&k)
     }
 
-    /// Starts or stops logging changes for [`take_log`](Self::take_log).
     pub(crate) fn set_logging(&self, on: bool) {
         self.logging.set(on);
         self.log.borrow_mut().clear();
     }
 
-    /// The changes since the last call, oldest first.
+    /// The oldest first.
     pub(crate) fn take_log(&self) -> Vec<(Pos, StateId, StateId)> {
         self.log.take()
     }
@@ -147,7 +134,7 @@ impl Blocks {
         self.sections.get(&k).map_or(self.air, |s| s[i])
     }
 
-    /// Stores a state and returns the one it replaced.
+    /// Returns the state it replaced.
     pub fn set(&mut self, p: Pos, s: StateId) -> StateId {
         let (k, i) = Self::key(p);
         let air = self.air;
@@ -167,7 +154,6 @@ impl Blocks {
         old
     }
 
-    /// Every stored non-air block.
     pub fn iter(&self) -> impl Iterator<Item = (Pos, StateId)> + '_ {
         let air = self.air;
         self.sections.iter().flat_map(move |(&(sx, sy, sz), sec)| {
@@ -195,7 +181,6 @@ impl Clone for Blocks {
     }
 }
 
-/// A block moving with a piston, as `PistonMovingBlockEntity`.
 #[derive(Clone, Debug)]
 pub struct Moving {
     pub moved: StateId,
@@ -213,8 +198,8 @@ impl Moving {
     }
 }
 
-/// One stack in a container: item id, count, the item's stack limit and its components in text
-/// form, which must match for two stacks to merge.
+/// `max` is the item's stack limit. Two stacks merge only if their `components`, in text form,
+/// match.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stack {
     pub item: String,
@@ -224,13 +209,11 @@ pub struct Stack {
 }
 
 impl Stack {
-    /// `ItemStack.isSameItemSameComponents`.
     pub fn same_kind(&self, o: &Stack) -> bool {
         self.item == o.item && self.components == o.components
     }
 }
 
-/// A container block entity's slots and the state the game keeps beside them.
 #[derive(Clone, Debug, Default)]
 pub struct Inventory {
     pub items: Vec<Option<Stack>>,
@@ -242,28 +225,24 @@ pub struct Inventory {
     pub disabled: u16,
     /// A crafter's `crafting_ticks_remaining`.
     pub crafting_ticks: i32,
-    /// A brewing stand's state beside its slots.
     pub brew: Brew,
-    /// A furnace's state beside its slots.
     pub cook: crate::cook::Cook,
 }
 
-/// `BrewingStandBlockEntity`'s fields beside its slots.
 #[derive(Clone, Debug, Default)]
 pub struct Brew {
-    /// `brewTime`: ticks left of the brew under way, or 0.
+    /// Ticks left of the brew under way, or 0.
     pub time: i32,
-    /// `totalBrewTime`: what `time` began at.
+    /// What `time` began at.
     pub total_time: i32,
-    /// `fuel`: brews left before more fuel is taken.
+    /// Brews left before more fuel is taken.
     pub fuel: i32,
-    /// `totalFuel`: what `fuel` began at.
+    /// What `fuel` began at.
     pub total_fuel: i32,
-    /// `speedMultiplier`.
     pub speed: f32,
-    /// `ingredient`: the ingredient the brew under way started with.
+    /// What the brew under way started with.
     pub ingredient: Option<String>,
-    /// `lastPotionCount`: which bottle slots were full when the block last showed them.
+    /// Which bottle slots were full when the block last showed them.
     pub shown: Option<[bool; 3]>,
 }
 
@@ -282,15 +261,13 @@ pub enum Data {
     Comparator { output: i32 },
     Moving(Moving),
     Container(Inventory),
-    /// `TheEndGatewayBlockEntity.teleportCooldown`, which the game does not save; its age is in
-    /// the tag.
+    /// The game does not save `teleportCooldown`. The gateway's age is in the tag.
     Gateway { cooldown: i32 },
-    /// A sculk sensor's or shrieker's vibrations.
     Listener(Box<crate::vibration::Listening>),
     Other,
 }
 
-/// A block entity, with the tag it was set from so it can be read back unchanged.
+/// `nbt` is the tag it was set from, so it can be read back unchanged.
 #[derive(Clone, Debug)]
 pub struct BlockEntity {
     pub uid: u64,
@@ -298,26 +275,23 @@ pub struct BlockEntity {
     pub nbt: Option<rdk_core::nbt::Nbt>,
     /// The step that made it and how that step reached the block, when causes are traced.
     pub cause: crate::causes::Ctx,
-    /// The entry of its `SpawnPotentials` a spawner drew its `SpawnData` from, and what it drew:
-    /// in the game the two are one object until the block entity is loaded again.
+    /// The entry of its `SpawnPotentials` a spawner drew its `SpawnData` from, and what it drew. In
+    /// the game the two are one object until the block entity is loaded again.
     pub(crate) drawn_spawn: Option<(usize, rdk_core::nbt::Nbt)>,
 }
 
-/// Block entities and the order the game ticks them in, as `Level.blockEntityTickers`.
 #[derive(Clone, Default)]
 pub struct Entities {
     pub map: FxMap<Pos, BlockEntity>,
     next_uid: u64,
-    /// Ticker wrappers in game order; each points at the block entity it currently ticks.
+    /// In game order. Each points at the block entity it currently ticks.
     tickers: Vec<Option<(Pos, u64)>>,
     pending: Vec<Option<(Pos, u64)>>,
     ticking: bool,
-    /// Which wrapper serves each position, as `LevelChunk.tickersInLevel`.
+    /// The place of each position's ticker, in `pending` if the flag is set and else in `tickers`.
     wrappers: FxMap<Pos, (bool, usize)>,
-    /// The block entities that listen for vibrations, as the chunks' game event listener
-    /// registries hold them.
     pub listeners: std::collections::BTreeSet<Pos>,
-    /// Each chunk's `blockEntities` map, as the positions it walks in order.
+    /// The positions of each chunk's `blockEntities` map, in the order it walks them.
     chunk_order: FxMap<(i32, i32), crate::pos_table::PosTable>,
 }
 
@@ -330,8 +304,7 @@ impl Entities {
         self.map.get_mut(&p)
     }
 
-    /// The block entities of chunk (`cx`, `cz`) in the order `LevelChunk.getBlockEntities()`
-    /// walks them.
+    /// In the order `LevelChunk.getBlockEntities()` walks them.
     pub(crate) fn in_chunk(&self, cx: i32, cz: i32) -> Vec<Pos> {
         self.chunk_order.get(&(cx, cz)).map_or_else(Vec::new, |c| c.list())
     }
@@ -343,7 +316,6 @@ impl Entities {
         }
     }
 
-    /// Adds a block entity, as `LevelChunk.addAndRegisterBlockEntity`; `ticks` says whether it has a ticker.
     pub fn add(&mut self, p: Pos, data: Data, nbt: Option<rdk_core::nbt::Nbt>, ticks: bool) {
         self.next_uid += 1;
         let uid = self.next_uid;
@@ -361,18 +333,16 @@ impl Entities {
         }
     }
 
-    /// None, with ids that go on from here.
+    /// New block entities there get ids that go on from here.
     pub(crate) fn emptied(&self) -> Entities {
         Entities { next_uid: self.next_uid, ..Entities::default() }
     }
 
-    /// Takes the block entity at `p` off the tickers.
     pub(crate) fn stop(&mut self, p: Pos) {
         self.remove_ticker(p);
     }
 
-    /// `LevelChunk.updateBlockEntityTicker`: the block entity at `p` ticks from now on, after
-    /// all others unless one did there.
+    /// It ticks after all others, unless one already ticked there.
     pub(crate) fn start(&mut self, p: Pos) {
         let Some(uid) = self.map.get(&p).map(|b| b.uid) else { return };
         match self.wrappers.get(&p) {
@@ -389,7 +359,6 @@ impl Entities {
         }
     }
 
-    /// Removes a block entity and its ticker, as `LevelChunk.removeBlockEntity`.
     pub fn remove(&mut self, p: Pos) -> Option<BlockEntity> {
         let be = self.map.remove(&p);
         if let Some(c) = self.chunk_order.get_mut(&(p.x >> 4, p.z >> 4)) {
@@ -407,7 +376,7 @@ impl Entities {
         }
     }
 
-    /// Starts the block entity phase and returns how many tickers to visit.
+    /// Returns how many tickers to visit.
     pub fn begin(&mut self) -> usize {
         self.ticking = true;
         if !self.pending.is_empty() {
@@ -424,13 +393,13 @@ impl Entities {
         self.tickers.len()
     }
 
-    /// The live ticker at `i`, if its block entity still exists.
+    /// `None` if its block entity is gone.
     pub fn ticker(&self, i: usize) -> Option<Pos> {
         let (p, uid) = self.tickers.get(i).copied().flatten()?;
         (self.map.get(&p).map(|b| b.uid) == Some(uid)).then_some(p)
     }
 
-    /// Ends the phase, dropping removed tickers while keeping the order of the rest.
+    /// Drops the removed tickers and keeps the order of the rest.
     pub fn end(&mut self) {
         let map = &self.map;
         let mut kept = Vec::with_capacity(self.tickers.len());
@@ -451,7 +420,7 @@ impl Entities {
         self.ticking = false;
     }
 
-    /// Positions of ticking block entities, in tick order.
+    /// In tick order.
     pub fn ticking(&self) -> Vec<Pos> {
         self.tickers.iter().chain(&self.pending).filter_map(|t| t.map(|(p, _)| p)).collect()
     }

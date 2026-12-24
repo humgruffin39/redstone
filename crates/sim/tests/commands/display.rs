@@ -1,12 +1,10 @@
-//! Commands that only show something, by their result and errors, and small ones.
-
 use super::*;
 
 fn ok(s: &mut Sim, command: &str) {
     assert_eq!(run(s, command), None, "{command}");
 }
 
-/// Two players, one at the sender and one 100 blocks east.
+/// One is at the sender and one 100 blocks east.
 fn two() -> (Sim, u64, u64) {
     let mut s = sim();
     let near = s.add_player([0.5, 1.0, 0.5], &PlayerOptions::default());
@@ -116,7 +114,6 @@ fn particles_and_sounds_reach_players_in_range() {
     assert_eq!(syntax(&mut s, "playsound a:b ui @a 0 0 0 1 2.1"), "argument.float.big: 2 2.1");
 }
 
-/// The options of particles, as each kind's codec reads them.
 #[test]
 fn particles_check_their_options() {
     let (mut s, ..) = two();
@@ -174,7 +171,8 @@ fn game_modes_change_what_a_player_can_do() {
     ok(&mut s, "gamemode survival Near");
     ok(&mut s, "gamemode creative @a[name=!Near]");
 
-    // A spectator leaves what it rides, flies, and goes on flying as a creative player in the air.
+    // A spectator leaves what it rides and flies. As a creative player it goes on flying in the
+    // air.
     ok(&mut s, "summon minecart 0.5 1 3.5");
     ok(&mut s, "ride Near mount @e[type=minecart,limit=1]");
     assert_eq!(result(&mut s, "gamemode spectator Near"), 1);
@@ -192,13 +190,13 @@ fn game_modes_change_what_a_player_can_do() {
     ok(&mut s, "tp Near 0.5 5.9 0.5");
     ok(&mut s, "gamemode creative Near");
     assert!(!s.is_flying(i(&s)));
-    // In a block it does not.
+    // Inside a block it does not land.
     ok(&mut s, "gamemode spectator Near");
     ok(&mut s, "tp Near 0.5 4.5 0.5");
     ok(&mut s, "gamemode creative Near");
     assert!(s.is_flying(i(&s)));
 
-    // It also stops using an item.
+    // Turning into a spectator also stops the use of an item.
     ok(&mut s, "gamemode survival Near");
     ok(&mut s, "item replace entity Near weapon.offhand with shield");
     s.player_use_item(near, rdk_sim::Slot::OffHand);
@@ -207,7 +205,7 @@ fn game_modes_change_what_a_player_can_do() {
     ok(&mut s, "gamemode spectator Near");
     assert!(!using(&s));
 
-    // What the ground does through an enchantment stops for a spectator and comes back.
+    // What the ground does through an enchantment stops for a spectator and comes back after.
     ok(&mut s, "gamemode survival Near");
     put(&mut s, (0, 0, 8), "soul_sand");
     s.move_player(near, [0.5, 1.0, 8.5]);
@@ -258,7 +256,7 @@ fn swings_and_seeds() {
     assert_eq!(told(&s), 3);
 }
 
-/// `ClickEvent.CODEC` and `HoverEvent.CODEC`: each action with what it needs.
+/// `ClickEvent.CODEC` and `HoverEvent.CODEC`.
 #[test]
 fn events_in_texts_are_checked() {
     let (mut s, _, _) = two();

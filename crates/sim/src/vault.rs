@@ -1,7 +1,4 @@
-//! Vaults (`VaultBlockEntity.Server`, `VaultState`, `VaultServerData`, `VaultSharedData`): a vault
-//! wakes for the players near it that it has not rewarded, takes a key from each of them once,
-//! and throws out the loot it draws for them one item at a time. Its data lives in the block
-//! entity's saved tag, read and written back each time it runs.
+//! The data lives in the block entity's saved tag, read and written back each time the vault runs.
 
 use crate::Sim;
 use crate::level::flag;
@@ -15,27 +12,22 @@ use rdk_core::{Dir, Pos};
 
 type NbtMap = std::collections::HashMap<String, Nbt>;
 
-/// `VaultServerData.MAX_REWARD_PLAYERS`.
 const MAX_REWARD_PLAYERS: usize = 128;
-/// `VaultBlockEntity.Server.UNLOCKING_DELAY_TICKS`.
 const UNLOCKING_DELAY_TICKS: i64 = 14;
-/// `VaultState`'s delays: before the first ejection, between ejections, after the last, and
-/// between looks for players, all 20 ticks.
+/// The delays before the first ejection, between ejections, after the last, and between looks for
+/// players are all the same.
 const STATE_DELAY: i64 = 20;
-/// `VaultBlockEntity.Server.DISPLAY_CYCLE_TICK_RATE`.
 const DISPLAY_CYCLE_TICK_RATE: i64 = 20;
 
-/// `VaultConfig`.
 struct Config {
     loot_table: String,
     activation_range: f64,
     deactivation_range: f64,
-    /// `keyItem`; `None` is `ItemStack.EMPTY`.
+    /// `None` is `ItemStack.EMPTY`.
     key_item: Option<Stack>,
     override_loot_table_to_display: Option<String>,
 }
 
-/// `VaultServerData`.
 #[derive(Default)]
 struct ServerData {
     rewarded_players: Vec<Nbt>,
@@ -46,19 +38,17 @@ struct ServerData {
 }
 
 impl ServerData {
-    /// `pauseStateUpdatingUntil`.
     fn pause_until(&mut self, at: i64) {
         self.state_updating_resumes_at = at;
         self.dirty = true;
     }
 
-    /// `getNextItemToEject`: the last of the items.
     fn next_item(&self) -> Option<Stack> {
         self.items_to_eject.last().cloned()
     }
 }
 
-/// `VaultSharedData`, with the fields the server never changes kept as they were.
+/// `rest` holds the fields the server never changes.
 #[derive(Default)]
 struct SharedData {
     display_item: Option<Stack>,
@@ -68,7 +58,6 @@ struct SharedData {
 }
 
 impl SharedData {
-    /// `setDisplayItem`: dirty only when the item differs (`ItemStack.matches`).
     fn set_display(&mut self, item: Option<Stack>) {
         if self.display_item != item {
             self.display_item = item;
@@ -95,14 +84,13 @@ fn string(n: Option<&Nbt>) -> Option<String> {
     }
 }
 
-/// `VaultBlockEntity.Server.canEjectReward`: a key it takes, and awake.
 fn can_eject_reward(config: &Config, state: &str) -> bool {
     config.key_item.is_some() && state != "inactive"
 }
 
 impl Sim {
-    /// `VaultConfig` from the block entity's `config`, or `VaultConfig.DEFAULT` without one or
-    /// with one the codec refuses (an activation range beyond the deactivation range).
+    /// `VaultConfig.DEFAULT` also replaces a config the codec refuses, as one with an activation
+    /// range beyond the deactivation range.
     fn vault_config(&self, pos: Pos) -> Config {
         let default = || Config {
             loot_table: "minecraft:chests/trial_chambers/reward".to_string(),
@@ -149,7 +137,7 @@ impl Sim {
         SharedData { display_item, connected_players, rest, dirty: false }
     }
 
-    /// `saveAdditional` of the server and shared data; a field at its default is left out.
+    /// A field at its default is left out.
     fn vault_store(&mut self, pos: Pos, server: &ServerData, shared: &SharedData) {
         let mut s = NbtMap::new();
         if !server.rewarded_players.is_empty() {
@@ -176,16 +164,13 @@ impl Sim {
         self.set_be_tag(pos, "shared_data", Some(Nbt::Compound(h)));
     }
 
-    /// `VaultBlockEntity.Server.tick`: every second an active vault shows another item; when
-    /// its pause is over `VaultState.tickAndGetNext` gives the next state; changed data marks
-    /// the block entity changed.
     pub(crate) fn vault_tick(&mut self, pos: Pos, s: StateId) {
         let state = self.p.data.get(s, "vault_state").unwrap_or("inactive").to_string();
         let now = self.time as i64;
         let config = self.vault_config(pos);
         let mut server = self.vault_server_data(pos);
         let mut shared = self.vault_shared_data(pos);
-        // `isDirty` set by a key put in since the last tick.
+        // Set when a key was put in since the last tick.
         if let Some(uid) = self.bes.get(pos).map(|b| b.uid) {
             server.dirty |= self.vaults_dirty.remove(&uid).is_some();
         }
@@ -200,12 +185,10 @@ impl Sim {
         }
         self.vault_store(pos, &server, &shared);
         if server.dirty || shared.dirty {
-            // `VaultBlockEntity.setChanged`; the update sent to clients aside.
             self.block_entity_changed(pos);
         }
     }
 
-    /// `VaultState.tickAndGetNext`.
     fn vault_tick_and_get_next(
         &mut self,
         pos: Pos,
@@ -223,7 +206,6 @@ impl Sim {
             }
             "ejecting" => {
                 let Some(item) = server.items_to_eject.pop() else {
-                    // `markEjectionFinished`.
                     server.total_ejections_needed = 0;
                     server.dirty = true;
                     return self.vault_update_state_for_connected_players(
@@ -234,7 +216,6 @@ impl Sim {
                     );
                 };
                 server.dirty = true;
-                // `ejectResultItem`: the level event and the sound aside.
                 let at = [pos.x as f64 + 0.5, pos.y as f64 + 1.2, pos.z as f64 + 0.5];
                 self.throw_item_with(at, Dir::Up, item, 2);
                 shared.set_display(server.next_item());
@@ -245,7 +226,6 @@ impl Sim {
         }
     }
 
-    /// `VaultState.updateStateForConnectedPlayers`: active while a player it may reward is near.
     fn vault_update_state_for_connected_players(
         &mut self,
         pos: Pos,
@@ -258,9 +238,7 @@ impl Sim {
         if shared.connected_players.is_empty() { "inactive" } else { "active" }
     }
 
-    /// `VaultSharedData.updateConnectedPlayersWithinRange` with `PlayerDetector.INCLUDING_CREATIVE_PLAYERS`:
-    /// the players but spectators whose block is closer than `range`, less those already
-    /// rewarded.
+    /// `PlayerDetector.INCLUDING_CREATIVE_PLAYERS`.
     fn vault_update_connected_players(&mut self, pos: Pos, server: &ServerData, shared: &mut SharedData, range: f64) {
         let now: Vec<Nbt> = self
             .player_indices()
@@ -277,8 +255,7 @@ impl Sim {
         }
     }
 
-    /// `VaultBlockEntity.Server.setVaultState`: the block's new state, then `onTransition`, of
-    /// which only entering inactive (no item shown) and active (an item shown) change data.
+    /// `onTransition` changes data only on entering these two states.
     fn vault_set_state(&mut self, pos: Pos, to: &str, config: &Config, shared: &mut SharedData) {
         let s = self.get(pos);
         self.set_block(pos, self.p.data.with(s, "vault_state", to), flag::ALL);
@@ -289,8 +266,6 @@ impl Sim {
         }
     }
 
-    /// `VaultBlockEntity.Server.cycleDisplayItemFromLootTable`: one item of a draw from its loot
-    /// table, on the level's generator.
     fn vault_cycle_display(&mut self, pos: Pos, state: &str, config: &Config, shared: &mut SharedData) {
         if !can_eject_reward(config, state) {
             shared.set_display(None);
@@ -301,7 +276,6 @@ impl Sim {
         let item = if results.is_empty() {
             None
         } else {
-            // RANDOM: `Util.getRandom(results, level.getRandom())`, `nextInt(size)`.
             let n = self.random.next_int(results.len() as i32) as usize;
             if results.len() > 1 {
                 self.chance(pos, "the item a vault shows is drawn by chance");
@@ -311,9 +285,7 @@ impl Sim {
         shared.set_display(item);
     }
 
-    /// `VaultBlock.useItemOn` as the player `player` (an entity id) runs it with the item in
-    /// `hand`: an item held to an active vault goes to `VaultBlockEntity.Server.tryInsertKey`.
-    /// As `ServerPlayerGameMode.useItemOn` has it, a spectator, or a crouching player holding
+    /// As in `ServerPlayerGameMode.useItemOn`, a spectator, or a crouching player holding
     /// something, does not use the block. Returns whether the click was used.
     pub fn use_vault(&mut self, pos: Pos, player: u64, hand: Slot) -> bool {
         let Some(j) = self.index_of(player).filter(|&j| self.is_player(j)) else { return false };
@@ -331,9 +303,6 @@ impl Sim {
         true
     }
 
-    /// `VaultBlockEntity.Server.tryInsertKey`: the right key from a player it has not rewarded
-    /// draws its loot, is used up (but by a creative player), and starts the vault unlocking.
-    /// The sounds of a refused key aside.
     fn vault_try_insert_key(&mut self, pos: Pos, j: usize, hand: Slot, held: &Stack) {
         let s = self.get(pos);
         let state = self.p.data.get(s, "vault_state").unwrap_or("inactive").to_string();
@@ -342,7 +311,6 @@ impl Sim {
             return;
         }
         let Some(key) = config.key_item.clone() else { return };
-        // `isValidToInsert`.
         if !crate::mob::inventory::same_item_same_components(held, &key) || held.count < key.count {
             return;
         }
@@ -352,7 +320,6 @@ impl Sim {
         if server.rewarded_players.contains(&who) {
             return;
         }
-        // `resolveItemsToEject`.
         let params = LootParams {
             tool: Some(held.clone()),
             entity: true,
@@ -366,7 +333,6 @@ impl Sim {
             return;
         }
         self.award_used(j, &held.item);
-        // `stackToInsert.consume(count, player)`: a creative player has infinite materials.
         if !self.is_creative(j) {
             let l = self.living_mut(j);
             if let Some(st) = l.equipment[hand as usize].as_mut() {
@@ -376,14 +342,12 @@ impl Sim {
                 }
             }
         }
-        // `unlock`.
         server.total_ejections_needed = items.len() as i32;
         server.items_to_eject = items;
         server.dirty = true;
         shared.set_display(server.next_item());
         server.pause_until(self.time as i64 + UNLOCKING_DELAY_TICKS);
         self.vault_set_state(pos, "unlocking", &config, &mut shared);
-        // `addToRewardedPlayers`: the oldest is forgotten past 128.
         server.rewarded_players.push(who);
         if server.rewarded_players.len() > MAX_REWARD_PLAYERS {
             server.rewarded_players.remove(0);

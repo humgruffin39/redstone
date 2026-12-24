@@ -1,5 +1,4 @@
-//! What an item does to the block it is used on once the block passes the click on:
-//! `ItemStack.useOn` and each item class's `useOn`. The bench player and player entities share it.
+//! `ItemStack.useOn` and each item class's `useOn`, for the bench player and player entities alike.
 
 use crate::Sim;
 use crate::actor::UseResult;
@@ -18,23 +17,20 @@ use rdk_core::nbt::{Nbt, from_snbt, to_snbt};
 use serde_json::Value;
 use rdk_core::{Dir, Pos};
 
-/// The items that are `SolidBucketItem`s, with the block they hold.
 const POWDER_SNOW_BUCKET: &str = "minecraft:powder_snow_bucket";
 
 impl Sim {
-    /// The click `UseOnContext` holds: with a player entity's own view angles, or with the bench
-    /// player's, who looks straight toward `facing`.
+    /// The bench player looks straight toward `facing`; a player entity has its own view angles.
     pub(crate) fn use_click(&self, pos: Pos, face: Dir, hit: [f64; 3], facing: Dir) -> Click {
         let sneak = self.actor_sneaks();
         Click { clicked: pos, face, hit, look: facing, pitch: 0.0, sneak, supported: true, rot: self.actor_rotation() }
     }
 
-    /// `ItemStack.useOn` for the acting player's stack `held`. A creative player's stack keeps its
-    /// count (`ServerPlayerGameMode.useItemOn`), so `shrink` is written as `consume` here.
+    /// A creative player's stack keeps its count, so the game's `shrink` is written as
+    /// `hand_consume`.
     pub(crate) fn item_use_on(&mut self, pos: Pos, held: &Stack, face: Dir, hit: [f64; 3], facing: Dir) -> UseResult {
         let id = held.item.trim_start_matches("minecraft:");
         match id {
-            // `BoneMealItem.useOn`.
             "bone_meal" => {
                 let used = self.bone_meal_use_on(pos, face);
                 if used {
@@ -60,9 +56,8 @@ impl Sim {
             "potion" => return self.potion_use_on(pos, held, face),
             "compass" => return self.compass_use_on(pos, held),
             "debug_stick" => return self.debug_stick_use_on(pos, held),
-            // `PlaceOnWaterBlockItem.useOn`.
+            // Placed by `Item.use` instead.
             "lily_pad" | "frogspawn" => return UseResult::Pass,
-            // `MapItem.useOn`.
             "filled_map" => {
                 if self.p.info(self.get(pos)).has_tag("minecraft:banners") {
                     return if self.map_toggle_banner(held, pos) == Some(false) {
@@ -102,10 +97,6 @@ impl Sim {
         UseResult::Pass
     }
 
-    // Blocks.
-
-    /// `BlockItem.useOn`: the block is placed, or else a block item that is food is eaten.
-    /// `SolidBucketItem.useOn` leaves an empty bucket.
     pub(crate) fn block_item_use_on(&mut self, pos: Pos, held: &Stack, face: Dir, hit: [f64; 3], facing: Dir) -> UseResult {
         let click = self.use_click(pos, face, hit, facing);
         let result = self.block_item_place(held, &click);
@@ -118,10 +109,8 @@ impl Sim {
         result
     }
 
-    /// `BlockItem.place` with the acting player's stack.
     pub(crate) fn block_item_place(&mut self, held: &Stack, click: &Click) -> UseResult {
         let Some(block) = self.held_block(Some(held)) else { return UseResult::Fail };
-        // `GameMasterBlockItem.getPlacementState`.
         if self.p.info(self.p.default_of(block)).is_a("GameMasterBlock") && !self.actor_game_master() {
             return UseResult::Fail;
         }
@@ -140,16 +129,13 @@ impl Sim {
         UseResult::Success
     }
 
-    /// What `BlockItem.place` gives the block it put down before `setPlacedBy`: the state
-    /// properties of the item's `BLOCK_STATE`, then its `BLOCK_ENTITY_DATA` and its other
-    /// components in the block entity. Returns the state it has then.
+    /// `BlockItem.place` does this before `setPlacedBy`. Returns the state the block has then.
     pub(crate) fn apply_item_to_placed(&mut self, pos: Pos, placed: StateId, held: &Stack) -> StateId {
         let comps = match held.components.as_deref().and_then(|c| from_snbt(c).ok()) {
             Some(Nbt::Compound(m)) => m,
             _ => return placed,
         };
         let mut s = placed;
-        // `updateBlockStateFromTag`.
         if let Some(Nbt::Compound(props)) = comps.get("minecraft:block_state") {
             for (k, v) in props {
                 if let Nbt::String(v) = v
@@ -165,8 +151,7 @@ impl Sim {
         if self.bes.get(pos).is_none() {
             return s;
         }
-        // `updateCustomBlockEntityTag`: only data of the same block entity type, and the types of `BlockEntityType.OP_ONLY_CUSTOM_DATA` need an
-        // operator.
+        // The types of `BlockEntityType.OP_ONLY_CUSTOM_DATA`.
         let info = self.p.info(s);
         let op_only = info.is_a("CommandBlock")
             || info.is_a("LecternBlock")
@@ -178,8 +163,7 @@ impl Sim {
             && matches!(data.get("id"), Some(Nbt::String(id)) if *id == self.block_entity_type(s))
             && (!op_only || self.actor_game_master() && (self.acting.is_some() || self.phase == crate::Phase::Action))
         {
-            // `TypedEntityData.loadInto`: merged into all that the new block entity saves, and
-            // loaded only when that changes something.
+            // Loaded only when the merge changes something.
             let old = self.bes.get(pos).map(|be| self.saved_block_entity_data(be, s)).unwrap_or_default();
             let mut tag = Nbt::Compound(old.clone());
             crate::commands::merge_into(&mut tag, &Nbt::Compound(data.clone()));
@@ -190,19 +174,16 @@ impl Sim {
             if tag.iter().any(|(k, v)| old.get(k) != Some(v)) {
                 self.load_block_entity_placed(pos, tag);
             }
-            // `JukeboxBlock.setPlacedBy`.
             if record && self.p.info(s).is_a("JukeboxBlock") {
                 s = self.p.data.with(s, "has_record", "true");
                 self.set_block(pos, s, flag::CLIENTS);
             }
         }
-        // `updateBlockEntityComponents`: `applyComponentsFromItemStack`, then `setChanged`.
         self.block_entity_take_components(pos, &comps);
         self.block_entity_changed(pos);
         s
     }
 
-    /// `BlockEntity.applyImplicitComponents` of the block entity at `pos`.
     fn block_entity_take_components(&mut self, pos: Pos, comps: &std::collections::HashMap<String, Nbt>) {
         let get = |k: &str| comps.get(&format!("minecraft:{k}"));
         if let Some(Nbt::List(list)) = get("container") {
@@ -228,7 +209,6 @@ impl Sim {
                 }
             }
         }
-        // `RandomizableContainer`'s `CONTAINER_LOOT`.
         if let Some(Nbt::Compound(m)) = get("container_loot") {
             self.set_be_tag(pos, "LootTable", m.get("loot_table").cloned());
             self.set_be_tag(pos, "LootTableSeed", Some(m.get("seed").cloned().unwrap_or(Nbt::Long(0))));
@@ -250,10 +230,8 @@ impl Sim {
         }
     }
 
-    /// `Consumable.startConsuming`: the player starts to eat or drink, if it may eat now.
     pub(crate) fn start_consuming(&mut self, held: &Stack) -> UseResult {
         let (Some(a), Some(i)) = (self.acting, self.actor()) else { return UseResult::Fail };
-        // `canConsume`: `Player.canEat(food.canAlwaysEat())` for food.
         if crate::mob::using::needs_hunger(held) && !self.actor_hungry() {
             return UseResult::Fail;
         }
@@ -261,18 +239,15 @@ impl Sim {
         UseResult::Consume
     }
 
-    // Tools.
-
-    /// The transforms of a `BlockTransformer`: by name in the registry, or written out.
+    /// `v` is a name in the registry, or the transforms written out.
     pub(crate) fn block_transformer(&self, v: &Value) -> Option<Value> {
         let Some(id) = v.as_str() else { return Some(v.clone()) };
         let id = if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") };
         self.p.data.block_transformers.get(&id).cloned()
     }
 
-    /// `BlockTransformer.transformBlock` on the face `face`, by the acting player with the item in hand,
-    /// or by none with `tool`: the first transform with a state for the block drops its loot, wears or
-    /// uses up the item, and puts the new block there. Returns whether there was one.
+    /// By the acting player with the item in hand, or by nobody with `tool`. Returns whether a
+    /// transform applied.
     pub(crate) fn transform_block(&mut self, transforms: &Value, pos: Pos, face: Dir, tool: Option<&mut Stack>) -> bool {
         // `playerHasBlockingItemUseIntent`: a shield in the off hand goes up instead.
         if tool.is_none()
@@ -300,7 +275,6 @@ impl Sim {
             let by = tool.is_none().then(|| self.actor_source());
             let used = tool.as_deref().cloned().or_else(|| self.hand_get());
             if let Some(table) = t.get("loot").and_then(Value::as_str) {
-                // `Block.dropFromBlockInteractLootTable`.
                 let params = LootParams { be: self.bes.get(pos).cloned(), tool: used.clone(), ..LootParams::block(pos, old) };
                 for st in self.loot_table(table, &params) {
                     if text(t, "drop_strategy") == "clicked_face" {
@@ -334,19 +308,16 @@ impl Sim {
         false
     }
 
-    /// `Block.popResourceFromFace`: the item pops out of the middle of a face.
     pub(crate) fn pop_resource_from_face(&mut self, pos: Pos, face: Dir, st: Stack) {
         let v = face.vec();
         let step = [v.x as f64, v.y as f64, v.z as f64];
         let half = 0.25f32 as f64 / 2.0;
-        // RANDOM: `Mth.nextDouble(random, -0.25, 0.25)` for each axis along the face.
         let mut at = [pos.x as f64, pos.y as f64, pos.z as f64];
         for k in 0..3 {
             at[k] +=
                 0.5 + if step[k] == 0.0 { -0.25 + self.random.next_double() * 0.5 } else { step[k] * (0.5 + half) };
         }
         at[1] -= half;
-        // RANDOM: `Mth.nextDouble(random, -0.1, 0.1)` for x and z, `(0.0, 0.1)` for y.
         let vx = if step[0] == 0.0 { -0.1 + self.random.next_double() * 0.2 } else { step[0] * 0.1 };
         let vy = if step[1] == 0.0 { self.random.next_double() * 0.1 } else { step[1] * 0.1 + 0.1 };
         let vz = if step[2] == 0.0 { -0.1 + self.random.next_double() * 0.2 } else { step[2] * 0.1 };
@@ -360,7 +331,6 @@ impl Sim {
         }
     }
 
-    /// `ShearsItem.useOn`: a growing plant's tip stops growing.
     fn shears_use_on(&mut self, pos: Pos) -> UseResult {
         let s = self.get(pos);
         if !self.p.info(s).is_a("GrowingPlantHeadBlock") || self.p.data.get(s, "age") == Some("25") {
@@ -373,9 +343,6 @@ impl Sim {
         UseResult::Success
     }
 
-    // Fire.
-
-    /// `CampfireBlock.canLight`, `CandleBlock.canLight` or `CandleCakeBlock.canLight`.
     pub(crate) fn can_light(&self, s: StateId) -> bool {
         let info = self.p.info(s);
         let off = |k: &str| self.p.data.get(s, k) == Some("false");
@@ -383,11 +350,10 @@ impl Sim {
             || info.has_tag("minecraft:candle_cakes") && off("lit")
     }
 
-    /// `FlintAndSteelItem.useOn`: lights a campfire or candle, or fire against the face clicked.
     fn flint_use_on(&mut self, pos: Pos, face: Dir) -> UseResult {
         let s = self.get(pos);
         if self.can_light(s) {
-            // RANDOM: the sound's pitch, `level.getRandom().nextFloat() * 0.4F + 0.8F`.
+            // The sound's pitch.
             self.random.next_float();
             self.set_block(pos, self.p.data.with(s, "lit", "true"), flag::ALL | flag::IMMEDIATE);
             self.player_event(GameEvent::BlockChange, pos, None);
@@ -402,13 +368,12 @@ impl Sim {
             self.set_block(at, fire, flag::ALL | flag::IMMEDIATE);
         }
         self.player_event(GameEvent::BlockPlace, pos, None);
-        // RANDOM: the sound's pitch, `level.getRandom().nextFloat() * 0.4F + 0.8F`.
+        // The sound's pitch.
         self.random.next_float();
         self.hand_hurt(1);
         UseResult::Success
     }
 
-    /// `FireChargeItem.useOn`.
     fn fire_charge_use_on(&mut self, pos: Pos, face: Dir) -> UseResult {
         let s = self.get(pos);
         let light = self.can_light(s);
@@ -416,7 +381,7 @@ impl Sim {
         if !light && !self.fire_can_be_placed(at, true) {
             return UseResult::Fail;
         }
-        // RANDOM: the sound's pitch, `(random.nextFloat() - random.nextFloat()) * 0.2F + 1.0F`.
+        // The sound's pitch.
         self.random.next_float();
         self.random.next_float();
         if light {
@@ -432,10 +397,6 @@ impl Sim {
         UseResult::Success
     }
 
-    // Entities.
-
-    /// `FireworkRocketItem.useOn`: a rocket goes off a little out from the face clicked. (A player
-    /// gliding keeps it.)
     fn firework_use_on(&mut self, held: &Stack, face: Dir, hit: [f64; 3]) -> UseResult {
         if self.actor().is_some_and(|p| self.is_gliding(p)) {
             return UseResult::Pass;
@@ -454,7 +415,6 @@ impl Sim {
         UseResult::Success
     }
 
-    /// `EndCrystalItem.useOn`: on obsidian or bedrock with two empty blocks above.
     fn end_crystal_use_on(&mut self, pos: Pos) -> UseResult {
         let id = self.p.info(self.get(pos)).id.as_str();
         if id != "minecraft:obsidian" && id != "minecraft:bedrock" {
@@ -478,12 +438,10 @@ impl Sim {
         UseResult::Success
     }
 
-    /// `!level.getEntities(null, box).isEmpty()`: anything but a spectator.
     fn any_entity_in(&self, area: &[f64; 6]) -> bool {
         self.entities_in(area, |_| true).into_iter().any(|j| !self.is_spectator(j))
     }
 
-    /// `EnderEyeItem.useOn`: an eye goes in an end portal frame, and the last one opens the portal.
     fn ender_eye_use_on(&mut self, pos: Pos) -> UseResult {
         let s = self.get(pos);
         if self.p.info(s).id != "minecraft:end_portal_frame" || self.p.data.get(s, "eye") == Some("true") {
@@ -508,8 +466,6 @@ impl Sim {
         UseResult::Success
     }
 
-    /// `ArmorStandItem.useOn`: a stand where a block would go, with room for it, turned to the
-    /// player in steps of an eighth.
     fn armor_stand_use_on(&mut self, pos: Pos, held: &Stack, face: Dir, hit: [f64; 3], facing: Dir) -> UseResult {
         if face == Dir::Down {
             return UseResult::Fail;
@@ -529,11 +485,10 @@ impl Sim {
         else {
             return UseResult::Fail;
         };
-        // `EntityType.create(.., tryMoveDown = true, movedUp = true)`.
         let up = self.spawn_y_offset(at, true, &self.entities[i].aabb());
         self.set_entity_pos(i, [x, y + up, z]);
         self.entities[i].old_pos = self.entities[i].pos;
-        // RANDOM: `Mth.wrapDegrees(level.getRandom().nextFloat() * 360.0F)`, a yaw set again below.
+        // A yaw that is set again below.
         self.random.next_float();
         self.apply_stack_config(i, held);
         let turned = crate::minecart::wrap_degrees(click.rotation().0 - 180.0);
@@ -548,8 +503,6 @@ impl Sim {
         UseResult::Success
     }
 
-    /// `SpawnEggItem.useOn`: a spawner takes the egg's type; else the mob comes out at the block
-    /// clicked if it has no collision, or at the one next to it.
     fn spawn_egg_use_on(&mut self, pos: Pos, held: &Stack, face: Dir) -> UseResult {
         let Some(type_id) = self.spawn_egg_type(held) else { return UseResult::Fail };
         if !self.type_can_spawn(&type_id) {
@@ -562,7 +515,6 @@ impl Sim {
             if !self.rule_on("spawner_blocks_work", true) {
                 return UseResult::Fail;
             }
-            // An operator's egg gives its `ENTITY_DATA` as well (`Spawner.setEntityData`).
             let extra = if self.actor_operator() { crate::mob::item_spawn::entity_data(held) } else { None };
             let extra = extra.unwrap_or_else(|| Nbt::Compound(Default::default()));
             if trial {
@@ -579,7 +531,6 @@ impl Sim {
         self.spawn_egg_mob(&type_id, held, at, true, !open && face == Dir::Up)
     }
 
-    /// `SpawnEggItem.spawnMob`.
     pub(crate) fn spawn_egg_mob(
         &mut self,
         type_id: &str,
@@ -605,15 +556,10 @@ impl Sim {
         UseResult::Success
     }
 
-    /// `EntityType.canSpawn(level)`.
     pub(crate) fn type_can_spawn(&self, type_id: &str) -> bool {
         self.difficulty_id() != 0 || !crate::mob::ai::not_in_peaceful(type_id)
     }
 
-    // The rest.
-
-    /// `PotionItem.useOn`: a water bottle turns dirt into mud, but not from below. Its
-    /// `USE_REMAINDER` is a glass bottle, which a creative player does not get.
     fn potion_use_on(&mut self, pos: Pos, held: &Stack, face: Dir) -> UseResult {
         if face == Dir::Down
             || !self.p.info(self.get(pos)).has_tag("minecraft:convertible_to_mud")
@@ -621,7 +567,7 @@ impl Sim {
         {
             return UseResult::Pass;
         }
-        // RANDOM: five splashes, each at an x and a z from `level.getRandom().nextDouble()`.
+        // Five splashes, each at a random x and z.
         for _ in 0..10 {
             self.random.next_double();
         }
@@ -636,7 +582,6 @@ impl Sim {
         UseResult::Success
     }
 
-    /// `CompassItem.useOn`: the compass points to the lodestone from then on.
     fn compass_use_on(&mut self, pos: Pos, held: &Stack) -> UseResult {
         if self.p.info(self.get(pos)).id != "minecraft:lodestone" {
             return UseResult::Pass;
@@ -661,8 +606,6 @@ impl Sim {
         UseResult::Success
     }
 
-    /// `DebugStickItem.useOn`: an operator cycles one property of the block, the first unless the
-    /// stick has another chosen for it.
     fn debug_stick_use_on(&mut self, pos: Pos, held: &Stack) -> UseResult {
         let Some((props, at)) = self.debug_stick_property(pos, held) else { return UseResult::Fail };
         let s = self.get(pos);
@@ -675,8 +618,7 @@ impl Sim {
         UseResult::Success
     }
 
-    /// `DebugStickItem.canDestroyBlock`: hitting a block with the stick chooses the next of its
-    /// properties to cycle, the last one before it for a crouching player.
+    /// `DebugStickItem.canDestroyBlock`: the player hits the block with the stick.
     pub(crate) fn debug_stick_choose(&mut self, pos: Pos, held: &Stack) {
         let Some((props, at)) = self.debug_stick_property(pos, held) else { return };
         let n = props.len();
@@ -698,8 +640,7 @@ impl Sim {
         self.hand_set(Some(stick));
     }
 
-    /// The properties of the block at `pos`, with their values, and which the stick has chosen;
-    /// `None` for one without any or a player who is no operator.
+    /// The block's properties with their values, and the index of the chosen one.
     fn debug_stick_property(&self, pos: Pos, held: &Stack) -> Option<(Vec<(String, Vec<String>)>, Option<usize>)> {
         if !self.actor_game_master() {
             return None;

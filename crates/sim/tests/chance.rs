@@ -1,5 +1,3 @@
-//! Random ticks: what grows and decays by chance, drawn the way the game draws.
-
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{NoteKind, Rules, Sim};
@@ -26,7 +24,7 @@ fn put(s: &mut Sim, at: (i32, i32, i32), text: &str) {
     s.put(Pos::new(at.0, at.1, at.2), id);
 }
 
-/// Sets a block as the game would, with its `onPlace`.
+/// With its `onPlace`, unlike `put`.
 fn set(s: &mut Sim, at: (i32, i32, i32), text: &str) {
     let id = s.data().id_of(&BlockState::parse(text).unwrap()).unwrap();
     s.set(Pos::new(at.0, at.1, at.2), id);
@@ -100,7 +98,6 @@ fn copper_weathers_one_stage_at_a_time() {
     assert_eq!(seen, ["copper_block", "exposed_copper", "weathered_copper", "oxidized_copper"]);
 }
 
-/// A stone shell from `lo` to `hi`, hollow inside.
 fn shell(s: &mut Sim, lo: (i32, i32, i32), hi: (i32, i32, i32)) {
     for x in lo.0..=hi.0 {
         for y in lo.1..=hi.1 {
@@ -208,7 +205,7 @@ fn a_chorus_flower_grows_a_plant_and_dies_in_the_end() {
     assert!(flowers.iter().all(|(_, st)| s.data().name(*st) == "chorus_flower[age=5]"), "all have stopped");
 }
 
-/// Dripstone under a dripstone block, with `above` held over it, and a cauldron far below.
+/// `above` is held over the dripstone block, and a cauldron stands far below.
 fn dripping(seed: u64, above: &str) -> Sim {
     let mut s = sim(seed);
     for (x, z) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
@@ -284,8 +281,7 @@ fn eyeblossoms_open_at_night() {
     assert_eq!(name(&s, (0, 1, 3)), "potted_open_eyeblossom");
 }
 
-/// `TurtleEggBlock.randomTick`: the last crack leaves a baby turtle for each egg, 0.2 apart, whose
-/// home is the nest.
+/// `TurtleEggBlock.randomTick`: a baby turtle for each egg, 0.2 apart.
 #[test]
 fn turtle_eggs_on_sand_hatch_around_dawn() {
     let mut s = sim(1);
@@ -314,14 +310,11 @@ fn turtle_eggs_on_sand_hatch_around_dawn() {
     }
 }
 
-/// `NetherPortalBlock.randomTick`: one draw in 2000 for each level of difficulty brings a
-/// zombified piglin to the foot of the portal, with a portal cooldown, when a player is within
-/// 128 blocks of the chunk's middle.
 #[test]
 fn a_zombified_piglin_comes_through_a_portal() {
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json"));
     let mut d = GameData::from_json(&text.expect("game data")).expect("game data");
-    // `isSpawningMonsters`: both rules, which the instance has off.
+    // `isSpawningMonsters` needs both rules, which the instance has off.
     for rule in ["spawn_mobs", "spawn_monsters"] {
         d.settings.game_rules.insert(rule.into(), "true".into());
     }
@@ -345,7 +338,7 @@ fn a_zombified_piglin_comes_through_a_portal() {
             let is = |e: &&rdk_sim::Entity| s.living_by_id(e.uid).is_some_and(|l| l.id == "minecraft:zombified_piglin");
             s.entities().iter().find(is).map(|e| e.pos)
         };
-        // Up to the draw that brings one.
+        // Long enough for the draw that brings one, 1 in 2000 for each level of difficulty.
         for _ in 0..12_000 {
             s.run(1);
             if s.notes().iter().any(|n| n.what.contains("zombified piglin comes")) {
@@ -356,12 +349,11 @@ fn a_zombified_piglin_comes_through_a_portal() {
     };
     let at = run(30.5).expect("no piglin");
     assert!((at[0] - 0.5).abs() < 0.3 && (at[2] - 0.5).abs() < 0.3 && at[1] == 1.0, "{at:?}");
-    // The chunk's middle is at 8: 136.5 is over 128 from it.
+    // The player must be within 128 blocks of the chunk's middle, which is at 8.
     assert!(run(136.5).is_none());
 }
 
-/// `DriedGhastBlock.spawnGhastling`: soaked through, it is gone, and a baby happy ghast is there,
-/// facing as it did (west is a yaw of 90).
+/// `DriedGhastBlock.spawnGhastling` keeps the facing: west is a yaw of 90.
 #[test]
 fn a_soaked_dried_ghast_hatches() {
     let mut s = sim(4);
@@ -377,7 +369,7 @@ fn a_soaked_dried_ghast_hatches() {
     let e = e.expect("a ghastling");
     let l = s.living_by_id(e.uid).unwrap();
     assert!(l.is_baby());
-    // Its first tick may have turned its head by its 10 degrees.
+    // Its first tick may have turned its head by up to 10 degrees.
     assert!(l.y_rot == 90.0 && (l.y_head_rot - 90.0).abs() <= 10.0, "{} {}", l.y_rot, l.y_head_rot);
     assert!((e.pos[0] - 0.5).abs() < 0.2 && (e.pos[2] - 0.5).abs() < 0.2);
 }
@@ -471,8 +463,6 @@ fn a_creaking_heart_without_its_logs_is_uprooted_within_its_drawn_check() {
     assert!(s.notes().iter().any(|n| n.what.contains("how often the heart checks")));
 }
 
-/// Runs until the block at (0, 1, 0) is no longer `block`, then whether a sculk sensor two blocks
-/// away hears it within the next few ticks.
 fn sensor_hears_change(s: &mut Sim, block: &str) -> bool {
     put(s, (2, 1, 0), "sculk_sensor");
     let mut left = 240_000;
@@ -487,9 +477,7 @@ fn sensor_hears_change(s: &mut Sim, block: &str) -> bool {
     })
 }
 
-/// `TurtleEggBlock.randomTick`, `EyeblossomBlock.tryChangingState` and `DriedGhastBlock.tick` give
-/// off `BLOCK_CHANGE` for a crack, a turn and a soaking or drying, and hatching turtle eggs
-/// `BLOCK_DESTROY`.
+/// They give off `BLOCK_CHANGE`, and hatching turtle eggs `BLOCK_DESTROY`.
 #[test]
 fn blocks_changing_by_themselves_are_heard() {
     for (ground, block) in [
@@ -509,8 +497,7 @@ fn blocks_changing_by_themselves_are_heard() {
     }
 }
 
-/// `PointedDripstoneBlock.maybeTransferFluid` and `receiveStalactiteDrip` give off `BLOCK_CHANGE`
-/// for mud that dries and for a drop that lands in a cauldron, empty or not.
+/// `PointedDripstoneBlock.maybeTransferFluid` and `receiveStalactiteDrip` give off `BLOCK_CHANGE`.
 #[test]
 fn dripstone_at_work_is_heard() {
     for (above, cauldron, changes) in [

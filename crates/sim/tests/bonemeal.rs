@@ -1,6 +1,3 @@
-//! Bone meal used by a player or fired from a dispenser: `BoneMealItem.growCrop` and
-//! `growWaterPlant`, and each block's `performBonemeal`, with every draw the level's generator.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::from_snbt;
 use rdk_core::{BlockState, Dir, Pos};
@@ -18,7 +15,6 @@ fn data() -> Arc<GameData> {
     DATA.get_or_init(|| Arc::new(load())).clone()
 }
 
-/// Game data dumped before the biomes and their tags were.
 fn without_biomes() -> Arc<GameData> {
     let mut d = load();
     d.biomes.clear();
@@ -35,7 +31,6 @@ struct T {
 }
 
 impl T {
-    /// A floor of `floor` at y 0 from -6 to 6.
     fn new(floor: &str, seed: u64) -> T {
         T::on(data(), floor, seed)
     }
@@ -74,7 +69,6 @@ impl T {
         self.sim.data().get(self.sim.get(p(at)), key).unwrap_or("-").to_string()
     }
 
-    /// Bone meal on the top of `at`.
     fn meal(&mut self, at: (i32, i32, i32)) -> bool {
         let c = p(at);
         let held = self.sim.held("minecraft:bone_meal");
