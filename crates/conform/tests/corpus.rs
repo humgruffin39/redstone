@@ -58,7 +58,7 @@ fn the_simulator_matches_the_recorded_game() {
 fn cases_run_the_same_among_forced_chunks() {
     let forced: Vec<(i32, i32)> = (-3..=3).flat_map(|x| (-3..=3).map(move |z| (x, z))).collect();
     let mut cases: Vec<Case> = load_corpus(&corpus_dir()).expect("corpus").into_iter().map(|(_, c)| c).collect();
-    cases.extend((0..150).map(|seed| random_case(seed, "josanism")));
+    cases.extend((0..150).map(|seed| random_case(seed, rdk_core::standard::NAME)));
     let mut loaded = std::collections::HashMap::new();
     for case in cases {
         let data = loaded.entry(case.profile.clone()).or_insert_with(|| game_data(&case.profile).expect("game data")).clone();

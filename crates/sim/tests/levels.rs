@@ -1,20 +1,9 @@
-use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt, path};
+use rdk_core::standard::data;
 use rdk_core::{Area, BlockState, Entity, Pos, Volume};
 use rdk_sim::{Dimension, Levels, MobOptions, Rules, Sim};
-use std::sync::{Arc, OnceLock};
 
 use Dimension::{Overworld, TheEnd, TheNether};
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
-}
 
 fn levels() -> Levels {
     let mut levels = Levels::new(data(), Rules::detect(&data()));

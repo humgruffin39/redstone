@@ -1,22 +1,10 @@
 use rdk_core::data::{GameData, StateId};
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::goal::{Flags, Goal};
 use rdk_sim::world::Stack;
 use rdk_sim::{LegacyRandom, LivingOptions, MobOptions, PlayerOptions, Rules, Sim};
-use std::sync::{Arc, OnceLock};
-
-fn json() -> &'static str {
-    static TEXT: OnceLock<String> = OnceLock::new();
-    TEXT.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"))
-    })
-}
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| Arc::new(GameData::from_json(json()).expect("game data"))).clone()
-}
+use std::sync::Arc;
 
 struct T {
     sim: Sim,
@@ -187,7 +175,7 @@ fn mobs_despawn_only_far_from_a_player() {
 /// `checkDespawn` discards a type marked `notInPeaceful` in `EntityTypes`.
 #[test]
 fn peaceful_removes_monsters() {
-    let mut data = GameData::from_json(json()).unwrap();
+    let mut data = rdk_core::standard::fresh();
     data.settings.difficulty = "peaceful".into();
     let mut t = T::with_data(Arc::new(data));
     let fish = t.summon("silverfish", [0.5, 1.0, 0.5], MobOptions::default());

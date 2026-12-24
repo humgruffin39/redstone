@@ -363,6 +363,7 @@ fn beside(a: &Load, b: &Load, clock: &Clock, top: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rdk_core::standard::data;
     use rdk_bench::cost::{Bulk, Sample};
     use rdk_real::timing::{Spread, Timing};
     use rdk_sim::meter::Row;
@@ -396,10 +397,6 @@ mod tests {
         let mut r = Rates::fit(vec![(Sample::new("clocks", &load(10), &t), &t)]).unwrap();
         r.prove(&[Sample::new("other", &load(8), &t)]);
         r
-    }
-
-    fn data() -> std::sync::Arc<GameData> {
-        rdk_bench::game_data("josanism").expect("game data")
     }
 
     #[test]

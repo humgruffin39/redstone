@@ -721,7 +721,7 @@ mod tests {
     }
 
     fn changes(c: &Case, block: &str) -> Vec<(u64, String)> {
-        let run = c.run_sim(game_data("josanism").unwrap()).unwrap();
+        let run = c.run_sim(rdk_core::standard::data()).unwrap();
         run.events.iter().filter(|e| e.6.starts_with(block)).map(|e| (e.0, e.6.clone())).collect()
     }
 
@@ -731,7 +731,7 @@ mod tests {
     fn a_creaking_heart_follows_the_clock_the_case_starts_at() {
         let at = |clock: i64| {
             case(json!({
-                "name": "heart", "profile": "josanism",
+                "name": "heart", "profile": "vanilla",
                 "setup": [
                     [0, 0, 0, "pale_oak_log[axis=y]"],
                     [0, 1, 0, "creaking_heart[axis=y,creaking_heart_state=dormant,natural=false]"],
@@ -752,7 +752,7 @@ mod tests {
     fn a_case_may_leave_chunks_unloaded() {
         let at = |forced: i32| {
             case(json!({
-                "name": "chunks", "profile": "josanism",
+                "name": "chunks", "profile": "vanilla",
                 "setup": [[8, 0, 8, "stone"], [8, 1, 8, "repeater[facing=west,delay=1]"]],
                 "chunks": { "forced": [[forced, 0]] },
                 "steps": [
@@ -775,7 +775,7 @@ mod tests {
     fn a_daylight_detector_follows_the_game_time_the_case_starts_at() {
         for (game_time, tick) in [(240, 20), (247, 13)] {
             let c = case(json!({
-                "name": "detector", "profile": "josanism",
+                "name": "detector", "profile": "vanilla",
                 "setup": [[0, 0, 0, "daylight_detector[inverted=false,power=0]"]],
                 "start": { "game_time": game_time, "clock": NOON },
                 "steps": [{ "do": "wait", "ticks": 30 }]
@@ -786,11 +786,11 @@ mod tests {
 
     #[test]
     fn recording_causes_changes_nothing() {
-        let data = game_data("josanism").unwrap();
+        let data = rdk_core::standard::data();
         let mut cases: Vec<Case> = load_corpus(&corpus_dir()).unwrap().into_iter().map(|(_, c)| c).collect();
         for seed in 1000..1060 {
-            cases.push(fuzz::random_case(seed, "josanism"));
-            let mut random = fuzz::filled_case(seed, "josanism");
+            cases.push(fuzz::random_case(seed, rdk_core::standard::NAME));
+            let mut random = fuzz::filled_case(seed, rdk_core::standard::NAME);
             random.random_tick_speed = Some(200);
             cases.push(random);
         }
@@ -833,13 +833,12 @@ mod tests {
 
     #[test]
     fn a_case_notes_an_experiment_that_alternate_current_does_not_follow() {
-        let path = rdk_real::home().join(".rdk/instances/josanism/game.json");
-        let mut data = GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut data = rdk_core::standard::fresh();
         data.mods.push(("alternate-current".into(), "1".into()));
         let data = Arc::new(data);
         for (experiments, noted) in [(vec!["redstone_experiments"], true), (vec![], false)] {
             let c = case(json!({
-                "name": "mixed", "profile": "josanism", "experiments": experiments,
+                "name": "mixed", "profile": "vanilla", "experiments": experiments,
                 "setup": [[0, 0, 0, "stone"]], "steps": [{ "do": "wait", "ticks": 1 }]
             }));
             let notes = c.run_sim(data.clone()).unwrap().notes;
@@ -850,7 +849,7 @@ mod tests {
     #[test]
     fn a_case_without_random_ticks_changes_nothing_by_chance() {
         let mut c = case(json!({
-            "name": "ice", "profile": "josanism",
+            "name": "ice", "profile": "vanilla",
             "setup": [
                 [0, 0, 0, "redstone_ore[lit=true]"], [2, 0, 0, "redstone_ore[lit=true]"],
                 [0, 2, 0, "redstone_ore[lit=true]"], [2, 2, 0, "redstone_ore[lit=true]"]
@@ -883,7 +882,7 @@ mod tests {
     fn a_case_runs_the_dimensions_it_builds_in() {
         let fuel = encode_nbt(&rdk_core::nbt::from_snbt("{lit_time_remaining:3s,lit_total_time:3s}").unwrap()).unwrap();
         let c = case(json!({
-            "name": "both", "profile": "josanism",
+            "name": "both", "profile": "vanilla",
             "setup": [[0, 0, 0, "stone"], [0, 1, 0, "end_portal"], [0, 4, 0, "sand"], [0, 3, 0, "stone"]],
             "elsewhere": [
                 {
@@ -895,7 +894,7 @@ mod tests {
             "random_tick_speed": 0,
             "steps": [{ "do": "mine", "at": [0, 3, 0] }, { "do": "wait", "ticks": 60 }]
         }));
-        let run = c.run_sim(game_data("josanism").unwrap()).unwrap();
+        let run = c.run_sim(rdk_core::standard::data()).unwrap();
         let [(nether, burnt), (end, changed)] = &run.elsewhere[..] else { panic!("{:?}", run.elsewhere) };
         assert_eq!((*nether, *end), (Dimension::TheNether, Dimension::TheEnd));
         let [out] = &burnt[..] else { panic!("{burnt:?}") };
@@ -903,7 +902,7 @@ mod tests {
         assert!(changed.iter().any(|e| (e.2, e.4) == (100, 0) && e.6 == "sand"), "{changed:?}");
         assert!(run.events.iter().all(|e| e.2 < 50), "{:?}", run.events);
         let twice = Case { dimension: Some(Dimension::TheEnd), ..c };
-        assert!(twice.run_sim(game_data("josanism").unwrap()).is_err());
+        assert!(twice.run_sim(rdk_core::standard::data()).is_err());
     }
 
     #[test]

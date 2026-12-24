@@ -9,7 +9,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const PROFILE: &str = "josanism";
+const PROFILE: &str = rdk_core::standard::NAME;
 
 /// What 400 cases have to reach.
 const REACHED: [&str; 15] = [

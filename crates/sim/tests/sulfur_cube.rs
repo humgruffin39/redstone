@@ -1,24 +1,12 @@
 //! Expected values follow `SulfurCube.java` and `SulfurCubeArchetypes.java`.
 
 use rdk_core::data::GameData;
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::kinds::{CubeExt, SulfurState};
 use rdk_sim::world::Stack;
 use rdk_sim::{MobOptions, PlayerOptions, Rules, Sim, Slot};
-use std::sync::{Arc, OnceLock};
-
-fn json() -> &'static str {
-    static TEXT: OnceLock<String> = OnceLock::new();
-    TEXT.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"))
-    })
-}
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| Arc::new(GameData::from_json(json()).expect("game data"))).clone()
-}
+use std::sync::Arc;
 
 struct T {
     sim: Sim,
@@ -133,7 +121,7 @@ fn every_swallowable_block_has_one_archetype() {
 
 #[test]
 fn game_data_without_the_archetype_tags_is_noted() {
-    let mut d = GameData::from_json(json()).unwrap();
+    let mut d = rdk_core::standard::fresh();
     for it in &mut d.items {
         it.tags.retain(|t| !t.starts_with("minecraft:sulfur_cube_archetype/"));
     }
@@ -429,7 +417,7 @@ fn dumped_archetypes_are_used_as_they_are() {
         v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         (format!("pack:{id}"), v)
     };
-    let mut d = GameData::from_json(json()).unwrap();
+    let mut d = rdk_core::standard::fresh();
     let hot = serde_json::json!({
         "buoyant": true,
         "contact_damage": {
@@ -458,7 +446,7 @@ fn dumped_archetypes_are_used_as_they_are() {
     assert_eq!((t.attr(c, "minecraft:bounciness"), t.state(c).explosion.is_none()), (0.0, true));
 
     // Without them the simulator's own table is used, with a note.
-    let mut old = GameData::from_json(json()).unwrap();
+    let mut old = rdk_core::standard::fresh();
     old.sulfur_cube_archetypes.clear();
     let mut t = T::with(Arc::new(old));
     let c = t.cube([0.5, 1.0, 0.5], "minecraft:white_wool");
@@ -474,7 +462,7 @@ fn the_games_archetypes_are_the_vanilla_ones() {
     if d.sulfur_cube_archetypes.is_empty() {
         return;
     }
-    let mut old = GameData::from_json(json()).unwrap();
+    let mut old = rdk_core::standard::fresh();
     old.sulfur_cube_archetypes.clear();
     let old = Arc::new(old);
     let names = [
@@ -507,7 +495,7 @@ fn the_games_archetypes_are_the_vanilla_ones() {
 /// still water within 3 blocks.
 #[test]
 fn a_cold_cube_freezes_the_water_round_it() {
-    let mut old = GameData::from_json(json()).unwrap();
+    let mut old = rdk_core::standard::fresh();
     old.sulfur_cube_archetypes.clear();
     for data in [data(), Arc::new(old)] {
         let mut t = T::with(data);

@@ -1,14 +1,16 @@
-# The JOSANISM server as it runs: its game, loader and mods.
-mirror = "~/Misc/Minecraft/Server"
+# The game as it is, with Fabric to load the bench mod.
+minecraft = "26.4.1"
+loader = "0.20.1"
 
-# Left out because they need players, a network or a real world, and change no game rule.
-exclude = ["geyser-fabric", "floodgate", "distanthorizons", "ledger", "chunky", "spark"]
-
+# Nothing spawns and no weather comes that a case does not ask for.
 setup = [
   "gamerule spawn_mobs false",
-  "gamerule spawn_monsters false",
   "gamerule spawn_patrols false",
   "gamerule spawn_phantoms false",
   "gamerule spawn_wandering_traders false",
   "gamerule advance_weather false",
 ]
+
+[[mods]]
+url = "https://cdn.modrinth.com/data/P7dR8mSH/versions/PBs6hru1/fabric-api-0.170.1%2B26.4.1.jar"
+sha1 = "d78a69488620b6a8b3cd890c750adc2ebd03b312"

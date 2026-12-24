@@ -1,22 +1,10 @@
 use rdk_core::data::{GameData, StateId};
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::brain::Memory;
 use rdk_sim::mob::kinds::{AngerLevel, BreezePose, WardenPose};
 use rdk_sim::{EntityKind, LegacyRandom, LivingOptions, MobOptions, Pickup, PlayerOptions, Rules, Sim};
-use std::sync::{Arc, OnceLock};
-
-fn json() -> &'static str {
-    static TEXT: OnceLock<String> = OnceLock::new();
-    TEXT.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"))
-    })
-}
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| Arc::new(GameData::from_json(json()).expect("game data"))).clone()
-}
+use std::sync::Arc;
 
 struct T {
     sim: Sim,
@@ -29,14 +17,14 @@ impl T {
 
     /// The instance has these game rules off, unlike a default world.
     fn spawning() -> T {
-        let mut d = GameData::from_json(json()).unwrap();
+        let mut d = rdk_core::standard::fresh();
         d.settings.game_rules.insert("spawn_mobs".into(), "true".into());
         d.settings.game_rules.insert("spawn_monsters".into(), "true".into());
         T::with_data(Arc::new(d))
     }
 
     fn on(difficulty: &str) -> T {
-        let mut d = GameData::from_json(json()).unwrap();
+        let mut d = rdk_core::standard::fresh();
         d.settings.difficulty = difficulty.into();
         T::with_data(Arc::new(d))
     }
@@ -935,7 +923,7 @@ fn an_iron_golem_leaps_in_water() {
 /// `checkDespawn` on peaceful removes it before that.
 #[test]
 fn a_splitting_slime_lets_go_of_its_rider_and_its_lead() {
-    let mut d = GameData::from_json(json()).expect("game data");
+    let mut d = rdk_core::standard::fresh();
     d.settings.difficulty = "peaceful".into();
     let d = Arc::new(d);
     let rules = Rules::detect(&d);
@@ -971,7 +959,7 @@ fn a_hurt_silverfish_calls_its_friends() {
     // xo)`.
     let order = [2, -2, 3, -3, 4, -4];
     let call = |griefing: bool, source: &str, seed: u64| {
-        let mut d = GameData::from_json(json()).expect("game data");
+        let mut d = rdk_core::standard::fresh();
         d.settings.game_rules.insert("mob_griefing".into(), griefing.to_string());
         let d = Arc::new(d);
         let mut rules = Rules::detect(&d);

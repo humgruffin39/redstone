@@ -360,9 +360,7 @@ mod tests {
 
     #[test]
     fn a_golem_draws_for_dust_only_over_what_is_seen() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        let data = std::sync::Arc::new(rdk_core::data::GameData::from_json(&text).expect("game data"));
+        let data = rdk_core::standard::data();
         for (block, draws) in [("stone", 2), ("water", 0), ("lava", 0), ("bubble_column", 0), ("air", 0)] {
             let mut sim = Sim::new(data.clone(), crate::Rules::detect(&data));
             let s = data.id_of(&rdk_core::BlockState::parse(block).unwrap()).unwrap();

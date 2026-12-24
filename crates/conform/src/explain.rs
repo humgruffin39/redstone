@@ -57,7 +57,6 @@ impl fmt::Display for Explained {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_data;
     use serde_json::json;
 
     /// The other run has a slower repeater.
@@ -65,7 +64,7 @@ mod tests {
     fn a_mismatch_shows_what_led_to_it() {
         let run = |delay: u8| {
             let c: Case = serde_json::from_value(json!({
-                "name": "piston", "profile": "josanism",
+                "name": "piston", "profile": "vanilla",
                 "setup": [
                     [0, 0, 0, "stone"], [1, 0, 0, "stone"], [2, 0, 0, "stone"],
                     [0, 1, 0, "lever[face=floor,facing=east,powered=false]"],
@@ -75,7 +74,7 @@ mod tests {
                 "steps": [{ "do": "use", "at": [0, 1, 0] }, { "do": "wait", "ticks": 12 }]
             }))
             .unwrap();
-            c.run_sim_with(game_data("josanism").unwrap(), true).unwrap()
+            c.run_sim_with(rdk_core::standard::data(), true).unwrap()
         };
         let (a, b) = (run(1), run(3));
         assert!(explain(&a, &a).mismatch.is_none() && explain(&a, &a).split.is_none());

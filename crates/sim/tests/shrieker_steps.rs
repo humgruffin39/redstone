@@ -1,8 +1,6 @@
-use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::world::Stack;
 use rdk_sim::{EntityKind, MobOptions, PlayerOptions, Rules, Sim};
-use std::sync::{Arc, OnceLock};
 
 const AT: Pos = Pos::new(0, 0, 0);
 const TOP: [f64; 3] = [0.5, 0.5, 0.5];
@@ -14,13 +12,8 @@ fn put(sim: &mut Sim, pos: Pos, block: &str) {
 }
 
 fn world(block: &str) -> Sim {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    let data = DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    });
-    let mut rules = Rules::detect(data);
+    let data = rdk_core::standard::data();
+    let mut rules = Rules::detect(&data);
     rules.random_tick_speed = 0;
     let mut sim = Sim::new(data.clone(), rules);
     sim.seed(1);

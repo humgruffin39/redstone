@@ -1,6 +1,6 @@
 {
   "name": "a hopper over an old jukebox opens before the piston above a pulled block retracts",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [
     [0,2,0,"sticky_piston[extended=true,facing=south]"],
     [0,2,1,"piston_head[facing=south,short=false,type=sticky]"],

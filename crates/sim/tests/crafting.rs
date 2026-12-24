@@ -1,22 +1,12 @@
-use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::world::Data;
 use rdk_sim::{Rules, Sim};
-use std::sync::{Arc, OnceLock};
 
 const CRAFTER: Pos = Pos::new(0, 1, 0);
 const BARREL: Pos = Pos::new(1, 1, 0);
 const LEVER: Pos = Pos::new(0, 1, -1);
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        Arc::new(GameData::from_json(&std::fs::read_to_string(path).expect("game data")).expect("game data"))
-    })
-    .clone()
-}
 
 fn sim() -> Sim {
     let data = data();

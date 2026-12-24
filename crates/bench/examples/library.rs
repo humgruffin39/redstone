@@ -34,7 +34,7 @@ fn files(root: &Path, at: &Path, out: &mut Vec<String>) {
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let folder = Path::new(args.first().expect("the library's folder"));
-    let data = rdk_bench::game_data("josanism")?;
+    let data = rdk_core::standard::data();
     let library = Library::open(folder)?;
     let paths: HashSet<String> = library.entries.iter().map(|e| e.path.clone()).collect();
     let ids = Mutex::new(library.entries.iter().map(|e| e.id.clone()).collect::<HashSet<String>>());

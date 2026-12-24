@@ -1,6 +1,6 @@
 {
   "name": "an observer sees a block placed and pulses a lamp",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [
     [0,0,0,"stone"],
     [1,0,0,"stone"],

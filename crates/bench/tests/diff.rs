@@ -6,7 +6,7 @@ use rdk_schematic::compare::{Fault, Options};
 
 #[test]
 fn a_build_in_a_world_is_found_turned_and_told_apart() {
-    let Ok(data) = rdk_bench::game_data("josanism") else { panic!("no game data") };
+    let data = rdk_core::standard::data();
     let blocks = [
         (Pos::new(0, 0, 0), "stone"),
         (Pos::new(1, 0, 0), "repeater[facing=west,delay=2]"),

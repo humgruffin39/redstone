@@ -1,14 +1,8 @@
 use rdk_bench::format::{Formatted, Options, Script, differs, format};
-use rdk_bench::{Op, game_data};
-use rdk_core::data::GameData;
+use rdk_bench::Op;
 use rdk_core::nbt::from_snbt;
+use rdk_core::standard::data;
 use rdk_core::{Area, BlockState, Entity, Pos, Volume};
-use std::sync::{Arc, OnceLock};
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| game_data("josanism").expect("game data")).clone()
-}
 
 type Block = ((i32, i32, i32), &'static str);
 

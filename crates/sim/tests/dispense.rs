@@ -1,27 +1,16 @@
 //! Expected results come from the game's `dispense_behavior` data and the methods named below.
 
-use rdk_core::data::GameData;
 use rdk_core::nbt::from_snbt;
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::world::{Data, Stack};
 use rdk_sim::{EntityKind, LegacyRandom, MobOptions, Rules, Sim, Slot};
-use std::sync::{Arc, OnceLock};
 
 const AT: Pos = Pos { x: 0, y: 1, z: 0 };
 const FRONT: Pos = Pos { x: 1, y: 1, z: 0 };
 const BEHIND: Pos = Pos { x: -1, y: 1, z: 0 };
 const SENSOR: Pos = Pos { x: 0, y: 3, z: 0 };
 const SEED: i64 = 42;
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
-}
 
 fn sim() -> Sim {
     let mut rules = Rules::detect(&data());

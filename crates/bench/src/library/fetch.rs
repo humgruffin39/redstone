@@ -140,7 +140,7 @@ mod tests {
         for ip in ["1.1.1.1", "2606:4700::1111"] {
             assert!(is_public(ip.parse().unwrap()), "{ip}");
         }
-        let data = crate::game_data("josanism").unwrap();
+        let data = rdk_core::standard::data();
         let mut l = Library { folder: std::env::temp_dir().join("rdk no such library"), entries: Vec::new() };
         let mut why = |url: &str| format!("{:#}", fetch(&data, &mut l, url, None, Duration::ZERO).unwrap_err());
         assert!(why("http://localhost:9/a.schem").contains("inside this computer"), "{}", why("http://localhost:9/a.schem"));
@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn a_schematic_is_kept_and_anything_else_is_not() {
-        let data = crate::game_data("josanism").unwrap();
+        let data = rdk_core::standard::data();
         let folder = std::env::temp_dir().join(format!("rdk-fetch-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let mut l = Library::open(&folder).unwrap();

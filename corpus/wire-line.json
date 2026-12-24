@@ -1,6 +1,6 @@
 {
   "name": "a lever powers a 15-block wire line into a lamp, on and off",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [
     [0,0,0,"stone"],
     [1,0,0,"stone"],

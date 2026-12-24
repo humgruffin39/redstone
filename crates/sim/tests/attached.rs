@@ -1,20 +1,10 @@
 use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::{Nbt, from_snbt};
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::world::Stack;
 use rdk_sim::{AttachedKind, EntityKind, Rules, Sim, Wires, painting_size};
-use std::sync::{Arc, OnceLock};
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| Arc::new(dump())).clone()
-}
-
-fn dump() -> GameData {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-    GameData::from_json(&text).expect("game data")
-}
+use std::sync::Arc;
 
 struct T {
     sim: Sim,
@@ -301,7 +291,7 @@ fn a_placed_painting_is_the_largest_that_fits() {
 /// there becomes the first of them.
 #[test]
 fn a_data_packs_paintings_are_placed_and_loaded() {
-    let mut d = dump();
+    let mut d = rdk_core::standard::fresh();
     let variant = |w: i32, h: i32| serde_json::json!({ "width": w, "height": h, "asset_id": "pack:x" });
     d.painting_variants = vec![("minecraft:kebab".into(), variant(1, 1)), ("pack:tower".into(), variant(1, 3))];
     let placeable = ("minecraft:placeable".to_string(), vec!["minecraft:kebab".to_string(), "pack:tower".to_string()]);

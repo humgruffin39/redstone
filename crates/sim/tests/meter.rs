@@ -1,23 +1,12 @@
-use rdk_core::data::GameData;
 use rdk_core::nbt::from_snbt;
+use rdk_core::standard::data;
 use rdk_core::{Area, BlockState, Dir, Pos};
 use rdk_sim::meter::{Counts, Row, State, Work};
 use rdk_sim::path::{EvaluatorKind, NodeEvaluator, PathFinder, PathMob};
 use rdk_sim::{Rules, Sim, Wires};
-use std::sync::{Arc, OnceLock};
 
 fn sim() -> Sim {
     sim_with(Wires::Vanilla)
-}
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
 }
 
 fn sim_with(wires: Wires) -> Sim {

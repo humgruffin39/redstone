@@ -8,9 +8,7 @@ use rdk_sim::{EntityKind, Forecast, MobOptions, PlayerOptions, Rules, Sim, Slot,
 use std::sync::Arc;
 
 fn data(percentage: &str) -> Arc<GameData> {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-    let mut data = GameData::from_json(&text).expect("game data");
+    let mut data = rdk_core::standard::fresh();
     data.settings.game_rules.insert("players_sleeping_percentage".into(), percentage.into());
     Arc::new(data)
 }

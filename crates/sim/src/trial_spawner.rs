@@ -744,7 +744,6 @@ fn nbt_json(n: &Nbt) -> Value {
 mod tests {
     use super::*;
     use crate::living::Slot;
-    use rdk_core::data::GameData;
     use rdk_core::nbt::from_snbt;
     use std::sync::Arc;
 
@@ -752,8 +751,7 @@ mod tests {
 
     /// The equipment table `test:gear` gives the same stacks every time.
     fn room(state: &str, tag: &str) -> Sim {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let mut data = GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut data = rdk_core::standard::fresh();
         data.settings.game_rules.insert("spawn_mobs".into(), "true".into());
         let item = |id: &str, n: i32| {
             serde_json::json!({ "rolls": 1, "entries": [{ "type": "minecraft:item", "name": id,

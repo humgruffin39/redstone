@@ -311,13 +311,6 @@ impl Sim {
 mod tests {
     use super::*;
     use crate::component_check::COMMON;
-    use rdk_core::data::GameData;
-    use std::sync::Arc;
-
-    fn data() -> GameData {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap()
-    }
 
     fn read(sim: &Sim, item: &str, components: &str) -> Stack {
         let tag = format!("{{id:\"{item}\",count:1,components:{components}}}");
@@ -326,7 +319,7 @@ mod tests {
 
     #[test]
     fn no_item_keeps_a_component_that_is_its_own() {
-        let data = Arc::new(data());
+        let data = rdk_core::standard::data();
         let sim = Sim::new(data.clone(), crate::Rules::detect(&data));
         let mut checked = 0;
         for info in data.items.iter().filter(|i| i.id != "minecraft:air") {
@@ -382,7 +375,7 @@ mod tests {
 
     #[test]
     fn another_way_to_write_an_item_s_own_component_changes_nothing() {
-        let data = Arc::new(data());
+        let data = rdk_core::standard::data();
         let sim = Sim::new(data.clone(), crate::Rules::detect(&data));
         let (mut wrong, mut checked) = (Vec::new(), 0);
         for info in data.items.iter().filter(|i| i.id != "minecraft:air") {
@@ -429,7 +422,7 @@ mod tests {
 
     #[test]
     fn stacks_inside_a_component_are_written_one_way() {
-        let data = Arc::new(data());
+        let data = rdk_core::standard::data();
         let sim = Sim::new(data.clone(), crate::Rules::detect(&data));
         for (item, given, want) in [
             (
@@ -455,7 +448,7 @@ mod tests {
 
     #[test]
     fn what_differs_from_the_item_stays() {
-        let data = Arc::new(data());
+        let data = rdk_core::standard::data();
         let sim = Sim::new(data.clone(), crate::Rules::detect(&data));
         for (item, components, left, max) in [
             ("writable_book", "{writable_book_content:{pages:[]}}", None, 1),

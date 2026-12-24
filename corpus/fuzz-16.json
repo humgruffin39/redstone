@@ -1,6 +1,6 @@
 {
   "name": "fuzz 16",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [
     [3,2,2,"piston[facing=south]"]
   ],

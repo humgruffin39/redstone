@@ -179,23 +179,12 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rdk_core::standard::data;
     use crate::level::UPDATE_ORDER;
     use crate::{Rules, Wires};
-    use rdk_core::data::GameData;
     use rdk_core::{Area, BlockState};
-    use std::sync::{Arc, OnceLock};
 
     type At = (i32, i32, i32);
-
-    fn data() -> Arc<GameData> {
-        static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-        DATA.get_or_init(|| {
-            let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-            let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-            Arc::new(GameData::from_json(&text).expect("game data"))
-        })
-        .clone()
-    }
 
     fn id(text: &str) -> StateId {
         data().id_of(&BlockState::parse(text).unwrap()).unwrap()
@@ -625,8 +614,7 @@ mod tests {
 
     #[test]
     fn the_game_data_turns_the_experiment_on() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let mut d = GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut d = rdk_core::standard::fresh();
         assert!(!Rules::detect(&d).redstone_experiments && !Rules::default().redstone_experiments);
         d.redstone_experiments = true;
         assert!(Rules::detect(&d).redstone_experiments);

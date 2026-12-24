@@ -10,22 +10,16 @@ use rdk_sim::{MobOptions, Rules, Sim};
 use serde_json::{Value, json};
 use std::sync::{Arc, OnceLock};
 
-fn load() -> GameData {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-    GameData::from_json(&text).expect("game data")
-}
-
 /// `None` where the game data was dumped before the biomes were.
 fn real() -> Option<Arc<GameData>> {
     static DATA: OnceLock<Option<Arc<GameData>>> = OnceLock::new();
-    DATA.get_or_init(|| Some(load()).filter(|d| !d.biomes.is_empty()).map(Arc::new)).clone()
+    DATA.get_or_init(|| Some(rdk_core::standard::data()).filter(|d| !d.biomes.is_empty())).clone()
 }
 
 fn data() -> Arc<GameData> {
     static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
     DATA.get_or_init(|| {
-        let mut d = load();
+        let mut d = rdk_core::standard::fresh();
         let biome = |temperature: f64, rain: bool, attributes: Value, flowers: Value| {
             json!({ "has_precipitation": rain, "temperature": temperature, "downfall": 0.5, "effects": {},
                 "attributes": attributes, "bone_meal_features": flowers })

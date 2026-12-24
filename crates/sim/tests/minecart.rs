@@ -1,21 +1,11 @@
 //! Expected values follow `OldMinecartBehavior`, worked out with the game's own `Vec3`.
 
-use rdk_core::data::{GameData, StateId};
+use rdk_core::data::StateId;
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::world::{Data, Stack};
 use rdk_sim::{Cart, EntityKind, Rules, Sim};
-use std::sync::{Arc, OnceLock};
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path)
-            .unwrap_or_else(|_| panic!("no game data at {path}; run `cargo test -p rdk-real -- --ignored` first"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
-}
+use std::sync::Arc;
 
 struct T {
     sim: Sim,
@@ -436,8 +426,7 @@ fn fire_lights_a_tnt_minecart_without_breaking_it() {
 #[test]
 fn a_creeper_breaks_vehicles_only_when_mobs_may_grief() {
     for griefing in [true, false] {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let mut d = GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut d = rdk_core::standard::fresh();
         d.settings.game_rules.insert("mob_griefing".into(), griefing.to_string());
         let mut t = T::new();
         t.sim = Sim::new(Arc::new(d), Rules::detect(&data()));

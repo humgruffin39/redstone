@@ -2,13 +2,12 @@
 //! does not agree with itself would make the live test disagree with a game that is right.
 
 use rdk_conform::bench::World;
-use rdk_conform::game_data;
 use rdk_conform::report::{Value, compare};
 use rdk_conform::scenarios::{ALL, find};
 
 fn agrees_with_itself(name: &str) {
     let scenario = find(name);
-    let data = scenario.data(game_data("josanism").expect("game data"));
+    let data = scenario.data(rdk_core::standard::fresh().into());
     if name.starts_with("natural_spawning") && data.biomes.is_empty() {
         return; // Game data from before the biomes were dumped.
     }
@@ -93,7 +92,7 @@ scenarios!(
 #[test]
 fn a_paste_is_among_the_changes_in_its_place() {
     use rdk_conform::bench::{Setup, at};
-    let mut w = World::sim(game_data("josanism").expect("game data"), 1, Vec::new());
+    let mut w = World::sim(rdk_core::standard::data(), 1, Vec::new());
     w.reset(&Setup::new((0, 0, 0), (3, 3, 3))).unwrap();
     w.put(&[(at(0, 0, 0), "stone", ""), (at(0, 0, 0), "stone", ""), (at(9, 0, 0), "stone", "")]).unwrap();
     w.set(at(1, 0, 0), "redstone_block").unwrap();
@@ -113,7 +112,7 @@ fn a_paste_is_among_the_changes_in_its_place() {
 #[test]
 fn copper_golems_pick_the_chests_they_pick_in_the_game() {
     let want = ["nnnnnnnnn", "nnennneee", "ssnssnsns", "wnnnwnwnw", "ssesseees", "wwwwwwwww", "wswswswws"];
-    let mut w = World::sim(game_data("josanism").expect("game data"), 1, Vec::new());
+    let mut w = World::sim(rdk_core::standard::data(), 1, Vec::new());
     let report = find("copper_golem_chests").measure(&mut w);
     for (row, want) in report.rows.iter().zip(want) {
         let Value::Exact(got) = &row.value else { panic!("{}", row.what) };
@@ -127,7 +126,7 @@ fn copper_golems_pick_the_chests_they_pick_in_the_game() {
 #[test]
 fn an_item_on_a_lid_moves_in_the_ticks_its_entity_id_picks() {
     let height = |id: u64| {
-        let mut w = World::sim(game_data("josanism").expect("game data"), 1, Vec::new());
+        let mut w = World::sim(rdk_core::standard::data(), 1, Vec::new());
         w.ids.summoned = [id, id + 1, id + 50, id + 51].into();
         let report = find("shulker_box_lid").measure(&mut w);
         let Value::Track(t) = &report.rows[0].value else { panic!("{}", report.rows[0].what) };
@@ -140,7 +139,7 @@ fn an_item_on_a_lid_moves_in_the_ticks_its_entity_id_picks() {
 /// goes in, after both hoppers have theirs, so they see themselves unlocked a tick later.
 #[test]
 fn hoppers_move_on_the_tick_after_a_record_ends() {
-    let mut w = World::sim(game_data("josanism").expect("game data"), 1, Vec::new());
+    let mut w = World::sim(rdk_core::standard::data(), 1, Vec::new());
     let report = find("hoppers_into_blocks").measure(&mut w);
     let row = report.rows.iter().find(|r| r.what == "a jukebox passed through: what changes and when").unwrap();
     let Value::Events(events) = &row.value else { panic!("{}", row.what) };
@@ -164,7 +163,7 @@ fn hoppers_move_on_the_tick_after_a_record_ends() {
 fn a_pasted_automatic_command_block_runs_in_the_next_tick() {
     use rdk_conform::bench::{Setup, at};
     for auto in [false, true] {
-        let mut w = World::sim(game_data("josanism").expect("game data"), 1, Vec::new());
+        let mut w = World::sim(rdk_core::standard::data(), 1, Vec::new());
         w.reset(&Setup::new((0, 0, 0), (3, 5, 3))).unwrap();
         let tag = format!(r#"{{Command:"setblock ~ ~3 ~ stone",auto:{}b,TrackOutput:0b}}"#, u8::from(auto));
         w.put(&[(at(1, 1, 1), "repeating_command_block[conditional=false,facing=east]", &tag)]).unwrap();
@@ -178,7 +177,7 @@ fn a_pasted_automatic_command_block_runs_in_the_next_tick() {
 #[test]
 fn what_goes_through_the_portals_comes_back() {
     for (name, there) in [("nether_portals", "the_nether"), ("end_portals", "the_end")] {
-        let mut w = World::sim(game_data("josanism").expect("game data"), 1, Vec::new());
+        let mut w = World::sim(rdk_core::standard::data(), 1, Vec::new());
         let report = find(name).measure(&mut w);
         let track = |who: &str, place: &str| {
             let what = format!("the {who} in minecraft:{place}");
@@ -202,7 +201,7 @@ fn what_goes_through_the_portals_comes_back() {
 #[test]
 fn an_item_comes_back_with_the_id_the_game_gave_it() {
     let moves = |crossed: Vec<u64>| {
-        let mut w = World::sim(game_data("josanism").expect("game data"), 1, Vec::new());
+        let mut w = World::sim(rdk_core::standard::data(), 1, Vec::new());
         w.ids.summoned = [240].into();
         w.ids.crossed = [crossed].into();
         let report = find("nether_portals").measure(&mut w);

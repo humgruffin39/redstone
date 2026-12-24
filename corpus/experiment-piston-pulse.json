@@ -1,6 +1,6 @@
 {
   "name": "a sticky piston on a one tick pulse leaves its block with the redstone experiment",
-  "profile": "josanism",
+  "profile": "vanilla",
   "experiments": ["redstone_experiments"],
   "setup": [
     [0,0,0,"stone"],

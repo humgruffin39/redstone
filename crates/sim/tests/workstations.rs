@@ -20,15 +20,9 @@ fn data() -> &'static Arc<GameData> {
     DATA.get_or_init(|| Arc::new(read()))
 }
 
-fn dump() -> GameData {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-    GameData::from_json(&text).expect("game data")
-}
-
 /// Adds the few recipes and patterns these tests need to game data dumped before they were.
 fn read() -> GameData {
-    let mut d = dump();
+    let mut d = rdk_core::standard::fresh();
     for r in [
         json!({ "id": "minecraft:stone_slab_from_stone_stonecutting", "type": "minecraft:stonecutting",
             "ingredient": "minecraft:stone", "result": { "id": "minecraft:stone_slab", "count": 2 } }),
@@ -54,7 +48,7 @@ fn read() -> GameData {
 /// The game data alone, or `None` where it was dumped before what the menus read was.
 fn real() -> Option<Arc<GameData>> {
     static DATA: OnceLock<Option<Arc<GameData>>> = OnceLock::new();
-    DATA.get_or_init(|| Some(dump()).filter(|d| d.has_component_defaults("minecraft:dye")).map(Arc::new)).clone()
+    DATA.get_or_init(|| Some(rdk_core::standard::data()).filter(|d| d.has_component_defaults("minecraft:dye"))).clone()
 }
 
 /// The loom's button for `pattern` without a pattern item.

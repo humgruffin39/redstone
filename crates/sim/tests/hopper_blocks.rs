@@ -1,8 +1,6 @@
-use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::{Rules, Sim};
-use std::sync::{Arc, OnceLock};
 
 const AT: Pos = Pos::new(0, 3, 0);
 const ABOVE: Pos = Pos::new(0, 4, 0);
@@ -12,13 +10,8 @@ const SHELF: &str = "oak_shelf[facing=north,powered=false,side_chain=unconnected
 const POT: &str = "decorated_pot[cracked=false,facing=north,waterlogged=false]";
 
 fn sim() -> Sim {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    let data = DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    });
-    let mut rules = Rules::detect(data);
+    let data = rdk_core::standard::data();
+    let mut rules = Rules::detect(&data);
     rules.random_tick_speed = 0;
     let mut sim = Sim::new(data.clone(), rules);
     sim.seed(1);

@@ -1,22 +1,11 @@
 //! Expected values are read from `DimensionTypes.bootstrap` and the code each test names.
 
-use rdk_core::data::GameData;
 use rdk_core::nbt::from_snbt;
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::world::Stack;
 use rdk_sim::{Dimension, MobOptions, PlayerOptions, Precipitation, Rules, Sim};
-use std::sync::{Arc, OnceLock};
-
-fn load() -> GameData {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-    GameData::from_json(&text).expect("game data")
-}
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| Arc::new(load())).clone()
-}
+use std::sync::Arc;
 
 fn rules(dimension: Dimension) -> Rules {
     let mut rules = Rules::detect(&data());
@@ -414,7 +403,7 @@ fn mud_stays_mud_in_the_nether() {
 /// `NetherPortalBlock.randomTick` needs `NETHER_PORTAL_SPAWNS_PIGLIN`.
 #[test]
 fn piglins_come_through_portals_in_the_overworld_alone() {
-    let mut data = load();
+    let mut data = rdk_core::standard::fresh();
     for rule in ["spawn_mobs", "spawn_monsters"] {
         data.settings.game_rules.insert(rule.into(), "true".into());
     }

@@ -1,20 +1,9 @@
 //! Expected numbers were worked out from the game's code.
 
-use rdk_core::data::{GameData, StateId};
+use rdk_core::data::StateId;
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{Entity, EntityKind, Pickup, Rules, Sim};
-use std::sync::{Arc, OnceLock};
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path)
-            .unwrap_or_else(|_| panic!("no game data at {path}; run `cargo test -p rdk-real -- --ignored` first"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
-}
 
 struct T {
     sim: Sim,

@@ -425,7 +425,7 @@ pub fn between_simulators(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{encode_nbt, game_data};
+    use crate::encode_nbt;
     use rdk_core::nbt::from_snbt;
 
     fn dropper(items: u32) -> Case {
@@ -461,7 +461,7 @@ mod tests {
         }
         steps.push(serde_json::json!({ "do": "wait", "ticks": 60 }));
         let mut case: Case = serde_json::from_value(serde_json::json!({
-            "name": "dropper", "profile": "josanism", "setup": setup, "steps": steps,
+            "name": "dropper", "profile": "vanilla", "setup": setup, "steps": steps,
         }))
         .unwrap();
         let swords: Vec<String> =
@@ -474,7 +474,7 @@ mod tests {
     }
 
     fn between(faults: Faults) -> Spread {
-        let data = game_data("josanism").unwrap();
+        let data = rdk_core::standard::data();
         between_simulators(&dropper(8), &data, [0..40, 1_000..1_400], faults).unwrap()
     }
 

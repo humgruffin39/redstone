@@ -1,23 +1,11 @@
 //! Expected values come from `DimensionTypes.bootstrap` and the methods named below.
 
-use rdk_core::data::GameData;
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{Climate, Dimension, MobOptions, Rules, Sim, SpawnReason, TemperatureModifier};
 use rdk_sim::mob::goal::Goal;
 use rdk_sim::mob::goals::RestrictSunGoal;
 use serde_json::json;
-use std::sync::{Arc, OnceLock};
-
-fn load() -> GameData {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-    GameData::from_json(&text).expect("game data")
-}
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| Arc::new(load())).clone()
-}
 
 fn rules(dimension: Dimension) -> Rules {
     let mut rules = Rules::detect(&data());
@@ -48,7 +36,7 @@ fn a_dimension_is_read_from_its_id() {
 /// `EnvironmentAttributeSystem.addDefaultLayers` puts the biome's layer over the dimension's.
 #[test]
 fn the_biome_wins_over_the_dimension_and_a_setting_over_both() {
-    let mut data = load();
+    let mut data = rdk_core::standard::fresh();
     let wet = json!({ "minecraft:gameplay/snow_golem_melts": { "modifier": "and", "argument": false },
         "minecraft:gameplay/piglins_zombify": { "modifier": "or", "argument": false } });
     data.biomes.insert("minecraft:cool".into(), json!({ "has_precipitation": false, "temperature": 0.5, "attributes": wet }));

@@ -7,7 +7,7 @@ use rdk_sim::meter::{Row, Work};
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
-const PROFILE: &str = "josanism";
+const PROFILE: &str = rdk_core::standard::NAME;
 
 fn data() -> Arc<GameData> {
     static DATA: OnceLock<Arc<GameData>> = OnceLock::new();

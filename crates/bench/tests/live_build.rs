@@ -8,7 +8,7 @@ use rdk_core::{Area, BlockState, Pos, Volume};
 use rdk_real::{Instance, Profile, Server, home};
 use rdk_schematic::compare as schematic;
 
-const PROFILE: &str = "josanism";
+const PROFILE: &str = rdk_core::standard::NAME;
 
 type Blocks = &'static [((i32, i32, i32), &'static str)];
 

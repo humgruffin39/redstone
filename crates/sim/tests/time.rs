@@ -1,21 +1,10 @@
 //! Expected values come from the game's own classes: `Timelines.OVERWORLD_DAY` sampled through
 //! `Timeline.createTrackSampler`, and `DaylightDetectorBlock.updateSignalStrength`'s arithmetic.
 
-use rdk_core::data::{GameData, StateId};
+use rdk_core::data::StateId;
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Dir, Pos, StatePattern};
 use rdk_sim::{Rules, Sim};
-use std::sync::{Arc, OnceLock};
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path)
-            .unwrap_or_else(|_| panic!("no game data at {path}; run `cargo test -p rdk-real -- --ignored` first"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
-}
 
 struct T {
     sim: Sim,
@@ -159,7 +148,7 @@ fn the_sky_darkens_as_the_game_works_it_out() {
 #[test]
 fn the_clock_stops_with_the_game_rule_advance_time() {
     let mut rules = Rules::detect(&data());
-    assert!(rules.advance_time, "josanism runs with advance_time on");
+    assert!(rules.advance_time, "the profile runs with advance_time on");
     let mut t = T::with(rules.clone());
     t.sim.set_clock(12000);
     t.sim.run(1000);

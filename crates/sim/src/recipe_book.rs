@@ -405,9 +405,7 @@ mod tests {
     /// fill too.
     #[test]
     fn an_item_moves_on_when_another_can_take_its_place() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        let data = rdk_core::data::GameData::from_json(&text).expect("game data");
+        let data = rdk_core::standard::fresh();
         let (coal, charcoal) = ("minecraft:coal".to_string(), "minecraft:charcoal".to_string());
         let there = Contents(vec![(coal.clone(), 5), (charcoal.clone(), 3)]);
         let wanted = [vec![coal.clone(), charcoal.clone()], vec![coal.clone()]];

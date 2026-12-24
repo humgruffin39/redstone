@@ -745,12 +745,9 @@ mod tests {
     use super::*;
     use crate::{PlayerOptions, Rules};
     use rdk_core::BlockState;
-    use rdk_core::data::GameData;
 
     fn sim(rule: Option<(&str, bool)>) -> Sim {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        let mut data = GameData::from_json(&text).expect("game data");
+        let mut data = rdk_core::standard::fresh();
         if let Some((name, on)) = rule {
             data.settings.game_rules.insert(name.to_string(), on.to_string());
         }

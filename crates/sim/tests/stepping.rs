@@ -1,19 +1,10 @@
 //! Expected values follow the game's Java, not a recorded run.
 
 use rdk_core::data::GameData;
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{MobOptions, PlayerOptions, Rules, Sim};
-use std::sync::{Arc, OnceLock};
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
-}
+use std::sync::Arc;
 
 /// Puts `block` at the origin of a stone floor at y 0, and a player on top of it.
 fn on(block: &str, crouching: bool) -> (Sim, u64) {
@@ -130,8 +121,7 @@ fn weaving_loosens_a_cobweb() {
 /// `TurtleEggBlock.canDestroyEgg`.
 #[test]
 fn a_player_cracks_turtle_eggs_without_mob_griefing() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let mut d = GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut d = rdk_core::standard::fresh();
     d.settings.game_rules.insert("mob_griefing".into(), "false".into());
     let (mut sim, _) = on_with(Arc::new(d), "turtle_egg[eggs=4,hatch=0]", false);
     sim.run(2);
@@ -205,8 +195,7 @@ fn a_crouching_player_is_not_hurt_landing_on_slime() {
 /// `#zombies` but is no `Zombie`, and cracks an egg one of three times it lands.
 #[test]
 fn a_zombie_horse_landing_on_turtle_eggs_cracks_them() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let mut d = GameData::from_json(&std::fs::read_to_string(path).expect("game data")).expect("game data");
+    let mut d = rdk_core::standard::fresh();
     d.settings.game_rules.insert("mob_griefing".into(), "true".into());
     let d = Arc::new(d);
     let mut cracked = 0;

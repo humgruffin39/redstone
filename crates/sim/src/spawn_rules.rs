@@ -505,9 +505,7 @@ mod tests {
     /// The `isValidSpawn` of `Blocks`.
     #[test]
     fn brittle_ice_takes_polar_bears_and_honey_nothing() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        let data = std::sync::Arc::new(rdk_core::data::GameData::from_json(&text).expect("game data"));
+        let data = rdk_core::standard::data();
         let sim = Sim::new(data.clone(), crate::Rules::detect(&data));
         for (floor, bear, zombie) in [("stone", true, true), ("brittle_ice", true, false), ("honey_block", false, false)] {
             let s = data.id_of(&rdk_core::BlockState::parse(floor).unwrap()).unwrap();

@@ -1,20 +1,10 @@
 //! Expected values follow the Java and data of 26.4.1, not a recorded run.
 
 use rdk_core::data::{GameData, StateId, flags};
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::{Rules, Sim};
-use std::sync::{Arc, OnceLock};
-
-fn load() -> GameData {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-    GameData::from_json(&text).expect("game data")
-}
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| Arc::new(load())).clone()
-}
+use std::sync::Arc;
 
 fn sim_with(data: Arc<GameData>, random_tick_speed: i32) -> Sim {
     let mut s = Sim::new(data.clone(), Rules { random_tick_speed, ..Rules::detect(&data) });
@@ -201,7 +191,7 @@ fn half_a_small_dripleaf_takes_no_bone_meal() {
 /// along the heart's.
 #[test]
 fn a_creaking_heart_takes_logs_with_no_axis() {
-    let mut d = load();
+    let mut d = rdk_core::standard::fresh();
     let i = d.block_index("minecraft:oak_planks").unwrap() as usize;
     d.blocks[i].tags.push("minecraft:pale_oak_logs".into());
     let d = Arc::new(d);

@@ -1,21 +1,11 @@
-use rdk_core::data::{GameData, StateId};
+use rdk_core::data::StateId;
 use rdk_core::nbt::{Nbt, from_snbt};
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::world::Stack;
 use rdk_sim::{ChunkRules, ChunkSystem, Dimension, FullStatus, Levels, PlayerOptions, Restart, Rules, Sim, TicketType};
 use ChunkSystem::{Moonrise, Vanilla};
-use std::sync::{Arc, OnceLock};
-
-fn read() -> GameData {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-    GameData::from_json(&text).expect("game data")
-}
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| Arc::new(read())).clone()
-}
+use std::sync::Arc;
 
 fn sim() -> Sim {
     Sim::new(data(), Rules::detect(&data()))
@@ -668,7 +658,7 @@ fn moonrise_keeps_the_chunk_a_pearl_is_in() {
 #[test]
 fn a_game_with_c2me_is_told_of() {
     for has in [true, false] {
-        let mut data = read();
+        let mut data = rdk_core::standard::fresh();
         data.mods.retain(|(id, _)| id != "c2me");
         if has {
             data.mods.push(("c2me".into(), "0.4.2".into()));

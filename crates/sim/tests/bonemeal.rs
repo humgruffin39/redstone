@@ -1,22 +1,12 @@
 use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::from_snbt;
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::{Rules, Sim};
-use std::sync::{Arc, OnceLock};
-
-fn load() -> GameData {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-    GameData::from_json(&text).expect("game data")
-}
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| Arc::new(load())).clone()
-}
+use std::sync::Arc;
 
 fn without_biomes() -> Arc<GameData> {
-    let mut d = load();
+    let mut d = rdk_core::standard::fresh();
     d.biomes.clear();
     d.registry_tags.remove("minecraft:worldgen/biome");
     Arc::new(d)

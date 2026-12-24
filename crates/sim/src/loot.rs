@@ -1724,9 +1724,7 @@ mod tests {
     use serde_json::json;
 
     fn new_sim() -> Sim {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        let data = std::sync::Arc::new(rdk_core::data::GameData::from_json(&text).expect("game data"));
+        let data = rdk_core::standard::data();
         let mut sim = Sim::new(data.clone(), crate::Rules::detect(&data));
         sim.seed(1);
         sim
@@ -1871,8 +1869,7 @@ mod tests {
 
     #[test]
     fn a_tag_entry_keeps_the_tags_order() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let mut data = rdk_core::data::GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut data = rdk_core::standard::fresh();
         // The item registry has these two in the opposite order.
         let order = ["minecraft:azalea", "minecraft:mangrove_propagule"].map(str::to_string).to_vec();
         data.registry_tags.entry("minecraft:item".into()).or_default().insert("minecraft:saplings".into(), order.clone());
@@ -1897,8 +1894,7 @@ mod tests {
     /// The tool of a drop is the empty hand, which `{}` matches.
     #[test]
     fn a_block_s_drops_always_have_a_tool() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let mut data = rdk_core::data::GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut data = rdk_core::standard::fresh();
         let any = json!({ "type": "minecraft:match_tool", "predicate": {} });
         let entry = json!({ "type": "minecraft:item", "name": "minecraft:stone" });
         let table = json!({ "pools": [{ "rolls": 1, "condition": any, "entries": [entry] }] });

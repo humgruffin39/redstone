@@ -24,9 +24,7 @@ const RESISTANCE: &[(&str, f32, bool)] = &[
 fn data() -> Arc<GameData> {
     static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
     DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        let mut data = GameData::from_json(&text).expect("game data");
+        let mut data = rdk_core::standard::fresh();
         for &(id, resistance, solid) in RESISTANCE {
             let b = data.block_index(id).expect(id) as usize;
             if data.blocks[b].resistance == 0.0 {

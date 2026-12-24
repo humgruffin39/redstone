@@ -1,20 +1,9 @@
 //! `BaseSpawner.serverTick`. Expected values follow the game's Java, not a recorded run.
 
-use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{EntityKind, PlayerOptions, Rules, Sim};
-use std::sync::{Arc, OnceLock};
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
-}
 
 /// A closed, dark room of stone with a spawner of tag `tag` at (0, 1, 0).
 fn room(tag: &str) -> Sim {

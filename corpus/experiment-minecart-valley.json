@@ -1,6 +1,6 @@
 {
   "name": "a dispensed minecart back and forth in a valley until it rests",
-  "profile": "josanism",
+  "profile": "vanilla",
   "experiments": ["minecart_improvements"],
   "setup": [
     [1,2,0,"stone"],

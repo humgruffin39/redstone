@@ -64,7 +64,6 @@ pub fn compare_causes(game: &mut World, setup: &Setup, ops: &[Op], ticks: u64) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_data;
     use rdk_core::Pos;
 
     fn ops(delay: u8) -> Vec<Op> {
@@ -80,7 +79,7 @@ mod tests {
     }
 
     fn run(delay: u8, ticks: u64) -> Recorded {
-        let mut w = World::sim(game_data("josanism").unwrap(), 1, Vec::new());
+        let mut w = World::sim(rdk_core::standard::data(), 1, Vec::new());
         let r = record(&mut w, &Setup::new((-2, -1, -2), (4, 4, 2)), &ops(delay), ticks).unwrap();
         assert!(r.done.iter().all(|d| !d.failed), "{:?}", r.done);
         r

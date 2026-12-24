@@ -2,3 +2,5 @@
 /.rdk
 target-run/
 crates/conform/tests/scratch_dump.rs
+/profiles/*
+!/profiles/vanilla.toml

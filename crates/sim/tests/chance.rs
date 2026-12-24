@@ -1,17 +1,7 @@
-use rdk_core::data::GameData;
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{NoteKind, Rules, Sim};
-use std::sync::{Arc, OnceLock};
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
-}
+use std::sync::Arc;
 
 fn sim(seed: u64) -> Sim {
     let mut s = Sim::new(data(), Rules::detect(&data()));
@@ -312,8 +302,7 @@ fn turtle_eggs_on_sand_hatch_around_dawn() {
 
 #[test]
 fn a_zombified_piglin_comes_through_a_portal() {
-    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json"));
-    let mut d = GameData::from_json(&text.expect("game data")).expect("game data");
+    let mut d = rdk_core::standard::fresh();
     // `isSpawningMonsters` needs both rules, which the instance has off.
     for rule in ["spawn_mobs", "spawn_monsters"] {
         d.settings.game_rules.insert(rule.into(), "true".into());

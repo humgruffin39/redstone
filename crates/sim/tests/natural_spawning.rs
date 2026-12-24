@@ -16,12 +16,6 @@ const NOON: i64 = 6000;
 const FLOOR: i32 = -64;
 const ON: i32 = FLOOR + 1;
 
-fn load() -> GameData {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-    GameData::from_json(&text).expect("game data")
-}
-
 fn data(spawns: Value, costs: Value, on: &[&str]) -> Arc<GameData> {
     static MADE: Mutex<BTreeMap<String, Arc<GameData>>> = Mutex::new(BTreeMap::new());
     let key = format!("{spawns} {costs} {on:?}");
@@ -33,7 +27,7 @@ fn data(spawns: Value, costs: Value, on: &[&str]) -> Arc<GameData> {
 
 /// Game data with one biome, `minecraft:test`; the spawning game rules not in `on` are false.
 fn made_data(spawns: Value, costs: Value, on: &[&str]) -> GameData {
-    let mut d = load();
+    let mut d = rdk_core::standard::fresh();
     let settings = json!({ "spawns_by_category": spawns, "spawn_costs": costs });
     d.biomes.insert(
         "minecraft:test".into(),
@@ -259,7 +253,7 @@ fn a_spectator_s_chunks_raise_the_cap() {
     let spawned = |rule: &str| {
         let mut n = 0;
         for seed in 0..10 {
-            let mut d = load();
+            let mut d = rdk_core::standard::fresh();
             let settings = json!({ "spawns_by_category": { "monster": one("minecraft:creeper", 4) }, "spawn_costs": {} });
             let attributes = json!({ "minecraft:gameplay/natural_mob_spawns": { "modifier": "overlay", "argument": settings } });
             d.biomes.insert("minecraft:test".into(), json!({ "has_precipitation": false, "temperature": 0.8, "attributes": attributes }));
@@ -405,7 +399,7 @@ fn a_structure_is_found_by_its_whole_id() {
 /// Each note is made once, however many spots are tried.
 #[test]
 fn missing_data_is_noted() {
-    let mut d = load();
+    let mut d = rdk_core::standard::fresh();
     d.biomes.clear();
     d.settings.game_rules.insert("spawn_mobs".into(), "false".into());
     let d = Arc::new(d);
@@ -539,7 +533,7 @@ fn the_end_spawns_endermen_under_its_sky() {
 fn real() -> Option<Arc<GameData>> {
     static DATA: OnceLock<Option<Arc<GameData>>> = OnceLock::new();
     DATA.get_or_init(|| {
-        let mut d = load();
+        let mut d = rdk_core::standard::fresh();
         for rule in MONSTERS {
             d.settings.game_rules.insert(rule.to_string(), "true".into());
         }

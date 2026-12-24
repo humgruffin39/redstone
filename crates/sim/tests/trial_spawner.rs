@@ -8,20 +8,12 @@ use rdk_core::{BlockState, Pos};
 use rdk_sim::{EntityKind, PlayerOptions, Rules, Sim, Slot};
 use std::sync::{Arc, OnceLock};
 
-fn json() -> &'static str {
-    static TEXT: OnceLock<String> = OnceLock::new();
-    TEXT.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"))
-    })
-}
-
 /// The game rule `spawn_mobs` is on, as in a new world; without it a trial spawner spawns nothing
 /// (`TrialSpawner.canSpawnInLevel`).
 fn data() -> Arc<GameData> {
     static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
     DATA.get_or_init(|| {
-        let mut d = GameData::from_json(json()).expect("game data");
+        let mut d = rdk_core::standard::fresh();
         d.settings.game_rules.insert("spawn_mobs".into(), "true".into());
         Arc::new(d)
     })
@@ -30,8 +22,7 @@ fn data() -> Arc<GameData> {
 
 /// The instance's own data has `spawn_mobs` off.
 fn instance_data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| Arc::new(GameData::from_json(json()).expect("game data"))).clone()
+    rdk_core::standard::data()
 }
 
 const AT: Pos = Pos { x: 0, y: 1, z: 0 };

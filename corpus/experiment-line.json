@@ -1,6 +1,6 @@
 {
   "name": "a wire line into a repeater and a lamp with the redstone experiment",
-  "profile": "josanism",
+  "profile": "vanilla",
   "experiments": ["redstone_experiments"],
   "setup": [
     [0,0,0,"stone"],

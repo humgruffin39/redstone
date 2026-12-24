@@ -888,13 +888,10 @@ impl Sim {
 mod tests {
     use super::*;
     use crate::mob::brain::Memory;
-    use rdk_core::data::GameData;
     use rdk_core::nbt::{from_snbt, path};
-    use std::sync::Arc;
 
     fn sim() -> Sim {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let data = Arc::new(GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap());
+        let data = rdk_core::standard::data();
         let rules = crate::Rules::detect(&data);
         Sim::new(data, rules)
     }

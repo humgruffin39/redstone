@@ -1,23 +1,12 @@
 //! The transforms of `rdk_core` against the game's `BlockState.rotate`, `BlockState.mirror` and
 //! `StructureTemplate`.
 
-use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt, path, to_snbt};
+use rdk_core::standard::data;
 use rdk_core::transform::{Mirror, Placement, Rotation, Style, Turn};
 use rdk_core::{Area, BlockState, Dir, Entity, Pos, Volume};
 use rdk_sim::{Rules, Sim};
 use std::collections::BTreeSet;
-use std::sync::{Arc, OnceLock};
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
-}
 
 fn mirrored(text: &str, m: Mirror) -> String {
     let d = data();

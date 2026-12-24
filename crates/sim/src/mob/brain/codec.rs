@@ -170,9 +170,7 @@ mod tests {
     /// `NbtOps.getBooleanValue` tests `doubleValue() != 0.0`, whatever the low byte.
     #[test]
     fn a_saved_boolean_is_any_number_but_zero() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        let data = std::sync::Arc::new(rdk_core::data::GameData::from_json(&text).expect("game data"));
+        let data = rdk_core::standard::data();
         let rules = crate::Rules::detect(&data);
         let mut sim = Sim::new(data, rules);
         for (value, want) in

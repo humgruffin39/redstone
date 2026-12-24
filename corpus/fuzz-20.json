@@ -1,6 +1,6 @@
 {
   "name": "fuzz 20",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [
     [5,0,5,"stone"]
   ],

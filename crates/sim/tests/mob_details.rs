@@ -1,4 +1,5 @@
 use rdk_core::data::{GameData, StateId};
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::mob::brain::behaviors::poi::interact_with_door;
 use rdk_sim::mob::brain::{Memory, MemoryValue, OneShot};
@@ -8,18 +9,7 @@ use rdk_sim::mob::kinds::villager::SocializeAtBell;
 use rdk_sim::mob::kinds::{Spell, SpellcasterUseSpellGoal, bee_ext};
 use rdk_sim::world::Stack;
 use rdk_sim::{Climate, Dimension, EntityKind, MobOptions, PlayerOptions, Rules, Sim, Slot, TemperatureModifier};
-use std::sync::{Arc, OnceLock};
-
-fn load() -> GameData {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-    GameData::from_json(&text).expect("game data")
-}
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| Arc::new(load())).clone()
-}
+use std::sync::Arc;
 
 struct T {
     sim: Sim,
@@ -701,7 +691,7 @@ fn only_a_burning_mob_panics_toward_water() {
 /// 2.25, and `burning_time` halves it here. A zombified piglin is immune to fire.
 #[test]
 fn a_burning_zombie_ignites_its_target_for_its_burning_time() {
-    let mut d = load();
+    let mut d = rdk_core::standard::fresh();
     d.settings.difficulty = "hard".into();
     let d = Arc::new(d);
     for (id, fire) in [("zombie", 40), ("zombified_piglin", 0)] {

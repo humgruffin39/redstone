@@ -21,7 +21,7 @@ impl Client {
 
     fn with_library(modern: bool, folder: &std::path::Path) -> Client {
         let mut child = Command::new(env!("CARGO_BIN_EXE_rdk"))
-            .args(["--profile", "josanism", "mcp"])
+            .args(["--profile", "vanilla", "mcp"])
             .env("RDK_LIBRARY", folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -652,7 +652,7 @@ fn long_work(n: u32) -> Value {
 #[test]
 fn a_server_whose_client_is_gone_ends() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_rdk"))
-        .args(["--profile", "josanism", "mcp"])
+        .args(["--profile", "vanilla", "mcp"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -1102,7 +1102,7 @@ fn the_same_calls_run_from_a_command() {
     let mut calls = json!({ "tool": "world", "action": "create", "world": "w" }).to_string() + "\n";
     calls += &json!({ "tool": "act", "world": "w", "ops": machine() }).to_string();
     let mut child = Command::new(env!("CARGO_BIN_EXE_rdk"))
-        .args(["--profile", "josanism", "run", "-"])
+        .args(["--profile", "vanilla", "run", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

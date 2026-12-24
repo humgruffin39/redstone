@@ -1,6 +1,6 @@
 {
   "name": "crafters copy written books of each generation",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [
     [0,1,0,"barrel[facing=north,open=false]"],
     [0,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],

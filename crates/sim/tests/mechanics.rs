@@ -1,18 +1,8 @@
 use rdk_core::data::{GameData, StateId};
+use rdk_core::standard::data;
 use rdk_core::{Area, BlockState, Dir, Pos};
 use rdk_sim::{Rules, Sim, Wires};
-use std::sync::{Arc, OnceLock};
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path)
-            .unwrap_or_else(|_| panic!("no game data at {path}; run `cargo test -p rdk-real -- --ignored` first"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
-}
+use std::sync::Arc;
 
 struct T {
     sim: Sim,
@@ -1898,8 +1888,7 @@ fn a_falling_anvil_hurts_what_it_lands_on() {
 }
 
 fn data_with_rule(rule: &str, on: bool) -> GameData {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let mut d = GameData::from_json(&std::fs::read_to_string(path).expect("game data")).expect("game data");
+    let mut d = rdk_core::standard::fresh();
     d.settings.game_rules.insert(rule.into(), on.to_string());
     d
 }

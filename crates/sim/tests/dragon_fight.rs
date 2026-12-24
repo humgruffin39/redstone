@@ -1,20 +1,9 @@
-use rdk_core::data::GameData;
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::dragon_fight::RespawnStage;
 use rdk_sim::mob::kinds::DragonPhase;
 use rdk_sim::world::Stack;
 use rdk_sim::{Dimension, EntityKind, LegacyRandom, PlayerOptions, Rules, Sim};
-use std::sync::{Arc, OnceLock};
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
-}
 
 const SEED: u64 = 7;
 

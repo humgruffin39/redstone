@@ -1,21 +1,9 @@
 //! The heights are from `DimensionTypes.bootstrap`.
 
-use rdk_core::data::GameData;
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::world::Stack;
 use rdk_sim::{Dimension, EntityKind, MobOptions, PlayerOptions, Rules, Sim};
-use std::sync::{Arc, OnceLock};
-
-fn load() -> GameData {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-    GameData::from_json(&text).expect("game data")
-}
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| Arc::new(load())).clone()
-}
 
 fn rules(dimension: Dimension) -> Rules {
     let mut rules = Rules::detect(&data());

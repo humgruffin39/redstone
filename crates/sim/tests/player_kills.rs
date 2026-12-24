@@ -1,21 +1,11 @@
 //! Expected values follow the game's Java, not a recorded run.
 
-use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{EntityKind, MobOptions, PlayerOptions, Rules, Sim, Slot};
 use rdk_sim::world::Stack;
-use std::sync::{Arc, OnceLock};
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
-}
+use std::sync::Arc;
 
 /// The player is out of reach of the orbs at the origin.
 fn sim() -> (Sim, u64) {
@@ -245,8 +235,7 @@ fn a_wither_s_kill_leaves_a_wither_rose() {
         ("wither", "stone", true, false, 1),
         ("zombie", "dirt", true, false, 0),
     ] {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let mut d = GameData::from_json(&std::fs::read_to_string(path).expect("game data")).expect("game data");
+        let mut d = rdk_core::standard::fresh();
         d.settings.game_rules.insert("mob_griefing".into(), griefing.to_string());
         let d = Arc::new(d);
         let mut rules = Rules::detect(&d);

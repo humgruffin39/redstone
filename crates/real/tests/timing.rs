@@ -10,7 +10,7 @@ const SIDE: i32 = 16;
 
 fn server() -> Server {
     let home = home();
-    let profile = Profile::load(&home, "josanism").expect("profile");
+    let profile = Profile::load(&home, rdk_core::standard::NAME).expect("profile");
     let inst = Instance::prepare(&home, &profile, &mut |m| eprintln!("{m}")).expect("instance");
     Server::launch(&inst, &mut |m| eprintln!("{m}")).expect("server")
 }

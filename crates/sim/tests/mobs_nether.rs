@@ -1,19 +1,10 @@
-use rdk_core::data::{GameData, StateId};
+use rdk_core::data::StateId;
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::brain::{Activity, Memory};
 use rdk_sim::world::Stack;
 use rdk_sim::{EntityKind, LegacyRandom, MobOptions, PlayerOptions, Rules, Sim, Slot};
-use std::sync::{Arc, OnceLock};
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
-}
+use std::sync::Arc;
 
 struct T {
     sim: Sim,
@@ -347,8 +338,7 @@ fn a_spawned_strider_draws_for_a_rider_from_the_level() {
 #[test]
 fn a_strider_s_rider_needs_monsters_to_spawn() {
     let run = |spawn_mobs: &str, difficulty: &str| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let mut d = GameData::from_json(&std::fs::read_to_string(path).unwrap()).expect("game data");
+        let mut d = rdk_core::standard::fresh();
         d.settings.difficulty = difficulty.into();
         d.settings.game_rules.insert("spawn_mobs".into(), spawn_mobs.into());
         d.settings.game_rules.insert("spawn_monsters".into(), "true".into());

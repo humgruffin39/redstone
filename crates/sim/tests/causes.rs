@@ -1,20 +1,9 @@
 //! The expected chains follow what the game's own code sends, and in which order.
 
-use rdk_core::data::{GameData, StateId};
+use rdk_core::data::StateId;
+use rdk_core::standard::data;
 use rdk_core::{Area, BlockState, Dir, Pos};
 use rdk_sim::{ChunkRules, Dimension, Levels, Restart, Rules, Sim, Start, Step, Via, Wires, describe};
-use std::sync::{Arc, OnceLock};
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path)
-            .unwrap_or_else(|_| panic!("no game data at {path}; run `cargo test -p rdk-real -- --ignored` first"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
-}
 
 struct T {
     sim: Sim,

@@ -324,13 +324,9 @@ mod tests {
     use super::*;
     use crate::Rules;
     use rdk_core::BlockState;
-    use rdk_core::data::GameData;
-    use std::sync::Arc;
 
     fn sim() -> Sim {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        let data = Arc::new(GameData::from_json(&text).expect("game data"));
+        let data = rdk_core::standard::data();
         let rules = Rules::detect(&data);
         Sim::new(data, rules)
     }

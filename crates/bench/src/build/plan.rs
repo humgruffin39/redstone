@@ -730,8 +730,7 @@ mod tests {
 
     #[test]
     fn a_part_shut_in_tells_what_shuts_it_in() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let data = Arc::new(GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap());
+        let data = rdk_core::standard::data();
         let (box_of_stone, inside) = (Area::new(Pos::ZERO, Pos::new(2, 2, 2)), Pos::new(1, 1, 1));
         let mut v = Volume::new(box_of_stone);
         for p in box_of_stone.iter() {

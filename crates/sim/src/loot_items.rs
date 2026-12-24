@@ -824,9 +824,7 @@ mod tests {
     }
 
     fn new_sim() -> Sim {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        let data = std::sync::Arc::new(rdk_core::data::GameData::from_json(&text).expect("game data"));
+        let data = rdk_core::standard::data();
         let mut sim = Sim::new(data.clone(), crate::Rules::detect(&data));
         sim.seed(1);
         sim

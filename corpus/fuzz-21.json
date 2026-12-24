@@ -1,6 +1,6 @@
 {
   "name": "fuzz 21",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [
     [5,2,4,"observer[facing=south]"]
   ],

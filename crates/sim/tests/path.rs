@@ -1,23 +1,13 @@
 //! Expected node lists were worked out by following the game's A*.
 
-use rdk_core::data::{GameData, StateId};
+use rdk_core::data::StateId;
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::path::{
     EvaluatorKind, NavKind, Navigation, NodeEvaluator, Path, PathMob, PathType, path_type_from_state, path_type_static,
 };
 use rdk_sim::{LegacyRandom, Rules, Sim};
-use std::sync::{Arc, OnceLock};
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| Arc::new(read_data())).clone()
-}
-
-fn read_data() -> GameData {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-    GameData::from_json(&text).expect("game data")
-}
+use std::sync::Arc;
 
 struct T {
     sim: Sim,
@@ -131,7 +121,7 @@ fn blocks_have_the_games_path_types() {
 /// Tags are asked for in the order of `PathType.values()`, before the fluid, fire and shape.
 #[test]
 fn block_tags_give_the_path_types() {
-    let mut d = read_data();
+    let mut d = rdk_core::standard::fresh();
     let mut tag = |id: &str, tags: &[&str]| {
         let k = d.block_index(id).unwrap() as usize;
         d.blocks[k].tags.extend(tags.iter().map(|t| format!("minecraft:pathfinding/{t}")));

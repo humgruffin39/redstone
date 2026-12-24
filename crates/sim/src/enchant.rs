@@ -2110,9 +2110,7 @@ mod tests {
     use crate::random::LegacyRandom;
 
     fn data_with(rules: &[(&str, &str)]) -> rdk_core::data::GameData {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        let mut d = rdk_core::data::GameData::from_json(&text).expect("game data");
+        let mut d = rdk_core::standard::fresh();
         for (k, v) in rules {
             d.settings.game_rules.insert(k.to_string(), v.to_string());
         }

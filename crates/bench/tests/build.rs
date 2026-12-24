@@ -1,19 +1,9 @@
 use rdk_bench::Op;
 use rdk_bench::build::{Act, Options, Plan, Rehearsal, TroubleKind, by_layer, ops, paste, plan, rehearse, replay};
-use rdk_core::data::GameData;
 use rdk_core::nbt::Nbt;
+use rdk_core::standard::data;
 use rdk_core::{Area, BlockState, Pos, StatePattern, Volume};
 use rdk_sim::{Rules, Sim};
-use std::sync::{Arc, OnceLock};
-
-fn data() -> &'static Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-}
 
 fn at(x: i32, y: i32, z: i32) -> Pos {
     Pos::new(x, y, z)
@@ -32,9 +22,9 @@ fn design(blocks: &[((i32, i32, i32), &str)]) -> Volume {
 
 fn builds(v: &Volume) -> (Plan, Rehearsal) {
     let opts = Options::default();
-    let p = plan(data(), v, &opts).unwrap();
+    let p = plan(&data(), v, &opts).unwrap();
     assert!(p.is_clean(), "{}", p.text());
-    let r = replay(data(), v, &p.steps, &opts).unwrap();
+    let r = replay(&data(), v, &p.steps, &opts).unwrap();
     assert!(r.is_same(), "{}\n{}", p.text(), r.text());
     (p, r)
 }
@@ -84,7 +74,7 @@ fn an_observer_goes_in_after_what_it_watches() {
     // The wire put last triggers the observer, which pushes the glass.
     let mut order = by_layer(&v);
     order.retain(|q| *q != at(0, 1, 0));
-    let r = rehearse(data(), &v, &order, &Options::default()).unwrap();
+    let r = rehearse(&data(), &v, &order, &Options::default()).unwrap();
     let t = r.troubles.iter().find(|t| t.kind == TroubleKind::Broke).unwrap_or_else(|| panic!("{}", r.text()));
     assert_eq!(t.at, at(1, 1, 2));
     assert_eq!(r.steps[t.step.unwrap()].at, at(0, 1, 0));
@@ -110,10 +100,10 @@ fn what_hangs_waits_for_the_block_it_hangs_on() {
         ((2, 2, 1), "stone"),
         ((1, 2, 1), "stone"),
     ]);
-    let r = rehearse(data(), &v, &by_layer(&v), &Options::default()).unwrap();
+    let r = rehearse(&data(), &v, &by_layer(&v), &Options::default()).unwrap();
     assert!(r.is_same() && r.troubles.is_empty(), "{}", r.text());
     assert_eq!(r.waited, [at(1, 1, 0), at(0, 1, 1), at(4, 1, 1)], "{}", r.text());
-    let again = replay(data(), &v, &r.steps, &Options::default()).unwrap();
+    let again = replay(&data(), &v, &r.steps, &Options::default()).unwrap();
     assert!(again.is_same() && again.troubles.is_empty(), "{}", again.text());
 }
 
@@ -131,7 +121,7 @@ fn tnt_waits_for_the_lever_that_keeps_it_unlit() {
     let care = p.cares.iter().find(|c| c.at == at(3, 0, 0)).unwrap_or_else(|| panic!("{}", p.text()));
     assert_eq!(care.block, "tnt");
 
-    let r = rehearse(data(), &v, &by_layer(&v), &Options::default()).unwrap();
+    let r = rehearse(&data(), &v, &by_layer(&v), &Options::default()).unwrap();
     assert!(r.troubles.iter().any(|t| t.what == "TNT is lit"), "{}", r.text());
 }
 
@@ -148,7 +138,7 @@ fn what_falls_waits_for_what_holds_it() {
     builds(&v);
     let mut order = by_layer(&v);
     order.reverse();
-    let r = rehearse(data(), &v, &order, &Options::default()).unwrap();
+    let r = rehearse(&data(), &v, &order, &Options::default()).unwrap();
     assert!(!r.is_same(), "{}", r.text());
     assert!(!r.troubles.is_empty(), "{}", r.text());
 }
@@ -166,7 +156,7 @@ fn water_is_poured_once_its_walls_stand() {
     // Poured first, the water washes the dust away.
     let mut order = vec![at(3, 0, 1), at(1, 0, 1)];
     order.extend(by_layer(&v).into_iter().filter(|q| *q != at(3, 0, 1) && *q != at(1, 0, 1)));
-    let r = rehearse(data(), &v, &order, &Options::default()).unwrap();
+    let r = rehearse(&data(), &v, &order, &Options::default()).unwrap();
     assert!(r.troubles.iter().any(|t| t.at == at(3, 0, 1) && t.kind == TroubleKind::Broke), "{}", r.text());
 }
 
@@ -320,11 +310,11 @@ fn a_paste_hides_what_an_update_would_set_off() {
         ((1, 1, 0), "redstone_block"),
         ((0, 0, 2), "stone"),
     ]);
-    let r = paste(data(), &v, &Options::default()).unwrap();
+    let r = paste(&data(), &v, &Options::default()).unwrap();
     let t = r.troubles.iter().find(|t| t.at == at(0, 0, 0)).unwrap_or_else(|| panic!("{}", r.text()));
     assert!(t.what.starts_with("stays only until a neighbour changes"), "{}", t.what);
     let calm = design(&[((0, 0, 0), "redstone_block"), ((1, 0, 0), "redstone_lamp[lit=true]")]);
-    let r = paste(data(), &calm, &Options::default()).unwrap();
+    let r = paste(&data(), &calm, &Options::default()).unwrap();
     assert!(r.is_same(), "{}", r.text());
 }
 
@@ -332,9 +322,9 @@ fn a_paste_hides_what_an_update_would_set_off() {
 fn a_clock_is_built_though_it_never_rests() {
     let v = design(&[((0, 0, 0), "observer[facing=east]"), ((1, 0, 0), "observer[facing=west]"), ((3, 0, 0), "stone")]);
     let opts = Options::default();
-    let p = plan(data(), &v, &opts).unwrap();
+    let p = plan(&data(), &v, &opts).unwrap();
     assert!(p.is_clean(), "{}", p.text());
-    let r = replay(data(), &v, &p.steps, &opts).unwrap();
+    let r = replay(&data(), &v, &p.steps, &opts).unwrap();
     assert_eq!(r.restless, 2, "{}", r.text());
     assert!(r.is_same(), "{}", r.text());
 }
@@ -348,7 +338,7 @@ fn the_machines_of_the_corpus_are_built() {
     assert!(files.len() >= 8);
     for f in files {
         let case: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
-        let mut sim = Sim::new(data().clone(), Rules::detect(data()));
+        let mut sim = Sim::new(data().clone(), Rules::detect(&data()));
         let mut area = Area::point(Pos::ZERO);
         let setup = case["setup"].as_array().into_iter().flatten().map(|b| (b, &b[3]));
         let steps = case["steps"].as_array().into_iter().flatten().map(|b| (&b["at"], &b["state"]));
@@ -416,7 +406,7 @@ fn random_machine(seed: u64, size: i32, layers: i32) -> Volume {
         state ^= state << 17;
         (state >> 20) as usize % n
     };
-    let mut sim = Sim::new(data().clone(), Rules::detect(data()));
+    let mut sim = Sim::new(data().clone(), Rules::detect(&data()));
     let area = Area::new(Pos::ZERO, at(size - 1, layers + 1, size - 1));
     for p in area.iter().filter(|p| p.y == 0) {
         sim.put(p, data().id_of(&BlockState::parse("stone").unwrap()).unwrap());
@@ -492,7 +482,7 @@ fn a_cart_is_put_on_its_rail() {
     assert!(p.steps.iter().any(|s| matches!(s.act, Act::Entity { .. })));
     // Without the cart, the replay must notice the difference.
     let bare: Vec<_> = p.steps.iter().filter(|s| !matches!(s.act, Act::Entity { .. })).cloned().collect();
-    let less = replay(data(), &v, &bare, &Options::default()).unwrap();
+    let less = replay(&data(), &v, &bare, &Options::default()).unwrap();
     assert!(r.is_same() && !less.is_same(), "{}", less.text());
 }
 
@@ -627,7 +617,7 @@ fn what_no_build_can_give_is_told() {
         ((0, 2, 0), "piston_head[facing=up,type=sticky]"),
         ((0, 3, 0), "stone"),
     ]);
-    let p = plan(data(), &v, &Options::default()).unwrap();
+    let p = plan(&data(), &v, &Options::default()).unwrap();
     assert!(!p.is_clean());
     assert!(p.text().contains("only until a neighbour changes"), "{}", p.text());
 }
@@ -638,7 +628,7 @@ fn blocks_that_no_step_makes_are_told() {
         [("oak_door[facing=west,half=upper]", "other half"), ("bedrock", "survival"), ("end_portal", "end_portal")]
     {
         let v = design(&[((0, 0, 0), "stone"), ((2, 0, 0), drawn)]);
-        let p = plan(data(), &v, &Options::default()).unwrap();
+        let p = plan(&data(), &v, &Options::default()).unwrap();
         let t = p.troubles.iter().find(|t| t.at == at(2, 0, 0)).unwrap_or_else(|| panic!("{drawn}: {}", p.text()));
         assert!(t.what.contains(said), "{drawn}: {}", t.what);
     }
@@ -691,9 +681,9 @@ fn clean_plans_of_random_machines_hold() {
     for seed in 1..=count {
         let v = random_machine(seed, 5, 2);
         let start = std::time::Instant::now();
-        let p = plan(data(), &v, &opts).unwrap();
+        let p = plan(&data(), &v, &opts).unwrap();
         let took = start.elapsed();
-        let r = replay(data(), &v, &p.steps, &opts).unwrap();
+        let r = replay(&data(), &v, &p.steps, &opts).unwrap();
         eprintln!(
             "== {seed}: {} blocks, {took:?}, {} passes, clean {}, same {}",
             v.count_solid(),
@@ -729,7 +719,7 @@ fn how_long_a_big_machine_takes() {
         let v = random_machine(5, size.parse().unwrap(), layers.parse().unwrap());
         eprintln!("-- {} blocks", v.count_solid());
         let start = std::time::Instant::now();
-        let p = plan(data(), &v, &Options::default()).unwrap();
+        let p = plan(&data(), &v, &Options::default()).unwrap();
         eprintln!(
             "== {} blocks: {:?}, {} passes, {} troubles",
             v.count_solid(),

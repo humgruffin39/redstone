@@ -1,6 +1,6 @@
 {
   "name": "a sticky piston out and back within one tick with the redstone experiment",
-  "profile": "josanism",
+  "profile": "vanilla",
   "experiments": ["redstone_experiments"],
   "setup": [
     [-4,0,0,"stone"],

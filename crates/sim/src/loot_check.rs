@@ -278,8 +278,7 @@ mod tests {
     use serde_json::json;
 
     fn data() -> GameData {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let mut data = GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut data = rdk_core::standard::fresh();
         let round = json!({ "type": "minecraft:inverted", "term": "t:round" });
         data.predicates.insert("t:round".into(), round);
         let nested = |id: &str| json!({ "pools": [{ "rolls": 1, "entries": [{ "type": "minecraft:loot_table", "value": id }] }] });

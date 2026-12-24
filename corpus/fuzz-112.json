@@ -1,6 +1,6 @@
 {
   "name": "fuzz 112",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [],
   "start": {"game_time":2400,"clock":6000},
   "steps": [

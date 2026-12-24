@@ -2,30 +2,18 @@
 //! classes.
 
 use rdk_core::data::{GameData, StateId};
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{
     Dimension, Climate, EntityKind, Forecast, LegacyRandom, MobOptions, Precipitation, Rules, Sim, TemperatureModifier,
 };
 use std::sync::{Arc, OnceLock};
 
-fn json() -> &'static str {
-    static TEXT: OnceLock<String> = OnceLock::new();
-    TEXT.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"))
-    })
-}
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| Arc::new(GameData::from_json(json()).expect("game data"))).clone()
-}
-
 /// The skeleton horse trap needs the game rule `spawn_mobs`.
 fn spawning_data() -> Arc<GameData> {
     static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
     DATA.get_or_init(|| {
-        let mut d = GameData::from_json(json()).expect("game data");
+        let mut d = rdk_core::standard::fresh();
         d.settings.game_rules.insert("spawn_mobs".into(), "true".into());
         Arc::new(d)
     })

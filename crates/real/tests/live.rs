@@ -6,7 +6,7 @@ use rdk_real::{Instance, Profile, home};
 #[ignore]
 fn dumps_game_data() {
     let home = home();
-    let name = std::env::var("RDK_PROFILE").unwrap_or_else(|_| "josanism".into());
+    let name = std::env::var("RDK_PROFILE").unwrap_or_else(|_| rdk_core::standard::NAME.into());
     let profile = Profile::load(&home, &name).expect("profile");
     let inst = Instance::prepare(&home, &profile, &mut |m| eprintln!("{m}")).expect("instance");
     let text = inst.game_data(&mut |m| eprintln!("{m}")).expect("game data");

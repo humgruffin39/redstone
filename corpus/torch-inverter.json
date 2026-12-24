@@ -1,6 +1,6 @@
 {
   "name": "a torch on a block turns off when the block is powered",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [
     [0,0,0,"stone"],
     [1,0,0,"stone"],

@@ -1,6 +1,6 @@
 {
   "name": "a wire loop with the redstone experiment",
-  "profile": "josanism",
+  "profile": "vanilla",
   "experiments": ["redstone_experiments"],
   "setup": [
     [0,0,-1,"stone"],

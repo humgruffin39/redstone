@@ -1,17 +1,6 @@
-use rdk_core::data::GameData;
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{NoteKind, Rules, Sim};
-use std::sync::{Arc, OnceLock};
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-    .clone()
-}
 
 fn p(at: (i32, i32, i32)) -> Pos {
     Pos::new(at.0, at.1, at.2)

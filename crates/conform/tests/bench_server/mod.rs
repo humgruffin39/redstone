@@ -1,6 +1,6 @@
 use rdk_real::{Instance, Profile, Server, home};
 
-pub const PROFILE: &str = "josanism";
+pub const PROFILE: &str = rdk_core::standard::NAME;
 
 pub fn server() -> Server {
     server_with(&[])

@@ -1,6 +1,6 @@
 {
   "name": "a wall button, an observer and torches feed wire with the redstone experiment",
-  "profile": "josanism",
+  "profile": "vanilla",
   "experiments": ["redstone_experiments"],
   "setup": [
     [-3,0,-1,"stone"],

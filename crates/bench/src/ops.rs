@@ -1176,10 +1176,10 @@ impl World<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Setup, game_data};
+    use crate::Setup;
 
     fn world() -> World<'static> {
-        let mut w = World::sim(game_data("josanism").unwrap(), 1, Vec::new());
+        let mut w = World::sim(rdk_core::standard::data(), 1, Vec::new());
         let setup = Setup { origin: Pos::ZERO, causes: true, ..Setup::new((-8, 60, -8), (8, 80, 8)) };
         w.reset(&setup).unwrap();
         w

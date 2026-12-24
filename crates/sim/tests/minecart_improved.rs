@@ -3,20 +3,11 @@
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::{Nbt, from_snbt, path};
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::world::Stack;
 use rdk_sim::{EntityKind, MobOptions, PlayerInput, PlayerOptions, Rules, Sim};
-use std::sync::{Arc, OnceLock};
-
-fn text() -> String {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"))
-}
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| Arc::new(GameData::from_json(&text()).expect("game data"))).clone()
-}
+use std::sync::Arc;
 
 struct T {
     sim: Sim,
@@ -150,7 +141,8 @@ fn minecarts_go_along_their_rails_as_the_game_s_own_class_takes_them() {
 fn the_experiment_is_off_unless_the_data_or_the_rules_say_so() {
     // The bench mod writes this field, but older data lacks it.
     let with = |on: bool| {
-        let mut json: serde_json::Value = serde_json::from_str(&text()).unwrap();
+        let text = rdk_core::standard::read(rdk_core::standard::NAME).unwrap();
+        let mut json: serde_json::Value = serde_json::from_str(&text).unwrap();
         json["minecart_improvements"] = on.into();
         GameData::from_json(&json.to_string()).expect("game data")
     };

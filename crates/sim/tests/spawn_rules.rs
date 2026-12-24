@@ -4,20 +4,9 @@
 use rdk_core::BlockState;
 use rdk_core::Pos;
 use rdk_core::data::GameData;
+use rdk_core::standard::data;
 use rdk_sim::{PlayerOptions, Rules, Sim, SpawnReason};
-use std::sync::{Arc, OnceLock};
-
-const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-
-fn load() -> GameData {
-    let text = std::fs::read_to_string(PATH).unwrap_or_else(|_| panic!("no game data at {PATH}"));
-    GameData::from_json(&text).expect("game data")
-}
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| Arc::new(load())).clone()
-}
+use std::sync::Arc;
 
 fn sim_on(data: Arc<GameData>) -> Sim {
     let mut rules = Rules::detect(&data);
@@ -108,7 +97,7 @@ fn a_cow_needs_grass_and_light() {
 /// `notInPeaceful`.
 #[test]
 fn peaceful_refuses_monsters_only() {
-    let mut data = load();
+    let mut data = rdk_core::standard::fresh();
     data.settings.difficulty = "peaceful".to_string();
     let mut sim = sim_on(Arc::new(data));
     let open = Pos::new(5, 1, 5);

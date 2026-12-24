@@ -1,6 +1,6 @@
 {
   "name": "crafters dye boxes, which keep their items, and make a stew with an effect",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [
     [0,1,0,"barrel[facing=north,open=false]"],
     [0,1,1,"crafter[crafting=false,orientation=north_up,triggered=false]"],

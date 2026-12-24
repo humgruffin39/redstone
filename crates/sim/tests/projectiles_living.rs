@@ -1,18 +1,10 @@
 //! Expected numbers follow the game's Java, not a recorded run.
 
-use rdk_core::data::{GameData, StateId};
+use rdk_core::data::StateId;
 use rdk_core::nbt::{from_snbt, path};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{EntityKind, LivingOptions, MobOptions, Pickup, PlayerOptions, Rules, Sim, Slot, world::Stack};
-use std::sync::{Arc, OnceLock};
-
-fn json() -> &'static str {
-    static TEXT: OnceLock<String> = OnceLock::new();
-    TEXT.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"))
-    })
-}
+use std::sync::Arc;
 
 struct T {
     sim: Sim,
@@ -25,7 +17,7 @@ impl T {
     }
 
     fn on(difficulty: Option<&str>) -> T {
-        let mut d = GameData::from_json(json()).unwrap();
+        let mut d = rdk_core::standard::fresh();
         if let Some(diff) = difficulty {
             d.settings.difficulty = diff.into();
         }
@@ -419,7 +411,7 @@ fn a_pearl_leaves_a_sleeping_owner_alone() {
 #[test]
 fn a_dead_player_s_pearls_vanish() {
     for (rule, stays) in [("true", false), ("false", true)] {
-        let mut d = GameData::from_json(json()).unwrap();
+        let mut d = rdk_core::standard::fresh();
         d.settings.game_rules.insert("ender_pearls_vanish_on_death".into(), rule.into());
         let data = Arc::new(d);
         let mut rules = Rules::detect(&data);
@@ -500,7 +492,7 @@ fn an_item_kept_for_a_player_is_left_by_the_others() {
 fn a_pearl_brings_an_endermite_only_where_monsters_spawn() {
     let cases = [("true", "true", "easy"), ("false", "true", "easy"), ("true", "false", "easy"), ("true", "true", "peaceful")];
     let came = cases.map(|(mobs, monsters, difficulty)| {
-        let mut d = GameData::from_json(json()).unwrap();
+        let mut d = rdk_core::standard::fresh();
         d.settings.difficulty = difficulty.into();
         d.settings.game_rules.insert("spawn_mobs".into(), mobs.into());
         d.settings.game_rules.insert("spawn_monsters".into(), monsters.into());

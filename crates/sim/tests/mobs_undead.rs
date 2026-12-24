@@ -1,26 +1,14 @@
 use rdk_core::data::{GameData, StateId};
+use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::equipment::DifficultyInstance;
 use rdk_sim::mob::kinds::{SkeletonExt, ZombieExt};
 use rdk_sim::world::Stack;
 use rdk_sim::{EntityKind, LegacyRandom, LivingOptions, MobOptions, PlayerOptions, Rules, Sim, Slot, SpawnReason};
-use std::sync::{Arc, OnceLock};
-
-fn json() -> &'static str {
-    static TEXT: OnceLock<String> = OnceLock::new();
-    TEXT.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"))
-    })
-}
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| Arc::new(GameData::from_json(json()).expect("game data"))).clone()
-}
+use std::sync::Arc;
 
 fn data_on(difficulty: &str) -> Arc<GameData> {
-    let mut d = GameData::from_json(json()).unwrap();
+    let mut d = rdk_core::standard::fresh();
     d.settings.difficulty = difficulty.into();
     Arc::new(d)
 }
@@ -35,7 +23,7 @@ impl T {
     }
 
     fn hard() -> T {
-        let mut d = GameData::from_json(json()).unwrap();
+        let mut d = rdk_core::standard::fresh();
         d.settings.difficulty = "hard".into();
         // The instance has these off, and `Zombie.hurtServer` needs `isSpawningMonsters`.
         d.settings.game_rules.insert("spawn_mobs".into(), "true".into());
@@ -1009,7 +997,7 @@ fn a_spear_reaches_farther_and_not_near() {
 /// `Zombie.hurtServer` needs `isSpawningMonsters` to call for reinforcements.
 #[test]
 fn no_reinforcements_come_when_monsters_do_not_spawn() {
-    let mut d = GameData::from_json(json()).unwrap();
+    let mut d = rdk_core::standard::fresh();
     d.settings.difficulty = "hard".into();
     d.settings.game_rules.insert("spawn_mobs".into(), "true".into());
     d.settings.game_rules.insert("spawn_monsters".into(), "false".into());

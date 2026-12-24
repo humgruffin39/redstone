@@ -16,9 +16,7 @@ fn data(on: &[&str]) -> Arc<GameData> {
     let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
     made.entry(format!("{on:?}"))
         .or_insert_with(|| {
-            let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-            let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-            let mut d = GameData::from_json(&text).expect("game data");
+            let mut d = rdk_core::standard::fresh();
             d.biomes.insert("minecraft:test".into(), json!({ "has_precipitation": false, "temperature": 0.8 }));
             let no_patrol = json!({ "minecraft:gameplay/can_pillager_patrol_spawn": false });
             d.biomes.insert("minecraft:mushroom_fields".into(), json!({ "attributes": no_patrol }));

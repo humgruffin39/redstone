@@ -1,6 +1,6 @@
 {
   "name": "novel fuzz 1124",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [
     [4,2,9,"sculk_sensor"]
   ],

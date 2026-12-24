@@ -1,6 +1,6 @@
 {
   "name": "fuzz 59",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [
     [3,2,1,"redstone_block"]
   ],

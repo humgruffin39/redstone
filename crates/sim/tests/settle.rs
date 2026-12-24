@@ -1,18 +1,14 @@
 //! Blocks from a world of before 1.13 find out about their neighbours as in `UpgradeData`.
 
-use rdk_core::data::GameData;
 use rdk_core::nbt::{from_snbt, to_snbt};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{Rules, Sim};
-use std::sync::Arc;
 
 const A: Pos = Pos::new(0, 1, 0);
 const B: Pos = Pos::new(1, 1, 0);
 
 fn sim(a: &str, b: &str) -> Sim {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-    let data = Arc::new(GameData::from_json(&text).expect("game data"));
+    let data = rdk_core::standard::data();
     let mut sim = Sim::new(data.clone(), Rules::detect(&data));
     for (p, s) in [(A.below(), "stone"), (B.below(), "stone"), (A, a), (B, b)] {
         sim.put(p, data.id_of(&BlockState::parse(s).unwrap()).unwrap());

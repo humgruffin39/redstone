@@ -1,19 +1,12 @@
 //! Expected values follow `ServerLevel.tick`, `tickPassenger` and `Entity.teleportSameDimension`.
 
-use rdk_core::data::GameData;
 use rdk_core::nbt::from_snbt;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{Entity, Rules, Sim};
-use std::sync::{Arc, OnceLock};
 
 fn world() -> Sim {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    let data = DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    });
-    let mut sim = Sim::new(data.clone(), Rules::detect(data));
+    let data = rdk_core::standard::data();
+    let mut sim = Sim::new(data.clone(), Rules::detect(&data));
     let stone = sim.data().id_of(&BlockState::parse("stone").unwrap()).unwrap();
     for x in -2..=10 {
         for z in -2..=2 {

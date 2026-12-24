@@ -1,6 +1,6 @@
 {
   "name": "fuzz 54",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [
     [2,2,0,"note_block"]
   ],

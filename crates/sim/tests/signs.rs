@@ -1,8 +1,6 @@
-use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt, path};
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::{PlayerOptions, Rules, Sim, Slot};
-use std::sync::{Arc, OnceLock};
 
 const HERE: Pos = Pos::new(0, 2, 0);
 const HIT: [f64; 3] = [0.5, 2.5, 0.5];
@@ -15,12 +13,8 @@ fn put(sim: &mut Sim, pos: Pos, block: &str) {
 }
 
 fn world(block: &str, tag: &str) -> Sim {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    let data = DATA.get_or_init(|| {
-        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        Arc::new(GameData::from_json(&std::fs::read_to_string(file).unwrap()).unwrap())
-    });
-    let mut sim = Sim::new(data.clone(), Rules::detect(data));
+    let data = rdk_core::standard::data();
+    let mut sim = Sim::new(data.clone(), Rules::detect(&data));
     put(&mut sim, HERE, block);
     sim.load_block_entity(HERE, from_snbt(tag).unwrap());
     sim

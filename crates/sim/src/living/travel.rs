@@ -737,14 +737,11 @@ fn candidate_heights(b: &Aabb, colliders: &[Solid], max: f32, skip: f32) -> Vec<
 #[cfg(test)]
 mod tests {
     use crate::{Rules, Sim};
-    use rdk_core::{BlockState, Pos, data::GameData};
-    use std::sync::Arc;
+    use rdk_core::{BlockState, Pos};
 
     #[test]
     fn a_moved_snowball_bounces_with_its_own_air_drag() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        let data = Arc::new(GameData::from_json(&text).expect("game data"));
+        let data = rdk_core::standard::data();
         let mut sim = Sim::new(data.clone(), Rules::detect(&data));
         let slime = data.id_of(&BlockState::parse("slime_block").unwrap()).unwrap();
         sim.put(Pos::new(0, 1, 0), slime);

@@ -49,13 +49,12 @@ impl Record {
 mod tests {
     use super::*;
     use crate::chance::Verdict;
-    use crate::game_data;
 
     #[test]
     fn a_record_is_judged_again_from_its_file() {
-        let data = game_data("josanism").unwrap();
+        let data = rdk_core::standard::data();
         let case: Case = serde_json::from_value(serde_json::json!({
-            "name": "some folder\\a lamp.litematic", "profile": "josanism",
+            "name": "some folder\\a lamp.litematic", "profile": "vanilla",
             "setup": [[0, 0, 0, "redstone_lamp[lit=false]"], [1, 0, 0, "lever[face=wall,facing=east,powered=false]"]],
             "steps": [{ "do": "use", "at": [1, 0, 0] }, { "do": "wait", "ticks": 5 }],
         }))

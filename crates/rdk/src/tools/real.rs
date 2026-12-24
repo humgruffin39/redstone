@@ -362,7 +362,7 @@ mod tests {
     /// The simulator plays the game's part, with a slower repeater.
     #[test]
     fn a_difference_is_told_with_its_cause() {
-        let data = rdk_bench::game_data("josanism").unwrap();
+        let data = rdk_core::standard::data();
         let run = |delay: u32| {
             let ops: Vec<Arc<Op>> = [
                 format!(r#"{{"do":"build","at":[0,60,0],"legend":{{"S":"stone","b":"stone_button[face=floor]","r":"repeater[facing=west,delay={delay}]","L":"redstone_lamp"}},"layers":[["SSS"],["brL"]]}}"#),
@@ -392,7 +392,7 @@ mod tests {
 
     #[test]
     fn causes_are_told_where_they_part() {
-        let data = rdk_bench::game_data("josanism").unwrap();
+        let data = rdk_core::standard::data();
         let run = |delay: u32, ticks: u64| {
             let ops: Vec<Op> = serde_json::from_str(&format!(
                 r#"[{{"do":"build","at":[0,60,0],"legend":{{"S":"stone","b":"stone_button[face=floor]","r":"repeater[facing=west,delay={delay}]","L":"redstone_lamp"}},"layers":[["SSS"],["brL"]]}},

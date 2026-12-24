@@ -1,21 +1,16 @@
 use anyhow::Result;
 use rdk_bench::robust::{Against, Away, Axes, Condition, Late, Options, Outcome, Report, Trial, check, outcomes_in};
-use rdk_bench::{Check, Op, Setup, World, at, game_data};
+use rdk_bench::{Check, Op, Setup, World, at};
 use rdk_core::data::GameData;
+use rdk_core::standard::data;
 use rdk_core::transform::{Mirror, Rotation, Turn};
 use rdk_core::{Area, BlockState, Pos, Volume};
 use rdk_sim::ChunkSystem;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| game_data("josanism").expect("game data")).clone()
-}
-
 fn with_mod(id: &str) -> Arc<GameData> {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let mut d = GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut d = rdk_core::standard::fresh();
     assert!(!d.has_mod(id));
     d.mods.push((id.into(), "1".into()));
     Arc::new(d)
@@ -293,7 +288,7 @@ fn what_fails_only_together_is_told_as_such() {
 #[ignore]
 fn the_game_agrees_on_what_breaks() {
     use rdk_real::{Instance, Profile, Server, home};
-    let profile = Profile::load(&home(), "josanism").expect("profile");
+    let profile = Profile::load(&home(), rdk_core::standard::NAME).expect("profile");
     let inst = Instance::prepare(&home(), &profile, &mut |m| eprintln!("{m}")).expect("instance");
     inst.game_data(&mut |m| eprintln!("{m}")).expect("game data");
     let mut server = Server::launch(&inst, &mut |m| eprintln!("{m}")).expect("server");

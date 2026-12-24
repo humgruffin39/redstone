@@ -1,6 +1,6 @@
 {
   "name": "filled fuzz 8",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [
     [2,2,3,"lectern[facing=west,has_book=true,powered=false]"]
   ],

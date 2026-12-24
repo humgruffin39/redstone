@@ -1,6 +1,6 @@
 {
   "name": "filled fuzz 38, with leftovers of old versions",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [
     [4,4,7,"jukebox[has_record=false]"]
   ],

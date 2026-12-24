@@ -121,7 +121,6 @@ impl Disagreement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_data;
 
     fn run(delay: u8, seed: u64) -> Replay {
         let ops: Vec<Op> = serde_json::from_str(&format!(
@@ -134,7 +133,7 @@ mod tests {
         ))
         .unwrap();
         let setup = Setup { origin: Pos::ZERO, ..Setup::new((-3, 58, -3), (6, 66, 3)) };
-        replay(&mut World::sim(game_data("josanism").unwrap(), seed, Vec::new()), &setup, &ops).unwrap()
+        replay(&mut World::sim(rdk_core::standard::data(), seed, Vec::new()), &setup, &ops).unwrap()
     }
 
     /// An item thrown into a Nether portal appears in the other dimension's part.
@@ -158,7 +157,7 @@ mod tests {
                 Op::Tick { n: 5 },
             ];
             let setup = Setup { origin: Pos::ZERO, levels: true, ..Setup::new((-3, 58, -3), (6, 66, 3)) };
-            replay(&mut World::sim(game_data("josanism").unwrap(), 1, Vec::new()), &setup, &ops).unwrap()
+            replay(&mut World::sim(rdk_core::standard::data(), 1, Vec::new()), &setup, &ops).unwrap()
         };
         let one = run(1);
         assert!(one.end.entities.is_empty());

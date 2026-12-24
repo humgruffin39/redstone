@@ -360,9 +360,7 @@ pub(crate) fn mount_equippable_slot(sim: &crate::Sim, st: &crate::world::Stack) 
 
 #[cfg(test)]
 fn test_sim() -> crate::Sim {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-    let data = std::sync::Arc::new(rdk_core::data::GameData::from_json(&text).expect("game data"));
+    let data = rdk_core::standard::data();
     let rules = crate::Rules::detect(&data);
     let mut sim = crate::Sim::new(data, rules);
     sim.seed(1);

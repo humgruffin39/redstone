@@ -1,6 +1,6 @@
 {
   "name": "a sticky piston pushes and pulls a slime block with stone",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [
     [0,0,-1,"stone"],
     [0,0,0,"stone"],

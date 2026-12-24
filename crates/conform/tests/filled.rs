@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const PROFILE: &str = "josanism";
+const PROFILE: &str = rdk_core::standard::NAME;
 
 /// Counts items at the end; what a crafter makes counts as its ingredients.
 fn tally(run: &Run) -> BTreeMap<&'static str, u64> {

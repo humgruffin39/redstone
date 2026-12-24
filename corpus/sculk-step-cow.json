@@ -1,6 +1,6 @@
 {
   "name": "a cow standing on a sculk sensor sets it off",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [
     [0,0,0,"stone"]
   ],

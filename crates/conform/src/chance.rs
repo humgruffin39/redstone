@@ -455,16 +455,13 @@ fn varied(runs: &[Vec<Event>]) -> BTreeSet<(i32, i32, i32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{encode_nbt, game_data};
+    use rdk_core::standard::data;
+    use crate::encode_nbt;
     use rdk_core::nbt::from_snbt;
-
-    fn data() -> Arc<GameData> {
-        game_data("josanism").unwrap()
-    }
 
     fn case(setup: &[(i32, i32, i32, &str, &str)], steps: serde_json::Value) -> Case {
         let mut case: Case = serde_json::from_value(serde_json::json!({
-            "name": "chance", "profile": "josanism", "setup": [], "steps": steps,
+            "name": "chance", "profile": "vanilla", "setup": [], "steps": steps,
         }))
         .unwrap();
         for (x, y, z, state, tag) in setup {

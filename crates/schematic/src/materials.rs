@@ -413,14 +413,9 @@ pub fn materials(v: &Volume, data: &GameData) -> Materials {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rdk_core::standard::data;
     use rdk_core::Area;
     use rdk_core::nbt::from_snbt;
-
-    fn data() -> GameData {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        GameData::from_json(&text).expect("game data")
-    }
 
     fn row(blocks: &[&str]) -> Volume {
         let mut v = Volume::new(Area::new(Pos::ZERO, Pos::new(blocks.len() as i32 - 1, 0, 0)));

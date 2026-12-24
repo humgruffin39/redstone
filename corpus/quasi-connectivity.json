@@ -1,6 +1,6 @@
 {
   "name": "a piston powered two blocks above only moves once updated",
-  "profile": "josanism",
+  "profile": "vanilla",
   "setup": [
     [0,0,0,"stone"],
     [0,0,1,"stone"],

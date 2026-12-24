@@ -6,15 +6,10 @@ use rdk_sim::mob::brain::Activity;
 use rdk_sim::{
     Dimension, EntityKind, LegacyRandom, LivingOptions, MobOptions, PlayerOptions, PoiType, RaidStatus, Rules, Sim, SpawnReason,
 };
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 fn data(difficulty: &str, raids: bool) -> Arc<GameData> {
-    static TEXT: OnceLock<String> = OnceLock::new();
-    let text = TEXT.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"))
-    });
-    let mut d = GameData::from_json(text).expect("game data");
+    let mut d = rdk_core::standard::fresh();
     d.settings.difficulty = difficulty.into();
     d.settings.game_rules.insert("raids".into(), raids.to_string());
     Arc::new(d)

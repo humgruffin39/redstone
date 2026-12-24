@@ -1,15 +1,5 @@
 use rdk_bench::build::{Options, plan, replay};
-use rdk_core::data::GameData;
-use std::sync::{Arc, OnceLock};
-
-fn data() -> &'static Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        Arc::new(GameData::from_json(&text).expect("game data"))
-    })
-}
+use rdk_core::standard::data;
 
 /// Plans `RDK_COUNT` designs of up to `RDK_MOST` blocks, spread over the folder `RDK_DESIGNS`.
 /// `RDK_ONLY` limits it to paths with one of its parts, separated by `|`; `RDK_STEPS` prints the
@@ -55,9 +45,9 @@ fn designs_of_a_folder_are_planned() {
         eprintln!("-- {name}: {} blocks in {:?}", v.count_solid(), v.area.size());
         let start = std::time::Instant::now();
         // A design from another version may hold blocks this game does not know.
-        let Ok(p) = plan(data(), &v, &Options::default()) else { continue };
+        let Ok(p) = plan(&data(), &v, &Options::default()) else { continue };
         let took = start.elapsed();
-        let r = replay(data(), &v, &p.steps, &Options::default()).unwrap();
+        let r = replay(&data(), &v, &p.steps, &Options::default()).unwrap();
         tried += 1;
         clean += usize::from(p.is_clean());
         same += usize::from(p.is_clean() && r.is_same());

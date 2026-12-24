@@ -742,14 +742,10 @@ fn swappable(item: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::{PlayerOptions, Rules, Sim};
-    use rdk_core::data::GameData;
-    use std::sync::Arc;
 
     #[test]
     fn a_drink_draws_one_number_and_food_its_particles_first() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
-        let data = Arc::new(GameData::from_json(&text).expect("game data"));
+        let data = rdk_core::standard::data();
         let rules = Rules::detect(&data);
         let mut sim = Sim::new(data, rules);
         let player = sim.add_player([0.5, 1.0, 0.5], &PlayerOptions::default());
