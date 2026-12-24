@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "rdk.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["AlternateCurrentMixin", "ChunkMapMixin", "LevelMixin", "LevelTicksAccess", "MinecraftServerMixin", "ServerLevelMixin"],
+  "mixins": ["AlternateCurrentMixin", "ChunkMapMixin", "LevelMixin", "LevelTicksAccess", "MinecraftServerMixin", "ServerLevelMixin", "TickRateManagerMixin"],
   "injectors": { "defaultRequire": 1 }
 }
