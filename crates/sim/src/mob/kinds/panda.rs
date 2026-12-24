@@ -270,7 +270,7 @@ fn handle_eating(sim: &mut Sim, i: usize) {
         if ext(sim, i).eat_counter > 100
             && mainhand(sim, i).is_some_and(|s| item_in_tag(sim, s, "minecraft:panda_eats_from_ground"))
         {
-            sim.living_mut(i).equipment[Slot::MainHand as usize] = None;
+            sim.mob_set_item_slot(i, Slot::MainHand, None);
             sim.mob_game_event(i, GameEvent::Eat);
         }
         ext_mut(sim, i).sitting = false;
@@ -391,8 +391,8 @@ impl MobKind for Panda {
         }
         let EntityKind::Item { stack, .. } = &sim.entities[item].kind else { return };
         let stack = stack.clone();
-        sim.living_mut(i).equipment[Slot::MainHand as usize] = Some(stack);
-        sim.mob_mut(i).drop_chances[Slot::MainHand as usize] = 2.0;
+        sim.mob_set_item_slot(i, Slot::MainHand, Some(stack));
+        sim.mob_set_guaranteed_drop(i, Slot::MainHand);
         sim.remove_entity(item);
     }
 
@@ -704,7 +704,7 @@ impl Goal for PandaSitGoal {
     fn stop(&mut self, sim: &mut Sim, me: usize) {
         if let Some(st) = mainhand(sim, me).cloned() {
             sim.mob_spawn_at_location(me, st, 0.0);
-            sim.living_mut(me).equipment[Slot::MainHand as usize] = None;
+            sim.mob_set_item_slot(me, Slot::MainHand, None);
             let lazy = ext(sim, me).variant() == Gene::Lazy;
             let wait = if lazy {
                 sim.entities[me].random.next_int(50) + 10
@@ -1001,7 +1001,7 @@ impl Sim {
         }
         let mut one = st;
         one.count = 1;
-        self.living_mut(i).equipment[Slot::MainHand as usize] = Some(one);
+        self.mob_set_item_slot(i, Slot::MainHand, Some(one));
         true
     }
 }

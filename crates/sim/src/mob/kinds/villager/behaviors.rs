@@ -910,13 +910,13 @@ impl Task for UseBonemeal {
     fn start(&mut self, sim: &mut Sim, me: usize, time: i64) {
         self.set_current_crop_as_target(sim, me);
         let meal = sim.villager_stack("minecraft:bone_meal", 1);
-        sim.living_mut(me).equipment[Slot::MainHand as usize] = Some(meal);
+        sim.mob_set_item_slot(me, Slot::MainHand, Some(meal));
         self.next_work_cycle_time = time;
         self.time_worked = 0;
     }
 
     fn stop(&mut self, sim: &mut Sim, me: usize, _time: i64) {
-        sim.living_mut(me).equipment[Slot::MainHand as usize] = None;
+        sim.mob_set_item_slot(me, Slot::MainHand, None);
         self.last_bonemealing_session = sim.entities[me].ticks as i64;
     }
 
@@ -964,8 +964,8 @@ impl ShowTradesToPlayer {
     }
 
     fn hold(sim: &mut Sim, me: usize, item: Option<&crate::world::Stack>, chance: f32) {
-        sim.living_mut(me).equipment[Slot::MainHand as usize] = item.cloned();
-        sim.mob_mut(me).drop_chances[Slot::MainHand as usize] = chance;
+        sim.mob_set_item_slot(me, Slot::MainHand, item.cloned());
+        sim.mob_set_drop_chance(me, Slot::MainHand, chance);
     }
 }
 

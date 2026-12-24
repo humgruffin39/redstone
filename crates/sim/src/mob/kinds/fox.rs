@@ -276,7 +276,7 @@ impl Sim {
         let remainder = self.use_remainder(&st);
         let left = if st.count > 1 { Some(Stack { count: st.count - 1, ..st }) } else { None };
         let new = left.or(remainder);
-        self.living_mut(i).equipment[Slot::MainHand as usize] = new;
+        self.mob_set_item_slot(i, Slot::MainHand, new);
     }
 
     fn fox_pick_sweet_berries(&mut self, i: usize, pos: Pos) {
@@ -285,7 +285,7 @@ impl Sim {
         let mut count = 1 + self.random.next_int(2) + if age == 3 { 1 } else { 0 };
         if self.living(i).item(Slot::MainHand).is_none() {
             let st = Stack { item: "minecraft:sweet_berries".to_string(), count: 1, max: 64, components: None };
-            self.living_mut(i).equipment[Slot::MainHand as usize] = Some(st);
+            self.mob_set_item_slot(i, Slot::MainHand, Some(st));
             count -= 1;
         }
         if count > 0 {
@@ -638,17 +638,17 @@ impl MobKind for Fox {
             sim.fox_drop(at, Stack { count: st.count - 1, ..st.clone() }, 0);
         }
         sim.fox_spit_out(i, held);
-        sim.living_mut(i).equipment[Slot::MainHand as usize] = Some(Stack { count: 1, ..st });
-        if let Some(k) = sim.entities.iter().position(|e| e.uid == sim.entities[item].uid) {
-            sim.entities[k].alive = false;
-        }
+        sim.mob_set_item_slot(i, Slot::MainHand, Some(Stack { count: 1, ..st }));
+        sim.mob_set_guaranteed_drop(i, Slot::MainHand);
+        sim.remove_entity(item);
         ext_mut(sim, i).ticks_since_eaten = 0;
     }
 
     fn before_death_loot(&self, sim: &mut Sim, i: usize) {
-        if let Some(st) = sim.living_mut(i).equipment[Slot::MainHand as usize].take().filter(|s| s.count > 0) {
+        if let Some(st) = sim.living(i).item(Slot::MainHand).cloned().filter(|s| s.count > 0) {
             let at = sim.entities[i].pos;
             sim.fox_drop(at, st, 10);
+            sim.mob_set_item_slot(i, Slot::MainHand, None);
         }
     }
 

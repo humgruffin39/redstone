@@ -456,13 +456,8 @@ impl Sim {
                 let worn = r.next_int(1 + inner);
                 self.set_damage_value(&mut st, max - worn);
             }
-            let at = self.entities[i].pos;
             self.mob_spawn_at_location(i, st, 0.0);
-            // `setItemSlot(slot, EMPTY)` sends `unequip`.
-            self.living_mut(i).equipment[slot as usize] = None;
-            let uid = self.entities[i].uid;
-            let ctx = crate::vibration::Context::of(Some(crate::vibration::Source::Entity(uid)), None);
-            self.game_event(crate::vibration::GameEvent::Unequip, at, ctx);
+            self.mob_set_item_slot(i, slot, None);
         }
     }
 

@@ -199,6 +199,26 @@ fn wolf_armor_takes_the_damage() {
     assert_eq!(armor.components.as_deref(), Some("{\"minecraft:damage\":3}"));
 }
 
+/// `Wolf.mobInteract` calls `setItemSlotAndDropWhenKilled`. `onEquipItem` draws the seed of the
+/// equip sound.
+#[test]
+fn a_killed_wolf_always_drops_its_armor() {
+    for seed in 0..4 {
+        let mut t = T::new();
+        t.sim.seed(seed);
+        let p = t.player([0.5, 1.0, 2.5], None);
+        let w = tame_wolf(&mut t, [0.5, 1.0, 0.5], p);
+        t.sim.run(1);
+        t.set_hand(p, Some(("wolf_armor", 1)));
+        let mut own = t.sim.entity_random(w).unwrap();
+        assert!(t.sim.interact_mob(w, p, Slot::MainHand));
+        own.next_long();
+        assert_eq!(t.sim.entity_random(w).unwrap().next_long(), own.next_long());
+        assert!(t.sim.damage_entity(w, "minecraft:generic_kill", 1000.0));
+        assert_eq!(items_of(&t, "wolf_armor"), 1, "{seed}");
+    }
+}
+
 /// `Wolf.mobInteract`: a dye of the collar's colour does what any other click does, which toggles
 /// sitting.
 #[test]
@@ -557,6 +577,8 @@ fn a_fox_picks_up_one_of_a_stack() {
     assert_eq!(mouth(&t, f).map(|s| (s.item, s.count)), Some(("minecraft:sweet_berries".to_string(), 1)));
     assert_eq!(items_of(&t, "sweet_berries"), 4);
     assert_eq!(fox_ext(&t.sim, f).unwrap().ticks_since_eaten, 0);
+    // `setGuaranteedDrop`.
+    assert_eq!(t.sim.mob_by_id(f).unwrap().drop_chances[Slot::MainHand as usize], 2.0);
 }
 
 /// `Fox.aiStep` eats when `ticksSinceEaten` passes 600 and `canEat` holds: on the ground, awake and
@@ -606,28 +628,6 @@ fn a_fox_sleeps_under_cover_by_day() {
     assert!(slept);
 }
 
-/// `Fox.SleepGoal.canSleep` needs `isBrightOutside`.
-#[test]
-fn a_fox_stays_awake_at_night() {
-    let mut t = T::new();
-    for x in -16..=16 {
-        for z in -16..=16 {
-            t.put((x, 3, z), "stone");
-        }
-    }
-    t.sim.set_clock(18000);
-    let f = t.summon("fox", [0.5, 1.0, 0.5]);
-    for _ in 0..600 {
-        t.sim.run(1);
-        assert!(!fox_ext(&t.sim, f).unwrap().is_sleeping());
-    }
-}
-
-/// `Fox.FoxBreedGoal.breed` calls `addTrustedEntity(loveCause)`, once for the same player.
-#[test]
-fn a_fox_cub_trusts_the_player_who_bred_it() {
-    let mut t = T::new();
-    let pl = t.player([0.5, 1.0, 6.5], Some(("sweet_berries", 64)));
 /// `FoxAlertableEntitiesSelector` lets a sleeper be. `LivingEntity.isInWall` is false of whatever
 /// sleeps, which a fox does by its own flag.
 #[test]
@@ -670,6 +670,28 @@ fn a_fox_sleeps_beside_a_sleeper_and_does_not_suffocate() {
     }
 }
 
+/// `Fox.SleepGoal.canSleep` needs `isBrightOutside`.
+#[test]
+fn a_fox_stays_awake_at_night() {
+    let mut t = T::new();
+    for x in -16..=16 {
+        for z in -16..=16 {
+            t.put((x, 3, z), "stone");
+        }
+    }
+    t.sim.set_clock(18000);
+    let f = t.summon("fox", [0.5, 1.0, 0.5]);
+    for _ in 0..600 {
+        t.sim.run(1);
+        assert!(!fox_ext(&t.sim, f).unwrap().is_sleeping());
+    }
+}
+
+/// `Fox.FoxBreedGoal.breed` calls `addTrustedEntity(loveCause)`, once for the same player.
+#[test]
+fn a_fox_cub_trusts_the_player_who_bred_it() {
+    let mut t = T::new();
+    let pl = t.player([0.5, 1.0, 6.5], Some(("sweet_berries", 64)));
     let a = t.summon("fox", [0.5, 1.0, 0.5]);
     let b = t.summon("fox", [1.5, 1.0, 0.5]);
     assert!(t.sim.interact_mob(a, pl, Slot::MainHand));

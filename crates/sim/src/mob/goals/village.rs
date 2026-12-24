@@ -393,9 +393,10 @@ impl Goal for OfferFlowerGoal {
             && sim.living(j).equipment[Slot::Saddle as usize].is_none()
             && crate::entity::intersects(&OfferFlowerGoal::golem_box(sim, me), &sim.entities[j].aabb())
         {
-            // `EQUIPMENT_SLOT_ANTENNA` is the saddle slot, and 2 is `setGuaranteedDrop`.
-            sim.living_mut(j).equipment[Slot::Saddle as usize] = Some(sim.stack_of("minecraft:poppy"));
-            sim.mob_mut(j).drop_chances[Slot::Saddle as usize] = 2.0;
+            // `EQUIPMENT_SLOT_ANTENNA` is the saddle slot.
+            let poppy = sim.stack_of("minecraft:poppy");
+            sim.mob_set_item_slot(j, Slot::Saddle, Some(poppy));
+            sim.mob_set_guaranteed_drop(j, Slot::Saddle);
         }
         self.entity = None;
     }

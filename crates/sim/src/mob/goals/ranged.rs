@@ -423,13 +423,12 @@ impl Goal for UseItemGoal {
     }
 
     fn start(&mut self, sim: &mut Sim, me: usize) {
-        // The slot is set directly: a drink is not equippable, so it makes no equip sound.
-        sim.living_mut(me).equipment[Slot::MainHand as usize] = Some(self.item.clone());
+        sim.mob_set_item_slot(me, Slot::MainHand, Some(self.item.clone()));
         sim.mob_start_using_item(me, Slot::MainHand);
     }
 
     fn stop(&mut self, sim: &mut Sim, me: usize) {
-        sim.living_mut(me).equipment[Slot::MainHand as usize] = None;
+        sim.mob_set_item_slot(me, Slot::MainHand, None);
         if self.finish_using_sound {
             // The draw is the pitch of the sound.
             sim.entities[me].random.next_float();

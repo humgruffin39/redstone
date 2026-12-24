@@ -460,19 +460,8 @@ fn has_valid_equippable(sim: &Sim, i: usize, t: EquineType, slot: Slot) -> bool 
 }
 
 pub(super) fn equip(sim: &mut Sim, i: usize, slot: Slot, st: Stack) {
-    let old = sim.living(i).item(slot).cloned();
-    sim.living_mut(i).equipment[slot as usize] = Some(st.clone());
-    sim.mob_mut(i).drop_chances[slot as usize] = 2.0;
-    let same = old.as_ref().is_some_and(|o| o.item == st.item && o.components == st.components);
-    if !same && !sim.entities[i].first_tick {
-        let eq = equippable(sim, &st);
-        if !sim.living(i).silent && eq.is_some_and(|e| e.0 == slot) {
-            // The seed of the equip sound.
-            sim.entities[i].random.next_long();
-        }
-        let ev = if eq.is_some() { GameEvent::Equip } else { GameEvent::Unequip };
-        entity_event(sim, i, ev, i);
-    }
+    sim.mob_set_item_slot(i, slot, Some(st));
+    sim.mob_set_guaranteed_drop(i, slot);
 }
 
 pub(super) fn held(sim: &Sim, p: usize, hand: Slot) -> Option<Stack> {

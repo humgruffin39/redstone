@@ -333,7 +333,8 @@ impl MobKind for Wolf {
                     && owned
                     && !baby
                 {
-                    sim.living_mut(i).equipment[Slot::Body as usize] = Some(Stack { count: 1, ..s.clone() });
+                    sim.mob_set_item_slot(i, Slot::Body, Some(Stack { count: 1, ..s.clone() }));
+                    sim.mob_set_guaranteed_drop(i, Slot::Body);
                     sim.use_player_item(player, hand);
                     return true;
                 }

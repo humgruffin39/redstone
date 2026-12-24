@@ -447,10 +447,32 @@ fn a_wandering_trader_drinks_invisibility_at_night_and_milk_by_day() {
     let drank = t.run_until(100, |t| t.sim.living_by_id(w).unwrap().effect("minecraft:invisibility").is_some());
     assert!(drank.is_some(), "no invisibility");
     assert_eq!(t.sim.living_by_id(w).unwrap().effect("minecraft:invisibility").unwrap().duration, 3600);
+    // The goal takes the empty bottle away.
+    t.sim.run(2);
     assert_eq!(t.sim.living_by_id(w).unwrap().equipment[0], None);
     t.sim.set_clock(1000);
     let milk = t.run_until(100, |t| t.sim.living_by_id(w).unwrap().effect("minecraft:invisibility").is_none());
     assert!(milk.is_some(), "no milk");
+}
+
+/// `completeUsingItem` puts the `use_remainder` of the potion in the hand, and `UseItemGoal.stop`
+/// takes it when the goals next tick in full, which is every other tick by the entity's id.
+#[test]
+fn a_wandering_trader_is_left_with_the_bottle_until_its_goal_stops() {
+    let mut held = Vec::new();
+    for uids in 0..2 {
+        let mut t = T::new();
+        t.sim.set_clock(18000);
+        for k in 0..uids {
+            t.sim.summon_item([12.5, 1.0, 12.5], [0.0; 3], "minecraft:dirt", 1, 900_000 + k);
+        }
+        let w = t.summon("wandering_trader", [0.5, 1.0, 0.5]);
+        t.run_until(100, |t| t.sim.living_by_id(w).unwrap().effect("minecraft:invisibility").is_some()).unwrap();
+        held.push(t.sim.living_by_id(w).unwrap().equipment[0].clone().map(|s| s.item));
+        t.sim.run(2);
+        assert_eq!(t.sim.living_by_id(w).unwrap().equipment[0], None);
+    }
+    assert!(held.contains(&Some("minecraft:glass_bottle".into())), "{held:?}");
 }
 
 /// `WanderingTrader.maybeDespawn` does not count down while it trades.

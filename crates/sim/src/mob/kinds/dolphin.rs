@@ -14,7 +14,6 @@ use crate::mob::sensing::{EntityFilter, Targeting, inflate};
 use crate::mob::util::{adjusted_tick_delay, cos, sin};
 use crate::mob::{LookKind, MobExt, MobKind, MoveKind, SpawnReason};
 use crate::path::{NavKind, PathComputationType, PathType, containing, is_pathfindable};
-use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Stack;
 use rdk_core::Pos;
 use std::any::Any;
@@ -58,26 +57,6 @@ fn closer_to_center_than(p: Pos, at: [f64; 3], distance: f64) -> bool {
     x * x + y * y + z * z < distance * distance
 }
 
-/// `LivingEntity.setItemSlot`. No equippable item goes in the main hand, so no equip sound draws
-/// a seed.
-fn set_main_hand(sim: &mut Sim, i: usize, stack: Option<Stack>) {
-    let old = sim.living(i).item(Slot::MainHand).cloned();
-    sim.living_mut(i).equipment[Slot::MainHand as usize] = stack.clone();
-    let same = match (&old, &stack) {
-        (None, None) => true,
-        (Some(a), Some(b)) => a.same_kind(b),
-        _ => false,
-    };
-    if same || sim.entities[i].first_tick {
-        return;
-    }
-    let own = stack.as_ref().and_then(|s| sim.p.data.item(&s.item)).and_then(|d| d.own_components.as_ref());
-    let equippable = own.is_some_and(|c| c.contains_key("minecraft:equippable"));
-    let event = if equippable { GameEvent::Equip } else { GameEvent::Unequip };
-    let (uid, at) = (sim.entities[i].uid, sim.entities[i].pos);
-    sim.game_event(event, at, Context::of(Some(Source::Entity(uid)), None));
-}
-
 /// `Dolphin.ItemGoal.drop`.
 fn throw_item(sim: &mut Sim, i: usize, stack: Stack) {
     let at = [sim.entities[i].pos[0], sim.eye_y(i) - 0.3f32 as f64, sim.entities[i].pos[2]];
@@ -101,7 +80,7 @@ fn throw_item(sim: &mut Sim, i: usize, stack: Stack) {
 fn drop_item(sim: &mut Sim, i: usize) -> bool {
     let Some(st) = sim.living(i).item(Slot::MainHand).cloned() else { return false };
     throw_item(sim, i, st);
-    set_main_hand(sim, i, None);
+    sim.mob_set_item_slot(i, Slot::MainHand, None);
     true
 }
 
@@ -487,9 +466,8 @@ impl MobKind for Dolphin {
         }
         let EntityKind::Item { stack, .. } = &sim.entities[item].kind else { return };
         let stack = stack.clone();
-        set_main_hand(sim, i, Some(stack));
-        // `Mob.setGuaranteedDrop`.
-        sim.mob_mut(i).drop_chances[Slot::MainHand as usize] = 2.0;
+        sim.mob_set_item_slot(i, Slot::MainHand, Some(stack));
+        sim.mob_set_guaranteed_drop(i, Slot::MainHand);
         sim.remove_entity(item);
     }
 }

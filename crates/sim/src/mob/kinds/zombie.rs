@@ -693,7 +693,7 @@ impl Sim {
                 };
                 kept.push((index, st));
             } else if self.mob(i).drop_chances[slot as usize] > 1.0 {
-                self.living_mut(i).equipment[slot as usize] = None;
+                self.mob_set_item_slot(i, slot, None);
                 self.mob_spawn_at_location(i, st, 0.0);
             }
         }

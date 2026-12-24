@@ -269,8 +269,8 @@ impl MobKind for WanderingTrader {
             _ => {}
         }
         sim.entity_event(i, crate::vibration::GameEvent::Drink, None);
-        // The game leaves an empty stack here, which `UseItemGoal.stop` clears anyway.
-        sim.living_mut(i).equipment[Slot::MainHand as usize] = None;
+        let remainder = sim.use_remainder(&u.item);
+        sim.mob_set_item_slot(i, Slot::MainHand, remainder);
         true
     }
 }
