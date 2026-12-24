@@ -187,6 +187,20 @@ fn a_spawned_zombie_draws_from_the_level_then_from_itself() {
 }
 
 /// With a special multiplier of 0.875, `nextFloat() < 0.04375` makes a leader.
+/// `Mob.finalizeSpawn` draws the follow range bonus only for a mob without one.
+#[test]
+fn a_second_finalize_draws_no_follow_range() {
+    let mut t = T::new();
+    let z = t.create("creeper", [0.5, 1.0, 0.5]);
+    let i = t.index(z);
+    t.sim.mob_finalize_spawn(i, SpawnReason::Command);
+    t.sim.seed_level_random(42);
+    t.sim.mob_finalize_spawn(i, SpawnReason::Command);
+    let mut level = LegacyRandom::new(42);
+    level.next_float();
+    assert_eq!(t.sim.level_random().next_long(), level.next_long());
+}
+
 /// `leader_zombie_bonus` is `nextDouble() * 0.25 + 0.5` for the reinforcement chance, and
 /// `nextDouble() * 3 + 1`, multiplied, for the maximum health.
 #[test]

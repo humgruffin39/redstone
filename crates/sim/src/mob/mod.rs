@@ -1326,13 +1326,13 @@ impl Sim {
         if self.mob(i).ageable {
             self.ageable_finalize_spawn(i);
         }
-        let bonus = self.random.triangle(0.0, 0.11485000000000001);
-        let attrs = &mut self.living_mut(i).attributes;
-        if attrs.has("minecraft:follow_range") {
-            attrs.add_modifier(
-                "minecraft:follow_range",
+        let (range, bonus_id) = ("minecraft:follow_range", "minecraft:random_spawn_bonus");
+        if self.living(i).attributes.modifier(range, bonus_id).is_none() {
+            let bonus = self.random.triangle(0.0, 0.11485000000000001);
+            self.living_mut(i).attributes.add_modifier(
+                range,
                 crate::living::Modifier {
-                    id: "minecraft:random_spawn_bonus".into(),
+                    id: bonus_id.into(),
                     amount: bonus,
                     op: crate::living::Operation::AddMultipliedBase,
                 },
