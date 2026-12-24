@@ -1440,15 +1440,19 @@ impl Sim {
     /// `EnchantmentHelper.modifyEntityFilteredValue`, on `entity`'s generator.
     fn ench_entity_value(&mut self, st: &Stack, component: &str, entity: usize, v: f32) -> f32 {
         let mut v = v;
+        let mut acting = 0;
         let at = self.entities[entity].pos;
         for (id, level) in item_enchantments(Some(st)) {
+            let effects = self.ench_effects(&id, component);
+            acting += usize::from(!effects.is_empty());
             let cx = Cx { level, this: Some(entity), origin: at, ..Default::default() };
-            for ce in self.ench_effects(&id, component) {
+            for ce in effects {
                 if ce.get("requirements").is_none_or(|r| self.ench_test(r, &cx)) {
                     v = self.ench_value(&ce["effect"], level, Rng::Entity(entity), v);
                 }
             }
         }
+        self.ench_order_note(at, acting);
         v
     }
 
@@ -1489,11 +1493,15 @@ impl Sim {
     /// For effects without requirements, such as `crossbow_charge_time`, on the holder's generator.
     pub(crate) fn ench_unfiltered(&mut self, st: &Stack, component: &str, holder: usize, v: f32) -> f32 {
         let mut v = v;
+        let mut acting = 0;
         for (id, level) in item_enchantments(Some(st)) {
-            for e in self.ench_effects(&id, component) {
+            let effects = self.ench_effects(&id, component);
+            acting += usize::from(!effects.is_empty());
+            for e in effects {
                 v = self.ench_value(&e, level, Rng::Entity(holder), v);
             }
         }
+        self.ench_order_note(self.entities[holder].pos, acting);
         v
     }
 
@@ -1522,7 +1530,7 @@ impl Sim {
                 }
             }
         }
-        let _ = (acting, at);
+        self.ench_order_note(at, acting);
         v
     }
 
@@ -2260,13 +2268,6 @@ mod tests {
         assert!((health[1] - 10.0).abs() < 1e-4, "{health:?}");
     }
 
-    fn dying_zombie_with(effect: &str) -> (Sim, usize) {
-        dying_zombie_in(new_sim(), effect)
-    }
-
-    fn dying_zombie_in(mut sim: Sim, effect: &str) -> (Sim, usize) {
-        let stone = sim.p.data.block("minecraft:stone").unwrap().default_state;
-        for x in -3..=3 {
     /// `ItemEnchantments` is a hash map of holders, whose order is not fixed.
     #[test]
     fn two_enchantments_that_raise_one_hit_leave_a_note() {
@@ -2301,6 +2302,13 @@ mod tests {
         assert_eq!(sim.random.next_long(), level.next_long());
     }
 
+    fn dying_zombie_with(effect: &str) -> (Sim, usize) {
+        dying_zombie_in(new_sim(), effect)
+    }
+
+    fn dying_zombie_in(mut sim: Sim, effect: &str) -> (Sim, usize) {
+        let stone = sim.p.data.block("minecraft:stone").unwrap().default_state;
+        for x in -3..=3 {
             for z in -3..=3 {
                 sim.put(Pos::new(x, 0, z), stone);
             }
