@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "name": "Redstone Development Kit",
   "description": "Lets RDK drive a test server: tick control, block access, snapshots, traces and a survival player.",
+  "license": "MIT",
   "environment": "server",
   "entrypoints": {},
   "mixins": ["rdk.mixins.json", "rdk.timing.mixins.json", "rdk.causes.mixins.json"],
