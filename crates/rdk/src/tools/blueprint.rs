@@ -1,7 +1,7 @@
 use super::{Tool, area, axis, boolean, integer, library, object, parse, pos, seconds, string};
 use crate::app::App;
 use crate::show;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use rdk_bench::library::Query;
 use rdk_bench::{Op, build, format, lint};
 use rdk_core::data::GameData;
@@ -453,13 +453,9 @@ fn build(
 }
 
 fn overlap(a: Area, whole: Area) -> Result<Area> {
-    let (p, q) = (a.min, a.max);
-    let min = Pos::new(p.x.max(whole.min.x), p.y.max(whole.min.y), p.z.max(whole.min.z));
-    let max = Pos::new(q.x.min(whole.max.x), q.y.min(whole.max.y), q.z.min(whole.max.z));
-    if min.x > max.x || min.y > max.y || min.z > max.z {
-        bail!("the file fills {}, and nothing of it is in {}", show::area(whole), show::area(a));
-    }
-    Ok(Area::new(min, max))
+    whole
+        .overlap(&a)
+        .ok_or_else(|| anyhow!("the file fills {}, and nothing of it is in {}", show::area(whole), show::area(a)))
 }
 
 fn info(app: &mut App, s: &Schematic, most: usize) -> Result<String> {

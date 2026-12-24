@@ -251,6 +251,13 @@ impl Area {
         )
     }
 
+    /// What both cover, or `None` when they are apart.
+    pub fn overlap(&self, o: &Area) -> Option<Area> {
+        let min = Pos::new(self.min.x.max(o.min.x), self.min.y.max(o.min.y), self.min.z.max(o.min.z));
+        let max = Pos::new(self.max.x.min(o.max.x), self.max.y.min(o.max.y), self.max.z.min(o.max.z));
+        (min.x <= max.x && min.y <= max.y && min.z <= max.z).then_some(Area { min, max })
+    }
+
     pub fn grow(&self, n: i32) -> Area {
         Area { min: self.min - Pos::new(n, n, n), max: self.max + Pos::new(n, n, n) }
     }

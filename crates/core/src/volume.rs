@@ -14,6 +14,13 @@ pub struct Entity {
     pub nbt: Option<Nbt>,
 }
 
+impl Entity {
+    pub fn block_pos(&self) -> Pos {
+        let [x, y, z] = self.pos.map(|v| v.floor() as i32);
+        Pos::new(x, y, z)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Volume {
     pub area: Area,
@@ -88,31 +95,24 @@ impl Volume {
         v
     }
 
-    /// Clipped to the volume's own box.
+    /// Clipped to the volume's own box. Panics when `area` lies outside of it, as no volume is empty.
     pub fn crop(&self, area: Area) -> Volume {
-        let min =
-            Pos::new(area.min.x.max(self.area.min.x), area.min.y.max(self.area.min.y), area.min.z.max(self.area.min.z));
-        let max =
-            Pos::new(area.max.x.min(self.area.max.x), area.max.y.min(self.area.max.y), area.max.z.min(self.area.max.z));
-        let area = Area::new(min, max);
+        let area = self.area.overlap(&area).unwrap_or_else(|| panic!("{area:?} is outside of {:?}", self.area));
         let mut v = Volume::new(area);
         for p in area.iter() {
             v.set(p, self.get(p).clone());
         }
         v.block_entities = self
             .block_entities
-            .range(min..=max)
+            .range(area.min..=area.max)
             .filter(|(p, _)| area.contains(**p))
             .map(|(p, n)| (*p, n.clone()))
             .collect();
-        let inside = |e: &&Entity| {
-            area.contains(Pos::new(e.pos[0].floor() as i32, e.pos[1].floor() as i32, e.pos[2].floor() as i32))
-        };
-        v.entities = self.entities.iter().filter(inside).cloned().collect();
+        v.entities = self.entities.iter().filter(|e| area.contains(e.block_pos())).cloned().collect();
         v
     }
 
-    /// Blocks and block entities outside this volume's box are left out.
+    /// Blocks, block entities and entities outside this volume's box are left out.
     pub fn paste(&mut self, other: &Volume) {
         let mine = self.area;
         for p in other.area.iter().filter(|p| mine.contains(*p)) {
@@ -124,7 +124,7 @@ impl Volume {
                 self.block_entities.insert(*p, n.clone());
             }
         }
-        self.entities.extend(other.entities.iter().cloned());
+        self.entities.extend(other.entities.iter().filter(|e| mine.contains(e.block_pos())).cloned());
     }
 
     pub fn bounds(&self) -> Option<Area> {
@@ -203,5 +203,22 @@ mod crop_tests {
             out.paste(&v.crop(Area::new(Pos::new(x, 0, 0), Pos::new(x + 3, 4, 6))));
         }
         assert!(area.iter().all(|p| out.get(p) == v.get(p)));
+    }
+
+    #[test]
+    #[should_panic = "is outside of"]
+    fn an_area_apart_from_the_volume_is_not_cropped() {
+        Volume::new(Area::new(Pos::ZERO, Pos::new(9, 4, 6))).crop(Area::point(Pos::new(20, 0, 0)));
+    }
+
+    #[test]
+    fn paste_leaves_out_the_entities_beyond_the_box() {
+        let mut other = Volume::new(Area::new(Pos::ZERO, Pos::new(9, 0, 0)));
+        for x in [2.5, 3.0, 8.5] {
+            other.entities.push(Entity { id: "pig".into(), pos: [x, 0.0, 0.5], uuid: None, nbt: None });
+        }
+        let mut v = Volume::new(Area::new(Pos::ZERO, Pos::new(2, 0, 0)));
+        v.paste(&other);
+        assert_eq!(v.entities.iter().map(|e| e.pos[0]).collect::<Vec<_>>(), [2.5]);
     }
 }
