@@ -935,7 +935,7 @@ impl MobKind for Villager {
             return;
         }
         match sim.villager_add_item(i, stack) {
-            None => sim.entities[item].alive = false,
+            None => sim.remove_entity(item),
             Some(rest) => {
                 if let EntityKind::Item { stack, .. } = &mut sim.entities[item].kind {
                     stack.count = rest.count;

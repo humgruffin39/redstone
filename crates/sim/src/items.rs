@@ -602,7 +602,7 @@ impl Sim {
 
     /// `HopperBlockEntity.addItem(container, itemEntity)`: true only when it takes all of it.
     pub(crate) fn take_entity_into(&mut self, me: Cont, i: usize) -> bool {
-        let Some(st) = self.take_item_entity(i) else { return false };
+        let Some(st) = self.item_stack(i).cloned().filter(|s| s.count > 0) else { return false };
         let left = self.add_item(None, me, st, None);
         let all = left.is_none();
         self.set_item_entity(i, left);

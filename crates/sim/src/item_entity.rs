@@ -62,7 +62,7 @@ impl Sim {
         ]
     }
 
-    fn item_stack(&self, i: usize) -> Option<&Stack> {
+    pub(crate) fn item_stack(&self, i: usize) -> Option<&Stack> {
         match &self.entities[i].kind {
             EntityKind::Item { stack, .. } => Some(stack),
             _ => None,
@@ -304,10 +304,6 @@ impl Sim {
         self.items_in(&area)
     }
 
-    pub(crate) fn take_item_entity(&mut self, i: usize) -> Option<Stack> {
-        self.item_stack(i).cloned().filter(|s| s.count > 0)
-    }
-
     pub(crate) fn set_item_entity(&mut self, i: usize, left: Option<Stack>) {
         match left {
             Some(st) => {
@@ -319,7 +315,7 @@ impl Sim {
                 if let EntityKind::Item { stack, .. } = &mut self.entities[i].kind {
                     stack.count = 0;
                 }
-                self.entities[i].alive = false;
+                self.remove_entity(i);
             }
         }
     }

@@ -1637,10 +1637,15 @@ impl Sim {
                 self.tick_non_passenger(i);
             }
         }
-        // Riders of what is gone get off before it leaves the list.
+        // What is gone gets off, and its riders do, before it leaves the list.
         for i in 0..self.entities.len() {
-            if !self.entities[i].alive && !self.entities[i].passengers.is_empty() {
-                self.eject_passengers(i);
+            if !self.entities[i].alive {
+                if self.entities[i].moved_to.is_none() {
+                    self.entity_stop_riding(i);
+                }
+                if !self.entities[i].passengers.is_empty() {
+                    self.eject_passengers(i);
+                }
             }
         }
         self.menus_keep_gone_entities();

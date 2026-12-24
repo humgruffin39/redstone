@@ -531,7 +531,7 @@ impl Sim {
             stack.count = left;
         }
         if left == 0 {
-            self.entities[k].alive = false;
+            self.remove_entity(k);
         }
     }
 

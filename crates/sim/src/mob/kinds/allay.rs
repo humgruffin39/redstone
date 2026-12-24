@@ -417,7 +417,7 @@ impl MobKind for Allay {
             return;
         }
         match ext_mut(sim, i).inventory.add_item(stack) {
-            None => sim.entities[item].alive = false,
+            None => sim.remove_entity(item),
             Some(rest) => {
                 if let EntityKind::Item { stack, .. } = &mut sim.entities[item].kind {
                     stack.count = rest.count;

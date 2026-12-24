@@ -195,7 +195,6 @@ pub(super) fn raider_pick_up_item(sim: &mut Sim, i: usize, item: usize) {
         sim.mob_pick_up_item_default(i, item);
         return;
     };
-    let uid = sim.entities[item].uid;
     if let Some(current) = sim.living(i).item(Slot::Head).cloned() {
         let chance = sim.mob(i).drop_chances[Slot::Head as usize];
         if (sim.entities[i].random.next_float() - 0.1).max(0.0) < chance {
@@ -203,9 +202,7 @@ pub(super) fn raider_pick_up_item(sim: &mut Sim, i: usize, item: usize) {
         }
     }
     sim.mob_set_item_slot(i, Slot::Head, Some(stack));
-    if let Some(j) = sim.index_of(uid) {
-        sim.entities[j].alive = false;
-    }
+    sim.remove_entity(item);
     sim.raid_set_leader(k, wave, i);
     sim.raider_set_patrol_leader(i, true);
 }

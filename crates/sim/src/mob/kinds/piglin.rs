@@ -673,7 +673,7 @@ fn piglin_pick_up_item(sim: &mut Sim, i: usize, item: usize) {
     let EntityKind::Item { stack, .. } = &sim.entities[item].kind else { return };
     let source = stack.clone();
     let taken = if source.item == "minecraft:gold_nugget" {
-        sim.entities[item].alive = false;
+        sim.remove_entity(item);
         source
     } else {
         let left = source.count.saturating_sub(1);
@@ -681,7 +681,7 @@ fn piglin_pick_up_item(sim: &mut Sim, i: usize, item: usize) {
             stack.count = left;
         }
         if left == 0 {
-            sim.entities[item].alive = false;
+            sim.remove_entity(item);
         }
         Stack { count: 1, ..source }
     };

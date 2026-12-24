@@ -556,12 +556,8 @@ impl MobKind for SulfurCube {
         if !self.can_hold_item(sim, i, &stack) || sim.cube(i).sulfur.pickup_timer > 0 {
             return;
         }
-        if let EntityKind::Item { stack, .. } = &mut sim.entities[item].kind {
-            stack.count -= 1;
-            if stack.count == 0 {
-                sim.entities[item].alive = false;
-            }
-        }
+        let left = Stack { count: stack.count - 1, ..stack.clone() };
+        sim.set_item_entity(item, Some(left).filter(|s| s.count > 0));
         sim.mob_set_item_slot(i, Slot::Body, Some(Stack { count: 1, ..stack }));
         sim.mob_set_guaranteed_drop(i, Slot::Body);
     }
