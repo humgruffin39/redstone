@@ -1,5 +1,3 @@
-//! `/place` and `/locate`.
-
 use super::args::ArgType;
 use super::blocks::loaded_pos;
 use super::items::element;
@@ -50,7 +48,6 @@ pub(super) fn register(t: &mut Tree) {
     t.runs(poi, locate_poi);
 }
 
-/// `BlockPos.containing` of the source, or the position that was written.
 fn place_at(sim: &Sim, c: &Context) -> Parsed<Pos> {
     if c.arg("pos").is_some() {
         return loaded_pos(sim, c, "pos");
@@ -59,7 +56,6 @@ fn place_at(sim: &Sim, c: &Context) -> Parsed<Pos> {
     Ok(Pos::new(x, y, z))
 }
 
-/// `PlaceCommand.placeFeature`.
 fn place_feature(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     let at = place_at(sim, c)?;
     let mut feature = element(c, "feature").unwrap_or(Value::Null);
@@ -67,7 +63,7 @@ fn place_feature(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     if sim.place_feature(&feature, at) { Ok(1) } else { Err(CommandError::failed("commands.place.feature.failed")) }
 }
 
-/// Gives the types and names in a written feature their namespace, as the game's data has them.
+/// The game's data has the namespace.
 fn full_types(v: &mut Value) {
     match v {
         Value::Array(all) => all.iter_mut().for_each(full_types),
@@ -85,7 +81,6 @@ fn full_types(v: &mut Value) {
     }
 }
 
-/// `PlaceCommand.placeTemplate`.
 fn place_template(sim: &mut Sim, c: &Context, strict: bool) -> Parsed<i32> {
     let at = place_at(sim, c)?;
     let id = c.text("template");
@@ -108,14 +103,12 @@ fn place_template(sim: &mut Sim, c: &Context, strict: bool) -> Parsed<i32> {
     }
 }
 
-/// The tags of points of interest, in which `PoiType` sorts them itself.
 pub(super) const POI_TAGS: &[(&str, fn(PoiType) -> bool)] = &[
     ("minecraft:acquirable_job_site", PoiType::is_acquirable_job_site),
     ("minecraft:village", PoiType::is_village),
     ("minecraft:bee_home", PoiType::is_bee_home),
 ];
 
-/// `LocateCommand.locatePoi`.
 fn locate_poi(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     let [x, y, z] = c.source.pos.map(|v| v.floor() as i32);
     let name = c.text("poi");

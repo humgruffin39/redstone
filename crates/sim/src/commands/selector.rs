@@ -1,5 +1,3 @@
-//! Entity selectors: `EntitySelectorParser`, its options, and `EntitySelector`.
-
 use super::args::read_identifier;
 use super::range::Range;
 use super::reader::{CommandError, Parsed, Reader};
@@ -18,7 +16,7 @@ enum Order {
     Random,
 }
 
-/// A predicate an option adds; the flag is whether it was written with `!`.
+/// The flag is whether the option was written with `!`.
 #[derive(Clone, Debug)]
 enum Test {
     Alive,
@@ -53,7 +51,6 @@ pub(crate) struct Selector {
     predicates: Vec<(String, bool)>,
 }
 
-/// `InvertableSetOptionState.Limitation`.
 #[derive(Clone, Copy, PartialEq)]
 enum Limited {
     None,
@@ -61,7 +58,6 @@ enum Limited {
     Multiple,
 }
 
-/// What the options read so far forbid.
 struct Once {
     name: Limited,
     gamemode: Limited,
@@ -89,7 +85,7 @@ pub(crate) fn parse_uuid(s: &str) -> Option<u128> {
 }
 
 impl Sim {
-    /// `Entity.getUUID`: the one it was loaded with, or the one the simulator saves for it.
+    /// The one it was loaded with, or the one the simulator saves for it.
     pub(crate) fn entity_uuid(&self, i: usize) -> u128 {
         let e = &self.entities[i];
         match e.rest.get("UUID") {
@@ -102,13 +98,11 @@ impl Sim {
         (0..self.entities.len()).find(|&i| self.entities[i].alive && self.entity_uuid(i) == uuid)
     }
 
-    /// `PlayerList.getPlayerByName`.
     pub(crate) fn player_named(&self, name: &str) -> Option<usize> {
         let named = |i: usize| self.entity_plain_name(i).is_some_and(|n| crate::command::java_eq_ignore_case(&n, name));
         (0..self.entities.len()).find(|&i| self.entities[i].alive && self.is_player(i) && named(i))
     }
 
-    /// `Entity.getScoreboardName`: a player's name, or the UUID.
     pub(crate) fn scoreboard_name(&self, i: usize) -> String {
         if self.is_player(i) {
             return self.entity_plain_name(i).unwrap_or_default();
@@ -117,9 +111,9 @@ impl Sim {
         format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
     }
 
-    /// `getPlainTextName`, and whether that is sure. An entity without a custom name goes by its
-    /// type. The game data has the names of items only: a mob's is on its spawn egg, and a boat or
-    /// a minecart is called what its item is. Any other is guessed from the id.
+    /// The name, and whether it is sure. The game data has the names of items only: a mob's is on
+    /// its spawn egg, and a boat or a minecart is called what its item is. Any other is guessed
+    /// from the id.
     fn plain_name(&self, i: usize) -> (String, bool) {
         if let Some(name) = self.entity_plain_name(i) {
             return (name, true);
@@ -170,7 +164,6 @@ impl Selector {
         }
     }
 
-    /// `EntityArgument.parse`: one entity or many, any or players only.
     pub(crate) fn parse_argument(sim: &Sim, r: &mut Reader, single: bool, players: bool) -> Parsed<Selector> {
         let s = Selector::parse(sim, r)?;
         if s.max > 1 && single {
@@ -183,11 +176,9 @@ impl Selector {
         Ok(s)
     }
 
-    /// `EntitySelectorParser.parse`.
     pub(crate) fn parse(sim: &Sim, r: &mut Reader) -> Parsed<Selector> {
         let mut s = Selector::new();
         if r.peek() != Some('@') {
-            // `parseNameOrUUID`.
             let start = r.cursor;
             let name = r.read_string()?;
             s.uuid = parse_uuid(&name);
@@ -223,7 +214,7 @@ impl Selector {
         Ok(s)
     }
 
-    /// `parseOptions`; the tests hold in any order.
+    /// The tests hold in any order.
     fn options(&mut self, sim: &Sim, r: &mut Reader) -> Parsed<()> {
         let mut once = Once {
             name: Limited::None,
@@ -275,7 +266,6 @@ impl Selector {
         Ok(())
     }
 
-    /// One option of `EntitySelectorOptions`.
     fn option(&mut self, sim: &Sim, r: &mut Reader, key: &'static str, once: &mut Once) -> Parsed<()> {
         let start = r.cursor;
         let axis = |c: char| "xyz".find(c).unwrap_or(0);
@@ -376,7 +366,7 @@ impl Selector {
         Ok(())
     }
 
-    /// `name`, `gamemode`, `team` and `type`: one plain value, or any number behind `!`.
+    /// These take one plain value, or any number behind `!`.
     fn invertable(&mut self, sim: &Sim, r: &mut Reader, key: &'static str, once: &mut Once) -> Parsed<()> {
         let start = r.cursor;
         let inverted = invert(r);
@@ -400,7 +390,8 @@ impl Selector {
             self.tests.push(Test::TypeTag(tag, inverted));
             return Ok(());
         }
-        // A name and a team are read before the refusal; the cursor goes back either way.
+        // A name and a team are read before the refusal in the game; the cursor goes back either
+        // way.
         if !allowed {
             return Err(r.error_at(start, refused));
         }
@@ -430,7 +421,6 @@ impl Selector {
         Ok(())
     }
 
-    /// `findEntities`, and `findPlayers` for a selector of players.
     pub(crate) fn find(&self, sim: &mut Sim, source: &Source) -> Parsed<Vec<u64>> {
         if let Some(Test::Unsupported(what)) = self.tests.iter().find(|t| matches!(t, Test::Unsupported(_))) {
             return Err(CommandError::unsupported(format!("the simulator has no `{what}` for a selector")));
@@ -477,7 +467,7 @@ impl Selector {
         Ok(found.into_iter().map(|(uid, _)| uid).collect())
     }
 
-    /// `addEntities`: the ids of what the selector fits in one level, each with its place.
+    /// The ids of what fits, each with its place.
     fn find_in_level(&self, sim: &mut Sim, pos: [f64; 3], source: &Source) -> Vec<(u64, [f64; 3])> {
         let area = self.area().map(|a| -> [f64; 6] { std::array::from_fn(|k| a[k] + pos[k % 3]) });
         let mut found: Vec<usize> = match (self.current, area) {
@@ -491,7 +481,7 @@ impl Selector {
         let near = found.clone();
         found.retain(|&i| self.matches(sim, i, pos, area, true));
         for (id, inverted) in &self.predicates {
-            // One that is not there never holds, inverted or not.
+            // A predicate that is not there never holds, inverted or not.
             if !sim.p.data.predicates.contains_key(id) {
                 found.clear();
             }
@@ -505,8 +495,8 @@ impl Selector {
         found.into_iter().map(|(i, at)| (sim.entities[i].uid, at)).collect()
     }
 
-    /// The parts `Level.getEntities` in a box offers right after each ender dragon, which stand
-    /// for the dragon here. A part has no tag, score, team or data of its own.
+    /// `Level.getEntities` in a box offers an ender dragon's parts right after it, and the dragon
+    /// stands for them here. A part has no tag, score, team or data of its own.
     fn add_dragon_parts(
         &self,
         sim: &mut Sim,
@@ -553,7 +543,6 @@ impl Selector {
         }
     }
 
-    /// Whether `distance` holds for something at `at`.
     fn in_distance(&self, at: [f64; 3], pos: [f64; 3]) -> bool {
         let d = crate::entity::len_sqr([at[0] - pos[0], at[1] - pos[1], at[2] - pos[2]]);
         self.distance.as_ref().is_none_or(|r| {
@@ -595,7 +584,7 @@ impl Selector {
         }
     }
 
-    /// Whether everything holds for an entity; without `names`, whatever it is called.
+    /// Without `names`, any name will do.
     fn matches(&self, sim: &Sim, i: usize, pos: [f64; 3], area: Option<[f64; 6]>, names: bool) -> bool {
         let e = &sim.entities[i];
         let holds = |t: &Test| !names && matches!(t, Test::Name(..)) || t.holds(sim, i);
@@ -614,7 +603,6 @@ const OPTIONS: &[&str] = &[
     "gamemode", "team", "type", "tag", "nbt", "scores", "advancements", "predicate",
 ];
 
-/// `shouldInvertValue`.
 fn invert(r: &mut Reader) -> bool {
     r.skip_whitespace();
     let inverted = r.peek() == Some('!');
@@ -625,7 +613,7 @@ fn invert(r: &mut Reader) -> bool {
     inverted
 }
 
-/// Whether a rotation is in a range, which may go over the half turn.
+/// The range may go over the half turn.
 fn turned(rot: f32, min: f32, max: f32) -> bool {
     let rot = wrap_degrees(rot);
     if min > max { rot >= min || rot <= max } else { rot >= min && rot <= max }

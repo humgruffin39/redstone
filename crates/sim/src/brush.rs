@@ -1,5 +1,3 @@
-//! A brush on suspicious sand and gravel: `BrushItem` and `BrushableBlockEntity`.
-
 use crate::Sim;
 use crate::level::flag;
 use crate::loot::LootParams;
@@ -10,7 +8,6 @@ use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
 
-/// What a `BrushableBlockEntity` keeps while it is brushed.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Brushing {
     count: i32,
@@ -20,7 +17,6 @@ pub(crate) struct Brushing {
 }
 
 impl Brushing {
-    /// `getCompletionState`: the property `dusted`.
     fn dusted(self) -> &'static str {
         match self.count {
             0 => "0",
@@ -32,7 +28,6 @@ impl Brushing {
 }
 
 impl Sim {
-    /// `BrushItem.useOn`: a player looking at a block starts brushing.
     pub(crate) fn use_brush_on(&mut self) -> UseResult {
         if let (Some(i), Some(a)) = (self.actor(), self.acting)
             && self.brushed_block(i).is_some()
@@ -42,8 +37,7 @@ impl Sim {
         UseResult::Consume
     }
 
-    /// `BrushItem.calculateHitResult`: the block player `i` looks at within its reach, unless an
-    /// entity or the world border is met first.
+    /// The flag says that the world border was hit.
     fn brushed_block(&self, i: usize) -> Option<(Pos, Dir, bool)> {
         let l = self.living(i);
         let view = crate::shooter::view_vector(l.x_rot, l.y_rot);
@@ -56,7 +50,6 @@ impl Sim {
         let area = std::array::from_fn(|k| {
             if k < 3 { b[k] + delta[k].min(0.0) - 1.0 } else { b[k] + delta[k - 3].max(0.0) + 1.0 }
         });
-        // `EntitySelector.CAN_BE_PICKED`.
         let in_the_way = self.entities_in(&area, |_| true).into_iter().any(|j| {
             j != i
                 && !(self.is_living(j) && self.is_spectator(j))
@@ -66,8 +59,7 @@ impl Sim {
         (!hit.miss && !in_the_way).then_some((hit.pos, hit.dir, hit.border))
     }
 
-    /// `BrushItem.onUseTick`, with `remaining` ticks left of the 200: every tenth tick, from the
-    /// fifth, brushes the block looked at. Looking away ends it.
+    /// `remaining` counts down from 200 ticks.
     pub(crate) fn brush_tick(&mut self, i: usize, remaining: i32) {
         let Some((pos, dir, _)) = self.brushed_block(i).filter(|_| remaining >= 0) else {
             self.mob_release_using_item(i);
@@ -78,8 +70,7 @@ impl Sim {
         }
         let s = self.get(pos);
         if self.sheds_dust(s) {
-            // RANDOM: `level.getRandom().nextInt(7, 12)` dust particles, then two `nextDouble`
-            // each for their speed.
+            // Seven to eleven dust particles draw two doubles each for their speed.
             for _ in 0..7 + self.random.next_int(5) {
                 self.random.next_double();
                 self.random.next_double();
@@ -98,8 +89,7 @@ impl Sim {
         }
     }
 
-    /// Whether brushing a block makes dust: `shouldSpawnTerrainParticles`, and not
-    /// `RenderShape.INVISIBLE`.
+    /// Blocks without `shouldSpawnTerrainParticles` or with `RenderShape.INVISIBLE` make none.
     fn sheds_dust(&self, s: StateId) -> bool {
         let info = self.p.info(s);
         !(info.is_a("AirBlock")
@@ -110,8 +100,7 @@ impl Sim {
             || self.p.kind(s) == crate::blocks::Kind::Liquid)
     }
 
-    /// `BrushableBlockEntity.brush`: at most every 10 ticks, and done the tenth time, when it
-    /// drops what it hides and turns to sand or gravel. Whether it was done.
+    /// Returns whether the brushing is done.
     fn brush_block(&mut self, pos: Pos, s: StateId, user: usize, dir: Dir, brush: Option<&Stack>) -> bool {
         let Some(uid) = self.bes.get(pos).map(|b| b.uid) else { return false };
         let now = self.ticks_run() as i64;
@@ -133,13 +122,11 @@ impl Sim {
             }
             return false;
         }
-        // `brushingCompleted`, with `dropContent`.
         self.brushing.remove(&uid);
         if let Some(mut st) = self.be_tag(pos, "item").and_then(|t| self.stack_from_nbt(&t)) {
             let p = pos.offset(direction);
-            // `ItemEntity` is a quarter wide and high.
+            // An item entity is a quarter wide and high.
             let at = [p.x as f64 + 0.5 * 0.75 + 0.125, p.y as f64 + 0.5 + 0.125, p.z as f64 + 0.5 * 0.75 + 0.125];
-            // RANDOM: `item.split(level.getRandom().nextInt(21) + 10)`.
             st.count = st.count.min(self.random.next_int(21) as u32 + 10);
             let k = self.spawn_item(at, st, 0);
             self.entities[k].vel = [0.0; 3];
@@ -151,7 +138,6 @@ impl Sim {
         true
     }
 
-    /// `unpackLootTable`: the first brush finds what the block's loot table hides.
     fn unpack_brushable(&mut self, pos: Pos, user: usize, brush: Option<&Stack>) {
         let Some(Nbt::String(id)) = self.be_tag(pos, "LootTable") else { return };
         let seed = match self.be_tag(pos, "LootTableSeed") {
@@ -171,8 +157,6 @@ impl Sim {
         self.block_entity_changed(pos);
     }
 
-    /// `BrushableBlockEntity.checkReset`, from the block's scheduled tick: 40 ticks after the
-    /// last brush the dust settles again, two brushes' worth every 4 ticks.
     pub(crate) fn brushable_check_reset(&mut self, pos: Pos) {
         let Some(uid) = self.bes.get(pos).map(|b| b.uid) else { return };
         let Some(mut b) = self.brushing.get(&uid).copied() else { return };

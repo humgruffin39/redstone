@@ -1,18 +1,15 @@
-//! How much of the game the simulator copies: every behaviour method a block class overrides
-//! (as the game data's `declared` lists them), marked copied or not, with what sets it off; the
-//! block entities that tick; and the entity types. What is not marked copied here is missing.
+//! How much of the game the simulator copies. A behaviour method, a ticking block entity or an
+//! entity type that is not marked copied here is missing.
 
 use rdk_core::data::GameData;
 use std::collections::BTreeMap;
 
-/// What sets a behaviour method off in the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Cause {
     /// Blocks changing, signals, scheduled ticks and block events: what a machine runs on.
     World,
     /// An entity standing in, on or falling onto the block, or a projectile hitting it.
     Entities,
-    /// An explosion.
     Explosions,
     /// A player using, hitting, placing or breaking the block.
     Players,
@@ -20,8 +17,7 @@ pub enum Cause {
     Chance,
 }
 
-/// Methods that only draw, sound, light or give the data its tables, by what the data holds
-/// for them or why they do not matter to a machine.
+/// Methods that do not matter to a machine, and why.
 const UNSEEN: &[(&str, &str)] = &[
     ("createBlockStateDefinition", "the data lists every state"),
     ("getShape", "the data holds the shapes"),
@@ -54,7 +50,6 @@ const UNSEEN: &[(&str, &str)] = &[
     ("getFellFromLocation", "the words of a death message"),
 ];
 
-/// What sets off each method that matters.
 pub fn cause(method: &str) -> Option<Cause> {
     if UNSEEN.iter().any(|(m, _)| *m == method) {
         return None;
@@ -71,22 +66,18 @@ pub fn cause(method: &str) -> Option<Cause> {
     })
 }
 
-/// How far the simulator copies a method.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Copy {
     Copied,
-    /// Copied in part: for the entities the simulator has, items, falling blocks and minecarts, but
-    /// not for mobs; or, for a player's click, with what the simulator lacks (screens, the player's
-    /// inventory, mobs, loot) noted.
+    /// Copied for the entities the simulator has but not for mobs; or, for a player's click, with
+    /// what the simulator lacks (screens, the player's inventory, mobs, loot) noted.
     ForItems,
     /// Its answer depends on the state alone, which the data already holds.
     FromData,
     Missing,
 }
 
-/// The block classes and methods the simulator copies: each class, then its methods. A method
-/// marked `~` is copied in part: only for the entities the simulator has, items, falling blocks and
-/// minecarts, or with the rest noted.
+/// A method marked `~` is copied in part, as [`Copy::ForItems`] says.
 const COPIED: &[(&str, &str)] = &[
     (
         "RedstoneWireBlock",
@@ -233,8 +224,7 @@ const COPIED: &[(&str, &str)] = &[
     ("LecternBlock", "getAnalogOutputSignal hasAnalogOutputSignal"),
     ("CommandBlock", "getAnalogOutputSignal hasAnalogOutputSignal"),
     ("SculkSensorBlock", "getAnalogOutputSignal hasAnalogOutputSignal"),
-    // sculk, with their vibration tickers in `level::BE_TICKS_COPIED`, and the experience orbs of
-    // `spawnAfterBreak`
+    // Sculk; the vibration tickers are in `level::BE_TICKS_COPIED`.
     ("SculkSensorBlock", "affectNeighborsAfterRemoval onPlace stepOn tick"),
     ("SculkShriekerBlock", "stepOn tick"),
     ("SculkCatalystBlock", "tick"),
@@ -257,7 +247,7 @@ const COPIED: &[(&str, &str)] = &[
     ("AbstractBedBlock", "updateShape"),
     ("WitherSkullBlock", "setPlacedBy"),
     ("WitherWallSkullBlock", "setPlacedBy"),
-    // random ticks
+    // Random ticks.
     ("WeatheringCopperBarsBlock", "randomTick"),
     ("WeatheringCopperBulbBlock", "randomTick"),
     ("WeatheringCopperChainBlock", "randomTick"),
@@ -300,7 +290,7 @@ const COPIED: &[(&str, &str)] = &[
     ("SpeleothemBlock", "randomTick"),
     ("IcicleBlock", "randomTick"),
     ("AbstractCauldronBlock", "tick"),
-    // nature blocks
+    // Nature blocks.
     ("BigDripleafBlock", "canSurvive entityInside neighborChanged tick updateShape"),
     ("BigDripleafStemBlock", "canSurvive tick updateShape"),
     ("ChorusFlowerBlock", "canSurvive tick updateShape"),
@@ -318,7 +308,7 @@ const COPIED: &[(&str, &str)] = &[
     ("SnifferEggBlock", "onPlace tick"),
     ("DriedGhastBlock", "tick"),
     ("PotentSulfurBlock", "onPlace triggerEvent updateShape"),
-    // block entity blocks
+    // Block entity blocks.
     ("BaseEntityBlock", "triggerEvent"),
     (
         "JukeboxBlock",
@@ -346,7 +336,7 @@ const COPIED: &[(&str, &str)] = &[
     ("ChestBlock", "tick"),
     ("BarrelBlock", "tick"),
     ("EnderChestBlock", "tick"),
-    // falling blocks
+    // Falling blocks.
     ("FarmlandBlock", "fallOn"),
     ("HayBlock", "fallOn"),
     ("HoneyBlock", "fallOn"),
@@ -356,7 +346,7 @@ const COPIED: &[(&str, &str)] = &[
     ("PowderSnowBlock", "fallOn"),
     ("SlimeBlock", "fallOn"),
     ("TurtleEggBlock", "fallOn stepOn"),
-    // portals, cauldrons and the rest that entities meet
+    // Portals, cauldrons and the rest that entities meet.
     ("NetherPortalBlock", "entityInside"),
     ("EndPortalBlock", "entityInside getEntityInsideCollisionShape"),
     ("EndGatewayBlock", "entityInside"),
@@ -369,7 +359,7 @@ const COPIED: &[(&str, &str)] = &[
     ("BrittleIceBlock", "stepOn"),
     ("MagmaBlock", "stepOn"),
     ("ShelfMushroomBlock", "bounceOn"),
-    // placement and use
+    // Placement and use.
     ("AbstractBedBlock", "getStateForPlacement setPlacedBy"),
     ("AbstractFurnaceBlock", "getStateForPlacement"),
     ("AbstractCrystalClusterBlock", "getStateForPlacement"),
@@ -478,19 +468,17 @@ const COPIED: &[(&str, &str)] = &[
     ("WallSignBlock", "getStateForPlacement"),
     ("WallSkullBlock", "getStateForPlacement"),
     ("WaterloggedTransparentBlock", "getStateForPlacement"),
-    // time of day. `DaylightDetectorBlock`'s ticker is in `level::BE_TICKS_COPIED`; its
-    // `useWithoutItem` and `CreakingHeartBlock`'s `tick` and `getStateForPlacement`, listed above,
-    // read the clock. The creaking heart's block entity ticker draws from the level's generator
-    // and is left out.
+    // Time of day. The creaking heart's block entity ticker draws from the level's generator and is
+    // left out.
     ("EyeblossomBlock", "randomTick tick"),
     ("FlowerPotBlock", "isRandomlyTicking randomTick"),
     ("TurtleEggBlock", "randomTick"),
     ("DriedGhastBlock", "randomTick"),
     ("NetherPortalBlock", "randomTick"),
     ("SpreadingSnowyBlock", "randomTick"),
-    // minecarts
+    // Minecarts.
     ("DetectorRailBlock", "entityInside getAnalogOutputSignal hasAnalogOutputSignal"),
-    // projectiles
+    // Projectiles.
     ("TargetBlock", "onProjectileHit"),
     ("BellBlock", "onProjectileHit"),
     ("CampfireBlock", "onProjectileHit"),
@@ -502,7 +490,7 @@ const COPIED: &[(&str, &str)] = &[
     ("DecoratedPotBlock", "onProjectileHit"),
     ("ChorusFlowerBlock", "onProjectileHit"),
     ("TntBlock", "onProjectileHit"),
-    // explosions
+    // Explosions.
     ("TntBlock", "dropFromExplosion wasExploded"),
     ("AbstractCandleBlock", "onExplosionHit"),
     ("BeehiveBlock", "onExplosionHit"),
@@ -513,20 +501,19 @@ const COPIED: &[(&str, &str)] = &[
     ("FenceGateBlock", "onExplosionHit"),
     ("LeverBlock", "onExplosionHit"),
     ("TrapDoorBlock", "onExplosionHit"),
-    // breaking: experience orbs, and the silverfish let out
+    // Breaking: experience orbs, and the silverfish let out.
     ("DropExperienceBlock", "spawnAfterBreak"),
     ("DropExperienceEntityBlock", "spawnAfterBreak"),
     ("SpawnerBlock", "spawnAfterBreak"),
     ("InfestedBlock", "spawnAfterBreak"),
-    // drops (`loot`): the block's loot table from the game data, and the classes that change it
+    // Drops: the classes that change the block's loot table.
     ("BeehiveBlock", "getDrops"),
     ("DecoratedPotBlock", "getDrops"),
     ("LiquidBlock", "getDrops"),
     ("MovingPistonBlock", "getDrops"),
     ("ShulkerBoxBlock", "getDrops"),
-    // players: using with an item (`held`), using (`using`), breaking and hitting (`breaking`).
-    // Screens the bench player opens change nothing; a player added to the world opens and clicks in
-    // the menus `menu` has, through `container`.
+    // Players. Screens the bench player opens change nothing; a player added to the world opens and
+    // clicks in the menus `menu` has, through `container`.
     ("AbstractBedBlock", "playerWillDestroy useWithoutItem"),
     ("AbstractCauldronBlock", "useItemOn"),
     ("AbstractFurnaceBlock", "useWithoutItem"),
@@ -587,11 +574,9 @@ const COPIED: &[(&str, &str)] = &[
     ("WeatheringCopperGolemStatueBlock", "useItemOn"),
 ];
 
-/// Signal and comparator methods whose answer the data holds when it depends on the state alone:
-/// the data marks an answer it could not get without a world as unknown.
+/// The data marks an answer it could not get without a world as unknown.
 const SIGNALS: &[&str] = &["getSignal", "getDirectSignal", "isSignalSource", "ownSignal"];
 
-/// One line of the list: a block class's method, how it is copied, and the blocks that run it.
 #[derive(Clone, Debug)]
 pub struct Line {
     pub class: String,
@@ -615,7 +600,6 @@ fn copied(class: &str, method: &str) -> Option<Copy> {
     })
 }
 
-/// Every behaviour method the game's blocks override, with how far the simulator copies it.
 pub fn block_lines(data: &GameData) -> Vec<Line> {
     let mut by: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
     for b in &data.blocks {
@@ -649,7 +633,7 @@ pub fn block_lines(data: &GameData) -> Vec<Line> {
     out
 }
 
-/// Every ticking block entity's block class, whether the simulator ticks it the game's way.
+/// Each block class with a ticking block entity, whether it is copied, and its blocks.
 pub fn ticker_lines(data: &GameData) -> Vec<(String, bool, Vec<String>)> {
     let ticks = |c: &str| crate::level::BE_TICKS_COPIED.contains(&c);
     let mut by: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -667,7 +651,6 @@ pub fn ticker_lines(data: &GameData) -> Vec<(String, bool, Vec<String>)> {
         .collect()
 }
 
-/// Every entity type, whether the simulator has it.
 pub fn entity_lines(data: &GameData) -> Vec<(String, Copy)> {
     data.entities
         .iter()
@@ -696,8 +679,8 @@ pub fn entity_lines(data: &GameData) -> Vec<(String, Copy)> {
         .collect()
 }
 
-/// Entries of the copied list that name no class and method the game's blocks have: a misspelt
-/// or renamed one, which would hide a method as copied.
+/// Entries of the copied list that the game's blocks do not have: a misspelt or renamed one would
+/// hide a method as copied.
 pub fn stale_entries(data: &GameData) -> Vec<String> {
     let mut have = std::collections::HashSet::new();
     for b in &data.blocks {
@@ -719,7 +702,6 @@ pub fn stale_entries(data: &GameData) -> Vec<String> {
     out
 }
 
-/// The list as text: totals by cause, then each missing method with the blocks that run it.
 pub fn report(data: &GameData) -> String {
     use std::fmt::Write;
     let lines = block_lines(data);

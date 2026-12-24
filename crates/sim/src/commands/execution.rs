@@ -1,4 +1,4 @@
-//! `net.minecraft.commands.execution`: the queue a command and what it starts run through.
+//! The queue a command and what it starts run through.
 
 use super::functions::{self, Line, Special};
 use super::reader::{CommandError, ErrorKind};
@@ -9,42 +9,38 @@ use crate::Sim;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-/// `ChainModifiers`.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Modifiers {
     pub(super) forked: bool,
-    /// `isReturn`: what runs gives its result to the frame and ends it.
+    /// What runs gives its result to the frame and ends it.
     pub(super) returns: bool,
 }
 
-/// `Frame`: one function's run, or the command it all started with at depth 0.
+/// One function's run, or the command it all started with at depth 0.
 #[derive(Clone)]
 pub(super) struct Frame {
     depth: usize,
-    /// `returnValueConsumer`.
     pub(super) returns: Arc<Vec<Callback>>,
     /// The depth from which `discard` drops what is queued.
     discards: usize,
 }
 
-/// `EntryAction`.
 pub(super) enum Action {
-    /// `BuildContexts` from the stage `at` on, for sources that `original` led to.
+    /// Runs the stages from `at` on, for sources that `original` led to.
     Build { stages: Arc<Vec<Context>>, at: usize, original: Source, sources: Vec<Source>, modifiers: Modifiers },
-    /// `ExecuteCommand` for each source in turn, as `ContinuationTask` spreads them.
+    /// Runs each source in turn.
     Execute { stages: Arc<Vec<Context>>, sources: Arc<Vec<Source>>, next: usize, forked: bool },
-    /// `CallFunction`: `ends_parent` is `returnParentFrame`.
+    /// `ends_parent` is `returnParentFrame`.
     Call { lines: Arc<Vec<Line>>, source: Source, returns: Arc<Vec<Callback>>, ends_parent: bool },
-    /// A function's lines in turn, as `ContinuationTask` spreads them.
+    /// Runs a function's lines in turn.
     Lines { lines: Arc<Vec<Line>>, source: Source, next: usize },
-    /// `FallthroughTask`.
+    /// Tells the frame that nothing was returned, and ends it.
     Fallthrough,
     /// `IsolatedCall` of `ExecuteCommand.scheduleFunctionConditionsAndTest`.
     Isolated { functions: Arc<Vec<Arc<Vec<Line>>>>, source: Source, returns: Arc<Vec<Callback>> },
-    /// `BuildContexts.Continuation` for the sources in `kept`, each once for every result that
-    /// passes the test.
+    /// Goes on with the sources in `kept`, each once for every result that passes the test.
     Kept { stages: Arc<Vec<Context>>, at: usize, original: Source, kept: Vec<(Source, Results)>, expected: bool, modifiers: Modifiers },
-    /// The last task of `FunctionCommand.queueFunctionsNoReturn`: tells the sum if anything returned.
+    /// Tells the sum if anything returned.
     Sum { sum: Total, callbacks: Vec<Callback> },
 }
 
@@ -54,7 +50,7 @@ pub(crate) type Total = Arc<Mutex<Option<i32>>>;
 /// Everything functions returned, in order.
 pub(crate) type Results = Arc<Mutex<Vec<i32>>>;
 
-/// What `Commands.performCommand` says of an exception that is no command's error.
+/// What the game says of an exception that is no command's error.
 pub(super) const CRASH: &str = "command.failed";
 
 struct Entry {
@@ -70,12 +66,11 @@ pub(crate) struct Execution {
     added: Vec<Entry>,
     /// Whether an exception other than a command's own error ended the run, which nothing hears.
     crashed: bool,
-    /// What went wrong, in order; an error in a forked command is not told, as in the game.
+    /// An error in a forked command is not told, as in the game.
     pub(crate) errors: Vec<CommandError>,
 }
 
 impl Execution {
-    /// `Commands.executeCommandInContext` with the limits of the game rules.
     pub(crate) fn new(sim: &Sim) -> Execution {
         let rule = |name: &str| sim.game_rule(name).and_then(|v| v.parse::<i32>().ok()).unwrap_or(65536);
         Execution {
@@ -88,26 +83,22 @@ impl Execution {
         }
     }
 
-    /// `queueInitialCommandExecution` and `runCommandQueue`.
     pub(crate) fn run(&mut self, sim: &mut Sim, stages: Vec<Context>, source: Source) {
         self.start(sim, top_level(Arc::new(stages), source));
     }
 
-    /// `queueInitialFunctionCall` and `runCommandQueue`.
     pub(super) fn run_function(&mut self, sim: &mut Sim, lines: Arc<Vec<Line>>, source: Source) {
         let returns = Arc::new(source.callbacks.clone());
         self.start(sim, Action::Call { lines, source, returns, ends_parent: false });
     }
 
-    /// Runs everything `action` leads to, each command in the level of its source, and comes back
-    /// to the level it started in.
+    /// Each command runs in the level of its source, so this comes back to the level it started in.
     fn start(&mut self, sim: &mut Sim, action: Action) {
         let home = sim.dimension();
         self.run_queue(sim, action);
         sim.enter_level(home);
     }
 
-    /// `runCommandQueue`.
     fn run_queue(&mut self, sim: &mut Sim, action: Action) {
         self.queue.push_back(Entry { frame: Frame { depth: 0, returns: Default::default(), discards: 0 }, action });
         while self.quota > 0 {
@@ -116,19 +107,18 @@ impl Execution {
             if self.crashed {
                 return;
             }
-            // `pushNewCommands`: what was added runs before the rest, in the order it was added.
+            // What was added runs before the rest, in the order it was added.
             for entry in self.added.drain(..).rev() {
                 self.queue.push_front(entry);
             }
         }
     }
 
-    /// `ExecutionControl.queueNext`.
     pub(super) fn queue_next(&mut self, frame: &Frame, action: Action) {
         self.added.push(Entry { frame: frame.clone(), action });
     }
 
-    /// `Frame.discard`: drops what is left of the frame, and of those it called.
+    /// Drops what is left of the frame, and of those it called.
     pub(super) fn discard(&mut self, frame: &Frame) {
         while self.queue.front().is_some_and(|e| e.frame.depth >= frame.discards) {
             self.queue.pop_front();
@@ -191,8 +181,7 @@ impl Execution {
         }
     }
 
-    /// `handleError`: a forked command keeps its failures to itself, but never what the
-    /// simulator cannot do.
+    /// A forked command keeps its failures to itself, but never what the simulator cannot do.
     pub(super) fn fail(&mut self, error: CommandError, forked: bool) {
         self.crashed |= error.message == CRASH;
         if !forked || self.crashed || error.kind == ErrorKind::Unsupported {
@@ -200,12 +189,11 @@ impl Execution {
         }
     }
 
-    /// Whether the run ended, with all that was queued.
     pub(super) fn crashed(&self) -> bool {
         self.crashed
     }
 
-    /// `BuildContexts.execute`: every stage but the last turns the sources into others.
+    /// Every stage but the last turns the sources into others.
     #[allow(clippy::too_many_arguments)]
     fn build(
         &mut self,
@@ -290,8 +278,6 @@ impl Execution {
         self.queue_next(frame, Action::Execute { stages, sources: Arc::new(sources), next: 0, forked });
     }
 
-    /// `ExecuteCommand.execute` with `ContextChain.runExecutable`: the callback hears the result
-    /// or the failure.
     fn execute(&mut self, sim: &mut Sim, stages: &[Context], source: &Source, forked: bool) {
         self.quota -= 1;
         let Some((stage, run)) = stages.last().and_then(|s| Some((s, s.run.clone()?))) else { return };
@@ -308,12 +294,10 @@ impl Execution {
     }
 }
 
-/// `BuildContexts.TopLevel` and `Unbound`.
 fn top_level(stages: Arc<Vec<Context>>, source: Source) -> Action {
     Action::Build { stages, at: 0, original: source.clone(), sources: vec![source], modifiers: Modifiers::default() }
 }
 
-/// `CommandResultCallback.onResult` of a chain.
 pub(super) fn tell(sim: &mut Sim, callbacks: &[Callback], success: bool, result: i32) {
     for callback in callbacks {
         sim.command_callback(callback, success, result);

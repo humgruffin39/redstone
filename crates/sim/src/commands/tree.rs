@@ -1,4 +1,4 @@
-//! The command tree and its parser, as Brigadier's `CommandDispatcher` and `CommandNode`.
+//! Brigadier's `CommandDispatcher` and `CommandNode`.
 
 use super::args::{ArgType, Value};
 use super::functions::Special;
@@ -8,12 +8,10 @@ use crate::Sim;
 use std::sync::Arc;
 
 pub(crate) type NodeId = usize;
-/// `Command.run`: the result, or why it failed.
 pub(crate) type Run = Arc<dyn Fn(&mut Sim, &Context) -> Parsed<i32> + Send + Sync>;
 /// `RedirectModifier`: the sources that go on in place of one.
 pub(crate) type Modify = Arc<dyn Fn(&mut Sim, &Context) -> Parsed<Vec<Source>> + Send + Sync>;
 
-/// What a literal or an argument node reads.
 pub(crate) enum Reads {
     Root,
     Literal,
@@ -23,9 +21,9 @@ pub(crate) enum Reads {
 pub(crate) struct Node {
     pub(crate) name: String,
     pub(crate) reads: Reads,
-    /// The permission level `requires` asks for.
+    /// The permission level the node asks for.
     level: u8,
-    /// When the game leaves the node out of some worlds, whether this one has it.
+    /// Set when the game leaves the node out of some worlds.
     present: Option<Arc<dyn Fn(&Sim) -> bool + Send + Sync>>,
     children: Vec<NodeId>,
     run: Option<Run>,
@@ -35,12 +33,12 @@ pub(crate) struct Node {
     special: Option<Special>,
 }
 
-/// The nodes by id; the root is node 0.
+/// The root is node 0.
 pub(crate) struct Tree {
     nodes: Vec<Node>,
 }
 
-/// `CommandContext`: one stage of a parsed command, with the source it runs for.
+/// One stage of a parsed command, with the source it runs for.
 #[derive(Clone)]
 pub(crate) struct Context {
     pub(crate) source: Source,
@@ -59,12 +57,11 @@ impl Context {
         Context { source, args: Vec::new(), run: None, modify: None, forks: false, special: None, read_any: false, child: None }
     }
 
-    /// The same stage for another source.
     pub(crate) fn with_source(&self, source: Source) -> Context {
         Context { source, ..self.clone() }
     }
 
-    /// A word argument, or nothing if it is not there.
+    /// Empty if it is not a word argument or not there.
     pub(crate) fn text(&self, name: &str) -> &str {
         match self.arg(name) {
             Some(Value::Text(s)) => s,
@@ -91,7 +88,6 @@ impl Context {
     }
 }
 
-/// `ParseResults`.
 struct Parse {
     context: Context,
     reader: Reader,
@@ -121,7 +117,7 @@ impl Tree {
         self.nodes.len() - 1
     }
 
-    /// `CommandNode.addChild`: a child of the same name is kept and added to.
+    /// A child of the same name is kept and added to.
     fn child(&mut self, parent: NodeId, name: &str, reads: Reads) -> NodeId {
         if let Some(&id) = self.nodes[parent].children.iter().find(|&&c| self.nodes[c].name == name) {
             return id;
@@ -139,19 +135,16 @@ impl Tree {
         self.child(parent, name, Reads::Argument(kind))
     }
 
-    /// `Commands.literal(name).requires(Commands.hasPermission(level))` under the root.
     pub(crate) fn command(&mut self, name: &str, level: u8) -> NodeId {
         let id = self.literal(0, name);
         self.nodes[id].level = level;
         id
     }
 
-    /// `requires(Commands.hasPermission(level))` of a node that is no command itself.
     pub(crate) fn requires(&mut self, node: NodeId, level: u8) {
         self.nodes[node].level = level;
     }
 
-    /// Leaves a node out of the worlds `present` turns down.
     pub(crate) fn only_if(&mut self, node: NodeId, present: impl Fn(&Sim) -> bool + Send + Sync + 'static) {
         self.nodes[node].present = Some(Arc::new(present));
     }
@@ -164,17 +157,16 @@ impl Tree {
         self.nodes[node].run = Some(Arc::new(run));
     }
 
-    /// `executes` or `fork` with what acts on the queue itself.
+    /// For a node that acts on the queue, in place of `runs` or `forks`.
     pub(crate) fn special(&mut self, node: NodeId, special: Special) {
         self.nodes[node].special = Some(special);
     }
 
-    /// `redirect` without a modifier: what follows is read as after `to`.
+    /// What follows is read as after `to`.
     pub(crate) fn continues(&mut self, node: NodeId, to: NodeId) {
         self.nodes[node].redirect = Some(to);
     }
 
-    /// `redirect` with a modifier that gives one source.
     pub(crate) fn redirects(
         &mut self,
         node: NodeId,
@@ -185,7 +177,7 @@ impl Tree {
         self.nodes[node].modify = Some(Arc::new(move |sim, c| modify(sim, c).map(|s| vec![s])));
     }
 
-    /// `fork`: any number of sources, whose failures are not told.
+    /// The failures of forked sources are not told.
     pub(crate) fn forks(
         &mut self,
         node: NodeId,
@@ -197,7 +189,7 @@ impl Tree {
         n.modify = Some(Arc::new(modify));
     }
 
-    /// A branch of the game's that the simulator cannot run, whatever follows it.
+    /// Whatever follows the node is taken too.
     pub(crate) fn unsupported(&mut self, parent: NodeId, name: &str) {
         let n = self.literal(parent, name);
         let what = name.to_string();
@@ -208,7 +200,7 @@ impl Tree {
         self.runs(rest, move |_, _| again());
     }
 
-    /// `getRelevantNodes`: the literal that is the next word, or else every argument.
+    /// The literal that is the next word, or else every argument.
     fn relevant(&self, node: NodeId, reader: &Reader) -> Vec<NodeId> {
         let word = reader.clone().read_while(|c| c != ' ');
         let children = &self.nodes[node].children;
@@ -219,7 +211,6 @@ impl Tree {
         }
     }
 
-    /// `parseNodes`.
     fn parse_nodes(&self, sim: &Sim, node: NodeId, reader: &Reader, so_far: &Context) -> Parse {
         let mut errors = Vec::new();
         let mut potentials: Vec<Parse> = Vec::new();
@@ -271,7 +262,7 @@ impl Tree {
         potentials.swap_remove(0)
     }
 
-    /// `Commands.finishParsing`: the stages of the command, the last of which runs.
+    /// The last of the stages runs.
     pub(crate) fn parse(&self, sim: &Sim, text: &str, source: &Source) -> Parsed<Vec<Context>> {
         let reader = Reader::new(text);
         let mut done = self.parse_nodes(sim, 0, &reader, &Context::new(source.clone()));

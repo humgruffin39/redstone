@@ -1,5 +1,3 @@
-//! `/teleport`, `/rotate` and `/ride`.
-
 use super::args::{ArgType, Value};
 use super::reader::{CommandError, Parsed};
 use super::source::{Anchor, Source};
@@ -8,10 +6,8 @@ use crate::{Dimension, Sim};
 use crate::minecart::wrap_degrees;
 use crate::portal::Transition;
 
-/// Where `LookAt` looks.
 type Look = fn(&mut Sim, &Context) -> Parsed<LookAt>;
 
-/// `LookAt.LookAtEntity` and `LookAt.LookAtPosition`.
 #[derive(Clone, Copy)]
 enum LookAt {
     Entity(u64, Anchor),
@@ -19,7 +15,6 @@ enum LookAt {
 }
 
 impl LookAt {
-    /// `LookAt.perform`: `Entity.lookAt(source.getAnchor(), to)`.
     fn perform(self, sim: &mut Sim, source: &Source, i: usize) {
         let above = |e: &crate::Entity, anchor| {
             let up = if anchor == Anchor::Eyes { e.eye_height() as f64 } else { 0.0 };
@@ -46,7 +41,7 @@ impl LookAt {
     }
 }
 
-/// `Mob.forceSetRotation` and `lookAt`: until the end of its tick a mob does not turn itself.
+/// Until the end of its tick the mob does not turn itself.
 fn override_look_control(sim: &mut Sim, i: usize) {
     if sim.is_mob(i) {
         sim.mob_mut(i).override_look_control = true;
@@ -152,7 +147,6 @@ pub(super) fn register(t: &mut Tree) {
     });
 }
 
-/// `facing entity <entity> [<anchor>]` and `facing <location>` under `parent`.
 fn facing(t: &mut Tree, parent: NodeId, run: fn(&mut Sim, &Context, Look) -> Parsed<i32>) {
     let facing = t.literal(parent, "facing");
     let entity = t.literal(facing, "entity");
@@ -172,12 +166,11 @@ fn facing(t: &mut Tree, parent: NodeId, run: fn(&mut Sim, &Context, Look) -> Par
     t.runs(location, move |sim, c| run(sim, c, |sim, c| Ok(LookAt::Position(vec3_arg(sim, c, "facingLocation")))));
 }
 
-/// `getEntityOrException`.
 pub(super) fn source_entity(c: &Context) -> Parsed<u64> {
     c.source.entity.ok_or_else(|| CommandError::failed("permissions.requires.entity"))
 }
 
-/// `Vec3Argument.getVec3`, or where the source is if it was not written.
+/// Without the argument, where the source is.
 pub(super) fn vec3_arg(sim: &Sim, c: &Context, name: &str) -> [f64; 3] {
     match c.arg(name) {
         Some(Value::Coordinates(at)) => at.position(sim, &c.source),
@@ -185,14 +178,13 @@ pub(super) fn vec3_arg(sim: &Sim, c: &Context, name: &str) -> [f64; 3] {
     }
 }
 
-/// `Level.isInSpawnableBounds`.
 pub(super) fn in_spawnable_bounds(at: [f64; 3]) -> bool {
     let [x, y, z] = at.map(|v| v.floor() as i32);
     let across = |v: i32| (-30_000_000..30_000_000).contains(&v);
     (-20_000_000..20_000_000).contains(&y) && across(x) && across(z)
 }
 
-/// `teleportToEntity`: to the level the destination is in.
+/// The entities go to the level the destination is in.
 fn teleport_to_entity(sim: &mut Sim, c: &Context, who: &[u64]) -> Parsed<i32> {
     let destination = sim.entity_arg(c, "destination")?;
     for &uid in who {
@@ -216,7 +208,7 @@ fn teleport_to_entity(sim: &mut Sim, c: &Context, who: &[u64]) -> Parsed<i32> {
     Ok(who.len() as i32)
 }
 
-/// `teleportToPos`: every target counts, and comes to the level of the source.
+/// Every target counts, and comes to the level of the source.
 fn teleport_to_pos(sim: &mut Sim, c: &Context, who: &[u64], look: Option<LookAt>) -> Parsed<i32> {
     let Some(Value::Coordinates(at)) = c.arg("location") else { return Ok(0) };
     let pos = at.position(sim, &c.source);
@@ -248,7 +240,7 @@ fn teleport_to_pos(sim: &mut Sim, c: &Context, who: &[u64], look: Option<LookAt>
     Ok(who.len() as i32)
 }
 
-/// `performTeleport`: `to` is given as it is meant to end, and made relative here.
+/// `to` is given as it is meant to end, and made relative here.
 fn perform_teleport(
     sim: &mut Sim,
     c: &Context,
@@ -271,16 +263,14 @@ fn perform_teleport(
         to.x_rot = wrap_degrees(if to.keeps_x_rot { to.x_rot - sim.entity_rot(i).1 } else { to.x_rot });
         let player = sim.is_player(i);
         if player && sim.is_sleeping(i) {
-            // `stopSleepInBed(true, true)`.
             sim.stop_sleep_in_bed(i, true);
         }
         if player {
-            // `resetCamera`.
             sim.set_camera(i, None);
         }
         let from = sim.dimension();
-        // What follows acts on the entity the command found, and only a player is still that one
-        // in another level.
+        // What follows acts on the entity the command found, and only a player is still that one in
+        // another level.
         if sim.teleport_to(i, level, &to, false).is_some() && (player || from == level) {
             sim.in_level(level, |sim| after_teleport(sim, c, uid, &to, look));
         }
@@ -309,12 +299,11 @@ fn after_teleport(sim: &mut Sim, c: &Context, uid: u64, to: &Transition, look: O
 }
 
 impl Sim {
-    /// `EntityArgument.getEntity`: the id of the one entity.
     pub(super) fn entity_arg(&mut self, c: &Context, name: &str) -> Parsed<u64> {
         Ok(self.entities_arg(c, name)?[0])
     }
 
-    /// Whether `i` rides `vehicle` at any depth.
+    /// Rides at any depth count.
     fn rides_on(&self, i: usize, vehicle: usize) -> bool {
         let mut k = i;
         while let Some(j) = self.entities[k].vehicle.and_then(|uid| self.find_entity(uid)) {

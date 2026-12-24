@@ -1,5 +1,3 @@
-//! `/loot`: `LootCommand`.
-
 use super::args::ArgType;
 use super::blocks::loaded_pos;
 use super::items::element;
@@ -17,7 +15,7 @@ use crate::world::Stack;
 use rdk_core::Pos;
 use serde_json::Value;
 
-/// `LootCommand.DropConsumer`: where the drops go; the count of slots may be given.
+/// `counted` is for a count of slots that was written.
 #[derive(Clone, Copy)]
 enum Output {
     EntitySlots { counted: bool },
@@ -27,7 +25,6 @@ enum Output {
     Spawn,
 }
 
-/// The tool a table is asked with.
 #[derive(Clone, Copy)]
 enum Tool {
     None,
@@ -63,7 +60,6 @@ pub(super) fn register(t: &mut Tree) {
     sources(t, spawn, Output::Spawn);
 }
 
-/// What follows a target: `fish`, `loot`, `kill` and `mine`.
 fn sources(t: &mut Tree, target: NodeId, output: Output) {
     let fish = t.literal(target, "fish");
     let table = t.argument(fish, "loot_table", ArgType::LootTable(&["tool"]));
@@ -109,7 +105,6 @@ fn sources(t: &mut Tree, target: NodeId, output: Output) {
     });
 }
 
-/// `<pos>` alone, with an item, or with what the source holds.
 fn with_tools(
     t: &mut Tree,
     pos: NodeId,
@@ -129,13 +124,11 @@ fn here(c: &Context) -> Pos {
     Pos::new(x, y, z)
 }
 
-/// `params` with the source's entity as `THIS_ENTITY`.
 pub(super) fn source_params(sim: &mut Sim, c: &Context, params: LootParams) -> LootParams {
     let this = sim.source_entity_here(c);
     LootParams { this, entity: this.is_some(), ..params }
 }
 
-/// `getSourceHandItem` or the item written.
 fn tool_of(sim: &mut Sim, c: &Context, tool: Tool) -> Parsed<Option<Stack>> {
     match tool {
         Tool::None => Ok(None),
@@ -150,7 +143,6 @@ fn tool_of(sim: &mut Sim, c: &Context, tool: Tool) -> Parsed<Option<Stack>> {
     }
 }
 
-/// `LootTable.getRandomItems` of the argument `loot_table`.
 fn table_drops(sim: &mut Sim, c: &Context, params: &LootParams) -> Vec<Stack> {
     match element(c, "loot_table") {
         Some(Value::String(id)) => sim.loot_table(&id, params),
@@ -159,7 +151,7 @@ fn table_drops(sim: &mut Sim, c: &Context, params: &LootParams) -> Vec<Stack> {
     }
 }
 
-/// `dropKillLoot`: what the entity's table gives, without what `dropCustomDeathLoot` adds.
+/// What the entity's table gives, without what `dropCustomDeathLoot` adds.
 fn kill_drops(sim: &mut Sim, c: &Context, i: usize) -> Parsed<Vec<Stack>> {
     let id = sim.entity_type_id(i);
     let own = if sim.is_mob(i) { sim.mob(i).death_loot.as_ref().map(|(table, _)| table.clone()) } else { None };
@@ -182,14 +174,15 @@ fn kill_drops(sim: &mut Sim, c: &Context, i: usize) -> Parsed<Vec<Stack>> {
     Ok(sim.loot_table(&table, &params))
 }
 
-/// `DropConsumer.accept` and `sendFeedback`: how many stacks went somewhere, which may be none.
+/// Returns how many stacks went somewhere; none is a success too.
 fn drop(sim: &mut Sim, c: &Context, output: Output, drops: Vec<Stack>) -> Parsed<i32> {
     let mut used = 0;
     match output {
         Output::Spawn => {
             let at = vec3_arg(sim, c, "targetPos");
             for st in drops {
-                // `ItemEntity.setDefaultPickUpDelay`. The entity of an empty stack goes at its first tick.
+                // The delay is `ItemEntity.setDefaultPickUpDelay`. The entity of an empty stack
+                // goes at its first tick.
                 if st.count > 0 {
                     sim.spawn_item(at, st, 10);
                 }
@@ -252,12 +245,10 @@ fn drop(sim: &mut Sim, c: &Context, output: Output, drops: Vec<Stack>) -> Parsed
     Ok(used)
 }
 
-/// `SlotArgument.getSlot`.
 fn slot(c: &Context) -> i32 {
     slot_range(c.text("slot")).map_or(0, |slots| slots[0])
 }
 
-/// `BlockItemAccessor.getContainer`, with its loot table rolled.
 fn container(sim: &mut Sim, c: &Context) -> Parsed<Cont> {
     let pos = loaded_pos(sim, c, "targetPos")?;
     let Some(cont) = sim.block_container(pos) else {
@@ -268,7 +259,7 @@ fn container(sim: &mut Sim, c: &Context) -> Parsed<Cont> {
     Ok(cont)
 }
 
-/// `Container.canPlaceItem`; a shulker box refuses another only through its faces.
+/// A shulker box refuses another only through its faces.
 fn fits(sim: &Sim, cont: Cont, st: &Stack, slot: usize) -> bool {
     match cont {
         Cont::One(p, _) if sim.p.info(sim.get(p)).is_a("ShulkerBoxBlock") => true,
@@ -276,8 +267,8 @@ fn fits(sim: &Sim, cont: Cont, st: &Stack, slot: usize) -> bool {
     }
 }
 
-/// `distributeToContainer`: joins stacks until a free slot takes the rest; whether anything
-/// changed. Room of none in a like stack counts as a change too.
+/// `distributeToContainer`: joins stacks until a free slot takes the rest. A full stack of the same
+/// kind counts as a change too.
 fn insert(sim: &mut Sim, cont: Cont, mut st: Stack) -> bool {
     let mut changed = false;
     for slot in 0..sim.size(cont) {

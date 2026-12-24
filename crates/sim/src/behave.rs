@@ -1,6 +1,3 @@
-//! Each block's reactions, dispatched by kind: `neighborChanged`, `updateShape`, `canSurvive`,
-//! `onPlace`, `affectNeighborsAfterRemoval`, `tick` and `triggerEvent`.
-
 use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::level::flag;
@@ -10,7 +7,7 @@ use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::data::{StateId, Support};
 use rdk_core::{Dir, Pos};
 
-/// Instruments that sound from a head above a note block, as `worksAboveNoteBlock`.
+/// `NoteBlockInstrument.worksAboveNoteBlock`.
 const HEAD_INSTRUMENTS: &[&str] =
     &["zombie", "skeleton", "creeper", "dragon", "wither_skeleton", "piglin", "custom_head"];
 
@@ -99,7 +96,6 @@ impl Sim {
             Kind::Tnt => self.tnt_check(pos, false),
             Kind::Liquid => self.liquid_check(s, pos),
             Kind::Unmodelled if self.p.info(s).declarer("neighborChanged") == Some("BellBlock") => {
-                // `BellBlock.neighborChanged`: rings on a rising signal.
                 let signal = self.has_neighbor_signal(pos);
                 if signal != self.p.flag(s, P::Powered) {
                     if signal {
@@ -109,7 +105,7 @@ impl Sim {
                 }
             }
             Kind::Unmodelled if self.class_neighbor_changed(s, pos) => {}
-            // The classes `nature` copies answer in the guard.
+            // The guard runs the reaction when `nature` copies it.
             Kind::Unmodelled if self.p.info(s).overrides("neighborChanged") && !self.nature_neighbor_changed(s, pos, block) => {
                 self.note(pos, "reacts to neighbour updates in a way the simulator does not copy")
             }
@@ -117,7 +113,6 @@ impl Sim {
         }
     }
 
-    /// `BlockState.updateShape`: the state the block becomes when its neighbour toward `dir` changes.
     pub(crate) fn update_shape(&mut self, s: StateId, pos: Pos, dir: Dir, npos: Pos, ns: StateId) -> StateId {
         if self.fluid(s).is_some() {
             self.liquid_shape(s, pos, dir, ns);
@@ -224,7 +219,6 @@ impl Sim {
         }
     }
 
-    /// `BlockState.canSurvive`.
     pub(crate) fn can_survive(&self, s: StateId, pos: Pos) -> bool {
         let below = self.get(pos.below());
         let on = |support| self.sturdy_pos(pos.below(), Dir::Up, support);
@@ -297,7 +291,7 @@ impl Sim {
                 }
             }
             Kind::Unmodelled if self.class_on_place(s, pos, old) => {}
-            // The classes `nature` copies answer in the guard.
+            // The guard runs the reaction when `nature` copies it.
             Kind::Unmodelled if self.p.info(s).overrides("onPlace") && !self.nature_on_place(s, pos) => {
                 self.note(pos, "reacts to being placed in a way the simulator does not copy")
             }
@@ -388,7 +382,7 @@ impl Sim {
             Kind::Chest => {
                 self.be_class_tick(s, pos);
             }
-            // `BlockBehaviour.tick` does nothing, as in the tick that brittle ice schedules.
+            // Brittle ice schedules a tick that does nothing.
             Kind::Unmodelled | Kind::Plain if !self.class_tick(s, pos) && self.p.info(s).overrides("tick") => {
                 self.note(pos, "runs a scheduled tick the simulator does not copy")
             }
@@ -396,7 +390,6 @@ impl Sim {
         }
     }
 
-    /// `BlockState.triggerEvent`.
     pub(crate) fn trigger_event(&mut self, s: StateId, pos: Pos, a: i32, b: i32) -> bool {
         match self.p.kind(s) {
             Kind::Piston => self.piston_event(s, pos, a, b),
@@ -412,16 +405,12 @@ impl Sim {
         }
     }
 
-    /// `BlockState.updateIndirectNeighbourShapes`.
     pub(crate) fn update_indirect_neighbour_shapes(&mut self, s: StateId, pos: Pos, fl: u32, limit: i32) {
         if self.p.kind(s) == Kind::Wire {
             self.speaking(pos, |sim| sim.wire_indirect_shapes(s, pos, fl, limit));
         }
     }
 
-    // Levers, buttons and pressure plates.
-
-    /// The neighbour updates of a lever or button: around itself, then around the block it hangs on.
     pub(crate) fn attached_notify(&mut self, s: StateId, pos: Pos) {
         let b = self.block(s);
         let front = self.attached_dir(s).opposite();
@@ -431,8 +420,6 @@ impl Sim {
         self.update_neighbors_toward(pos.offset(front), b, orientation);
     }
 
-    /// `BasePressurePlateBlock.checkPressed`: counts what stands on the plate and follows it;
-    /// `by` is the entity that stepped on it.
     pub(crate) fn plate_check(&mut self, s: StateId, pos: Pos, old: i32, by: Option<Source>) {
         let info = self.p.info(s);
         let field = |k: &str| info.fields.get(k);
@@ -443,8 +430,6 @@ impl Sim {
         let weight = field("maxWeight").and_then(|v| v.as_i64());
         let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
         let area = [x + 0.0625, y, z + 0.0625, x + 0.9375, y + 0.25, z + 0.9375];
-        // `getEntityCount`: an `everything` (or weighted) plate counts any entity, a `mobs` one
-        // only living ones, and neither spectators nor those `isIgnoringBlockTriggers`.
         let count = self
             .entities_in(&area, |e| {
                 let spectator = matches!(&e.kind, crate::entity::EntityKind::Living(l)
@@ -487,8 +472,6 @@ impl Sim {
         self.update_neighbors_at(pos.below(), b);
     }
 
-    // Note blocks.
-
     pub(crate) fn note_instrument(&self, s: StateId, pos: Pos) -> StateId {
         let above = self.p.info(self.get(pos.above())).instrument.clone();
         let inst = if HEAD_INSTRUMENTS.contains(&above.as_str()) {
@@ -500,7 +483,6 @@ impl Sim {
         self.p.with_text(s, P::Instrument, &inst)
     }
 
-    /// `NoteBlock.playNote`, by `source`.
     pub(crate) fn play_note(&mut self, s: StateId, pos: Pos, source: Option<Source>) {
         if HEAD_INSTRUMENTS.contains(&self.p.text(s, P::Instrument)) || self.is_air(self.get(pos.above())) {
             self.block_event(pos, self.block(s), 0, 0);
@@ -508,22 +490,18 @@ impl Sim {
         }
     }
 
-    /// `NoteBlock.triggerEvent`: the sound's seed is drawn, but for a player's head with no sound
-    /// of its own, which plays nothing.
+    /// A player's head with no sound of its own plays nothing and draws nothing.
     fn note_block_event(&mut self, s: StateId, pos: Pos) -> bool {
         let sound = |b: &crate::world::BlockEntity| {
             b.nbt.as_ref().is_some_and(|n| rdk_core::nbt::path(n, &["note_block_sound"]).is_some())
         };
-        // `NoteBlockInstrument.hasCustomSound`, then `getCustomSoundId`.
         if self.p.text(s, P::Instrument) == "custom_head" && !self.bes.get(pos.above()).is_some_and(sound) {
             return false;
         }
-        // RANDOM: `level.getRandom().nextLong()`, the seed `playSeededSound` takes.
+        // The sound's seed.
         self.random.next_long();
         true
     }
-
-    // Doors, trapdoors and fence gates.
 
     fn door_update_shape(&self, s: StateId, pos: Pos, dir: Dir, ns: StateId) -> StateId {
         let lower = self.p.text(s, P::Half) == "lower";
@@ -548,9 +526,8 @@ impl Sim {
         }
     }
 
-    /// The `playSound` of a door, trapdoor or fence gate opening or closing, then its game event.
     pub(crate) fn open_sound(&mut self, pos: Pos, open: bool, source: Option<Source>) {
-        // RANDOM: `level.getRandom().nextFloat() * 0.1F + 0.9F`, the sound's pitch.
+        // The sound's pitch.
         self.random.next_float();
         let event = if open { GameEvent::BlockOpen } else { GameEvent::BlockClose };
         self.game_event_at(event, pos, Context::source(source));
@@ -560,8 +537,6 @@ impl Sim {
         self.p.info(s).has_tag("minecraft:walls")
     }
 
-    // Containers and machines.
-
     fn hopper_check(&mut self, s: StateId, pos: Pos) {
         let on = !self.has_neighbor_signal(pos);
         if on != self.p.flag(s, P::Enabled) {
@@ -569,7 +544,6 @@ impl Sim {
         }
     }
 
-    /// The trigger of a dispenser, dropper or crafter.
     fn trigger_block(&mut self, s: StateId, pos: Pos, trigger: bool) {
         let triggered = self.p.flag(s, P::Triggered);
         if trigger && !triggered {
@@ -595,7 +569,7 @@ impl Sim {
         }
     }
 
-    /// `TntBlock`: power primes it. On placing, Carpet `tntDoNotUpdate` skips the check.
+    /// Carpet's `tntDoNotUpdate` skips the check on placing.
     fn tnt_check(&mut self, pos: Pos, placed: bool) {
         if (!placed || self.rules.tnt_checks_power) && self.has_neighbor_signal(pos) && self.prime_tnt(pos, None) {
             self.remove_block(pos, false);
@@ -619,8 +593,6 @@ mod tests {
         sim.p.data.id_of(&rdk_core::BlockState::parse(text).unwrap()).unwrap()
     }
 
-    /// Every block of the game that overrides them has its `updateShape`, `neighborChanged`,
-    /// `onPlace` and `tick` copied, in every state.
     #[test]
     fn no_block_reacts_in_a_way_that_is_left_out() {
         let mut sim = sim();
@@ -648,8 +620,7 @@ mod tests {
         assert!(left_out.is_empty(), "{left_out:#?}");
     }
 
-    /// `BaseCoralPlantTypeBlock.updateShape`: dead coral goes with the face it stands on. A
-    /// grindstone's `canSurvive` is always true.
+    /// A grindstone's `canSurvive` is always true.
     #[test]
     fn dead_coral_goes_with_its_ground() {
         for (what, stays) in [
@@ -669,8 +640,6 @@ mod tests {
         }
     }
 
-    /// `NoteBlock.triggerEvent` draws one long from the level's generator for the sound's seed,
-    /// and under a player's head only when the head has a sound.
     #[test]
     fn a_note_draws_its_sounds_seed() {
         let mut sim = sim();
@@ -697,8 +666,7 @@ mod tests {
         assert_eq!(event("custom_head", Some(sound)), (true, drawn));
     }
 
-    /// `Level.getEntities(null, box)`, which a tripwire's tick and a moving piston ask, leaves
-    /// spectators out.
+    /// `Level.getEntities(null, box)` leaves spectators out.
     #[test]
     fn spectators_hold_no_tripwire_and_no_piston_moves_them() {
         for spectator in [false, true] {

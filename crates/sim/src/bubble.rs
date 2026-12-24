@@ -1,7 +1,3 @@
-//! Bubble columns, as `BubbleColumnBlock` and the parts of `LiquidBlock` that grow them: still
-//! water above soul sand or magma turns into a column a second after it is placed or its floor
-//! changes, the column rebuilds itself upward, and entities in it are pushed up or pulled down.
-
 use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::fluids::{Fluid, FluidKind};
@@ -15,18 +11,15 @@ const DRAG_DOWN: &str = "minecraft:enables_bubble_column_drag_down";
 const STILL_WATER: Fluid = Fluid { kind: FluidKind::Water, source: true, amount: 8, falling: false };
 
 impl Sim {
-    /// Whether a fluid is in the `bubble_column_can_occupy` tag, which holds only still water
-    /// (`FluidTagsProvider`), and is a full source.
+    /// The `bubble_column_can_occupy` tag holds only still water.
     fn bubble_fluid(&self, s: StateId) -> bool {
         self.fluid(s).is_some_and(|f| f.kind == FluidKind::Water && f.source && f.amount >= 8)
     }
 
-    /// `LiquidBlock.shouldBubbleColumnOccupy`.
     fn holds_bubbles(&self, s: StateId) -> bool {
         self.p.kind(s) == Kind::Liquid && self.bubble_fluid(s)
     }
 
-    /// `BubbleColumnBlock.canOccupy`.
     fn bubble_can_occupy(&self, s: StateId) -> bool {
         self.p.kind(s) == Kind::BubbleColumn || self.holds_bubbles(s)
     }
@@ -36,7 +29,6 @@ impl Sim {
         info.has_tag(PUSH_UP) || info.has_tag(DRAG_DOWN)
     }
 
-    /// `BubbleColumnBlock.getColumnState`.
     fn column_state(&self, below: StateId, occupy: StateId) -> StateId {
         if self.p.kind(below) == Kind::BubbleColumn {
             return below;
@@ -54,7 +46,6 @@ impl Sim {
         }
     }
 
-    /// `BubbleColumnBlock.updateColumn`: sets the block and every column or still water above it.
     pub(crate) fn update_bubble_column(&mut self, pos: Pos) {
         let occupy = self.get(pos);
         if !self.bubble_can_occupy(occupy) {
@@ -71,15 +62,12 @@ impl Sim {
         }
     }
 
-    /// `LiquidBlock.tryScheduleBubbleBlockColumn`, from `onPlace`, `neighborChanged` and
-    /// `updateShape` toward the block below.
     pub(crate) fn liquid_bubbles(&mut self, s: StateId, pos: Pos, below: StateId) {
         if self.holds_bubbles(s) && self.makes_bubbles(below) {
             self.schedule(pos, self.block(s), 20, priority::NORMAL);
         }
     }
 
-    /// `BubbleColumnBlock.updateShape`.
     pub(crate) fn bubble_shape(&mut self, s: StateId, pos: Pos, dir: Dir, ns: StateId) {
         self.schedule_fluid(pos, STILL_WATER, 5);
         let below = self.get(pos.below());
@@ -92,8 +80,7 @@ impl Sim {
         }
     }
 
-    /// `BubbleColumnBlock.entityInside`, with `Entity.onAboveBubbleColumn` and
-    /// `onInsideBubbleColumn`: only blocks the entity's final box meets count.
+    /// Only blocks the entity's final box meets count.
     pub(crate) fn bubble_inside(&mut self, i: usize, s: StateId, pos: Pos, precise: bool) {
         if !precise {
             return;
@@ -113,11 +100,9 @@ impl Sim {
             self.boat_above_bubble(i, drag);
             return;
         }
-        // `Player.onAboveBubbleColumn` and `onInsideBubbleColumn`.
         if self.is_flying(i) {
             return;
         }
-        // `canSimulateMovement`: not what a player steers.
         if self.can_simulate_movement(i) {
             let v = &mut self.entities[i].vel;
             v[1] = match (open, drag) {
@@ -130,17 +115,13 @@ impl Sim {
         if open {
             self.bubble_column_particles();
         } else {
-            // `onInsideBubbleColumn`.
             self.entities[i].fall_distance = 0.0;
         }
     }
 
-    /// `Entity.sendBubbleColumnParticles`: the splashes and bubbles over a column, whose places
-    /// are drawn from the level's generator.
     fn bubble_column_particles(&mut self) {
         for _ in 0..2 {
-            // RANDOM: pos.getX() + random.nextDouble() and pos.getZ() + random.nextDouble() for a
-            // splash, then the same for a bubble, with `level.getRandom()`.
+            // Two coordinates of a splash, then two of a bubble.
             self.random.next_double();
             self.random.next_double();
             self.random.next_double();

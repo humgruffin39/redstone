@@ -1,16 +1,13 @@
-//! NBT as text, as commands read it: `SnbtGrammar` and `SnbtOperations`, and `compareNbt`.
-//!
-//! Like the grammar, every piece may have whitespace before it, a piece that does not match gives
-//! its text back, and the error told is the one that came furthest.
+//! `SnbtGrammar`: every piece may have whitespace before it, a piece that does not match gives its
+//! text back, and the error told is the one that came furthest.
 
 use super::reader::{CommandError, ErrorKind, Parsed, Reader};
 use rdk_core::nbt::Nbt;
 use std::collections::HashMap;
 
-/// How deep the values may lie; the game runs out of stack instead.
+/// The game runs out of stack instead.
 const DEEPEST: usize = 512;
 
-/// `NbtTagArgument.parse`: any value.
 pub(crate) fn read_tag(r: &mut Reader) -> Parsed<Nbt> {
     let mut p = Parser { r: r.clone(), error: None, depth: 0 };
     let value = p.literal();
@@ -23,7 +20,6 @@ pub(crate) fn read_tag(r: &mut Reader) -> Parsed<Nbt> {
     }
 }
 
-/// `TagParser.parseCompoundAsArgument`.
 pub(crate) fn read_compound(r: &mut Reader) -> Parsed<Nbt> {
     match read_tag(r)? {
         tag @ Nbt::Compound(_) => Ok(tag),
@@ -31,8 +27,8 @@ pub(crate) fn read_compound(r: &mut Reader) -> Parsed<Nbt> {
     }
 }
 
-/// `NbtUtils.compareNbt(want, have, true)`: a list has at least as many items as the wanted one
-/// and one like each of them.
+/// `NbtUtils.compareNbt(want, have, true)`: a list has at least as many items as the wanted one and
+/// one like each of them.
 pub(crate) fn matches(want: &Nbt, have: &Nbt) -> bool {
     match (want, have) {
         (Nbt::Compound(w), Nbt::Compound(h)) => w.iter().all(|(k, v)| h.get(k).is_some_and(|hv| matches(v, hv))),
@@ -42,7 +38,7 @@ pub(crate) fn matches(want: &Nbt, have: &Nbt) -> bool {
     }
 }
 
-/// The text `Float.toString` and `Double.toString` give.
+/// `Float.toString` and `Double.toString`.
 fn java_float(plain: String, scientific: String, size: f64) -> String {
     if size == 0.0 || (1.0e-3..1.0e7).contains(&size.abs()) || !size.is_finite() {
         return if plain.contains('.') || !size.is_finite() { plain } else { plain + ".0" };
@@ -74,7 +70,6 @@ enum Suffix {
     Long,
 }
 
-/// `IntegerLiteral`: the sign, the base, the digits and what the suffix says.
 struct Integer {
     minus: bool,
     radix: u32,
@@ -90,7 +85,7 @@ struct Parser {
 }
 
 impl Parser {
-    /// Remembers an error if none came further; at one place, what was expected says the least.
+    /// Keeps the error that came furthest; at one place, what was expected says the least.
     fn fail<T>(&mut self, message: &str) -> Option<T> {
         self.fail_with(self.r.error(message))
     }
@@ -105,7 +100,7 @@ impl Parser {
         None
     }
 
-    /// Runs `f`, giving the text back if it does not match.
+    /// Gives the text back if `f` does not match.
     fn try_to<T>(&mut self, f: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
         let start = self.r.cursor;
         let out = f(self);
@@ -115,14 +110,13 @@ impl Parser {
         out
     }
 
-    /// The next character that is not whitespace, not taken.
+    /// Takes nothing.
     fn next(&self) -> Option<char> {
         let mut r = self.r.clone();
         r.skip_whitespace();
         r.peek()
     }
 
-    /// `StringReaderTerms.characters`.
     fn one_of(&mut self, wanted: &str) -> Option<char> {
         let found = self.next().filter(|&c| wanted.contains(c));
         match found {
@@ -158,7 +152,7 @@ impl Parser {
         out
     }
 
-    /// `NumberRunParseRule`: digits and underscores, which stand only between digits.
+    /// Underscores stand only between digits.
     fn digits(&mut self, radix: u32) -> Option<String> {
         self.try_to(|p| {
             p.r.skip_whitespace();
@@ -177,12 +171,12 @@ impl Parser {
         })
     }
 
-    /// `sign`, which may be missing: whether it is a minus.
+    /// Returns whether it is a minus; the sign may be missing.
     fn sign(&mut self) -> bool {
         self.try_to(|p| p.one_of("+-")) == Some('-')
     }
 
-    /// `float_literal`: a point, an exponent or a suffix makes a number one.
+    /// A point, an exponent or a suffix makes a number a float.
     fn float(&mut self) -> Option<Nbt> {
         let minus = self.sign();
         let mut text = String::from(if minus { "-" } else { "" });
@@ -218,7 +212,6 @@ impl Parser {
         value.or_else(|| self.fail("snbt.parser.infinity_not_allowed"))
     }
 
-    /// `integer_literal`.
     fn integer(&mut self) -> Option<Integer> {
         let minus = self.sign();
         let mut radix = 10;
@@ -246,7 +239,7 @@ impl Parser {
             'i' | 'I' => Suffix::Int,
             _ => Suffix::Long,
         };
-        // `integer_suffix`: whether it is signed, then the type; or the type alone.
+        // Whether it is signed, then the type; or the type alone.
         let both = self.try_to(|p| {
             let signed = p.one_of("uUsS")?;
             Some((Some(matches!(signed, 's' | 'S')), kind(p.one_of("bBsSiIlL")?)))
@@ -256,7 +249,7 @@ impl Parser {
         Some(Integer { minus, radix, digits, signed, kind })
     }
 
-    /// `IntegerLiteral.create`: hexadecimal and binary numbers are unsigned unless they say so.
+    /// Hexadecimal and binary numbers are unsigned unless they say so.
     fn number(&mut self, n: &Integer, kind: Suffix) -> Option<Nbt> {
         let signed = n.signed.unwrap_or(n.radix == 10);
         if !signed && n.minus {
@@ -281,7 +274,6 @@ impl Parser {
         }
     }
 
-    /// `quoted_string_literal`.
     fn quoted(&mut self) -> Option<String> {
         let quote = self.one_of("\"'")?;
         let mut out = String::new();
@@ -298,7 +290,6 @@ impl Parser {
         }
     }
 
-    /// `string_escape_sequence`.
     fn escape(&mut self) -> Option<char> {
         let c = self.one_of("bstnfr\\'\"xuUN")?;
         let size = match c {
@@ -335,7 +326,7 @@ impl Parser {
         if text.is_empty() { self.fail("snbt.parser.expected_unquoted_string") } else { Some(text) }
     }
 
-    /// `unquoted_string_or_builtin`: a string, `true`, `false`, `bool(..)` or `uuid(..)`.
+    /// A string, `true`, `false`, `bool(..)` or `uuid(..)`.
     fn unquoted_or_builtin(&mut self) -> Option<Nbt> {
         let text = self.unquoted()?;
         let arguments = self.try_to(|p| {
@@ -368,7 +359,7 @@ impl Parser {
         }
     }
 
-    /// `repeatedWithTrailingSeparator` and the bracket after it.
+    /// A separator may trail; the closing bracket is taken too.
     fn entries<T>(&mut self, close: char, read: impl Fn(&mut Self) -> Option<T>) -> Option<Vec<T>> {
         let mut out = Vec::new();
         let close = close.to_string();
@@ -384,7 +375,7 @@ impl Parser {
         }
     }
 
-    /// `map_literal`: the last of two entries with one key is kept.
+    /// The last of two entries with one key is kept.
     fn compound(&mut self) -> Option<Nbt> {
         self.one_of("{")?;
         let entries = self.entries('}', |p| {
@@ -396,7 +387,7 @@ impl Parser {
         Some(Nbt::Compound(entries.into_iter().collect::<HashMap<_, _>>()))
     }
 
-    /// `list_literal`: a list, or an array after `B;`, `I;` or `L;`.
+    /// A list, or an array after `B;`, `I;` or `L;`.
     fn list(&mut self) -> Option<Nbt> {
         self.one_of("[")?;
         let kind = self.try_to(|p| {

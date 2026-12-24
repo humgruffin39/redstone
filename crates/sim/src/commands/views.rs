@@ -1,5 +1,3 @@
-//! What only players see but commands count: `/posteffect`, `/spectate` and `/waypoint`, and `/recipe`.
-
 use super::args::ArgType;
 use super::entities::Tracker;
 use super::reader::{CommandError, Parsed};
@@ -37,7 +35,6 @@ pub(super) fn register(t: &mut Tree) {
     });
 }
 
-/// `SpectateCommand.spectate`.
 fn spectate(sim: &mut Sim, target: Option<u64>, player: u64) -> Parsed<i32> {
     if target == Some(player) {
         return Err(CommandError::failed("commands.spectate.self"));
@@ -53,7 +50,6 @@ fn spectate(sim: &mut Sim, target: Option<u64>, player: u64) -> Parsed<i32> {
     Ok(1)
 }
 
-/// `RecipeCommand`.
 fn recipes(t: &mut Tree) {
     let root = t.command("recipe", 2);
     for (name, gives, none) in
@@ -84,7 +80,6 @@ fn recipes(t: &mut Tree) {
     }
 }
 
-/// `PostEffectCommand`.
 fn post_effects(t: &mut Tree) {
     let root = t.command("posteffect", 2);
     for (name, change, none) in [
@@ -134,7 +129,6 @@ fn clear_effects(all: &mut Vec<String>, _: &str) -> bool {
     !std::mem::take(all).is_empty()
 }
 
-/// `WaypointCommand`.
 fn waypoints(t: &mut Tree) {
     let root = t.command("waypoint", 2);
     let list = t.literal(root, "list");
@@ -159,7 +153,7 @@ fn waypoints(t: &mut Tree) {
     changes_icon(t, set, |c, icon| icon.style = c.text("style").to_string());
 }
 
-/// `mutateIcon`, whose commands all give 0.
+/// These commands all give 0.
 fn changes_icon(t: &mut Tree, node: NodeId, change: fn(&Context, &mut WaypointIcon)) {
     t.runs(node, move |sim, c| {
         let uid = sim.entity_arg(c, "waypoint")?;
@@ -178,7 +172,7 @@ fn changes_icon(t: &mut Tree, node: NodeId, change: fn(&Context, &mut WaypointIc
 }
 
 impl Sim {
-    /// Whether `ServerWaypointManager.transmitters` has entity `i`. A crouching player's range is
+    /// Whether `ServerWaypointManager.transmitters` has the entity. A crouching player's range is
     /// nothing (`ServerPlayer.updatePlayerAttributes`).
     fn transmits_waypoint(&self, i: usize) -> bool {
         if !self.entities[i].alive || !self.is_living(i) {

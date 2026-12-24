@@ -1,17 +1,5 @@
-//! What the tickets come to: `DistanceManager`, the holders of `ChunkMap`, and the visibility
-//! and loading states `PersistentEntitySectionManager` keeps for each chunk.
-//!
 //! The game loads and promotes chunks on other threads. Here a load that is waited for is done at
-//! once, and everything else is done between two ticks ([`State::settle`]): before the next one,
-//! or as many ticks later as `ChunkRules::load_delay` says.
-//!
-//! A chunk is saved only while it is marked as changed. Besides when it is unloaded, that is at
-//! most every ten seconds for each chunk ([`State::eager_saves`]), and when the server saves all
-//! of them ([`State::autosave`]).
-//!
-//! With Moonrise ([`Loader`]) one level decides both what is loaded and what runs, a chunk past
-//! the last level waits for its turn in a queue, nothing is saved every ten seconds, and each
-//! chunk is saved by itself five minutes after it was loaded or saved so last.
+//! once, and everything else between two ticks, in [`State::settle`].
 
 use super::graph::{Graph, Levels};
 use super::moonrise::{self, Propagator, UnloadQueue};
@@ -21,7 +9,7 @@ use super::{ChunkRules, ChunkSystem, FullStatus};
 use crate::world::FxMap;
 use std::collections::BTreeSet;
 
-/// `SimulationChunkTracker.MAX_LEVEL`: past every chunk that runs.
+/// Past every chunk that runs.
 const SIMULATION_MAX: i32 = 33;
 
 /// How far `naturalSpawnChunkCounter` counts.
@@ -30,16 +18,15 @@ const SPAWN_DISTANCE: i32 = 8;
 /// How far `playerTicketManager` counts.
 const VIEW_DISTANCE: i32 = 32;
 
-/// `EAGER_CHUNK_SAVE_COOLDOWN_IN_MILLIS`, at 20 ticks a second.
+/// Ten seconds, the game's `EAGER_CHUNK_SAVE_COOLDOWN_IN_MILLIS`.
 const SAVE_COOLDOWN: u64 = 200;
 
 /// `CHUNK_SAVED_EAGERLY_PER_TICK`.
 const SAVES_PER_TICK: usize = 20;
 
-/// `MinecraftServer.computeNextAutosaveInterval` at 20 ticks a second.
+/// Five minutes at 20 ticks a second.
 pub(super) const AUTOSAVE_INTERVAL: u32 = 6000;
 
-/// `Visibility`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Visibility {
     Hidden,
@@ -48,7 +35,6 @@ pub(crate) enum Visibility {
 }
 
 impl Visibility {
-    /// `fromFullChunkStatus`.
     fn of(status: FullStatus) -> Visibility {
         match status {
             FullStatus::Inaccessible => Visibility::Hidden,
@@ -58,48 +44,45 @@ impl Visibility {
     }
 }
 
-/// `PersistentEntitySectionManager.ChunkLoadStatus`; a chunk that is not listed is `FRESH`.
+/// A chunk that is not listed is `FRESH`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum EntityLoad {
     Pending,
     Loaded,
 }
 
-/// What the level must do about a chunk that changed.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Event {
-    /// `ChunkStatusTasks.full`: its block entities start.
+    /// Its block entities start.
     Registered(Chunk),
-    /// `ServerLevel.startTickingChunk`: its saved ticks are counted from now.
+    /// Its saved ticks are counted from now.
     Unpacked(Chunk),
 }
 
-/// `ChunkHolder`.
 #[derive(Clone, Copy, Debug)]
 struct Holder {
     /// `ticketLevel` and `oldTicketLevel`.
     level: i32,
     old: i32,
-    /// Waiting in `chunksToUpdateFutures`.
+    /// Whether it is listed in `State::updated`.
     queued: bool,
-    /// Whether the chunk is loaded and may be read (`getFullChunkFuture`).
+    /// Whether the chunk is loaded and may be read.
     full: bool,
     /// Whether `getTickingChunkFuture` is done.
     ticking: bool,
-    /// Whether its block entities and scheduled ticks are in the level, as they stay until it
-    /// is unloaded.
+    /// Whether its block entities and scheduled ticks are in the level, where they stay until it is
+    /// unloaded.
     registered: bool,
-    /// Listed in `State::promoting`: `isReadyForSaving` is false meanwhile.
+    /// Whether it is listed in `State::promoting`.
     promoting: bool,
     /// The tick a chunk that is not in memory has been read by.
     due: u64,
-    /// `ChunkAccess.isUnsaved`.
     unsaved: bool,
-    /// `wasAccessibleSinceLastSave`.
+    /// Whether it was accessible since it was saved last.
     accessible: bool,
-    /// `nextChunkSaveTime`, in ticks.
+    /// The tick from which it may be saved again.
     next_save: u64,
-    /// `NewChunkHolder.lastAutoSave`, while the chunk is in the `autoSaveQueue`.
+    /// With Moonrise, the tick of its last autosave while it waits for the next.
     autosaved: Option<u64>,
 }
 
@@ -121,12 +104,11 @@ impl Holder {
         }
     }
 
-    /// `ChunkHolder.isReadyForSaving`, with the chunk there.
     fn ready(&self) -> bool {
         self.registered && (self.level >= FULL || !self.promoting)
     }
 
-    /// `ChunkMap.saveChunkIfNeeded`: whether the chunk is to be saved now, which it then counts as.
+    /// Returns whether the chunk is to be saved now, which it then counts as.
     fn save(&mut self, now: u64) -> bool {
         if !self.accessible || !self.ready() || !self.unsaved || now < self.next_save {
             return false;
@@ -138,14 +120,13 @@ impl Holder {
     }
 }
 
-/// What Moonrise's `ChunkHolderManager` keeps in place of the graphs and lists of the game.
+/// What Moonrise keeps in place of the graphs and lists of the game.
 #[derive(Clone, Default)]
 struct Loader {
     propagator: Propagator,
     unloads: UnloadQueue,
-    /// `currentTick`.
     tick: u64,
-    /// The least `lastAutoSave` there may be.
+    /// The least [`Holder::autosaved`] there may be.
     next_autosave: u64,
 }
 
@@ -153,7 +134,7 @@ struct Loader {
 pub(super) struct State {
     /// Whether levels follow the tickets.
     on: bool,
-    /// There with Moonrise.
+    /// `None` without Moonrise.
     moonrise: Option<Loader>,
     pub(super) tickets: TicketStorage,
     loading: Graph,
@@ -162,41 +143,35 @@ pub(super) struct State {
     simulated: Table<i32>,
     spawning: Near,
     viewing: Near,
-    /// `playersPerChunk`, by how many.
+    /// How many players are in each chunk.
     players: FxMap<Chunk, usize>,
     view_distance: i32,
     simulation_distance: i32,
     /// `playerTicketManager.queueLevels`.
     queue_levels: FxMap<Chunk, i32>,
-    /// The player tickets to add or remove once the tick is over.
+    /// The player tickets to change once the tick is over: the distance, the chunk and whether to
+    /// add.
     requests: Vec<(i32, Chunk, bool)>,
-    /// `chunksToUpdateFutures`.
     updated: Vec<Chunk>,
     /// Chunks whose level rose past a status they have not reached.
     promoting: Vec<Chunk>,
-    /// `toDrop`.
     to_drop: BTreeSet<Chunk>,
     pub(super) events: Vec<Event>,
-    /// `chunkVisibility`, with when each chunk got it.
+    /// Each chunk's visibility, with the value of `changes` when it got it.
     visible: FxMap<Chunk, (Visibility, u64)>,
     changes: u64,
-    /// `chunkLoadStatuses`.
     pub(super) entity_loads: FxMap<Chunk, EntityLoad>,
-    /// `loadingInbox`, each chunk with the tick its entities have been read by.
+    /// Each chunk with the tick its entities have been read by.
     inbox: Vec<(Chunk, u64)>,
-    /// `chunksToUnload`.
     pub(super) to_unload: BTreeSet<Chunk>,
-    /// `chunksToEagerlySave`.
     eager: Vec<Chunk>,
     /// Ticks since the server started.
     now: u64,
-    /// `ChunkRules::load_delay`.
     delay: u64,
-    /// `MinecraftServer.ticksUntilAutosave`.
     autosave_in: u32,
 }
 
-/// A `FixedPlayerDistanceChunkTracker`: how far each chunk is from a player, up to `most`.
+/// How far each chunk is from a player, up to `most`.
 #[derive(Clone)]
 struct Near {
     graph: Graph,
@@ -283,7 +258,6 @@ impl Levels for Loading<'_> {
         self.holders.get(&c).map_or(MAX_LEVEL + 1, |h| h.level)
     }
 
-    /// `LoadingChunkTracker.setLevel` with `ChunkMap.updateChunkScheduling`.
     fn set_level(&mut self, c: Chunk, level: i32) {
         if self.level(c) == level {
             return;
@@ -305,7 +279,6 @@ impl Levels for Loading<'_> {
     }
 }
 
-/// `ChunkLevel.fullStatus`.
 fn status_of(level: i32) -> FullStatus {
     match level {
         ..=31 => FullStatus::EntityTicking,
@@ -350,7 +323,7 @@ impl State {
         }
     }
 
-    /// The chunks of a server started again, with the tickets that are saved.
+    /// Only the tickets that are saved are kept.
     pub(super) fn reopen(&mut self, on: bool) {
         let rules = ChunkRules {
             view_distance: self.view_distance,
@@ -366,7 +339,6 @@ impl State {
         }
     }
 
-    /// Which code loads the chunks.
     pub(super) fn system(&self) -> ChunkSystem {
         if self.moonrise.is_some() { ChunkSystem::Moonrise } else { ChunkSystem::Vanilla }
     }
@@ -411,7 +383,6 @@ impl State {
         removed
     }
 
-    /// `TicketStorage.purgeStaleTickets`.
     pub(super) fn purge(&mut self) {
         if let Some(m) = &mut self.moonrise {
             m.tick += 1;
@@ -423,20 +394,18 @@ impl State {
         self.tell(moved);
     }
 
-    /// `DistanceManager.getPlayerTicketLevel`. Moonrise's `getTickDistance` is no more than what
-    /// is loaded.
+    /// Moonrise's `getTickDistance` is no more than what is loaded.
     fn player_level(&self) -> i32 {
         let most = if self.moonrise.is_some() { self.view_distance } else { i32::MAX };
         (ENTITY_TICKING - self.simulation_distance.min(most)).max(0)
     }
 
-    /// The level of the ticket a chunk that a player sees gets, and how far they are given:
-    /// `getLoadViewDistance` is one chunk more, which are only loaded.
+    /// The level of the ticket a chunk that a player sees gets, and how far they are given.
+    /// Moonrise's `getLoadViewDistance` is one chunk more, which are only loaded.
     fn seen(&self) -> (i32, i32) {
         if self.moonrise.is_some() { (FULL, self.view_distance + 1) } else { (ENTITY_TICKING, self.view_distance) }
     }
 
-    /// `DistanceManager.addPlayer`.
     pub(super) fn add_player(&mut self, c: Chunk) {
         *self.players.entry(c).or_insert(0) += 1;
         self.spawning.update(c, &self.players);
@@ -444,7 +413,6 @@ impl State {
         self.add_ticket(c, TicketType::PlayerSimulation, self.player_level());
     }
 
-    /// `DistanceManager.removePlayer`.
     pub(super) fn remove_player(&mut self, c: Chunk) {
         let Some(n) = self.players.get_mut(&c) else { return };
         *n -= 1;
@@ -456,8 +424,7 @@ impl State {
         }
     }
 
-    /// `ServerChunkCache.runDistanceManagerUpdates`: the levels follow the tickets, and what a
-    /// chunk is no longer near enough for stops at once.
+    /// Returns whether any level changed.
     pub(super) fn run_updates(&mut self) -> bool {
         self.spawning.run(&self.players);
         self.simulation.run(&mut Simulated { levels: &mut self.simulated, tickets: &self.tickets });
@@ -491,13 +458,12 @@ impl State {
         any
     }
 
-    /// Moonrise's `ChunkHolderManager.processTicketUpdates`.
     fn process_ticket_updates(&mut self) -> bool {
         let mut any = false;
         let mut pending = Vec::new();
         let sections = self.moonrise.as_mut().map(|m| m.propagator.run()).unwrap_or_default();
         for section in sections {
-            // `processLevelUpdates`, then `processSchedulingUpdates`.
+            // Every level of the section is set before anything follows from it.
             let mut changed = Vec::new();
             for (c, level) in section {
                 let old = self.level(c, false);
@@ -516,7 +482,6 @@ impl State {
                 }
             }
         }
-        // `processPendingFullUpdate`.
         for c in pending {
             self.update_futures(c);
             self.check_unload(c);
@@ -524,8 +489,6 @@ impl State {
         any
     }
 
-    /// `NewChunkHolder.checkUnload`: a chunk past the last level waits to be unloaded once it is
-    /// not accessible any more.
     fn check_unload(&mut self, c: Chunk) {
         let safe = self.holders.get(&c).is_some_and(|h| h.level > MAX_LEVEL && !h.full);
         if let Some(m) = &mut self.moonrise {
@@ -533,7 +496,6 @@ impl State {
         }
     }
 
-    /// `ChunkHolder.updateFutures`.
     fn update_futures(&mut self, c: Chunk) {
         let Some(h) = self.holders.get_mut(&c) else { return };
         h.queued = false;
@@ -556,7 +518,6 @@ impl State {
         }
     }
 
-    /// `PersistentEntitySectionManager.updateChunkStatus`.
     fn set_visibility(&mut self, c: Chunk, to: Visibility) {
         self.changes += 1;
         if self.moonrise.is_some() {
@@ -576,7 +537,6 @@ impl State {
         }
     }
 
-    /// `ensureChunkQueuedForLoad`: the entities arrive at the next `tick`.
     pub(super) fn request_entities(&mut self, c: Chunk) {
         if let std::collections::hash_map::Entry::Vacant(e) = self.entity_loads.entry(c) {
             e.insert(EntityLoad::Pending);
@@ -584,7 +544,6 @@ impl State {
         }
     }
 
-    /// `processPendingLoads`: the chunks whose entities have been read, or all of them if `hurry`.
     pub(super) fn arrived(&mut self, hurry: bool) -> Vec<Chunk> {
         let (now, late) = std::mem::take(&mut self.inbox).into_iter().partition(|(_, due)| hurry || *due <= self.now);
         self.inbox = late;
@@ -592,12 +551,11 @@ impl State {
         now.into_iter().map(|(c, _)| c).collect()
     }
 
-    /// `ChunkStatusTasks.full`. Reading a chunk marks it, so it is saved again soon.
+    /// Reading a chunk marks it, so it is saved again soon.
     fn make_full(&mut self, c: Chunk) {
         let Some(h) = self.holders.get_mut(&c).filter(|h| h.level <= FULL) else { return };
         h.full = true;
         if let Some(m) = &mut self.moonrise {
-            // `ensureInAutosave`.
             h.autosaved.get_or_insert(m.tick);
         }
         if !std::mem::replace(&mut h.registered, true) {
@@ -607,8 +565,8 @@ impl State {
         }
     }
 
-    /// `prepareTickingChunk` and `prepareEntityTickingChunk`: chunk `c` gets as far as its level
-    /// and the chunks around it let it. Whether it is as far as its level says.
+    /// Takes chunk `c` as far as its level and the chunks around it let it. Returns whether that is
+    /// as far as its level says.
     fn promote(&mut self, c: Chunk) -> bool {
         let Some(h) = self.holders.get(&c) else { return true };
         let want = status_of(h.level);
@@ -635,8 +593,8 @@ impl State {
         got == want
     }
 
-    /// What the server does between two ticks, until there is no more to do; chunks still being
-    /// read are waited for if `hurry`. Whether any level changed.
+    /// Runs until there is no more to do; `hurry` waits for the chunks still being read. Returns
+    /// whether any level changed.
     pub(super) fn settle(&mut self, hurry: bool) -> bool {
         let mut changed = false;
         loop {
@@ -673,28 +631,26 @@ impl State {
         }
     }
 
-    /// `setUnsavedListener`'s listener.
     fn save_eagerly(&mut self, c: Chunk) {
         if self.moonrise.is_none() && !self.eager.contains(&c) {
             self.eager.push(c);
         }
     }
 
-    /// `ChunkAccess.markUnsaved`.
     pub(super) fn mark(&mut self, c: Chunk) {
         if self.holders.get_mut(&c).is_some_and(|h| h.registered && !std::mem::replace(&mut h.unsaved, true)) {
             self.save_eagerly(c);
         }
     }
 
-    /// `ChunkHolder.sectionLightChanged`, for a chunk that may be read up to `INITIALIZE_LIGHT`.
+    /// A chunk one level past full may be read up to `INITIALIZE_LIGHT`. The light that sections
+    /// beside a chunk that loads get, which marks it in the game, is left out.
     pub(super) fn light_changed(&mut self, c: Chunk) {
         if self.holders.get(&c).is_some_and(|h| h.level <= FULL + 1) {
             self.mark(c);
         }
     }
 
-    /// `ChunkMap.saveChunksEagerly`: the chunks to save now.
     pub(super) fn eager_saves(&mut self) -> Vec<Chunk> {
         let mut saved = Vec::new();
         for c in std::mem::take(&mut self.eager) {
@@ -708,10 +664,8 @@ impl State {
         saved
     }
 
-    /// `ChunkHolderManager.autoSave`: the chunks to save now. `ticks` tells whether a chunk's
-    /// scheduled ticks are to be saved though it is not marked, as `LevelChunkTicks.isDirty` does.
-    ///
-    /// The game also counts chunks that only save entities to what a tick may save.
+    /// `ticks` tells whether a chunk's scheduled ticks are to be saved though it is not marked. The
+    /// game also counts chunks that only save entities to what a tick may save.
     pub(super) fn autosaves(&mut self, ticks: impl Fn(Chunk) -> bool) -> Vec<Chunk> {
         let Some(m) = self.moonrise.as_mut().filter(|m| m.tick >= m.next_autosave + moonrise::AUTOSAVE_INTERVAL) else {
             return Vec::new();
@@ -735,8 +689,7 @@ impl State {
         saved
     }
 
-    /// The end of `MinecraftServer.tickServer`, with `ChunkMap.saveAllChunks` when it is time: the
-    /// chunks to save now; for `ticks` see [`State::autosaves`].
+    /// For `ticks` see [`State::autosaves`].
     pub(super) fn end_tick(&mut self, ticks: impl Fn(Chunk) -> bool) -> Vec<Chunk> {
         self.now += 1;
         self.autosave_in = self.autosave_in.saturating_sub(1);
@@ -759,7 +712,7 @@ impl State {
         saved
     }
 
-    /// The chunks a server that stops does not save: they are as they were saved last.
+    /// The chunks a stopping server does not save, which are as they were saved last.
     pub(super) fn unmarked(&self) -> Vec<Chunk> {
         let mut all: Vec<Chunk> =
             self.holders.iter().filter(|(_, h)| h.registered && !h.unsaved).map(|(c, _)| *c).collect();
@@ -767,11 +720,8 @@ impl State {
         all
     }
 
-    /// `ServerChunkCache.getChunk` for a chunk that must be there: loaded now if it is not, and
-    /// kept until the second tick from now. Whether any level changed.
-    ///
-    /// Moonrise (`syncLoad`) asks for nothing where the chunk is there, and otherwise keeps it until
-    /// tickets run out next.
+    /// Loads the chunk now if it is not there. It is kept until the second tick from now, or with
+    /// Moonrise until tickets run out next. Returns whether any level changed.
     pub(super) fn load(&mut self, c: Chunk) -> bool {
         if self.moonrise.is_some() {
             if self.chunk_now(c) {
@@ -788,17 +738,14 @@ impl State {
         changed
     }
 
-    /// `ServerChunkCache.hasChunk`.
     pub(super) fn has_chunk(&self, c: Chunk) -> bool {
         self.holders.get(&c).is_some_and(|h| h.level <= FULL && (h.full || self.moonrise.is_none()))
     }
 
-    /// `ServerChunkCache.getChunkNow`.
     pub(super) fn chunk_now(&self, c: Chunk) -> bool {
         self.holders.get(&c).is_some_and(|h| h.full)
     }
 
-    /// `LevelChunk.getFullStatus`.
     pub(super) fn full_status(&self, c: Chunk) -> FullStatus {
         if self.moonrise.is_some() {
             return self.reached(c);
@@ -806,7 +753,7 @@ impl State {
         self.holders.get(&c).map_or(FullStatus::Inaccessible, |h| status_of(h.level))
     }
 
-    /// `NewChunkHolder.getChunkStatus`: how far the chunk has got, which is what runs by.
+    /// With Moonrise how far the chunk has got, not its level, decides what runs.
     fn reached(&self, c: Chunk) -> FullStatus {
         match self.holders.get(&c) {
             Some(_) if self.visibility(c) == Visibility::Ticking => FullStatus::EntityTicking,
@@ -816,17 +763,14 @@ impl State {
         }
     }
 
-    /// Whether anything is left of the chunk in memory.
     pub(super) fn held(&self, c: Chunk) -> bool {
         self.holders.contains_key(&c)
     }
 
-    /// Whether the chunk's block entities and scheduled ticks are in the level.
     pub(super) fn registered(&self, c: Chunk) -> bool {
         self.holders.get(&c).is_some_and(|h| h.registered)
     }
 
-    /// `DistanceManager.getChunkLevel`.
     pub(super) fn level(&self, c: Chunk, simulation: bool) -> i32 {
         if simulation && self.moonrise.is_none() {
             self.simulated.get(c).copied().unwrap_or(SIMULATION_MAX)
@@ -835,12 +779,10 @@ impl State {
         }
     }
 
-    /// `inBlockTickingRange`.
     pub(super) fn in_block_ticking_range(&self, c: Chunk) -> bool {
         if self.moonrise.is_some() { self.ticking_chunk(c) } else { self.level(c, true) <= 32 }
     }
 
-    /// `inEntityTickingRange`.
     pub(super) fn in_entity_ticking_range(&self, c: Chunk) -> bool {
         if self.moonrise.is_some() {
             return self.reached(c) == FullStatus::EntityTicking;
@@ -848,45 +790,36 @@ impl State {
         self.level(c, true) <= ENTITY_TICKING
     }
 
-    /// `ChunkHolder.getTickingChunk() != null`.
     fn ticking_chunk(&self, c: Chunk) -> bool {
         self.holders.get(&c).is_some_and(|h| h.ticking)
     }
 
-    /// `ServerLevel.areEntitiesLoaded`.
     pub(super) fn entities_loaded(&self, c: Chunk) -> bool {
         if self.moonrise.is_some() { self.registered(c) } else { self.entity_loads.get(&c) == Some(&EntityLoad::Loaded) }
     }
 
-    /// `ServerLevel.isPositionTickingWithEntitiesLoaded`.
     pub(super) fn runs_scheduled_ticks(&self, c: Chunk) -> bool {
         self.entities_loaded(c) && self.in_block_ticking_range(c) && self.ticking_chunk(c)
     }
 
-    /// `Level.tickBlockEntities` with `LevelChunk.isTicking`, but for the world border.
     pub(super) fn ticks_block_entities(&self, c: Chunk) -> bool {
         self.in_block_ticking_range(c) && self.full_status(c) >= FullStatus::BlockTicking && self.entities_loaded(c)
     }
 
-    /// `chunkVisibility`.
     pub(super) fn visibility(&self, c: Chunk) -> Visibility {
         self.visible.get(&c).map_or(Visibility::Hidden, |v| v.0)
     }
 
-    /// How many times a chunk changed its visibility.
     pub(super) fn changes(&self) -> u64 {
         self.changes
     }
 
-    /// When the chunk got its visibility, to order those that changed.
     pub(super) fn visible_since(&self, c: Chunk) -> u64 {
         self.visible.get(&c).map_or(0, |v| v.1)
     }
 
-    /// `ChunkMap.forEachBlockTickingChunk`, in the order of `SimulationChunkTracker.chunks`.
-    ///
-    /// Moonrise keeps a list, `entityTickingChunks`, whose order hangs on how fast chunks loaded;
-    /// here it is the order they began to tick in.
+    /// The order of Moonrise's own list hangs on how fast chunks loaded; here it is the order they
+    /// began to tick in.
     pub(super) fn block_ticking_chunks(&self) -> Vec<Chunk> {
         if self.moonrise.is_some() {
             let mut all: Vec<_> = self.visible.iter().filter(|(_, v)| v.0 == Visibility::Ticking).collect();
@@ -897,18 +830,16 @@ impl State {
         near.map(|(c, _)| c).filter(|&c| self.ticking_chunk(c)).collect()
     }
 
-    /// `DistanceManager.getSpawnCandidateChunks`, those `collectSpawningChunks` finds ticking.
     pub(super) fn spawn_candidates(&self) -> Vec<Chunk> {
         self.spawning.levels.iter().map(|(c, _)| c).filter(|&c| self.ticking_chunk(c)).collect()
     }
 
-    /// `getNaturalSpawnChunkCount`.
     pub(super) fn spawn_chunk_count(&self) -> usize {
         self.spawning.levels.iter().count()
     }
 
-    /// `ChunkMap.processUnloads`: the chunks past the last level go; those whose block entities
-    /// and ticks are in the level, each with whether it is saved.
+    /// Returns the chunks whose block entities and ticks are in the level, each with whether it is
+    /// unsaved.
     pub(super) fn drop_chunks(&mut self) -> Vec<(Chunk, bool)> {
         if self.moonrise.as_ref().is_some_and(|m| !m.unloads.is_empty()) {
             self.run_updates();

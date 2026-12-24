@@ -1,6 +1,4 @@
-//! Bone meal: `BoneMealItem.growCrop` and `growWaterPlant`, used by a player on a block or fired
-//! from a dispenser, and each `BonemealableBlock`'s `isValidBonemealTarget`, `isBonemealSuccess`
-//! and `performBonemeal`. Every draw is the level's generator, in the game's order.
+//! Every draw comes from the level's generator, in the game's order.
 
 use crate::Sim;
 use crate::explosion::shuffle;
@@ -11,7 +9,7 @@ use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 use serde_json::Value;
 
-/// The block classes that declare their own bone meal methods, as the game's sources have them.
+/// The block classes that declare their own bone meal methods.
 const CLASSES: &[&str] = &[
     "AzaleaBlock",
     "BambooSaplingBlock",
@@ -54,12 +52,9 @@ const CLASSES: &[&str] = &[
 ];
 
 impl Sim {
-    /// `BoneMealItem.useOn` for the player: the block grows, or else water in front of a sturdy
-    /// face grows plants. Whether the bone meal is used.
     pub(crate) fn bone_meal_use_on(&mut self, pos: Pos, face: Dir) -> bool {
         let used = self.grow_crop(pos) || self.sturdy_at(pos, face) && self.grow_water_plant(pos.offset(face), Some(face));
         if used {
-            // `player.causeUseVibration(itemStack, ITEM_INTERACT_FINISH)`, at the player's feet.
             match self.actor() {
                 Some(i) => {
                     let at = self.entities[i].pos;
@@ -71,7 +66,7 @@ impl Sim {
         used
     }
 
-    /// `BoneMealItem.growCrop`: whether the block takes bone meal, which is then used up.
+    /// Returns whether the bone meal is used up, even when nothing grows.
     pub(crate) fn grow_crop(&mut self, pos: Pos) -> bool {
         let s = self.get(pos);
         let Some(class) = self.bonemeal_class(s) else { return false };
@@ -84,7 +79,6 @@ impl Sim {
         true
     }
 
-    /// The class whose bone meal methods the block runs.
     fn bonemeal_class(&self, s: StateId) -> Option<&'static str> {
         let info = self.p.info(s);
         info.classes.iter().find_map(|c| CLASSES.iter().copied().find(|k| k == c))
@@ -98,7 +92,6 @@ impl Sim {
         self.p.info(s).fields.get(k).and_then(Value::as_str).map(str::to_string)
     }
 
-    /// `isValidBonemealTarget`.
     fn bonemeal_valid(&mut self, class: &str, pos: Pos, s: StateId) -> bool {
         let air = |sim: &Sim, p: Pos| sim.is_air(sim.get(p));
         match class {
@@ -188,7 +181,6 @@ impl Sim {
         }
     }
 
-    /// `isBonemealSuccess`: saplings, azaleas, mushrooms and fungi draw for it.
     fn bonemeal_success(&mut self, class: &str, pos: Pos, s: StateId) -> bool {
         match class {
             "MangrovePropaguleBlock" if self.p.data.get(s, "hanging") == Some("true") => self.age(s) != 4,
@@ -204,13 +196,10 @@ impl Sim {
         }
     }
 
-    /// `performBonemeal`.
     fn perform_bonemeal(&mut self, class: &str, pos: Pos, s: StateId) {
         let fl = flag::CLIENTS;
         match class {
             "CropBlock" => {
-                // `getBonemealAgeIncrease`: `Mth.nextInt(random, 2, 5)`, a third of it for
-                // beetroots, and 1 with no draw for torchflowers.
                 let torchflower = self.p.info(s).is_a("TorchflowerCropBlock");
                 let beetroot = self.p.info(s).is_a("BeetrootBlock");
                 let inc = if torchflower {
@@ -414,7 +403,6 @@ impl Sim {
         self.set_block(pos, self.with_prop(s, k, "true"), fl);
     }
 
-    /// `Block.popResource` of the block's own item.
     fn pop_own_item(&mut self, pos: Pos, s: StateId) {
         let item = self.p.info(s).item.clone();
         if !item.is_empty() && item != "minecraft:air" {
@@ -422,18 +410,14 @@ impl Sim {
         }
     }
 
-    // Growing plants.
-
     fn grow_dir(&self, head: StateId) -> Dir {
         self.field(head, "growthDirection").and_then(|d| Dir::parse(&d)).unwrap_or(Dir::Up)
     }
 
-    /// `canGrowInto`: water for kelp, air for the vines.
     fn can_grow_into(&self, head: StateId, s: StateId) -> bool {
         if self.p.info(head).is_a("KelpBlock") { self.is_id(s, "minecraft:water") } else { self.is_air(s) }
     }
 
-    /// `GrowingPlantBodyBlock.getHeadPos`: along the body to the head that ends it.
     fn plant_head_of(&self, pos: Pos, body: StateId) -> Option<(Pos, StateId)> {
         let head_id = self.p.info(body).id.trim_end_matches("_plant").to_string();
         let head_block = self.p.data.block_index(&head_id)?;
@@ -449,13 +433,10 @@ impl Sim {
         }
     }
 
-    /// `GrowingPlantHeadBlock.performBonemeal`.
     fn grow_plant_head(&mut self, pos: Pos, s: StateId) {
         let dir = self.grow_dir(s);
         let mut to = pos.offset(dir);
         let mut age = (self.age(s) + 1).min(25);
-        // `getBlocksToGrowWhenBonemealed`: one for kelp and cave vines; for the nether vines, a
-        // count of `nextDouble` draws each under a chance 0.826 times the last.
         let info = self.p.info(s);
         let n = if info.is_a("WeepingVinesBlock") || info.is_a("TwistingVinesBlock") {
             self.chance(pos, "how far bone meal grows nether vines is drawn by chance");
@@ -478,7 +459,6 @@ impl Sim {
         }
     }
 
-    /// `HangingMossBlock.getTip`: the lowest moss of the column.
     fn hanging_moss_tip(&self, pos: Pos, s: StateId) -> Pos {
         let me = self.block(s);
         let mut p = pos;
@@ -490,7 +470,6 @@ impl Sim {
         }
     }
 
-    /// `BambooStalkBlock.getHeightAboveUpToMax`.
     fn bamboo_height_above(&self, pos: Pos) -> i32 {
         let this = self.p.data.block_index("minecraft:bamboo");
         let mut h = 0;
@@ -500,9 +479,6 @@ impl Sim {
         h
     }
 
-    // Pitcher crops.
-
-    /// `PitcherCropBlock.getLowerHalf`.
     fn pitcher_lower(&self, pos: Pos, s: StateId) -> Option<(Pos, StateId)> {
         let lower = |st: StateId| self.is_id(st, "minecraft:pitcher_crop") && self.p.data.get(st, "half") == Some("lower");
         if lower(s) {
@@ -512,7 +488,6 @@ impl Sim {
         lower(below).then_some((pos.below(), below))
     }
 
-    /// `PitcherCropBlock.canGrow`: not grown, light 8, and room above once it is two blocks tall.
     pub(crate) fn pitcher_can_grow(&self, pos: Pos, s: StateId, new_age: i32) -> bool {
         self.age(s) < 4
             && self.raw_brightness(pos, 0) >= 8
@@ -523,15 +498,11 @@ impl Sim {
             })
     }
 
-    // Dripleaves.
-
-    /// `BigDripleafBlock.canGrowInto` and `canPlaceAt`.
     fn dripleaf_can_grow_into(&self, pos: Pos) -> bool {
         let s = self.get(pos);
         self.inside(pos) && (self.is_air(s) || self.is_id(s, "minecraft:water") || self.is_id(s, "minecraft:small_dripleaf"))
     }
 
-    /// `BlockUtil.getTopConnectedBlock` up the stem to a big dripleaf.
     fn dripleaf_stem_head(&self, pos: Pos, s: StateId) -> Option<Pos> {
         let me = self.block(s);
         let mut p = pos;
@@ -544,22 +515,18 @@ impl Sim {
         }
     }
 
-    /// `BigDripleafBlock.place` and `BigDripleafStemBlock.place`.
     fn dripleaf_place(&mut self, pos: Pos, id: &str, wet: bool, facing: &str) {
         let Some(d) = self.default_by_id(id) else { return };
         let s = self.with_prop(self.set_bool(d, "waterlogged", wet), "facing", facing);
         self.set_block(pos, s, flag::ALL);
     }
 
-    /// `SmallDripleafBlock.hasOtherHalf`.
     fn small_dripleaf_whole(&self, pos: Pos, s: StateId) -> bool {
         let lower = self.p.data.get(s, "half") == Some("lower");
         let other = self.get(if lower { pos.above() } else { pos.below() });
         self.is(other, self.block(s)) && (self.p.data.get(other, "half") == Some("lower")) != lower
     }
 
-    /// `SmallDripleafBlock.performBonemeal`: the upper half goes, and a big dripleaf of a drawn
-    /// height grows from the lower. Half a plant does not grow.
     fn small_dripleaf_bonemeal(&mut self, pos: Pos, s: StateId) {
         if !self.small_dripleaf_whole(pos, s) {
             return;
@@ -573,7 +540,6 @@ impl Sim {
         let left = self.fluid_left(above);
         self.set_block(above, left, flag::CLIENTS | flag::KNOWN_SHAPE);
         let facing = self.p.data.get(s, "facing").unwrap_or("north").to_string();
-        // `BigDripleafBlock.placeWithRandomHeight`.
         self.chance(pos, "how tall bone meal grows a dripleaf is drawn by chance");
         let desired = self.random.next_int(4) + 2;
         let mut p = pos;
@@ -593,10 +559,6 @@ impl Sim {
         self.dripleaf_place(p, "minecraft:big_dripleaf", wet, &facing);
     }
 
-    // Sea plants.
-
-    /// `SeaPickleBlock.performBonemeal`: pickles drawn on the coral in a diamond around it, and
-    /// this one grown to four.
     fn sea_pickle_bonemeal(&mut self, pos: Pos, s: StateId) {
         self.chance(pos, "where bone meal grows sea pickles is drawn by chance");
         let mut z_span = 1;
@@ -629,8 +591,6 @@ impl Sim {
         self.set_block(pos, self.with_prop(s, "pickles", "4"), flag::CLIENTS);
     }
 
-    /// `BoneMealItem.growWaterPlant`: seagrass grown in full water at and around `pos`, by 128
-    /// walks that spread further every 16.
     pub(crate) fn grow_water_plant(&mut self, pos: Pos, face: Option<Dir>) -> bool {
         if !self.is_id(self.get(pos), "minecraft:water") || !self.full_water_at(pos) {
             return false;
@@ -651,8 +611,6 @@ impl Sim {
             }
             let mut grow = seagrass;
             if coral {
-                // RANDOM: `BuiltInRegistries.BLOCK.getRandomElementOf(tag, random)`:
-                // `random.nextInt(size)` over the tag.
                 if let Some(d) = face.filter(|d| j == 0 && d.is_horizontal()) {
                     grow = self.random_block_of("minecraft:wall_corals").unwrap_or(grow);
                     grow = self.with_prop(grow, "facing", d.name());
@@ -663,7 +621,6 @@ impl Sim {
             if self.p.info(grow).has_tag("minecraft:wall_corals") && self.p.data.get(grow, "facing").is_some() {
                 let mut d = 0;
                 while !self.can_survive(grow, t) && d < 4 {
-                    // RANDOM: `Direction.Plane.HORIZONTAL.getRandomDirection(random)`: `random.nextInt(4)`.
                     let to = Dir::HORIZONTAL[self.random.next_int(4) as usize];
                     grow = self.with_prop(grow, "facing", to.name());
                     d += 1;
@@ -684,10 +641,9 @@ impl Sim {
         true
     }
 
-    /// `Registry.getRandomElementOf(tag, random)`, the block's default state: `None`, drawing
-    /// nothing, for an empty tag.
+    /// Draws nothing for an empty tag.
     fn random_block_of(&mut self, tag: &str) -> Option<StateId> {
-        // The tag's own order; data dumped before it was has the blocks', which is vanilla's too.
+        // The tag's own order; data dumped without it has the blocks', which is vanilla's too.
         let ids = self.p.data.registry_tag("minecraft:block", tag);
         let blocks: Vec<StateId> = if ids.is_empty() {
             self.p.data.blocks.iter().filter(|b| b.has_tag(tag)).map(|b| b.default_state).collect()
@@ -697,22 +653,15 @@ impl Sim {
         (!blocks.is_empty()).then(|| blocks[self.random.next_int(blocks.len() as i32) as usize])
     }
 
-    // Grass.
-
-    /// `TallGrassBlock.getGrownBlock`: large fern from fern, else tall grass.
     fn tall_grass_grown(&self, s: StateId) -> Option<StateId> {
         let id = if self.is_id(s, "minecraft:fern") { "minecraft:large_fern" } else { "minecraft:tall_grass" };
         self.default_by_id(id)
     }
 
-    /// `BonemealableBlock.getSpreadableNeighbourPos`: the first of `dirs` that is empty and where
-    /// `place` would survive.
     fn spreadable_neighbour(&self, dirs: &[Dir], pos: Pos, place: StateId) -> Option<Pos> {
         dirs.iter().map(|&d| pos.offset(d)).find(|&n| self.is_air(self.get(n)) && self.can_survive(place, n))
     }
 
-    /// `GrassBlock.performBonemeal`: 128 walks over the grass from above it, each taking a step
-    /// for every 16 before it, growing grass, tall grass and flowers where they end.
     fn grass_bonemeal(&mut self, pos: Pos, s: StateId) {
         self.chance(pos, "what bone meal grows on grass is drawn by chance");
         let me = self.block(s);
@@ -724,7 +673,6 @@ impl Sim {
                 let dy = (self.random.next_int(3) - 1) * self.random.next_int(3) / 2;
                 let dz = self.random.next_int(3) - 1;
                 t = at(t, dx, dy, dz);
-                // `stopBonemealSpread`.
                 if !self.is(self.get(t.below()), me) || self.full_collision_at(t) {
                     continue 'walks;
                 }
@@ -735,8 +683,8 @@ impl Sim {
         }
     }
 
-    /// `GrassBlock.placeBonemealEffect`. False where a flower would grow but the game data does
-    /// not have the biome that says which, so the rest is left out.
+    /// Returns false where a flower would grow but the game data does not have the biome. The rest
+    /// is then left out.
     fn grass_bonemeal_effect(&mut self, t: Pos) -> bool {
         let ts = self.get(t);
         if self.is_id(ts, "minecraft:short_grass")
@@ -757,13 +705,11 @@ impl Sim {
                 };
                 let features = biome.get("bone_meal_features").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
                 if !features.is_empty() {
-                    // RANDOM: `Util.getRandom(features, random)`: `random.nextInt(size)`.
                     let f = &features[self.random.next_int(features.len() as i32) as usize];
                     self.place_feature(f, t);
                 }
                 return true;
             }
-            // `VegetationPlacements.GRASS_BONEMEAL`: `grass` where only air is.
             if self.p.info(self.get(t)).has_tag("minecraft:air") {
                 self.place_feature(&Value::String("minecraft:grass".into()), t);
             }
@@ -771,14 +717,11 @@ impl Sim {
         true
     }
 
-    // Glow lichen.
-
     fn lichen_has(&self, s: StateId, d: Dir) -> bool {
         self.p.data.get(s, d.name()) == Some("true")
     }
 
-    /// `MultifaceSpreader.getSpreadFromFaceTowardDirection` with the default config's
-    /// `canSpreadInto`: the same block, the next one on the same plane, or round the corner.
+    /// In the game's order: the same block, the next one on the same plane, or round the corner.
     fn lichen_target(&self, s: StateId, pos: Pos, from: Dir, d: Dir) -> Option<(Pos, Dir)> {
         if d.axis() == from.axis() || !self.lichen_has(s, from) || self.lichen_has(s, d) {
             return None;
@@ -793,8 +736,6 @@ impl Sim {
         })
     }
 
-    /// `MultifaceSpreader.spreadFromRandomFaceTowardRandomDirection`: the faces in a shuffled
-    /// order, and for each, the directions shuffled, until one spreads.
     fn lichen_spread(&mut self, pos: Pos, s: StateId) {
         let base = self.p.default_of(self.block(s));
         let mut faces = Dir::ALL;
@@ -816,9 +757,6 @@ impl Sim {
         }
     }
 
-    // Trees.
-
-    /// `TreeGrower.getMinimumHeight`: the base height of its shortest tree's trunk, else 0.
     fn tree_minimum_height(&self, grower: &str) -> i32 {
         let Some(g) = self.p.data.tree_growers.get(grower) else { return 0 };
         let f = self.p.data.features.get(&g.shortest_tree_type);
@@ -827,8 +765,7 @@ impl Sim {
             .unwrap_or(0) as i32
     }
 
-    /// `TreeGrower.canGrow`: a tree and a mega tree drawn; with only a mega tree, it needs its
-    /// 2x2 of saplings.
+    /// Draws both a tree and a mega tree, whichever is used.
     fn tree_can_grow(&mut self, grower: &str, s: StateId, pos: Pos) -> bool {
         let Some(g) = self.p.data.tree_growers.get(grower).cloned() else { return true };
         self.chance(pos, "whether a sapling takes bone meal is drawn by chance");

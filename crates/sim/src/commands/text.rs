@@ -1,5 +1,5 @@
-//! `ComponentSerialization` and `ComponentUtils.resolve`: whether a value is a text, and the errors
-//! that putting in its selectors and scores can give. What it says is only shown.
+//! Reads whether a value is a text, and the errors that putting in its selectors and scores can
+//! give. What it says is only shown.
 
 use super::args::Value;
 use super::reader::{CommandError, ErrorKind, Parsed, Reader};
@@ -88,7 +88,7 @@ fn optional_text(sim: &Sim, m: &Map, field: &str) -> Parsed<bool> {
     m.get(field).map_or(Ok(true), |v| is_text(sim, v))
 }
 
-/// A text the player could have typed: `ExtraCodecs.CHAT_STRING`.
+/// `ExtraCodecs.CHAT_STRING`.
 fn is_chat(v: Option<&Nbt>) -> bool {
     matches!(v, Some(Nbt::String(s)) if !s.chars().any(|c| c < ' ' || c == '\u{7f}' || c == '\u{a7}'))
 }
@@ -187,7 +187,7 @@ fn good_style(sim: &Sim, m: &Map) -> Parsed<bool> {
     }))
 }
 
-/// `ComponentSerialization.CODEC`: whether a value reads as a text.
+/// `ComponentSerialization.CODEC`.
 pub(super) fn is_text(sim: &Sim, v: &Nbt) -> Parsed<bool> {
     match v {
         Nbt::String(_) => Ok(true),
@@ -212,7 +212,7 @@ fn are_texts(sim: &Sim, l: &[Nbt]) -> Parsed<bool> {
     Ok(!l.is_empty())
 }
 
-/// `Component.equals`, near enough: a text that is nothing but a string is that string.
+/// Near to `Component.equals`: a text that is nothing but a string is that string.
 pub(super) fn plain(v: &Nbt) -> &Nbt {
     match v {
         Nbt::Compound(m) if m.len() == 1 && is_string(m.get("text")) => &m["text"],
@@ -222,14 +222,13 @@ pub(super) fn plain(v: &Nbt) -> &Nbt {
 }
 
 impl Sim {
-    /// `ComponentArgument.getResolvedComponent`.
     pub(super) fn text_arg(&mut self, c: &Context, name: &str) -> Parsed<Nbt> {
         let Some(Value::Nbt(text)) = c.arg(name) else { return Err(CommandError::unsupported(name)) };
         self.resolve_component(text, &c.source)?;
         Ok(text.clone())
     }
 
-    /// `ComponentUtils.resolve`: only a score of more than one entity is refused.
+    /// Only a score of more than one entity is refused.
     pub(super) fn resolve_component(&mut self, v: &Nbt, source: &Source) -> Parsed<()> {
         match v {
             Nbt::List(l) => l.iter().try_for_each(|v| self.resolve_component(v, source)),

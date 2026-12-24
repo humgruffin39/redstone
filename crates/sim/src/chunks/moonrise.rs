@@ -1,20 +1,20 @@
-//! How Moonrise 1.2.3 spreads ticket levels and unloads chunks: `ThreadedTicketLevelPropagator`
-//! and `ChunkUnloadQueue`, whose orders decide which tick a chunk is unloaded in.
+//! `ThreadedTicketLevelPropagator` and `ChunkUnloadQueue` of Moonrise 1.2.3, whose orders decide
+//! which tick a chunk is unloaded in.
 
 use super::table::{Chunk, Table};
 use super::ticket::MAX_LEVEL;
 use crate::world::FxMap;
 
-/// `ThreadedTicketLevelPropagator.SECTION_SHIFT` and `getRegionChunkShift`: 64 chunks a side.
+/// 64 chunks a side.
 const SECTION_SHIFT: i32 = 6;
 
-/// `MoonriseConfig.ChunkSaving.autoSaveInterval`, five minutes.
+/// Moonrise's `autoSaveInterval`, five minutes.
 pub(super) const AUTOSAVE_INTERVAL: u64 = 6000;
 
-/// `MoonriseConfig.ChunkSaving.maxAutoSaveChunksPerTick`.
+/// Moonrise's `maxAutoSaveChunksPerTick`.
 pub(super) const AUTOSAVES_PER_TICK: usize = 12;
 
-/// `configMinChunkUnloadCount` and `configMinChunkUnloadFraction`.
+/// Moonrise's `configMinChunkUnloadCount` and `configMinChunkUnloadFraction`.
 const LEAST_UNLOADS: usize = 50;
 const UNLOAD_FRACTION: f64 = 0.05;
 
@@ -22,12 +22,12 @@ fn section_of((x, z): Chunk) -> Chunk {
     (x >> SECTION_SHIFT, z >> SECTION_SHIFT)
 }
 
-/// `convertBetweenTicketLevels`: the propagator counts down from the source, and 0 is no level.
+/// The propagator counts down from the source, and 0 is no level.
 fn converted(level: i32) -> i32 {
     MAX_LEVEL + 1 - level
 }
 
-/// A `Linked...Map` of chunks: what is put again stays in its place unless it is moved to the end.
+/// A linked map: what is put again stays in its place unless it is moved to the end.
 #[derive(Clone, Default)]
 struct Linked {
     list: Vec<Option<(Chunk, i32)>>,
@@ -42,7 +42,6 @@ impl Linked {
         }
     }
 
-    /// `putAndMoveToLast`.
     fn put_last(&mut self, c: Chunk, level: i32) {
         if let Some(i) = self.at.insert(c, self.list.len()) {
             self.list[i] = None;
@@ -56,7 +55,6 @@ impl Linked {
         }
     }
 
-    /// Takes the first `n` out.
     fn take(&mut self, n: usize) -> Vec<Chunk> {
         let taken: Vec<Chunk> = self.list.iter().flatten().take(n).map(|(c, _)| *c).collect();
         let left: Vec<_> = self.list.drain(..).flatten().skip(taken.len()).collect();
@@ -70,7 +68,6 @@ impl Linked {
     }
 }
 
-/// What a chunk in the increase queue must first be asked (`FLAG_RECHECK_LEVEL`, `FLAG_WRITE_LEVEL`).
 #[derive(Clone, Copy, PartialEq)]
 enum Entry {
     Plain,
@@ -78,22 +75,21 @@ enum Entry {
     Write,
 }
 
-/// `ThreadedTicketLevelPropagator`, one thread's worth of it.
 #[derive(Clone, Default)]
 pub(super) struct Propagator {
     /// Each chunk's level and the level it is a source of.
     levels: FxMap<Chunk, (i32, i32)>,
-    /// `updateQueue`: the sections with sources that changed, each with its `queuedSources`.
+    /// The sections with sources that changed, each with those sources.
     queue: Vec<(Chunk, Linked)>,
 }
 
-/// The chunks around one, by the bits of the propagator's directions.
+/// In the order of the propagator's direction bits.
 fn around((x, z): Chunk) -> impl Iterator<Item = Chunk> {
     (-1..=1).flat_map(move |dz| (-1..=1).map(move |dx| (dx, dz))).filter(|d| *d != (0, 0)).map(move |d| (x + d.0, z + d.1))
 }
 
 impl Propagator {
-    /// `ChunkHolderManager.updateTicketLevel`, with the level tickets give the chunk itself.
+    /// `level` is the one tickets give the chunk itself.
     pub(super) fn update(&mut self, c: Chunk, level: i32) {
         let new = converted(level).max(0);
         let source = self.levels.get(&c).map_or(0, |l| l.1);
@@ -118,8 +114,8 @@ impl Propagator {
         self.levels.entry(c).or_default().0 = level;
     }
 
-    /// `performUpdates`: the chunks of each section in turn whose level may have changed, with
-    /// their ticket levels, in the order they are told of.
+    /// Returns, for each section, the chunks whose level may have changed with their ticket levels,
+    /// in the order the game tells of them.
     pub(super) fn run(&mut self) -> Vec<Vec<(Chunk, i32)>> {
         std::mem::take(&mut self.queue).into_iter().map(|(_, q)| self.update_section(q)).collect()
     }
@@ -156,7 +152,6 @@ impl Propagator {
         done.into_iter().map(|(c, l)| (c, converted(l))).collect()
     }
 
-    /// `performDecrease`.
     fn decrease(&mut self, mut queue: Vec<(Chunk, i32)>, more: &mut Vec<(Chunk, i32, Entry)>, updated: &mut Linked) {
         let mut next = 0;
         while let Some(&(c, from)) = queue.get(next) {
@@ -180,7 +175,6 @@ impl Propagator {
         }
     }
 
-    /// `performIncrease`.
     fn increase(&mut self, mut queue: Vec<(Chunk, i32, Entry)>, updated: &mut Linked) {
         let mut next = 0;
         while let Some(&(c, level, entry)) = queue.get(next) {
@@ -207,7 +201,7 @@ impl Propagator {
     }
 }
 
-/// `ChunkUnloadQueue`: sections in the order they came, each with its chunks in theirs.
+/// The sections are in the order they came, and so are the chunks of each.
 #[derive(Clone, Default)]
 pub(super) struct UnloadQueue {
     sections: Vec<(Chunk, Linked)>,
@@ -234,7 +228,6 @@ impl UnloadQueue {
         self.sections.is_empty()
     }
 
-    /// `ChunkHolderManager.processUnloads`: the chunks to unload in this tick.
     pub(super) fn take(&mut self) -> Vec<Chunk> {
         let queued: usize = self.sections.iter().map(|(_, l)| l.at.len()).sum();
         let most = LEAST_UNLOADS.max((UNLOAD_FRACTION * queued as f64).round() as usize);
@@ -247,8 +240,7 @@ impl UnloadQueue {
     }
 }
 
-/// The chunks whose tickets run out, in the order `ChunkHolderManager.tick` goes through them:
-/// section by section, each by its table.
+/// In the order `ChunkHolderManager.tick` goes through them: section by section, each by its table.
 pub(super) fn expiring(chunks: impl Iterator<Item = Chunk>) -> Vec<Chunk> {
     let mut sections: Vec<(Chunk, Table<()>)> = Vec::new();
     for c in chunks {
@@ -265,7 +257,6 @@ pub(super) fn expiring(chunks: impl Iterator<Item = Chunk>) -> Vec<Chunk> {
 mod tests {
     use super::*;
 
-    /// The levels are those the nearest source gives, however sources come and go.
     #[test]
     fn levels_are_what_the_sources_give() {
         let mut p = Propagator::default();
@@ -288,7 +279,6 @@ mod tests {
         }
     }
 
-    /// 50 a tick from the section that came first on, and a twentieth where that is more.
     #[test]
     fn a_tick_unloads_so_many() {
         let mut q = UnloadQueue::default();

@@ -1,10 +1,4 @@
-//! Command blocks, as `CommandBlock`, `CommandBlockEntity` and `BaseCommandBlock`: power, the
-//! condition on the block behind, repeating and chain blocks, and the success count a comparator
-//! reads. The block entity keeps its fields in its saved tag (`powered`, `auto`, `conditionMet`,
-//! `SuccessCount`, `Command`, `LastExecution`).
-//!
-//! What a command does is in `commands`; `LastOutput`, which holds the time of day the command ran
-//! at, is not kept.
+//! `LastOutput`, which holds the time of day the command ran at, is not kept.
 
 use crate::Sim;
 use crate::commands::{Callback, Source};
@@ -13,7 +7,6 @@ use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
 
-/// `CommandBlockEntity.Mode`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Mode {
     Sequence,
@@ -26,7 +19,6 @@ impl Sim {
         self.p.info(s).is_a("CommandBlock")
     }
 
-    /// `CommandBlockEntity.getMode`.
     fn command_mode(&self, pos: Pos) -> Mode {
         match self.p.info(self.get(pos)).id.as_str() {
             "minecraft:repeating_command_block" => Mode::Auto,
@@ -39,8 +31,8 @@ impl Sim {
         self.be_tag(pos, key).is_some_and(|v| crate::sign::nbt_flag(&v))
     }
 
-    /// Sets a field of the block entity's tag. A block entity made in the world has no tag yet;
-    /// it starts with `auto` from its block's `automatic`, as `CommandBlock.newBlockEntity` sets.
+    /// A block entity made in the world has no tag yet; it starts with `auto` from its block's
+    /// `automatic`.
     fn set_command_tag(&mut self, pos: Pos, key: &str, v: Option<Nbt>) {
         if self.bes.get(pos).is_some_and(|b| b.nbt.is_none()) {
             let auto = self.p.info(self.get(pos)).field_bool("automatic").unwrap_or(false);
@@ -53,7 +45,7 @@ impl Sim {
         self.set_command_tag(pos, key, Some(Nbt::Byte(v as i8)));
     }
 
-    /// `isAutomatic`. A loaded tag without `auto` loads as false.
+    /// A loaded tag without `auto` loads as false.
     pub(crate) fn command_auto(&self, pos: Pos) -> bool {
         match self.bes.get(pos).and_then(|b| b.nbt.as_ref()) {
             None => self.p.info(self.get(pos)).field_bool("automatic").unwrap_or(false),
@@ -72,20 +64,18 @@ impl Sim {
         self.set_command_tag(pos, "SuccessCount", Some(Nbt::Int(n)));
     }
 
-    /// Counts one more success, unless the command took its own block away.
+    /// `uid` tells whether the command took its own block away.
     pub(crate) fn add_success(&mut self, pos: Pos, uid: u64) {
         if self.bes.get(pos).is_some_and(|b| b.uid == uid) {
             self.set_success_count(pos, self.success_count(pos).wrapping_add(1));
         }
     }
 
-    /// `CommandBlockEntity.isConditional`.
     fn command_conditional(&self, pos: Pos) -> bool {
         let s = self.get(pos);
         self.is_command_block(s) && self.p.data.get(s, "conditional") == Some("true")
     }
 
-    /// `CommandBlockEntity.markConditionMet`.
     fn mark_condition_met(&mut self, pos: Pos) -> bool {
         let mut met = true;
         if self.command_conditional(pos) {
@@ -99,7 +89,6 @@ impl Sim {
         met
     }
 
-    /// `CommandBlock.neighborChanged`.
     pub(crate) fn command_neighbor_changed(&mut self, s: StateId, pos: Pos) {
         if self.bes.get(pos).is_some() {
             let powered = self.has_neighbor_signal(pos);
@@ -107,14 +96,12 @@ impl Sim {
         }
     }
 
-    /// `CommandBlock.setPlacedBy`: `setTrackOutput` with the game rule and `setAutomatic` with
-    /// the block's own `automatic` for a `plain` item, one without block entity data, then the power
-    /// around it.
+    /// `plain` is an item without block entity data.
     pub(crate) fn command_placed(&mut self, s: StateId, pos: Pos, plain: bool) {
         if self.bes.get(pos).is_none() {
             return;
         }
-        // One whose data did not apply is still as `newBlockEntity` makes it.
+        // A block entity whose data did not apply is still as `newBlockEntity` makes it.
         if plain || self.bes.get(pos).is_some_and(|b| b.nbt.is_none()) {
             let auto = self.p.info(s).field_bool("automatic").unwrap_or(false);
             self.set_command_flag(pos, "auto", auto);
@@ -127,8 +114,7 @@ impl Sim {
         self.command_set_powered(s, pos, powered);
     }
 
-    /// `setAutomatic` as `CommandBlockEntity.loadAdditional` calls it in a level: one that was not
-    /// automatic and becomes so without power runs in a tick.
+    /// A block that was not automatic and is loaded as such without power runs in a tick.
     pub(crate) fn command_loaded(&mut self, pos: Pos, was_auto: bool) {
         let mode = self.command_mode(pos);
         if !was_auto && self.command_auto(pos) && !self.command_flag(pos, "powered") && mode != Mode::Sequence {
@@ -137,7 +123,6 @@ impl Sim {
         }
     }
 
-    /// `CommandBlock.setPoweredAndUpdate`.
     fn command_set_powered(&mut self, s: StateId, pos: Pos, powered: bool) {
         if powered == self.command_flag(pos, "powered") {
             return;
@@ -152,7 +137,6 @@ impl Sim {
         }
     }
 
-    /// `CommandBlock.tick`.
     pub(crate) fn command_tick(&mut self, s: StateId, pos: Pos) {
         if self.bes.get(pos).is_none() {
             return;
@@ -191,7 +175,6 @@ impl Sim {
         }
     }
 
-    /// `CommandBlock.execute`.
     fn command_execute(&mut self, s: StateId, pos: Pos, set: bool) {
         if set {
             self.perform_command(pos);
@@ -202,7 +185,6 @@ impl Sim {
         self.execute_chain(pos, facing);
     }
 
-    /// `CommandBlock.executeChain`.
     fn execute_chain(&mut self, start: Pos, mut dir: Dir) {
         let rule = self.game_rule("max_command_sequence_length");
         let limit: i64 = rule.and_then(|v| v.parse().ok()).unwrap_or(65536);
@@ -239,9 +221,8 @@ impl Sim {
         }
     }
 
-    /// `BaseCommandBlock.performCommand`, from `CommandBlockEntity.createCommandSourceStack`.
     fn perform_command(&mut self, pos: Pos) -> bool {
-        // `LastExecution` counts only while `UpdateLastExecution` is on, as `BaseCommandBlock.load` reads it.
+        // `LastExecution` counts only while `UpdateLastExecution` is on.
         let update = !matches!(self.be_tag(pos, "UpdateLastExecution"), Some(Nbt::Byte(0)));
         let last = match self.be_tag(pos, "LastExecution") {
             Some(Nbt::Long(n)) if update => n,

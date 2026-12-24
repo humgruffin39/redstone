@@ -1,5 +1,3 @@
-//! `/execute`: `ExecuteCommand`.
-
 use super::args::{ArgType, Coordinates, Value};
 use super::blocks::loaded_pos;
 use super::callback::Callback;
@@ -13,7 +11,6 @@ use crate::{Dimension, EntityKind, Sim};
 use rdk_core::Pos;
 use std::sync::Arc;
 
-/// The entities that stand in some relation to one.
 type Relation = fn(&Sim, usize) -> Vec<u64>;
 
 pub(super) fn register(t: &mut Tree) {
@@ -143,18 +140,17 @@ pub(super) fn register(t: &mut Tree) {
     });
 }
 
-/// Whether `Level.getPlayerByUUID` finds `uid`.
+/// `Level.getPlayerByUUID`, which looks in this level alone.
 fn is_player(sim: &Sim, uid: u64) -> bool {
     sim.index_of(uid).is_some_and(|i| sim.is_player(i))
 }
 
-/// `createRelationOperations`.
 const RELATIONS: [(&str, Relation); 8] = [
     ("owner", |sim, i| {
         if !sim.is_mob(i) {
             return Vec::new();
         }
-        // `EntityReference.getLivingEntity` looks in every level.
+        // The owner may be in any level.
         let living = |uid: &u64| {
             sim.level_of(*uid).is_some() && sim.entity_in_levels(*uid).is_some_and(|e| matches!(e.kind, EntityKind::Living(_)))
         };
@@ -162,7 +158,6 @@ const RELATIONS: [(&str, Relation); 8] = [
     }),
     ("leasher", |sim, i| sim.leash_holder(i).into_iter().collect()),
     ("target", |sim, i| {
-        // `Interaction.getTarget`: `getPlayerByUUID`.
         if let EntityKind::Interaction { interaction, .. } = sim.entities[i].kind {
             return interaction.map(|a| a.0).filter(|&u| is_player(sim, u)).into_iter().collect();
         }
@@ -170,7 +165,6 @@ const RELATIONS: [(&str, Relation); 8] = [
         target.map(|j| sim.entities[j].uid).into_iter().collect()
     }),
     ("attacker", |sim, i| {
-        // `Interaction.getLastAttacker`.
         if let EntityKind::Interaction { attack, .. } = sim.entities[i].kind {
             return attack.map(|a| a.0).filter(|&u| is_player(sim, u)).into_iter().collect();
         }
@@ -199,7 +193,7 @@ const RELATIONS: [(&str, Relation); 8] = [
     ("passengers", |sim, i| sim.entities[i].passengers.clone()),
 ];
 
-/// `Entity.getRotationVector`: the pitch, then the yaw.
+/// The pitch, then the yaw.
 fn rotation_of(sim: &Sim, i: usize) -> [f32; 2] {
     [sim.entity_rot(i).1, sim.entity_y_rot(i)]
 }
@@ -211,7 +205,6 @@ fn coordinates(c: &Context, name: &str) -> Coordinates {
     }
 }
 
-/// `<name> <targets>`: one source for each entity.
 fn for_each_entity(
     t: &mut Tree,
     execute: NodeId,
@@ -228,20 +221,18 @@ fn for_each_entity(
     });
 }
 
-/// `DimensionArgument.getDimension`.
 fn dimension_arg(c: &Context, name: &str) -> Parsed<Dimension> {
     let name = c.text(name);
     name.parse().map_err(|_| CommandError::failed(format!("argument.dimension.invalid: {name}")))
 }
 
-/// The same for a level to work in, which the simulator has to hold.
+/// The simulator has to hold the level.
 pub(super) fn level_arg(sim: &Sim, c: &Context, name: &str) -> Parsed<Dimension> {
     let d = dimension_arg(c, name)?;
     let held = sim.all_levels().contains(&d);
     if held { Ok(d) } else { Err(CommandError::unsupported("the simulator holds one dimension")) }
 }
 
-/// `addConditionals` under `if` or `unless`.
 fn conditions(t: &mut Tree, execute: NodeId, expected: bool) {
     let parent = t.literal(execute, if expected { "if" } else { "unless" });
 
@@ -355,12 +346,10 @@ fn score_of(sim: &mut Sim, c: &Context, holder: &str, objective: &str) -> Parsed
     Ok(sim.scoreboard.score(&who[0], &what))
 }
 
-/// `expect`: the source goes on or nothing does.
 fn keep(c: &Context, on: bool) -> Vec<Source> {
     if on { vec![c.source.clone()] } else { Vec::new() }
 }
 
-/// `addConditional`.
 fn condition(
     t: &mut Tree,
     execute: NodeId,
@@ -376,7 +365,6 @@ fn condition(
     });
 }
 
-/// A condition on a count, with `createNumericConditionalHandler`.
 pub(super) fn counted(
     t: &mut Tree,
     execute: NodeId,
@@ -395,7 +383,7 @@ pub(super) fn counted(
     });
 }
 
-/// `checkRegions`: how many blocks were compared, if the regions are alike.
+/// Returns how many blocks were compared, if the regions are alike.
 fn same_regions(sim: &Sim, c: &Context, skip_air: bool) -> Parsed<Option<i32>> {
     let (a, b, to) = (loaded_pos(sim, c, "start")?, loaded_pos(sim, c, "end")?, loaded_pos(sim, c, "destination")?);
     let min = Pos::new(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z));
@@ -412,7 +400,7 @@ fn same_regions(sim: &Sim, c: &Context, skip_air: bool) -> Parsed<Option<i32>> {
                 let from = Pos::new(x, y, z);
                 let there = Pos::new(to.x + x - min.x, to.y + y - min.y, to.z + z - min.z);
                 let s = sim.get(from);
-                // `is(Blocks.AIR)`: cave air and void air are compared.
+                // Cave air and void air are compared.
                 if skip_air && s == sim.air() {
                     continue;
                 }

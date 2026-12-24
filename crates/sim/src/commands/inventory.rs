@@ -1,5 +1,3 @@
-//! `/give`, `/clear` and `/item`, and the conditions on items and slots.
-
 use super::args::{ArgType, Value};
 use super::blocks::loaded_pos;
 use super::entities::Tracker;
@@ -15,7 +13,6 @@ use crate::{EntityKind, Sim};
 /// `GiveCommand.MAX_ALLOWED_ITEMSTACKS`.
 const MOST_STACKS: i32 = 100;
 
-/// The two kinds of `ItemCommands.ALL_PROVIDERS`: each word and its argument.
 const HOLDERS: [(&str, ArgType); 2] = [("entity", ArgType::Entities { single: false }), ("block", ArgType::BlockPos)];
 
 pub(super) fn register(t: &mut Tree) {
@@ -86,7 +83,6 @@ pub(super) fn register(t: &mut Tree) {
     }
 }
 
-/// `ExecuteCommand.addConditionals`: the literals `items` and `slots`.
 pub(super) fn conditions(t: &mut Tree, execute: NodeId, parent: NodeId, expected: bool) {
     let items = t.literal(parent, "items");
     let slots = t.literal(parent, "slots");
@@ -118,25 +114,21 @@ pub(super) fn conditions(t: &mut Tree, execute: NodeId, parent: NodeId, expected
 }
 
 impl Sim {
-    /// `EntityArgument.getPlayers`.
     pub(super) fn players_arg(&mut self, c: &Context, name: &str) -> Parsed<Vec<u64>> {
         let found = self.optional_entities(c, name)?;
         if found.is_empty() { Err(CommandError::failed("argument.entity.notfound.player")) } else { Ok(found) }
     }
 
-    /// `EntityArgument.getPlayer`.
     pub(super) fn player_arg(&mut self, c: &Context, name: &str) -> Parsed<u64> {
         Ok(self.players_arg(c, name)?[0])
     }
 
-    /// `getPlayerOrException`.
     pub(super) fn source_player(&mut self, c: &Context) -> Parsed<u64> {
         let me = c.source.entity.filter(|&u| self.with_entity(u, |sim, i| sim.is_player(i)) == Some(true));
         me.ok_or_else(|| CommandError::failed("permissions.requires.player"))
     }
 }
 
-/// `GiveCommand.giveItem`.
 fn give_item(sim: &mut Sim, c: &Context, count: i32) -> Parsed<i32> {
     let players = sim.players_arg(c, "targets")?;
     let one = sim.item_arg(c, "item", 1)?;
@@ -159,7 +151,7 @@ fn give_item(sim: &mut Sim, c: &Context, count: i32) -> Parsed<i32> {
                         *pickup_delay = 32767;
                         *age = 5999;
                     }
-                    // The pitch of `ITEM_PICKUP`.
+                    // The pitch of the pickup sound.
                     let r = &mut sim.entities[i].random;
                     r.next_float();
                     r.next_float();
@@ -175,8 +167,7 @@ fn give_item(sim: &mut Sim, c: &Context, count: i32) -> Parsed<i32> {
     Ok(players.len() as i32)
 }
 
-/// `Inventory.clearOrCountMatchingItems` of one player: how many of the items `wanted` there were in
-/// the inventory with what is worn, the crafting grid, and what the pointer carries.
+/// The slots are the inventory with what is worn, the crafting grid, and what the pointer carries.
 fn clear_player(sim: &mut Sim, c: &Context, i: usize, wanted: Option<&ItemPredicate>, most: i32) -> i32 {
     let mut count = 0;
     for slot in 0..48 {
@@ -212,8 +203,7 @@ fn clear_player(sim: &mut Sim, c: &Context, i: usize, wanted: Option<&ItemPredic
     count
 }
 
-/// `ClearInventoryCommands.clearInventory`: at most `most` of each player, all if it is negative,
-/// and none but counted if it is 0.
+/// Takes at most `most` of each player, all if it is negative, and only counts if it is 0.
 fn clear_inventory(sim: &mut Sim, c: &Context, players: Vec<u64>, most: i32) -> Parsed<i32> {
     let wanted = if c.arg("item").is_some() { Some(sim.item_predicate_arg(c, "item")?) } else { None };
     let mut total = 0;
@@ -228,8 +218,7 @@ fn clear_inventory(sim: &mut Sim, c: &Context, players: Vec<u64>, most: i32) -> 
     Ok(total)
 }
 
-/// `ItemAccessor.getSlots`, `name` being `target` or `source`: the slots that the argument `range`
-/// gives of each holder.
+/// `name` is `target` or `source`, and `range` the argument with the slots.
 fn find_slots(sim: &mut Sim, c: &Context, name: &str, range: &str) -> Parsed<Vec<Slots>> {
     let holders = if let Some(Value::Coordinates(_)) = c.arg(name) {
         let pos = loaded_pos(sim, c, name)?;
@@ -260,8 +249,7 @@ fn no_such_slot(c: &Context, name: &str, range: &str) -> CommandError {
     })
 }
 
-/// `ItemCommands.getItems`: copies of what is in the source's slots, which must be `some` slots,
-/// through the modifier.
+/// With `some`, a source without slots is an error.
 fn source_items(sim: &mut Sim, c: &Context, some: bool) -> Parsed<Vec<Stack>> {
     let slots = Slots::Concat(find_slots(sim, c, "source", "sourceSlots")?);
     let items = slots::copies(sim, &slots);
@@ -274,7 +262,7 @@ fn source_items(sim: &mut Sim, c: &Context, some: bool) -> Parsed<Vec<Stack>> {
     })
 }
 
-/// `ItemCommands.setItems`: the items start again for each target.
+/// The items start again for each target.
 fn set_items(sim: &mut Sim, c: &Context, spread: Spread, items: Vec<Stack>, known: bool) -> Parsed<i32> {
     let targets = find_slots(sim, c, "target", "slots")?;
     let mut tracker = Tracker::default();
@@ -293,7 +281,7 @@ fn set_items(sim: &mut Sim, c: &Context, spread: Spread, items: Vec<Stack>, know
     tracker.result(if known { "commands.item.target.failed.known_item" } else { "commands.item.target.failed" })
 }
 
-/// `ItemCommands.modifyItems`: every slot, whether it holds something or not.
+/// Every slot is modified, whether it holds something or not.
 fn modify_items(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     let Some(modifier) = element(c, "modifier") else { return Ok(0) };
     let mut tracker = Tracker::default();

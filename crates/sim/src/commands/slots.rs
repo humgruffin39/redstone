@@ -1,6 +1,3 @@
-//! `SlotSource`s in commands: which slots of a block or an entity one gives, and what
-//! `SlotCollection` reads, replaces and modifies in them.
-
 use super::reader::{CommandError, Parsed};
 use super::source::Source;
 use crate::items::Cont;
@@ -13,7 +10,6 @@ use crate::{EntityKind, Sim};
 use rdk_core::nbt::Nbt;
 use serde_json::Value;
 
-/// `SlotProvider`: what has the slots.
 #[derive(Clone, Copy)]
 pub(super) enum Holder {
     Block(Cont),
@@ -21,7 +17,6 @@ pub(super) enum Holder {
     Entity(u64),
 }
 
-/// `SlotCollection`: what a slot source gives.
 pub(super) enum Slots {
     Of(Vec<(Holder, i32)>),
     Concat(Vec<Slots>),
@@ -42,7 +37,6 @@ pub(super) enum Spread {
     Override,
 }
 
-/// `ItemProvider`: the items that go into the slots.
 pub(super) struct Items {
     items: Vec<Stack>,
     spread: Spread,
@@ -73,7 +67,7 @@ impl Items {
         st
     }
 
-    /// `findNextNonEmpty`: goes on to the next item that is one, if there is any.
+    /// Stays where it is if there is none.
     fn find_next_non_empty(&mut self) -> bool {
         let n = self.items.len();
         let ahead = if self.spread == Spread::Fill { n } else { n.saturating_sub(self.at) };
@@ -90,19 +84,14 @@ fn is_empty(st: &Stack) -> bool {
 /// `SlotSelector.trySelectSlot`, told what is in the slot.
 type Select<'a> = &'a mut dyn FnMut(&mut Sim, &Stack) -> bool;
 
-/// What is done with a slot that was selected.
 pub(super) enum Step {
-    /// `SlotAccess.set`.
     Set(Stack),
     /// The stack in the slot itself changes, which the slot is not told.
     Change(Stack),
 }
 
-/// What is done with every slot that is selected.
 pub(super) enum Act<'a> {
-    /// `replaceSlotItems`.
     Replace(&'a mut Items),
-    /// `modifySlots`.
     Modify(&'a mut dyn FnMut(&mut Sim, Stack) -> Step),
 }
 
@@ -119,7 +108,7 @@ impl Act<'_> {
     }
 }
 
-/// `SlotSource.provide` in the context of `COMMAND_SLOT_SOURCE`, `holder` being its `CONTAINER`.
+/// `holder` is the `CONTAINER` of the context `COMMAND_SLOT_SOURCE`.
 pub(super) fn provide(sim: &mut Sim, source: &Source, holder: Holder, v: &Value) -> Parsed<Slots> {
     let list = |sim: &mut Sim, terms: &[Value]| -> Parsed<Slots> {
         Ok(Slots::Concat(terms.iter().map(|t| provide(sim, source, holder, t)).collect::<Parsed<_>>()?))
@@ -159,7 +148,7 @@ pub(super) fn provide(sim: &mut Sim, source: &Source, holder: Holder, v: &Value)
     })
 }
 
-/// `SlotProvider.getSlotsFromRange`: those of the slots that the holder has.
+/// Only the slots that the holder has.
 pub(super) fn in_range(sim: &mut Sim, holder: Holder, range: &[i32]) -> Parsed<Vec<(Holder, i32)>> {
     let uid = match holder {
         Holder::Block(cont) => {
@@ -202,7 +191,7 @@ fn read(sim: &mut Sim, holder: Holder, slot: i32) -> Stack {
     st.unwrap_or_else(empty)
 }
 
-/// `SlotAccess.set`: whether the slot took it.
+/// Returns whether the slot took it.
 fn write(sim: &mut Sim, holder: Holder, slot: i32, st: Stack) -> bool {
     match holder {
         Holder::Block(cont) => {
@@ -213,8 +202,7 @@ fn write(sim: &mut Sim, holder: Holder, slot: i32, st: Stack) -> bool {
     }
 }
 
-/// The stack in the slot becomes `st` without `SlotAccess.set`: no block or entity notices.
-/// Nothing in an empty slot can change.
+/// Unlike `SlotAccess.set`, no block or entity notices. Nothing in an empty slot can change.
 fn change(sim: &mut Sim, holder: Holder, slot: i32, st: Stack) {
     if is_empty(&st) {
         return;
@@ -232,7 +220,6 @@ fn change(sim: &mut Sim, holder: Holder, slot: i32, st: Stack) {
     });
 }
 
-/// `SlotCollection.itemCopies`.
 pub(super) fn copies(sim: &mut Sim, slots: &Slots) -> Vec<Stack> {
     match slots {
         Slots::Of(all) => all.iter().map(|&(h, k)| read(sim, h, k)).collect(),
@@ -250,8 +237,7 @@ pub(super) fn copies(sim: &mut Sim, slots: &Slots) -> Vec<Stack> {
     }
 }
 
-/// `SlotCollection.replaceSlotItems` and `modifySlots`: how many slots took what was set. A filter
-/// or a limit asks before those around it do.
+/// Returns how many slots took what was set. A filter or a limit asks before those around it do.
 pub(super) fn run(sim: &mut Sim, slots: &Slots, select: Select, act: &mut Act) -> i32 {
     match slots {
         Slots::Of(all) => {
@@ -295,8 +281,8 @@ pub(super) fn run(sim: &mut Sim, slots: &Slots, select: Select, act: &mut Act) -
     }
 }
 
-/// `ComponentSlotCollection`: the same in the component `key` of `st`, which has it after that.
-/// `GrowableMutableContainer` adds slots for the items that are left.
+/// Does the same in the component `key` of `st`. `GrowableMutableContainer` adds slots for the
+/// items that are left.
 fn run_contents(sim: &mut Sim, st: &mut Stack, key: &str, select: Select, act: &mut Act) -> i32 {
     let bundle = short(key) == "bundle_contents";
     let mut items: Vec<Stack> = sim.contents_of(st, key).into_iter().map(|s| s.unwrap_or_else(empty)).collect();
@@ -350,8 +336,7 @@ fn held(items: &[Stack]) -> Vec<Stack> {
     items.iter().filter(|s| !is_empty(s)).cloned().collect()
 }
 
-/// `BundleContents.Mutable.getWeightWithAddedItems`: whether a bundle holds `new` in place of what
-/// is at `at`, or besides the rest.
+/// `new` goes in place of what is at `at`, or besides the rest.
 fn fits(sim: &Sim, items: &[Stack], at: Option<usize>, new: &Stack) -> bool {
     if is_empty(new) {
         return true;
@@ -364,7 +349,7 @@ fn fits(sim: &Sim, items: &[Stack], at: Option<usize>, new: &Stack) -> bool {
     sim.fits_in_bundle(new) && sim.bundle_weight(&held(&all)).is_some_and(|(n, d)| n <= d)
 }
 
-/// `mergeIdenticalStacks`: a stack goes into the next one like it.
+/// A stack goes into the next one like it.
 fn merge_identical(items: &mut Vec<Stack>) {
     let mut k = 0;
     while k < items.len() {
@@ -381,7 +366,6 @@ fn merge_identical(items: &mut Vec<Stack>) {
     }
 }
 
-/// `toImmutable`, and `ItemStack.set` of the component.
 fn save(st: &mut Stack, key: &str, items: &[Stack]) {
     let saved = items.iter().enumerate().filter(|(_, s)| !is_empty(s)).map(|(k, s)| {
         let item = crate::held::template_to_nbt(s);

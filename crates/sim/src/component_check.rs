@@ -1,5 +1,4 @@
-//! Component predicates (`net.minecraft.core.component.predicates`): what a condition asks of the
-//! components of an item, a block entity or an entity.
+//! The predicates of `net.minecraft.core.component.predicates`.
 
 use crate::Sim;
 use crate::enchant::in_range;
@@ -25,8 +24,7 @@ pub(crate) const COMMON: &[&str] = &[
     "interact_animation",
 ];
 
-/// The component of an item's own that is empty by default (`Items`), where the game data does not
-/// give it.
+/// A default of `Items` that is empty; the game data does not always give it.
 pub(crate) fn empty_default(item: &str, key: &str) -> Option<Nbt> {
     let item = short(item);
     let bundle = item == "bundle" || item.ends_with("_bundle");
@@ -88,7 +86,7 @@ const EMPTY_DEFAULTS: &[&str] = &[
     "fireworks",
 ];
 
-/// What the components belong to, as far as it says which ones the simulator cannot see.
+/// Says which components the simulator cannot see.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Holder {
     Item,
@@ -118,7 +116,6 @@ fn double(v: &Nbt) -> Option<f64> {
     }
 }
 
-/// The items of a list, or none.
 fn list(v: Option<&Nbt>) -> Vec<Nbt> {
     match v {
         Some(Nbt::List(l)) => l.clone(),
@@ -126,7 +123,7 @@ fn list(v: Option<&Nbt>) -> Vec<Nbt> {
     }
 }
 
-/// Whether two values are the same once a codec has read them: numbers by value.
+/// A codec reads numbers by value.
 pub(crate) fn same(a: &Nbt, b: &Nbt) -> bool {
     match (a, b) {
         (Nbt::Compound(x), Nbt::Compound(y)) => {
@@ -137,12 +134,11 @@ pub(crate) fn same(a: &Nbt, b: &Nbt) -> bool {
     }
 }
 
-/// The text of `Filterable.raw`: a page is a plain value or `{raw, filtered}`.
+/// `Filterable.raw`: a page is a plain value or `{raw, filtered}`.
 fn raw(v: &Nbt) -> &Nbt {
     field(v, "raw").unwrap_or(v)
 }
 
-/// `MobEffectInstancePredicate.matches`.
 pub(crate) fn effect_matches(want: &Value, e: &EffectInstance) -> bool {
     let flag = |k: &str, have: bool| want.get(k).and_then(Value::as_bool).is_none_or(|w| w == have);
     want.get("amplifier").is_none_or(|a| in_range(a, e.amplifier as f64))
@@ -151,12 +147,9 @@ pub(crate) fn effect_matches(want: &Value, e: &EffectInstance) -> bool {
         && flag("visible", e.visible)
 }
 
-/// `CollectionPredicate.test`, with `check` testing one element.
 fn collection<T>(p: Option<&Value>, have: &[T], mut check: impl FnMut(&Value, &T) -> bool) -> bool {
     let Some(p) = p else { return true };
     let all = |k: &str| p.get(k).and_then(Value::as_array).into_iter().flatten();
-    // `CollectionContentsPredicate`: each test finds an element, `CollectionCountsPredicate`: a
-    // count of them.
     all("contains").all(|t| have.iter().any(|h| check(t, h)))
         && all("count").all(|c| {
             let Some(t) = c.get("test") else { return false };
@@ -166,7 +159,6 @@ fn collection<T>(p: Option<&Value>, have: &[T], mut check: impl FnMut(&Value, &T
         && p.get("size").is_none_or(|w| in_range(w, have.len() as f64))
 }
 
-/// `FireworkExplosionPredicate.FireworkPredicate.test`.
 fn explosion_matches(want: &Value, have: &Nbt) -> bool {
     let flag = |k: &str| {
         let on = field(have, k).and_then(nbt_int).is_some_and(|n| n != 0);
@@ -177,8 +169,8 @@ fn explosion_matches(want: &Value, have: &Nbt) -> bool {
 }
 
 impl Sim {
-    /// The components of a stack (`ItemStack.getComponents`): its own over those of its item that
-    /// the simulator knows. A component taken off (`!id`) is gone.
+    /// The stack's own components over those of its item that the simulator knows. A component
+    /// taken off (`!id`) is gone.
     pub(crate) fn stack_components(&self, st: &Stack) -> Vec<(String, Nbt)> {
         let own = match st.components.as_deref().map(from_snbt) {
             Some(Ok(Nbt::Compound(m))) => m,
@@ -202,7 +194,7 @@ impl Sim {
         out
     }
 
-    /// A `HolderSet` contains `id`; `None` for a tag the game data does not have.
+    /// Notes in `unknown` a tag the game data does not have.
     fn holder_set_has(&self, set: &Value, registry: &str, id: &str, unknown: &mut Vec<String>) -> bool {
         if let Value::String(s) = set
             && let Some(tag) = s.strip_prefix('#')
@@ -214,8 +206,7 @@ impl Sim {
         self.holder_list(Some(set), registry).iter().any(|w| short(w) == short(id))
     }
 
-    /// `DataComponentMatchers.test`: the exact `components` of `p`, then its `predicates`, against
-    /// the components `have`.
+    /// The exact `components` of `p`, then its `predicates`.
     pub(crate) fn components_match(
         &self,
         p: &Value,
@@ -224,7 +215,6 @@ impl Sim {
         unknown: &mut Vec<String>,
     ) -> bool {
         let get = |k: &str| have.iter().find(|(n, _)| short(n) == short(k)).map(|(_, v)| v);
-        // `DataComponentExactPredicate`: each component equal to the one given.
         for (k, v) in p.get("components").and_then(Value::as_object).into_iter().flatten() {
             match get(k) {
                 Some(h) if same(h, &json_to_nbt(v)) => {}
@@ -241,7 +231,7 @@ impl Sim {
         preds.into_iter().flatten().all(|(k, v)| self.component_predicate(short(k), v, get(k), &get, holder, unknown))
     }
 
-    /// One `DataComponentPredicate`, `have` being the component of its own name.
+    /// `have` is the component of the predicate's own name.
     fn component_predicate<'a>(
         &self,
         kind: &str,
@@ -268,7 +258,7 @@ impl Sim {
                 };
                 return self.enchantments_check(want, &applied);
             }
-            // `NbtPredicate.matches(DataComponentGetter)`: with no custom data, an empty tag.
+            // `NbtPredicate.matches`: no custom data is an empty tag.
             "custom_data" => {
                 let tag = match want {
                     Value::String(s) => from_snbt(s).ok(),
@@ -280,8 +270,8 @@ impl Sim {
             _ => {}
         }
         let Some(have) = have else {
-            // `AnyValue` and the rest fail with no such component; what every item has but the
-            // game data does not show is a note away from a plain no.
+            // The rest fail with no such component. What every item has but the game data does not
+            // show is noted.
             if holder == Holder::Item && COMMON.contains(&kind) {
                 return match kind {
                     "attribute_modifiers" => collection(want.get("modifiers"), &[] as &[Nbt], |_, _| false),
@@ -296,14 +286,13 @@ impl Sim {
         let opt = |k: &str| want.get(k).and_then(Value::as_str);
         let stacks = |l: Vec<Nbt>| -> Vec<Stack> { l.iter().filter_map(|n| self.stack_from_nbt(n)).collect() };
         match kind {
-            // `DamagePredicate`: the damage, and what is left of the durability.
+            // The damage, and what is left of the durability.
             "damage" => {
                 let dmg = nbt_int(have).unwrap_or(0) as f64;
                 let max = get("max_damage").and_then(nbt_int).unwrap_or(0) as f64;
                 want.get("durability").is_none_or(|w| in_range(w, max - dmg))
                     && want.get("damage").is_none_or(|w| in_range(w, dmg))
             }
-            // `PotionsPredicate`.
             "potion_contents" => {
                 let potion = match have {
                     Nbt::String(s) => Some(s.as_str()),
@@ -322,14 +311,13 @@ impl Sim {
                     max: 1,
                     components: Some(snbt),
                 });
-                // `MobEffectsPredicate.test`: the effect is named and matches.
+                // The effect is named and matches.
                 collection(want.get("effects"), &effects, |t, e| {
                     t.as_object().is_some_and(|m| {
                         m.iter().any(|(id, w)| short(id) == short(e.id) && effect_matches(w, e))
                     })
                 })
             }
-            // `ItemContainerContents.nonEmptyItems`.
             "container" => {
                 let l = list(Some(have)).iter().filter_map(|e| field(e, "item").cloned()).collect();
                 collection(want.get("items"), &stacks(l), |t, s| self.item_check(t, Some(s), unknown))
@@ -383,13 +371,12 @@ impl Sim {
             "villager/variant" => {
                 string(Some(have)).is_some_and(|h| self.holder_set_has(want, "minecraft:villager_type", h, unknown))
             }
-            // `AnyValue`, by a component's own id: there is one.
+            // `AnyValue`, by a component's own id, asks only that there is one.
             _ => true,
         }
     }
 
-    /// `BlockPredicate.matchesBlockEntity`: the `nbt` of `p` against the block entity as saved,
-    /// then its component predicates.
+    /// The `nbt` of `p` is asked of the block entity as saved.
     pub(crate) fn block_entity_matches(
         &self,
         p: &Value,

@@ -1,5 +1,4 @@
-//! The commands that only show or tell something, of which the success count and the result are
-//! kept, and small ones that set or read one thing.
+//! What these commands show is left out; only the success count and the result are kept.
 
 use super::args::{ArgType, Value};
 use super::entities::Tracker;
@@ -14,7 +13,6 @@ use crate::{Sim, Slot};
 use rdk_core::Pos;
 use rdk_core::nbt::Nbt;
 
-/// `SoundSource`, by name.
 const SOUND_SOURCES: &[&str] =
     &["master", "music", "record", "weather", "block", "hostile", "neutral", "player", "ambient", "voice", "ui"];
 const GAME_MODES: &[&str] = &["survival", "creative", "adventure", "spectator"];
@@ -75,7 +73,7 @@ pub(super) fn register(t: &mut Tree) {
         let players = sim.players_arg(c, "target")?;
         set_mode(sim, c, &players)
     });
-    // The mode of players who join later; none is forced on those who are there.
+    // This is the mode of players who join later; none is forced on those who are there.
     let default = t.command("defaultgamemode", 2);
     let default = t.argument(default, "gamemode", mode());
     t.runs(default, |_, _| Ok(0));
@@ -114,7 +112,6 @@ pub(super) fn register(t: &mut Tree) {
     t.runs(targets, |sim, c| count_players(sim, c, "targets"));
 }
 
-/// `/say`, `/me`, `/msg`, `/teammsg` and `/tellraw`.
 fn register_chat(t: &mut Tree) {
     for (name, argument, level) in [("say", "message", 2), ("me", "action", 0)] {
         let node = t.command(name, level);
@@ -242,14 +239,12 @@ fn count_players(sim: &mut Sim, c: &Context, name: &str) -> Parsed<i32> {
     Ok(sim.players_arg(c, name)?.len() as i32)
 }
 
-/// Shows a text to the targets, once it is resolved.
 fn show_text(sim: &mut Sim, c: &Context, name: &str) -> Parsed<i32> {
     let count = count_players(sim, c, "targets")?;
     sim.text_arg(c, name)?;
     Ok(count)
 }
 
-/// `MessageArgument.Message.parseText`: the selectors in a message.
 pub(super) fn read_message(sim: &Sim, r: &mut Reader) -> Parsed<Vec<Selector>> {
     let length = r.clone().to_end().encode_utf16().count();
     if length > 256 {
@@ -272,13 +267,12 @@ pub(super) fn read_message(sim: &Sim, r: &mut Reader) -> Parsed<Vec<Selector>> {
     Ok(found)
 }
 
-/// `Message.toComponent`, for what finding its entities brings about.
+/// Only for what finding the message's entities brings about.
 fn resolve_message(sim: &mut Sim, c: &Context, name: &str) -> Parsed<()> {
     let Some(Value::Message(selectors)) = c.arg(name) else { return Ok(()) };
     selectors.iter().try_for_each(|s| s.find(sim, &c.source).map(|_| ()))
 }
 
-/// `SwingCommand.swing`.
 fn swing_all(sim: &mut Sim, targets: &[u64]) -> Parsed<i32> {
     let mut tracker = Tracker::default();
     for &uid in targets {
@@ -287,7 +281,6 @@ fn swing_all(sim: &mut Sim, targets: &[u64]) -> Parsed<i32> {
     tracker.result("commands.swing.failed.notliving")
 }
 
-/// `ParticleCommand.sendParticles`: how many players are near enough to see them.
 fn send_particles(sim: &mut Sim, c: &Context, reach: f64) -> Parsed<i32> {
     let at = vec3_arg(sim, c, "pos");
     let viewers = match c.arg("viewers") {
@@ -297,14 +290,13 @@ fn send_particles(sim: &mut Sim, c: &Context, reach: f64) -> Parsed<i32> {
     let mut tracker = Tracker::default();
     for uid in viewers {
         let Some(i) = sim.find_entity(uid) else { continue };
-        // `BlockPos.closerToCenterThan`.
+        // `BlockPos.closerToCenterThan` measures from the centre of the player's block.
         let d = sim.entities[i].pos.iter().zip(at).map(|(p, a)| p.floor() + 0.5 - a);
         tracker.track(d.map(|d| d * d).sum::<f64>() < reach * reach);
     }
     tracker.result("commands.particle.failed")
 }
 
-/// `PlaySoundCommand.playSound`: how many players hear the sound.
 fn play_sound(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     let players = match c.arg("targets") {
         Some(_) => sim.players_arg(c, "targets")?,
@@ -312,9 +304,9 @@ fn play_sound(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     };
     let at = vec3_arg(sim, c, "pos");
     let volume = if c.arg("volume").is_some() { c.double("volume") as f32 } else { 1.0 };
-    // `SoundEvent.getRange` of a sound without a range of its own.
+    // The range of a sound without one of its own.
     let range = if volume > 1.0 { 16.0 * volume } else { 16.0 };
-    // RANDOM: the seed the clients vary the sound by.
+    // The seed the clients vary the sound by.
     sim.random.next_long();
     let mut tracker = Tracker::default();
     for uid in players {
@@ -326,7 +318,6 @@ fn play_sound(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     tracker.result("commands.playsound.failed")
 }
 
-/// `GameModeCommand.setMode`.
 fn set_mode(sim: &mut Sim, c: &Context, players: &[u64]) -> Parsed<i32> {
     let mode = c.text("gamemode");
     let mut count = 0;
@@ -337,7 +328,7 @@ fn set_mode(sim: &mut Sim, c: &Context, players: &[u64]) -> Parsed<i32> {
     Ok(count)
 }
 
-/// The yaw and pitch of `RespawnData.of` for the argument `rotation`, or none.
+/// The yaw, then the pitch.
 fn respawn_rotation(c: &Context) -> (f32, f32) {
     let [pitch, yaw] = match c.arg("rotation") {
         Some(Value::Coordinates(r)) => r.rotation(&c.source),
@@ -346,7 +337,6 @@ fn respawn_rotation(c: &Context) -> (f32, f32) {
     (crate::mob::util::wrap_degrees(yaw), pitch.clamp(-90.0, 90.0))
 }
 
-/// `BlockPosArgument.getSpawnablePos`, or the block the source is in.
 fn spawnable_pos(sim: &Sim, c: &Context) -> Parsed<Pos> {
     let at = match c.arg("pos") {
         Some(Value::Coordinates(at)) => at.block_pos(sim, &c.source),
@@ -359,7 +349,6 @@ fn spawnable_pos(sim: &Sim, c: &Context) -> Parsed<Pos> {
     if good { Ok(at) } else { Err(CommandError::failed("argument.pos.outofbounds")) }
 }
 
-/// `SetSpawnCommand.setSpawn`.
 fn set_spawn(sim: &mut Sim, c: &Context, players: &[u64]) -> Parsed<i32> {
     let pos = spawnable_pos(sim, c)?;
     let (y_rot, x_rot) = respawn_rotation(c);
@@ -377,8 +366,7 @@ fn set_spawn(sim: &mut Sim, c: &Context, players: &[u64]) -> Parsed<i32> {
 }
 
 impl Sim {
-    /// `ServerPlayer.setGameMode` between survival, creative and spectator mode; false for the
-    /// mode the player is in.
+    /// Returns false for the mode the player is in.
     fn set_game_mode(&mut self, uid: u64, mode: &str) -> bool {
         let Some(i) = self.find_entity(uid) else { return false };
         let Some(p) = self.living_mut(i).player.as_mut() else { return false };
@@ -387,8 +375,7 @@ impl Sim {
         }
         let (creative, spectator) = (mode == "creative", mode == "spectator");
         let was_spectator = p.spectator;
-        // `GameType.updatePlayerAbilities`: a creative player goes on flying unless it is near
-        // the ground.
+        // A creative player goes on flying unless it is near the ground.
         (p.creative, p.spectator, p.adventure) = (creative, spectator, mode == "adventure");
         p.flying = spectator || creative && (p.flying || was_spectator);
         let flying = p.flying;
@@ -413,7 +400,6 @@ impl Sim {
         true
     }
 
-    /// `ServerPlayerGameMode.isInRangeOfGround`: in no block and less than one above any.
     fn near_ground(&mut self, i: usize) -> bool {
         let b = self.entities[i].aabb();
         let below = [b[0], b[1] - 1.0, b[2], b[3], b[1], b[5]];
@@ -422,29 +408,24 @@ impl Sim {
     }
 }
 
-/// What a kind of particle reads of its options.
 enum Options {
     Block,
     Rgb(&'static str),
     Argb(&'static str),
     Float(&'static str),
-    /// `ScalableParticleOptionsBase.SCALE`.
     Scale,
     Int(&'static str),
     PositiveInt(&'static str),
     Item,
-    /// `PositionSource`, except an entity's.
+    /// An entity's position source is not read.
     Destination,
-    /// `Vec3.CODEC`.
     Target,
-    /// A field that may be left out.
     Optional(&'static Options),
 }
 
 const SPELL: &[Options] = &[Options::Optional(&Options::Rgb("color")), Options::Optional(&Options::Float("power"))];
 const GEYSER_BASE: &[Options] = &[Options::PositiveInt("water_blocks"), Options::Float("burst_impulse_base")];
 
-/// The particles with options, as `ParticleTypes` registers them.
 const WITH_OPTIONS: &[(&str, &[Options])] = &[
     ("block", &[Options::Block]),
     ("block_marker", &[Options::Block]),
@@ -470,7 +451,6 @@ const WITH_OPTIONS: &[(&str, &[Options])] = &[
     ("shriek", &[Options::Int("delay")]),
 ];
 
-/// `SimpleParticleType`s: those without options.
 const SIMPLE: &[&str] = &[
     "angry_villager", "bubble", "sulfur_bubbles", "noxious_gas", "noxious_gas_cloud", "cloud", "copper_fire_flame",
     "crit", "damage_indicator", "dripping_lava", "falling_lava", "landing_lava", "dripping_water", "falling_water",
@@ -491,7 +471,7 @@ const SIMPLE: &[&str] = &[
     "sulfur_cube_goo",
 ];
 
-/// `ParticleArgument.readParticle`: the kind of particle, whose options are only checked.
+/// The options are only checked.
 pub(super) fn read_particle(sim: &Sim, r: &mut Reader) -> Parsed<String> {
     let id = super::args::read_identifier(r)?;
     let name = id.strip_prefix("minecraft:").unwrap_or(&id);
@@ -550,7 +530,7 @@ impl Options {
             Options::Target => {
                 matches!(m.get("target"), Some(Nbt::List(l)) if l.len() == 3 && l.iter().all(|v| number(v).is_some()))
             }
-            // `optionalFieldOf` still refuses a value that does not read.
+            // A value that is there but does not read is still refused.
             Options::Optional(o) => match o {
                 Options::Rgb(name) | Options::Float(name) if !m.contains_key(*name) => true,
                 o => o.reads(sim, m),

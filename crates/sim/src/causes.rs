@@ -1,44 +1,31 @@
-//! Why something happened: every change, scheduled tick, block event and block entity tick is
-//! linked to what led to it, so a change can be traced back through the updates that caused it to
-//! the action or the block that started the chain.
-
 use crate::{Dimension, Phase, Sim};
 use rdk_core::Pos;
 use rdk_core::data::StateId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// How a step was reached from the one before it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Via {
-    /// A player's action, or the setup before the run: the start of a chain.
+    /// An action from outside or the setup before the run; starts a chain.
     Action,
-    /// Done directly by the step before, as part of its own work.
+    /// Done by the step before as part of its own work.
     Direct,
-    /// A neighbour update sent by the step before.
     Neighbor,
-    /// A shape update sent by the step before.
     Shape,
-    /// A tick the step before scheduled.
     Scheduled,
-    /// A block event the step before queued.
     Queued,
     /// The tick of a block entity the step before made.
     BlockEntity,
     /// The tick of an entity the step before made.
     Entity,
-    /// A random tick: the start of a chain.
     Random,
-    /// Rain, snow or cold on a random column: the start of a chain.
     Weather,
-    /// Something a player did.
     Player,
-    /// A command or function the step before ran, or one sent from outside.
     Command,
-    /// Done by the game in its tick, but in no step that is told: the start of a chain.
+    /// Done in the tick, but in no recorded step; starts a chain.
     Game,
-    /// A part of the tick that belongs to no block or entity, such as raids: the start of a chain.
+    /// A part of the tick that belongs to no block or entity, such as raids.
     Work,
 }
 
@@ -48,15 +35,15 @@ pub enum Via {
 pub enum Start {
     /// An action or the setup.
     Outside,
-    /// The game's tick, in no step that is told.
+    /// The game's tick, in no recorded step.
     Game,
     /// Something before causes were recorded, or before a restart or a chunk's loading.
     Before,
-    /// A step that was let go of.
+    /// A step thrown away to save memory.
     Forgotten,
 }
 
-/// What a step was, written the same way for the simulator and the real game.
+/// Written the same way for the simulator and the real game.
 #[derive(Clone, Copy, Debug)]
 pub enum Happening<'a> {
     Change {
@@ -80,7 +67,7 @@ pub enum Happening<'a> {
         block: &'a str,
     },
     Weather,
-    /// What a player did, such as `breaks the block`.
+    /// Such as `breaks the block`.
     Player {
         did: &'a str,
     },
@@ -88,7 +75,7 @@ pub enum Happening<'a> {
     Command {
         text: &'a str,
     },
-    /// A part of the tick, such as `raids`.
+    /// Such as `raids`.
     Work {
         name: &'a str,
     },
@@ -140,35 +127,32 @@ pub(crate) struct Node {
     pub(crate) what: What,
 }
 
-/// The current cause: the step that work now being done belongs to, and how new work links to it.
-///
-/// Without a step the link says why there is none: [`Via::Action`] and [`Via::Game`] for what
-/// began there, and [`Via::Direct`] for what was not recorded.
+/// The current step and how new work links to it. Without a step, [`Via::Action`] and [`Via::Game`]
+/// say what began the chain, and [`Via::Direct`] that it was not recorded.
 pub(crate) type Ctx = (Option<u32>, Via);
 
-/// The cause of what was there before causes were recorded, or was read from what was saved.
+/// The cause of what was there before causes were recorded, or was loaded from a save.
 pub(crate) const UNKNOWN: Ctx = (None, Via::Direct);
 
-/// How many of a step's latest changes are looked through for the one that sends an update.
+/// How many of a step's latest changes are searched for the one that sends an update.
 const LOOKED_AT: usize = 512;
 
-/// The block changes the current step has made itself. A block often changes first and tells its
-/// neighbours after, when that change is over; its updates are linked to the change through this.
+/// The changes the current step made itself. A block often changes first and tells its neighbours
+/// after, so its updates are linked to the change through this.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Made {
-    /// Those of the steps being worked on, the innermost step's last.
+    /// The innermost step's changes come last.
     list: Vec<(Dimension, Pos, u32)>,
-    /// Where the current step's begin.
+    /// Where the current step's changes begin in `list`.
     from: usize,
-    /// One past the last one found, as a long list is told in the order it was made.
+    /// One past the change found last, as changes send their updates in the order they were made.
     next: usize,
     /// The block now telling its neighbours, where the place of the update does not show it.
     speaker: Option<Pos>,
-    /// The latest step that queued work or updates go back to.
+    /// The latest step that queued work or updates go back to, which must not be dropped.
     held: Option<u32>,
 }
 
-/// What [`Sim::enter`] leaves and [`Sim::leave`] goes back to.
 #[derive(Clone, Copy)]
 #[must_use]
 pub(crate) struct Left {
@@ -177,34 +161,31 @@ pub(crate) struct Left {
     speaker: Option<Pos>,
 }
 
-/// Where an update comes from, as far as the update tells.
 #[derive(Clone, Copy)]
 pub(crate) enum From {
-    /// Around this place: the block that sends it, or one beside that.
+    /// The sender is at this place or beside it.
     Around(Pos),
-    /// From this place.
     At(Pos),
-    /// To this place alone.
+    /// The update reaches this place alone.
     To(Pos),
 }
 
-/// One step in a chain of causes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Step {
     pub tick: u64,
     pub phase: Phase,
     pub pos: Pos,
-    /// What happened, such as `repeater[...] -> repeater[...]` or `scheduled tick of observer`.
+    /// Such as `repeater[...] -> repeater[...]` or `scheduled tick of observer`.
     pub what: String,
     /// How it was reached from the next step in the list.
     pub via: Via,
-    /// For a tick, event or block entity: how the next step reached the block that queued it.
+    /// For queued work: how the next step reached the block that queued it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub after: Option<Via>,
-    /// Why nothing led to it, unless it is a start by its own nature such as a random tick.
+    /// Why nothing led to it; `None` for a start by its own nature, such as a random tick.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<Start>,
-    /// The dimension it was in, when that is not the one asked about.
+    /// Set when it is not the dimension asked about.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dimension: Option<Dimension>,
 }
@@ -221,8 +202,7 @@ impl fmt::Display for Step {
 }
 
 impl Start {
-    /// Why a step reached by `via` in `phase` has none before it; `after` is how what queued it was
-    /// linked.
+    /// `after` is how what queued the step was linked.
     pub fn of(via: Via, after: Option<Via>, phase: Phase) -> Option<Start> {
         match via {
             Via::Random | Via::Weather | Via::Player | Via::Command | Via::Work => None,
@@ -238,7 +218,7 @@ impl Start {
 }
 
 impl Sim {
-    /// Starts linking causes; off until asked for, as it keeps a record of every step.
+    /// Off by default, as it keeps a record of every step.
     pub fn trace_causes(&mut self, on: bool) {
         self.tracing = on;
         if !on {
@@ -246,18 +226,17 @@ impl Sim {
         }
     }
 
-    /// The state of the level's generators, which recording causes must not draw from.
+    /// Recording causes must not draw from these generators.
     #[doc(hidden)]
     pub fn draws_for_tests(&self) -> String {
         format!("{:?} {:?} {:?}", self.random, self.tick_positions, self.entity_seeds)
     }
 
-    /// How many steps are kept.
     pub fn causes_kept(&self) -> usize {
         self.nodes.len()
     }
 
-    /// Lets go of all but the latest `keep` steps; chains then end where the rest began.
+    /// Chains then end at the oldest step kept.
     pub fn forget_causes(&mut self, keep: usize) {
         let gone = self.nodes.len().saturating_sub(keep);
         self.nodes.drain(..gone);
@@ -265,7 +244,6 @@ impl Sim {
         self.forgotten += gone as u32;
     }
 
-    /// Adds a step caused by the current one, if causes are being traced.
     pub(crate) fn node(&mut self, parent: Option<u32>, via: Via, pos: Pos, what: What) -> Option<u32> {
         if !self.tracing {
             return None;
@@ -276,7 +254,6 @@ impl Sim {
         Some(self.forgotten + self.nodes.len() as u32 - 1)
     }
 
-    /// Adds a step for queued work (a tick, event or block entity tick) when it runs.
     pub(crate) fn queued_node(&mut self, cause: Ctx, via: Via, pos: Pos, what: What) -> Option<u32> {
         let id = self.node(cause.0, via, pos, what)?;
         if cause.0.is_none() || cause.1 != Via::Direct {
@@ -285,13 +262,11 @@ impl Sim {
         Some(id)
     }
 
-    /// A change made in the current context.
     pub(crate) fn change_node(&mut self, pos: Pos, from: StateId, to: StateId) -> Option<u32> {
         let (parent, via) = self.ctx;
         self.node(parent, via, pos, What::Changed { from, to })
     }
 
-    /// Makes `ctx` current and returns what [`Sim::leave`] needs to go back.
     pub(crate) fn enter(&mut self, ctx: Ctx) -> Left {
         if !self.tracing {
             return Left { ctx: self.ctx, from: 0, speaker: None };
@@ -311,21 +286,20 @@ impl Sim {
         (self.ctx, self.made.from, self.made.speaker) = (left.ctx, left.from, left.speaker);
     }
 
-    /// The current cause, for work that waits.
+    /// For queued work; it keeps the current step from being dropped.
     pub(crate) fn cause(&mut self) -> Ctx {
         if !self.tracing {
             return UNKNOWN;
         }
         self.made.held = self.made.held.max(self.ctx.0);
         match self.ctx {
-            // An update nothing recorded led to: what waits has to keep when that was.
+            // Nothing recorded led to this update, so queued work keeps when it came.
             (None, Via::Neighbor | Via::Shape) if self.phase == Phase::Action => (None, Via::Action),
             (None, Via::Neighbor | Via::Shape) => (None, Via::Game),
             ctx => ctx,
         }
     }
 
-    /// Notes that the current step made change `id` itself.
     pub(crate) fn made(&mut self, pos: Pos, id: Option<u32>) {
         if let Some(id) = id {
             let d = self.dimension();
@@ -333,7 +307,7 @@ impl Sim {
         }
     }
 
-    /// Runs `f`, in which the block at `pos` tells its neighbours something.
+    /// The block at `pos` sends the updates made in `f`.
     pub(crate) fn speaking<R>(&mut self, pos: Pos, f: impl FnOnce(&mut Sim) -> R) -> R {
         if !self.tracing {
             return f(self);
@@ -344,9 +318,8 @@ impl Sim {
         out
     }
 
-    /// The cause of an update: the change of the block that sends it, when the current step made
-    /// that change, and the current step otherwise. With several changes that may be the
-    /// sender's it is the step that made them, so that no wrong block is named.
+    /// The change that sent the update when the current step made it, otherwise the current step.
+    /// With several candidates it is the step, so that no wrong block is named.
     pub(crate) fn sender(&mut self, update: From) -> Ctx {
         let (here, from) = (self.dimension(), self.made.from);
         if self.made.list.len() > from {
@@ -375,12 +348,11 @@ impl Sim {
         self.cause()
     }
 
-    /// The step an update sent at once by the block at `pos` goes back to.
     pub(crate) fn sent_by(&mut self, pos: Pos) -> Option<u32> {
         if self.tracing { self.sender(From::At(pos)).0 } else { None }
     }
 
-    /// Runs `f` as the work of a step that is only kept when something came of it.
+    /// The step is only kept when something came of it.
     pub(crate) fn as_step(&mut self, cause: Ctx, via: Via, pos: Pos, what: What, f: impl FnOnce(&mut Sim)) {
         let id = self.queued_node(cause, via, pos, what);
         let left = self.enter((id, Via::Direct));
@@ -389,7 +361,6 @@ impl Sim {
         self.drop_unused(id);
     }
 
-    /// Takes back step `id` if it is the last one and nothing goes back to it.
     pub(crate) fn drop_unused(&mut self, id: Option<u32>) {
         let last = (self.forgotten + self.nodes.len() as u32).checked_sub(1);
         if id.is_some() && id == last && self.made.held < id {
@@ -397,12 +368,10 @@ impl Sim {
         }
     }
 
-    /// Runs `f` as a part of the tick that belongs to no block or entity.
     pub(crate) fn as_work(&mut self, name: &'static str, f: impl FnOnce(&mut Sim)) {
         self.as_step(UNKNOWN, Via::Work, Pos::default(), What::Work { name }, f);
     }
 
-    /// Runs `f` as a command or function, as part of what runs it.
     pub(crate) fn as_command<R>(
         &mut self,
         pos: Pos,
@@ -421,8 +390,7 @@ impl Sim {
         out
     }
 
-    /// Begins something done from outside: what a player `did` at `pos`, or an action that is not
-    /// told further. It lasts until [`Sim::end_action`] or the next tick.
+    /// Lasts until [`Sim::end_action`] or the next tick.
     pub fn begin_action(&mut self, player: Option<(Pos, &str)>) {
         self.end_action();
         if let Some((pos, did)) = player {
@@ -433,26 +401,24 @@ impl Sim {
         }
     }
 
-    /// Ends what [`Sim::begin_action`] began.
     pub fn end_action(&mut self) {
         let id = self.ctx.0;
         self.idle(Via::Action);
         self.drop_unused(id);
     }
 
-    /// Nothing is being worked on; what is done now begins as `via` says.
     pub(crate) fn idle(&mut self, via: Via) {
         self.made.list.clear();
         (self.made.from, self.made.next, self.made.speaker) = (0, 0, None);
         self.ctx = (None, via);
     }
 
-    /// The chain of causes of step `id`, from it back to where the chain started.
+    /// From the step back to where the chain started.
     pub fn why(&self, id: u32) -> Vec<Step> {
         self.why_upto(id, usize::MAX)
     }
 
-    /// The first `max` steps of [`Sim::why`]; a clock's chain reaches back through every cycle.
+    /// Stops after `max` steps, as a clock's chain reaches back through every cycle.
     pub fn why_upto(&self, id: u32, max: usize) -> Vec<Step> {
         let mut out = Vec::new();
         let mut at = Some(id);
@@ -464,7 +430,6 @@ impl Sim {
         out
     }
 
-    /// A recorded step, in words.
     pub(crate) fn step(&self, n: &Node) -> Step {
         let block = |b: u32| self.p.data.blocks[b as usize].id.as_str();
         let what = match &n.what {
@@ -498,12 +463,11 @@ impl Sim {
         }
     }
 
-    /// Runs `f` as the work of a step nothing led to, such as a random tick.
     pub(crate) fn as_start(&mut self, via: Via, pos: Pos, what: What, f: impl FnOnce(&mut Sim)) {
         self.as_step(UNKNOWN, via, pos, what, f);
     }
 
-    /// Why the block at `pos` of this dimension last changed, at or before game tick `tick` (any time if `None`).
+    /// `tick` limits the search to changes at or before it.
     pub fn why_changed(&self, pos: Pos, tick: Option<u64>) -> Option<Vec<Step>> {
         let here = self.dimension();
         let i = self.nodes.iter().rposition(|n| {
@@ -520,8 +484,7 @@ fn beside(a: Pos, b: Pos) -> bool {
     a.x.abs_diff(b.x) + a.y.abs_diff(b.y) + a.z.abs_diff(b.z) == 1
 }
 
-/// Writes a chain from [`Sim::why`] as lines a person or agent can read, latest first. A chain
-/// that was cut before its start says so in its last line.
+/// The latest step comes first; a chain that was cut says so in its last line.
 pub fn describe(chain: &[Step]) -> String {
     let mut out = String::new();
     for (i, s) in chain.iter().enumerate() {

@@ -1,11 +1,6 @@
-//! Random ticks, as `ServerLevel.tickChunk` gives them, and what blocks do with one
-//! (`randomTick`). Every draw comes from the level's generator in the game's order; see
-//! [`random`](crate::random) for why the results still only match the game in their odds.
-//!
-//! Chunks are taken in order of their coordinates: the game walks its ticking chunks in the order
-//! of its chunk map, which the simulator knows only with [`Rules::chunks`](crate::Rules::chunks),
-//! and then follows. Before them, `tickThunder` runs for every
-//! chunk, and each chunk's ticks start with `tickPrecipitation`'s; see [`weather`](crate::weather).
+//! Without [`Rules::chunks`](crate::Rules::chunks) the chunks run in the order of their
+//! coordinates, not of the game's chunk map. See [`random`](crate::random) for why results only
+//! match in their odds.
 
 use crate::Sim;
 use crate::blocks::P;
@@ -19,11 +14,6 @@ use rdk_core::{Dir, Pos};
 const SCAN: i32 = 4;
 
 impl Sim {
-    /// `ServerChunkCache.tickChunks` for every chunk the simulator holds blocks in: each
-    /// chunk's `ServerLevel.tickThunder` (as a spawning chunk), then each chunk's `tickChunk`.
-    /// With [`Rules::natural_spawning`](crate::Rules::natural_spawning) and a player to spawn
-    /// for, the spawning chunks are the game's, shuffled and spawned in, and the custom spawners
-    /// tick last.
     pub(crate) fn random_ticks(&mut self) {
         let speed = self.rules.random_tick_speed;
         let spawning = self.rules.natural_spawning;
@@ -49,14 +39,11 @@ impl Sim {
         }
     }
 
-    /// `ServerLevel.tickChunk` for each chunk: the weather, then the random ticks.
     fn tick_chunks(&mut self, chunks: Vec<(i32, i32)>, speed: i32) {
         for (cx, cz) in chunks {
             let (min_x, min_z) = (cx * 16, cz * 16);
             for _ in 0..speed {
-                // RANDOM: `this.random.nextInt(48) == 0`.
                 if self.random.next_int(48) == 0 {
-                    // RANDOM: `this.getBlockRandomPos(minX, 0, minZ, 15)` (`randValue`).
                     let (x, y, z) = self.tick_positions.next(min_x, 0, min_z, 15);
                     let pos = Pos::new(x, y, z);
                     self.as_start(Via::Weather, pos, What::Weather, |sim| sim.tick_precipitation(pos));
@@ -66,8 +53,8 @@ impl Sim {
                 continue;
             }
             for sy in self.min_y() >> 4..=self.max_y() >> 4 {
-                // `section.isRandomlyTicking()`, as the section is now: snow or ice the weather
-                // just made, or a block an earlier section's tick put here, counts.
+                // Asked now: snow or ice the weather just made, or a block an earlier section's
+                // tick put here, counts.
                 if !self.world.section_ticking((cx, sy, cz)) {
                     continue;
                 }
@@ -83,7 +70,7 @@ impl Sim {
                         let what = What::RandomTicked { block: self.block(s) };
                         self.as_start(Via::Random, pos, what, |sim| sim.random_tick(s, pos));
                     }
-                    // Then the fluid of the state found: only lava ticks at random.
+                    // This is the fluid of the state found before the block's tick.
                     if self.fluid(s).is_some_and(|f| f.kind == crate::fluids::FluidKind::Lava) {
                         self.count_ticker(crate::meter::Work::RandomTick, pos, s);
                         let what = What::RandomTicked { block: self.block(s) };
@@ -94,15 +81,13 @@ impl Sim {
         }
     }
 
-    /// `BlockState.randomTick`, by the class that declares it.
     fn random_tick(&mut self, s: StateId, pos: Pos) {
         let p = self.p.clone();
         let info = p.info(s);
         let Some(class) = info.declarer("randomTick") else { return };
         match class {
-            // Only a door's lower half weathers, taking the upper with it by its shape update.
+            // Only the lower half weathers; the upper one follows by its shape update.
             "WeatheringCopperDoorBlock" if self.p.data.get(s, "half") != Some("lower") => {}
-            // A chest weathers from its left or single half, when nobody has it open.
             "WeatheringCopperChestBlock"
                 if self.p.data.get(s, "type") == Some("right")
                     || self.bes.get(pos).is_none()
@@ -117,7 +102,6 @@ impl Sim {
             "CactusBlock" => self.cactus_grow(s, pos),
             "SugarCaneBlock" => self.cane_grow(s, pos),
             "LeavesBlock" => {
-                // `decaying`: no draw, but only a random tick finds it.
                 if self.p.data.get(s, "persistent") == Some("false") && self.p.data.get(s, "distance") == Some("7") {
                     self.chance(pos, "leaves decayed at a random tick");
                     self.drop_at(pos, s);
@@ -143,7 +127,6 @@ impl Sim {
                 }
             }
             "GrowingPlantHeadBlock" => self.plant_head_grow(s, pos),
-            // `BeetrootBlock` and `TorchflowerCropBlock` skip a third of their ticks.
             "BeetrootBlock" | "TorchflowerCropBlock" => {
                 if self.random.next_int(3) != 0 {
                     self.crop_grow(s, pos);
@@ -179,7 +162,6 @@ impl Sim {
                         self.advance_tree(s, pos);
                     }
                 } else if self.age(s) != 4 {
-                    // Ripening on its own, every random tick.
                     self.set_block(pos, self.with_age(s, self.age(s) + 1), flag::CLIENTS);
                 }
             }
@@ -259,7 +241,6 @@ impl Sim {
                     self.set_block(pos, self.p.default_of(rack), flag::ALL);
                 }
             }
-            // `LiquidBlock.randomTick`: the fluid's random tick.
             "LiquidBlock" => self.fluid_random_tick(s, pos),
             _ => self.note(pos, "ticks at random in a way the simulator does not copy yet"),
         }
@@ -273,15 +254,13 @@ impl Sim {
         self.p.data.with(s, "age", &age.to_string())
     }
 
-    /// `ChangeOverTimeBlock.changeOverTime` for copper.
     fn change_over_time(&mut self, s: StateId, pos: Pos) {
         if self.random.next_float() >= 0.05688889f32 {
             return;
         }
         let Some(own) = weather_age(self.p.info(s)) else { return };
         let Some(next) = self.next_weathered(s) else { return };
-        // `findBlocksInManhattan(pos, 4)`: whether any is younger decides alone, so the order of
-        // the walk does not matter.
+        // Whether any is younger decides alone, so the order of the walk does not matter.
         let (mut same, mut older) = (0, 0);
         for dx in -SCAN..=SCAN {
             for dy in -SCAN..=SCAN {
@@ -310,7 +289,6 @@ impl Sim {
         }
     }
 
-    /// `WeatheringCopper.getNext`: the next block of the line, with the same property values.
     fn next_weathered(&self, s: StateId) -> Option<StateId> {
         let id = &self.p.info(s).id;
         let name = id.trim_start_matches("minecraft:");
@@ -326,7 +304,6 @@ impl Sim {
             format!("exposed_{name}")
         };
         let b = self.p.data.block_index(&format!("minecraft:{next}"))?;
-        // `withPropertiesOf`.
         let mut out = self.p.default_of(b);
         for (k, _) in &self.p.info(s).props {
             if let Some(v) = self.p.data.get(s, k) {
@@ -336,7 +313,6 @@ impl Sim {
         Some(out)
     }
 
-    /// `CactusBlock.randomTick`.
     fn cactus_grow(&mut self, s: StateId, pos: Pos) {
         let above = pos.above();
         if !self.is_air(self.get(above)) {
@@ -365,15 +341,13 @@ impl Sim {
             self.set_block(above, default, flag::ALL);
             let reset = self.with_age(s, 0);
             self.set_block(pos, reset, flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS | flag::INVISIBLE);
-            // `level.neighborChanged(aboveBlock, above, ...)` runs the cactus's own
-            // `neighborChanged`, which does nothing.
+            // The game also calls `neighborChanged` on the cactus above, which does nothing.
         }
         if age < 15 {
             self.set_block(pos, self.with_age(s, age + 1), flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS | flag::INVISIBLE);
         }
     }
 
-    /// `SugarCaneBlock.randomTick`.
     fn cane_grow(&mut self, s: StateId, pos: Pos) {
         if !self.is_air(self.get(pos.above())) {
             return;
@@ -395,7 +369,6 @@ impl Sim {
         }
     }
 
-    /// `FarmlandBlock.randomTick`: water near, or rain on it, keeps it wet.
     fn farmland_moisture(&mut self, s: StateId, pos: Pos) {
         let moisture = self.p.data.get(s, "moisture").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
         let mut near_water = false;
@@ -424,7 +397,6 @@ impl Sim {
         }
     }
 
-    /// `BuddingAmethystBlock.randomTick`.
     fn amethyst_grow(&mut self, pos: Pos) {
         if self.random.next_int(5) != 0 {
             return;
@@ -434,7 +406,6 @@ impl Sim {
         let n = self.get(at);
         let id = self.p.info(n).id.as_str();
         let faces = self.p.data.get(n, "facing") == Some(dir.name());
-        // `canClusterGrowAtState`: air, or a water source block.
         let empty = self.is_air(n) || id == "minecraft:water" && self.fluid(n).is_some_and(|f| f.amount == 8);
         let next = if empty {
             "minecraft:small_amethyst_bud"
@@ -455,7 +426,6 @@ impl Sim {
         self.set_block(at, st, flag::ALL);
     }
 
-    /// `GrowingPlantHeadBlock.randomTick`.
     fn plant_head_grow(&mut self, s: StateId, pos: Pos) {
         let info = self.p.info(s);
         let p = info.fields.get("growPerTickProbability").and_then(|v| v.as_f64()).unwrap_or(0.0);
@@ -477,7 +447,6 @@ impl Sim {
         if !can {
             return;
         }
-        // `getGrowIntoState`: the age goes up by one; cave vines draw their berries.
         let mut new = self.with_age(s, (age + 1) % 26);
         if info.is_a("CaveVinesBlock") {
             let berries = self.random.next_float() < 0.11f32;
@@ -487,21 +456,19 @@ impl Sim {
         self.set_block(at, new, flag::ALL);
     }
 
-    /// `CropBlock.randomTick`.
     fn crop_grow(&mut self, s: StateId, pos: Pos) {
         if self.raw_brightness(pos, 0) < 9 {
             return;
         }
         let age = self.age(s);
         let torchflower = self.p.info(s).is_a("TorchflowerCropBlock");
-        // `getMaxAge`: the age property's top, except a torchflower crop's 2, which is the flower.
+        // A torchflower crop's age 2 is the flower itself.
         let max = if torchflower { 2 } else { self.max_age(s) };
         if age >= max {
             return;
         }
         let speed = self.growth_speed(self.block(s), pos);
         if self.random.next_int((25.0f32 / speed) as i32 + 1) == 0 {
-            // `getStateForAge`: the default state at that age.
             let new = if torchflower && age + 1 == 2 {
                 self.p.data.block_index("minecraft:torchflower").map(|b| self.p.default_of(b))
             } else {
@@ -514,13 +481,11 @@ impl Sim {
         }
     }
 
-    /// The top value of the state's `age` property.
     pub(crate) fn max_age(&self, s: StateId) -> i32 {
         let info = self.p.info(s);
         info.props.iter().find(|(k, _)| k == "age").and_then(|(_, vs)| vs.iter().filter_map(|v| v.parse().ok()).max()).unwrap_or(0)
     }
 
-    /// `CropBlock.getGrowthSpeed`.
     pub(crate) fn growth_speed(&self, this: u32, pos: Pos) -> f32 {
         let mut speed = 1.0f32;
         let below = pos.below();
@@ -544,7 +509,6 @@ impl Sim {
         let (n, s, w, e) = (pos.offset(Dir::North), pos.offset(Dir::South), pos.offset(Dir::West), pos.offset(Dir::East));
         let horizontal = is(w) || is(e);
         let vertical = is(n) || is(s);
-        // Rows both ways, or else any diagonal neighbour, halve the speed.
         let diagonal = || is(w.offset(Dir::North)) || is(e.offset(Dir::North)) || is(e.offset(Dir::South)) || is(w.offset(Dir::South));
         if horizontal && vertical || diagonal() {
             speed /= 2.0;
@@ -552,7 +516,7 @@ impl Sim {
         speed
     }
 
-    /// `PitcherCropBlock.grow` of the lower half by `increase`; whether it grew.
+    /// `s` is the lower half.
     pub(crate) fn pitcher_grow(&mut self, s: StateId, pos: Pos, increase: i32) -> bool {
         let age = (self.age(s) + increase).min(4);
         let can = self.pitcher_can_grow(pos, s, age);
@@ -567,7 +531,6 @@ impl Sim {
         true
     }
 
-    /// `StemBlock.randomTick`.
     pub(crate) fn stem_grow(&mut self, s: StateId, pos: Pos) {
         if self.raw_brightness(pos, 0) < 9 {
             return;
@@ -582,7 +545,6 @@ impl Sim {
             self.set_block(pos, self.with_age(s, age + 1), flag::CLIENTS);
             return;
         }
-        // `Direction.Plane.HORIZONTAL.getRandomDirection`: north, east, south, west.
         let dir = Dir::HORIZONTAL[self.random.next_int(4) as usize];
         let at = pos.offset(dir);
         let info = self.p.info(s);
@@ -600,7 +562,6 @@ impl Sim {
         }
     }
 
-    /// `BambooStalkBlock.getHeightBelowUpToMax`.
     pub(crate) fn bamboo_height_below(&self, pos: Pos) -> i32 {
         let this = self.p.data.block_index("minecraft:bamboo");
         let mut h = 0;
@@ -610,7 +571,6 @@ impl Sim {
         h
     }
 
-    /// `BambooStalkBlock.growBamboo`.
     pub(crate) fn bamboo_grow(&mut self, s: StateId, pos: Pos, height: i32) {
         let this = self.block(s);
         let below = self.get(pos.below());
@@ -638,7 +598,6 @@ impl Sim {
         self.set_block(pos.above(), st, flag::ALL);
     }
 
-    /// `IceBlock.melt`: into water, or into nothing where water evaporates.
     pub(crate) fn ice_melt(&mut self, s: StateId, pos: Pos) {
         self.game_event_at(crate::vibration::GameEvent::BlockDestroy, pos, crate::vibration::Context::state(s));
         if self.dimension_type().water_evaporates {
@@ -650,8 +609,6 @@ impl Sim {
         self.neighbor_changed(pos, water, None);
     }
 
-    /// `MushroomBlock.canSpreadTo`: an empty place on a sturdy centre and in light below 13, or on
-    /// mycelium and the like in any light, sturdy or not.
     fn mushroom_can_spread_to(&self, pos: Pos) -> bool {
         self.is_air(self.get(pos))
             && (self.p.info(self.get(pos.below())).has_tag("minecraft:overrides_mushroom_light_requirement")
@@ -659,12 +616,10 @@ impl Sim {
                     && self.sturdy_pos(pos.below(), Dir::Up, rdk_core::data::Support::Center))
     }
 
-    /// `MushroomBlock.randomTick`.
     fn mushroom_spread(&mut self, s: StateId, mut pos: Pos) {
         if self.random.next_int(25) != 0 {
             return;
         }
-        // `canSpread`: fewer than five of it in the box around.
         let this = self.block(s);
         let mut max = 5;
         for dx in -4..=4 {
@@ -698,7 +653,6 @@ impl Sim {
         }
     }
 
-    /// `ChorusPlantBlock.getStateWithConnections`.
     fn chorus_connections(&self, pos: Pos, plant: u32) -> StateId {
         let flower = self.p.data.block_index("minecraft:chorus_flower");
         let part = |st: StateId| self.is(st, plant) || flower.is_some_and(|f| self.is(st, f));
@@ -711,7 +665,6 @@ impl Sim {
         st
     }
 
-    /// `ChorusFlowerBlock.randomTick`.
     fn chorus_grow(&mut self, s: StateId, pos: Pos) {
         let above = pos.above();
         let age = self.age(s);
@@ -721,7 +674,6 @@ impl Sim {
         let Some(plant) = self.field_block(s, "plant") else { return };
         let this = self.block(s);
         let empty = |sim: &Self, p: Pos| sim.is_air(sim.get(p));
-        // `allNeighborsEmpty`.
         let around = |sim: &Self, p: Pos, ignore: Option<Dir>| {
             Dir::HORIZONTAL.iter().all(|&d| Some(d) == ignore || empty(sim, p.offset(d)))
         };
@@ -775,8 +727,7 @@ impl Sim {
         }
     }
 
-    /// `BlockScanUtils.findBlocks`: the blocks in the box that match, section by section (x,
-    /// then z, then y), and in each section by y, then z, then x.
+    /// In the game's order: sections by x, z, y, and the blocks in each by y, z, x.
     pub(crate) fn find_blocks_in(&self, lo: Pos, hi: Pos, pred: impl Fn(StateId) -> bool) -> Vec<Pos> {
         let sec = |v: i32| v >> 4;
         let (min_sy, max_sy) = (sec(lo.y).max(sec(self.min_y())), sec(hi.y).min(sec(self.max_y())));
@@ -801,15 +752,13 @@ impl Sim {
         out
     }
 
-    /// `EyeblossomBlock.Type.spawnTransformParticle`: four draws for the particle's flight.
+    /// The four draws are for the particle's flight.
     fn eyeblossom_particle(&mut self) {
         for _ in 0..4 {
             self.random.next_double();
         }
     }
 
-    /// `EyeblossomBlock.tryChangingState`: open at night, shut by day; each like blossom near
-    /// it follows after a delay drawn by its distance.
     pub(crate) fn eyeblossom_change(&mut self, s: StateId, pos: Pos) -> bool {
         let open = self.p.info(s).fields.get("type").and_then(|v| v.as_str()) == Some("open");
         if self.eyeblossom_open(pos).to_boolean(open) == open {
@@ -832,7 +781,6 @@ impl Sim {
         true
     }
 
-    /// `FlowerPotBlock.randomTick`: a potted eyeblossom turns alone.
     fn potted_eyeblossom(&mut self, s: StateId, pos: Pos) {
         let id = self.p.info(s).id.as_str();
         let open = id == "minecraft:potted_open_eyeblossom";
@@ -849,9 +797,7 @@ impl Sim {
         self.eyeblossom_particle();
     }
 
-    /// `TurtleEggBlock.randomTick`: on sand, eggs crack by the day's hatch chance, then hatch.
     fn turtle_egg_tick(&mut self, s: StateId, pos: Pos) {
-        // `shouldUpdateHatchLevel`.
         let odds = self.turtle_egg_hatch_chance(pos);
         if odds <= 0.0 || self.random.next_float() >= odds {
             return;
@@ -872,7 +818,7 @@ impl Sim {
             self.game_event_at(crate::vibration::GameEvent::BlockDestroy, pos, crate::vibration::Context::state(s));
             let eggs = self.p.data.get(s, "eggs").and_then(|v| v.parse::<i32>().ok()).unwrap_or(1);
             for i in 0..eggs {
-                // `EntityTypes.TURTLE.create`, with no `finalizeSpawn`; its home is the nest.
+                // The game makes the hatchling with no `finalizeSpawn`.
                 let at = [pos.x as f64 + 0.3 + i as f64 * 0.2, pos.y as f64, pos.z as f64 + 0.3];
                 let living = crate::LivingOptions { y_rot: Some(0.0), ..Default::default() };
                 let opts = crate::MobOptions { reason: None, age: Some(-24000), living, ..Default::default() };
@@ -883,8 +829,7 @@ impl Sim {
         }
     }
 
-    /// `NetherPortalBlock.randomTick`: where portals may let piglins through (the overworld), the
-    /// draw is made only while monsters spawn and the world is not peaceful.
+    /// Nothing is drawn unless monsters may spawn.
     fn portal_tick(&mut self, pos: Pos) {
         let rule_on = |k: &str| self.game_rule(k) != Some("false");
         let difficulty = self.difficulty_id();
@@ -916,9 +861,6 @@ impl Sim {
         }
     }
 
-    /// `ServerLevel.anyPlayerCloseEnoughForSpawning`: a player within 5 chunks (spectators
-    /// count when they load chunks), or one, not a spectator, within 128 blocks of the middle of
-    /// the chunk.
     fn any_player_close_enough_for_spawning(&self, pos: Pos) -> bool {
         let (cx, cz) = (pos.x >> 4, pos.z >> 4);
         let spectators_load = self.game_rule("spectators_generate_chunks") != Some("false");
@@ -934,7 +876,6 @@ impl Sim {
         })
     }
 
-    /// `SpreadingSnowyBlock.canStayAlive`: thin snow on top, or something light passes through.
     fn grass_alive(&self, s: StateId, pos: Pos) -> bool {
         let above = self.get(pos.above());
         if self.p.info(above).id == "minecraft:snow" && self.p.data.get(above, "layers") == Some("1") {
@@ -946,8 +887,6 @@ impl Sim {
         self.light_dampening_into(s, above, Dir::Up) < 15
     }
 
-    /// `SpreadingSnowyBlock.randomTick`: grass and mycelium die under a cover, and in light
-    /// spread to the dirt around.
     fn grass_spread(&mut self, s: StateId, pos: Pos) {
         let Some(base) = self.field_block(s, "baseBlock") else { return };
         if !self.grass_alive(s, pos) {
@@ -964,7 +903,6 @@ impl Sim {
             let dy = self.random.next_int(5) - 3;
             let dz = self.random.next_int(3) - 1;
             let test = Pos::new(pos.x + dx, pos.y + dy, pos.z + dz);
-            // `canPropagate`: alive there, and no water on top.
             let water_on_top = self.fluid_at(test.above()).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water);
             if self.is(self.get(test), base) && self.grass_alive(grass, test) && !water_on_top {
                 let snowy = self.p.info(self.get(test.above())).has_tag("minecraft:snow");
@@ -974,22 +912,18 @@ impl Sim {
         }
     }
 
-    // Speleothems: pointed dripstone, sulfur spikes and icicles.
-
-    /// `SpeleothemBlock.isTip`.
     pub(crate) fn speleothem_tip(&self, s: StateId, merged: bool) -> bool {
         let t = self.p.data.get(s, "thickness");
         self.p.info(s).has_tag("minecraft:speleothems") && (t == Some("tip") || merged && t == Some("tip_merge"))
     }
 
-    /// `SpeleothemBlock.isFreeHangingStalactite`.
     fn free_hanging(&self, s: StateId) -> bool {
         self.speleothem_toward(s, Dir::Down)
             && self.p.data.get(s, "thickness") == Some("tip")
             && self.p.data.get(s, "waterlogged") != Some("true")
     }
 
-    /// `SpeleothemBlock.findBlockVertical`: up to `max - 1` steps from `pos` toward `dir`.
+    /// Takes at most `max - 1` steps.
     fn find_vertical(
         &self,
         pos: Pos,
@@ -1012,7 +946,6 @@ impl Sim {
         None
     }
 
-    /// `SpeleothemBlock.findTip`.
     fn speleothem_find_tip(&self, s: StateId, pos: Pos, max: i32, merged: bool) -> Option<Pos> {
         if self.speleothem_tip(s, merged) {
             return Some(pos);
@@ -1028,8 +961,6 @@ impl Sim {
         )
     }
 
-    /// `PointedDripstoneBlock.canDripThrough`: air, or a block that is not solid, holds no fluid
-    /// and whose collision shape at `pos` leaves the middle column (4 to 12 pixels) free.
     fn can_drip_through(&self, pos: Pos, st: StateId) -> bool {
         if self.is_air(st) {
             return true;
@@ -1042,8 +973,7 @@ impl Sim {
         !boxes.iter().any(|b| b[0] < hi && b[3] > lo && b[1] < 1.0 && b[4] > 0.0 && b[2] < hi && b[5] > lo)
     }
 
-    /// `PointedDripstoneBlock.getFluidAboveStalactite`: the block above the root of the
-    /// stalactite, and the fluid it gives (mud gives water, unless water evaporates here).
+    /// The block above the stalactite's root, the fluid it gives and its state.
     fn fluid_above_stalactite(&self, s: StateId, pos: Pos) -> Option<(Pos, Option<crate::fluids::FluidKind>, StateId)> {
         if !self.speleothem_toward(s, Dir::Down) {
             return None;
@@ -1058,7 +988,7 @@ impl Sim {
         )?;
         let above = root.above();
         let st = self.get(above);
-        // `FluidState.getType`: only a source is `Fluids.WATER` or `Fluids.LAVA`.
+        // Only a source counts, as `Fluids.WATER` and `Fluids.LAVA` are the still ones.
         let fluid = if self.p.info(st).id == "minecraft:mud" && !self.dimension_type().water_evaporates {
             Some(crate::fluids::FluidKind::Water)
         } else {
@@ -1067,7 +997,6 @@ impl Sim {
         Some((above, fluid, st))
     }
 
-    /// `AbstractCauldronBlock.canReceiveStalactiteDrip`.
     fn cauldron_takes(&self, st: StateId, fluid: crate::fluids::FluidKind) -> bool {
         let info = self.p.info(st);
         if info.is_a("CauldronBlock") {
@@ -1078,8 +1007,6 @@ impl Sim {
             && info.fields.get("precipitationType").and_then(|v| v.as_str()) == Some("rain")
     }
 
-    /// `PointedDripstoneBlock.maybeTransferFluid`: water turns mud above to clay, or a drop is
-    /// on its way to a cauldron below.
     fn dripstone_transfer(&mut self, s: StateId, pos: Pos, r: f32) {
         use crate::fluids::FluidKind;
         if r > 0.17578125 || !self.speleothem_toward(s, Dir::Down) || self.is(self.get(pos.above()), self.block(s)) {
@@ -1114,7 +1041,6 @@ impl Sim {
         }
     }
 
-    /// `AbstractCauldronBlock.tick`: the drop lands, if a stalactite still drips that fluid here.
     pub(crate) fn cauldron_drip(&mut self, s: StateId, pos: Pos) {
         use crate::fluids::FluidKind;
         let Some(tip) =
@@ -1142,7 +1068,6 @@ impl Sim {
         self.game_event_at(GameEvent::BlockChange, pos, Context::state(new));
     }
 
-    /// `SpeleothemBlock.randomTick`.
     fn speleothem_random_tick(&mut self, s: StateId, pos: Pos) {
         if self.random.next_float() >= 0.011377778f32
             || !self.speleothem_toward(s, Dir::Down)
@@ -1150,8 +1075,6 @@ impl Sim {
         {
             return;
         }
-        // `canGrow`: on its own block, dripstone also under a water source, and an icicle only
-        // where it does not melt.
         let Some(ground) = self.field_block(s, "blockToGrowOn") else { return };
         if !self.is(self.get(pos.above()), ground) {
             return;
@@ -1165,7 +1088,6 @@ impl Sim {
         if icicle && self.icicle_melts(pos) {
             return;
         }
-        // `getMaxGrowthLength`.
         let max = match icicle {
             true => 4,
             false if self.p.info(s).is_a("SulfurSpikeBlock") => 2,
@@ -1174,8 +1096,7 @@ impl Sim {
         let Some(tip) = self.speleothem_find_tip(s, pos, max, false) else { return };
         let ts = self.get(tip);
         if self.free_hanging(ts) && self.speleothem_can_tip_grow(s, ts, tip) {
-            // `getNaturalGrowthDirections`: up and down by `nextInt(2)`, or an icicle's one way,
-            // down, by `nextInt(1)`, which draws as well.
+            // An icicle grows one way only but draws all the same.
             if self.random.next_int(if icicle { 1 } else { 2 }) == 1 || icicle {
                 self.speleothem_grow(s, tip, Dir::Down);
             } else {
@@ -1184,8 +1105,6 @@ impl Sim {
         }
     }
 
-    /// `IcicleBlock.wouldMelt`: where water evaporates, in block light above 4, or with a block in
-    /// `melts_icicle_above` one or two below.
     fn icicle_melts(&self, pos: Pos) -> bool {
         self.dimension_type().water_evaporates
             || self.block_light(pos) > 4
@@ -1194,12 +1113,10 @@ impl Sim {
             })
     }
 
-    /// `IcicleBlock.isStartPos`: hanging from, or standing on, another block than its own.
     pub(crate) fn icicle_starts(&self, s: StateId, pos: Pos) -> bool {
         self.tip_dir(s).is_some_and(|tip| !self.is(self.get(pos.offset(tip.opposite())), self.block(s)))
     }
 
-    /// `IcicleBlock.randomTick`: all but the block it starts from falls or breaks where it melts.
     fn icicle_random_tick(&mut self, s: StateId, pos: Pos) {
         if self.icicle_starts(s, pos) || !self.icicle_melts(pos) {
             self.speleothem_random_tick(s, pos);
@@ -1215,12 +1132,10 @@ impl Sim {
         }
     }
 
-    /// `SpeleothemBlock.isUnmergedTipWithDirection`, for the block of `this`.
     fn unmerged_tip(&self, this: StateId, st: StateId, dir: Dir) -> bool {
         self.speleothem_tip(st, false) && self.tip_dir(st) == Some(dir) && self.is(st, self.block(this))
     }
 
-    /// `SpeleothemBlock.canTipGrow`.
     fn speleothem_can_tip_grow(&self, this: StateId, tip_state: StateId, tip: Pos) -> bool {
         let Some(dir) = self.tip_dir(tip_state) else { return false };
         let st = self.get(tip.offset(dir));
@@ -1230,13 +1145,10 @@ impl Sim {
         self.is_air(st) || self.unmerged_tip(this, st, dir.opposite())
     }
 
-    /// `SpeleothemBlock.grow`.
     fn speleothem_grow(&mut self, this: StateId, from: Pos, to: Dir) {
         let target = from.offset(to);
         let st = self.get(target);
-        // `shouldMergeTips`: icicles that meet stay as they are.
         if self.unmerged_tip(this, st, to.opposite()) && !self.p.info(this).is_a("IcicleBlock") {
-            // `createMergedTips`.
             let (down, up) = if self.tip_dir(st) == Some(Dir::Up) { (target.above(), target) } else { (target, target.below()) };
             self.chance(target, "speleothems met at a random tick");
             self.speleothem_create(this, down, Dir::Down, "tip_merge");
@@ -1247,7 +1159,6 @@ impl Sim {
         }
     }
 
-    /// `SpeleothemBlock.createSpeleothem`.
     fn speleothem_create(&mut self, this: StateId, pos: Pos, dir: Dir, thickness: &str) {
         let wet = self.fluid_at(pos).is_some_and(|f| f.source && f.kind == crate::fluids::FluidKind::Water);
         let st = self.p.default_of(self.block(this));
@@ -1257,7 +1168,6 @@ impl Sim {
         self.set_block(pos, st, flag::ALL);
     }
 
-    /// `SpeleothemBlock.growStalagmiteBelow`.
     fn stalagmite_grow_below(&mut self, this: StateId, from: Pos) {
         let mut p = from;
         for _ in 0..10 {
@@ -1270,20 +1180,17 @@ impl Sim {
                 self.speleothem_grow(this, p, Dir::Up);
                 return;
             }
-            // `isWaterAt`: any water.
             let water_below = self.fluid_at(p.below()).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water);
             if self.speleothem_valid(this, p, Dir::Up) && !water_below {
                 self.speleothem_grow(this, p.below(), Dir::Up);
                 return;
             }
-            // `blocksStalagmiteScan`: dripstone stops where a drop could not pass.
             if self.p.info(this).is_a("PointedDripstoneBlock") && !self.can_drip_through(p, st) {
                 return;
             }
         }
     }
 
-    /// `VineBlock.canSpread`: at most four vines in the box around, itself counted.
     fn vine_can_spread(&self, s: StateId, pos: Pos) -> bool {
         let this = self.block(s);
         let mut left = 5;
@@ -1302,13 +1209,11 @@ impl Sim {
         true
     }
 
-    /// The rest of `VineBlock.randomTick`, after its one-in-four draw.
     fn vine_grow(&mut self, s: StateId, pos: Pos) {
         let this = self.block(s);
         let on = |sim: &Self, st: StateId, d: Dir| sim.p.data.get(st, d.name()) == Some("true");
         let face = |sim: &Self, d: Dir| sim.p.data.with(sim.p.default_of(this), d.name(), "true");
         let ok = |sim: &Self, at: Pos, d: Dir| sim.multiface_can_attach(d, at);
-        // `Direction.getRandom`: the six in the game's order.
         let dir = Dir::ALL[self.random.next_int(6) as usize];
         let above = pos.above();
         if dir.axis() != rdk_core::Axis::Y && !on(self, s, dir) {
@@ -1369,7 +1274,6 @@ impl Sim {
             let bs = self.get(below);
             if self.is_air(bs) || self.is(bs, this) {
                 let before = if self.is_air(bs) { self.p.default_of(this) } else { bs };
-                // `copyRandomFaces`.
                 let mut after = before;
                 for d in Dir::HORIZONTAL {
                     if self.random.next_bool() && on(self, s, d) {
@@ -1384,7 +1288,6 @@ impl Sim {
         }
     }
 
-    /// `FluidState.randomTick`: lava may set fire around it.
     fn fluid_random_tick(&mut self, s: StateId, pos: Pos) {
         if self.fluid(s).is_none_or(|f| f.kind != crate::fluids::FluidKind::Lava) {
             return;
@@ -1429,7 +1332,7 @@ impl Sim {
                     return;
                 }
                 if self.is_air(self.get(test.above())) && lava_lights(self, test) {
-                    // `BaseFireBlock.getState(level, testPos)`: worked out for the block it burns.
+                    // The game asks for the fire state at the burning block, not above it.
                     if let Some(fire) = self.fire_state(test) {
                         self.chance(test.above(), "lava set fire beside it at a random tick");
                         self.set_block(test.above(), fire, flag::ALL);
@@ -1440,7 +1343,6 @@ impl Sim {
     }
 }
 
-/// `WeatheringCopper.getAge`, as the ordinal of the weather state.
 fn weather_age(info: &rdk_core::data::BlockInfo) -> Option<u8> {
     let v = info.fields.get("weatherState").or_else(|| info.fields.get("weatheringState"))?.as_str()?;
     Some(match v {

@@ -1,5 +1,3 @@
-//! `/data`: `DataCommands` over blocks, entities and the command storage.
-
 use super::args::{ArgType, Value};
 use super::blocks::loaded_pos;
 use super::compute::{Looks, context_sources, number_tag};
@@ -11,7 +9,6 @@ use crate::{Dimension, Sim};
 use rdk_core::Pos;
 use rdk_core::nbt::Nbt;
 
-/// `DataAccessor`.
 #[derive(Clone, Debug)]
 pub(crate) enum Accessor {
     Block(Dimension, Pos),
@@ -19,7 +16,6 @@ pub(crate) enum Accessor {
     Storage(String),
 }
 
-/// `ALL_PROVIDERS`, by the literal of each.
 pub(super) const PROVIDERS: [(&str, fn() -> ArgType); 3] = [
     ("entity", || ArgType::Entities { single: true }),
     ("block", || ArgType::BlockPos),
@@ -31,7 +27,6 @@ fn no_change() -> CommandError {
 }
 
 impl Accessor {
-    /// `ArgProvider.access`: what the argument `name` stands for.
     pub(super) fn find(sim: &mut Sim, c: &Context, name: &str) -> Parsed<Accessor> {
         match c.arg(name) {
             Some(Value::Selector(_)) => Ok(Accessor::Entity(sim.entities_arg(c, name)?[0])),
@@ -44,7 +39,6 @@ impl Accessor {
         }
     }
 
-    /// `getData`.
     pub(super) fn read(&self, sim: &mut Sim) -> Nbt {
         let found = match self {
             Accessor::Block(level, pos) => {
@@ -57,7 +51,6 @@ impl Accessor {
         found.unwrap_or_else(|| Nbt::Compound(Default::default()))
     }
 
-    /// `setData`.
     pub(super) fn write(&self, sim: &mut Sim, data: Nbt) -> Parsed<()> {
         let Nbt::Compound(mut data) = data else { return Ok(()) };
         match self {
@@ -81,7 +74,6 @@ impl Accessor {
                 };
                 return sim.with_entity(*uid, read).unwrap_or(Ok(()));
             }
-            // An empty compound takes the entry away.
             Accessor::Storage(id) if data.is_empty() => _ = sim.command_storage.remove(id),
             Accessor::Storage(id) => _ = sim.command_storage.insert(id.clone(), Nbt::Compound(data)),
         }
@@ -90,7 +82,6 @@ impl Accessor {
 }
 
 impl Sim {
-    /// `NbtPredicate.getEntityTagToCompare`: what the entity saves, with a player's held item.
     pub(super) fn entity_tag_to_compare(&self, i: usize) -> Nbt {
         let mut have = self.saved_entity(i);
         if let (Some(p), Nbt::Compound(m)) = (self.player_state(i), &mut have)
@@ -101,13 +92,11 @@ impl Sim {
         have
     }
 
-    /// What the command storage holds under an id (`CommandStorage.get`).
     pub fn command_storage(&self, id: &str) -> Option<&Nbt> {
         self.command_storage.get(id)
     }
 }
 
-/// How `/data modify` puts the source values into the target.
 #[derive(Clone, Copy)]
 enum How {
     Insert,
@@ -117,13 +106,12 @@ enum How {
     Merge,
 }
 
-/// Where its source values come from: a path or a whole tag, as it is or as text.
 #[derive(Clone, Copy)]
 enum From {
     Value,
     Data,
     Text,
-    /// `compute`: a float, or else an int.
+    /// A float, or else an int.
     Number(Looks, bool),
 }
 
@@ -172,14 +160,12 @@ pub(super) fn register(t: &mut Tree) {
     }
 }
 
-/// `ArgProvider.wrap`: `<name> <kind> <argument>`.
 fn provided(t: &mut Tree, parent: NodeId, name: &str, kind: &str, argument: &str, reads: fn() -> ArgType) -> NodeId {
     let n = t.literal(parent, name);
     let n = t.literal(n, kind);
     t.argument(n, argument, reads())
 }
 
-/// `decorateModification`: where the values of one way to modify come from.
 fn sources(t: &mut Tree, parent: NodeId, how: How) {
     let value = t.literal(parent, "value");
     let value = t.argument(value, "value", ArgType::Nbt);
@@ -219,7 +205,6 @@ fn path_text<'a>(c: &'a Context, name: &str) -> &'a str {
     path_arg(c, name).map_or("", Path::text)
 }
 
-/// `CompoundTag.merge`.
 pub(crate) fn merge_into(into: &mut Nbt, from: &Nbt) {
     let (Nbt::Compound(into), Nbt::Compound(from)) = (into, from) else { return };
     for (k, v) in from {
@@ -230,7 +215,6 @@ pub(crate) fn merge_into(into: &mut Nbt, from: &Nbt) {
     }
 }
 
-/// `mergeData`.
 fn merge(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     let accessor = Accessor::find(sim, c, "target")?;
     let Some(Value::Nbt(nbt)) = c.arg("nbt") else { return Err(no_change()) };
@@ -247,19 +231,16 @@ fn merge(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     Ok(1)
 }
 
-/// `getSingleTag` of the target at the path.
 fn single(sim: &mut Sim, c: &Context) -> Parsed<Nbt> {
     let data = Accessor::find(sim, c, "target")?.read(sim);
     single_tag(path_arg(c, "path")?, &data)
 }
 
-/// `getSingleTag`.
 pub(super) fn single_tag(path: &Path, data: &Nbt) -> Parsed<Nbt> {
     let mut found = path.get(data)?;
     if found.len() > 1 { Err(CommandError::failed("commands.data.get.multiple")) } else { Ok(found.remove(0)) }
 }
 
-/// `getData` with a path: a number rounded down, or a size.
 fn get(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     let tag = single(sim, c)?;
     Ok(match &tag {
@@ -272,7 +253,7 @@ fn get(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     })
 }
 
-/// `substring`: from `start` to `end`, each counted from the end if negative.
+/// Counts UTF-16 units; a negative index counts from the end.
 fn substring(text: &str, start: i32, end: Option<i32>) -> Parsed<String> {
     let units: Vec<u16> = text.encode_utf16().collect();
     let length = units.len() as i64;
@@ -284,7 +265,6 @@ fn substring(text: &str, start: i32, end: Option<i32>) -> Parsed<String> {
     Ok(String::from_utf16_lossy(&units[a as usize..b as usize]))
 }
 
-/// The values a modification puts in.
 fn source_values(sim: &mut Sim, c: &Context, from: From) -> Parsed<Vec<Nbt>> {
     if let (From::Value, Some(Value::Nbt(v))) = (from, c.arg("value")) {
         return Ok(vec![v.clone()]);
@@ -313,7 +293,6 @@ fn source_values(sim: &mut Sim, c: &Context, from: From) -> Parsed<Vec<Nbt>> {
     found.iter().map(text).collect()
 }
 
-/// `manipulateData`.
 fn modify(sim: &mut Sim, c: &Context, how: How, from: From) -> Parsed<i32> {
     let values = source_values(sim, c, from)?;
     let accessor = Accessor::find(sim, c, "target")?;
@@ -333,7 +312,7 @@ fn modify(sim: &mut Sim, c: &Context, how: How, from: From) -> Parsed<i32> {
     Ok(count)
 }
 
-/// `merge` of `/data modify`: how many compounds changed.
+/// Returns how many compounds changed.
 fn merge_values(path: &Path, data: &mut Nbt, values: &[Nbt]) -> Parsed<i32> {
     let not = |v: &Nbt| CommandError::failed(format!("commands.data.modify.expected_object: {}", rdk_core::nbt::to_snbt(v)));
     let mut all = Nbt::Compound(Default::default());
@@ -359,7 +338,6 @@ fn merge_values(path: &Path, data: &mut Nbt, values: &[Nbt]) -> Parsed<i32> {
     Ok(count)
 }
 
-/// `storeData`'s constructors: the number type a result is stored as.
 pub(super) const NUMBERS: [(&str, fn(f64) -> Nbt); 6] = [
     ("int", |v| Nbt::Int(v as i32)),
     ("float", |v| rdk_core::nbt::float(v as f32)),

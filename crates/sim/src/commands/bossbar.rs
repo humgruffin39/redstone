@@ -1,4 +1,4 @@
-//! `CustomBossEvents` and `/bossbar`. Nothing in the world reads a bar but commands.
+//! Nothing in the world reads a bar but commands.
 
 use super::args::{ArgType, Value};
 use super::callback::Callback;
@@ -9,7 +9,6 @@ use crate::Sim;
 use rdk_core::nbt::Nbt;
 use std::collections::BTreeSet;
 
-/// `CustomBossEvent`.
 #[derive(Clone, Debug)]
 pub(crate) struct BossBar {
     id: String,
@@ -23,35 +22,31 @@ pub(crate) struct BossBar {
 }
 
 impl BossBar {
-    /// The field that `value` and `max` name.
     fn number(&mut self, field: &str) -> &mut i32 {
         if field == "max" { &mut self.max } else { &mut self.value }
     }
 }
 
 impl Sim {
-    /// `BossBarCommands.getBossBar`.
     fn boss_bar(&mut self, c: &Context) -> Parsed<&mut BossBar> {
         let id = c.text("id");
         let bar = self.boss_bars.iter_mut().find(|b| b.id == id);
         bar.ok_or_else(|| CommandError::failed(format!("commands.bossbar.unknown: {id}")))
     }
 
-    /// `ExecuteCommand.storeValue` of a bar.
     pub(super) fn store_boss_bar(&mut self, id: &str, field: &str, value: i32) {
         if let Some(bar) = self.boss_bars.iter_mut().find(|b| b.id == id) {
             *bar.number(field) = value;
         }
     }
 
-    /// How many of a bar's players are on the server.
+    /// Only those on the server count.
     fn boss_bar_players(&mut self, c: &Context) -> Parsed<i32> {
         let players = self.boss_bar(c)?.players.clone();
         Ok(players.into_iter().filter(|&u| self.level_of(u).is_some()).count() as i32)
     }
 }
 
-/// `execute store result|success bossbar <id> value|max`.
 pub(super) fn store_nodes(t: &mut Tree, kind: NodeId, execute: NodeId, result: bool) {
     let bar = t.literal(kind, "bossbar");
     let id = t.argument(bar, "id", ArgType::Id);
@@ -66,7 +61,6 @@ pub(super) fn store_nodes(t: &mut Tree, kind: NodeId, execute: NodeId, result: b
     }
 }
 
-/// The error of a field that already is what it is to be.
 fn change(unchanged: bool, field: &str) -> Parsed<()> {
     if unchanged { Err(CommandError::failed(format!("commands.bossbar.set.{field}.unchanged"))) } else { Ok(()) }
 }
@@ -82,7 +76,7 @@ pub(super) fn register(t: &mut Tree) {
         if sim.boss_bars.iter().any(|b| b.id == id) {
             return Err(CommandError::failed(format!("commands.bossbar.create.failed: {id}")));
         }
-        // RANDOM: `Mth.createInsecureUUID(level.getRandom())`.
+        // The bar's UUID.
         sim.random.next_long();
         sim.random.next_long();
         let (colour, style) = ("white", "progress");

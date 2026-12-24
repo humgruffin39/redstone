@@ -1,6 +1,3 @@
-//! Crafting (`CraftingRecipe` and those that implement it): which recipe a grid matches, what that
-//! makes and what stays behind, down to the components of the items.
-
 use crate::Sim;
 use crate::enchant::{enchantments_component, enchantments_in, set_enchantment_levels};
 use crate::items::Grid;
@@ -44,8 +41,7 @@ const MAX_DAMAGE: &str = "minecraft:max_damage";
 const DAMAGE: &str = "minecraft:damage";
 const MAP_ID: &str = "minecraft:map_id";
 
-/// `CrafterBlock.RECIPE_CACHE`, one for all the crafters of a server: the last ten grids, whatever
-/// the sizes of their stacks, and the recipe each was found to match. A grid met again takes the
+/// `CrafterBlock.RECIPE_CACHE`, one for all the crafters of a server. A grid met again takes the
 /// recipe from here unasked, even where its stacks are of other sizes now.
 #[derive(Clone, Default)]
 pub(crate) struct RecipeCache(Vec<Entry>);
@@ -83,7 +79,7 @@ fn cut(grid: &Grid) -> Option<(usize, Vec<Option<&Stack>>)> {
     Some((right - left + 1, cells.map(|i| grid[i].as_ref()).collect()))
 }
 
-/// `DataComponentMap.set` on a stack's patch; `None` takes the component off.
+/// `None` takes the component off.
 fn put(st: &mut Stack, key: &str, v: Option<Nbt>) {
     let mut m = components(st);
     m.remove(key);
@@ -99,7 +95,7 @@ fn field(v: &Value, key: &str, or: i64) -> i64 {
     v.get(key).and_then(Value::as_i64).unwrap_or(or)
 }
 
-/// `MinMaxBounds.Ints.matches`, of a number or a range with either end left out.
+/// A number, or a range with either end left out.
 fn within(bounds: &Value, n: i64) -> bool {
     match bounds.as_i64() {
         Some(only) => n == only,
@@ -108,8 +104,7 @@ fn within(bounds: &Value, n: i64) -> bool {
 }
 
 impl Sim {
-    /// `RecipeMap.getRecipesFor(CRAFTING, input).findFirst()`, as its place among the data's
-    /// recipes, or why the simulator cannot tell.
+    /// The recipe's place among the data's recipes, or why the simulator cannot tell.
     pub(crate) fn crafting_recipe(&self, grid: &Grid) -> Result<Option<usize>, String> {
         let Some((width, items)) = cut(grid) else { return Ok(None) };
         for (k, r) in self.p.data.recipes.iter().enumerate() {
@@ -120,7 +115,7 @@ impl Sim {
         Ok(None)
     }
 
-    /// What a grid makes and by which recipe (`Recipe.assemble`).
+    /// The recipe and what it makes.
     pub(crate) fn craft(&self, grid: &Grid) -> Result<Option<(usize, Stack)>, String> {
         Ok(self.crafting_recipe(grid)?.and_then(|k| Some((k, self.assemble(k, grid)?))))
     }
@@ -141,8 +136,8 @@ impl Sim {
         Ok(recipe)
     }
 
-    /// `CrafterMenu.refreshRecipeResult`: what a crafter with this grid would make now. Looking at
-    /// it does not refresh the cache, as the game does when a slot of an open menu changes.
+    /// `CrafterMenu.refreshRecipeResult`. The game refreshes the cache when a slot of an open menu
+    /// changes; looking here does not.
     pub(crate) fn crafter_shows(&self, grid: &Grid) -> Option<Stack> {
         let (width, items) = cut(grid)?;
         let recipe = match self.recipe_cache.find(width, &items) {
@@ -152,17 +147,14 @@ impl Sim {
         self.assemble(recipe?, grid)
     }
 
-    /// `Recipe.matches` of one recipe.
     pub(crate) fn recipe_matches(&self, r: &Recipe, grid: &Grid) -> Result<bool, String> {
         cut(grid).map_or(Ok(false), |(width, items)| self.recipe_fits(r, width, &items))
     }
 
-    /// `ItemStack.has`.
     fn has(&self, st: &Stack, key: &str) -> bool {
         self.whole_component(st, key).is_some()
     }
 
-    /// How many patterns a banner or shield has.
     fn pattern_count(&self, st: &Stack) -> usize {
         match self.whole_component(st, PATTERNS) {
             Some(Nbt::List(l)) => l.len(),
@@ -170,7 +162,7 @@ impl Sim {
         }
     }
 
-    /// The place among `DyeColor.VALUES` of a stack's `DYE` component, white without one.
+    /// The place among `DyeColor.VALUES`, white without a `DYE` component.
     fn dye_color(&self, st: &Stack) -> usize {
         self.dye_of(st).and_then(|c| FIREWORK_COLORS.iter().position(|f| f.0 == short(&c))).unwrap_or(0)
     }
@@ -260,7 +252,7 @@ impl Sim {
                 if count != 2 {
                     return Ok(false);
                 }
-                // The color of a banner is that of its item.
+                // The colour of a banner is that of its item.
                 let color = all().next().map(|st| &st.item);
                 let (mut target, mut source) = (false, false);
                 for st in all() {
@@ -382,14 +374,12 @@ impl Sim {
         })
     }
 
-    /// `FireworkStarRecipe.findShape`.
     fn star_shape<'a>(&self, v: &'a Value, st: &Stack) -> Option<&'a str> {
         let shapes = v.get("shapes")?.as_object()?;
         shapes.iter().find(|(_, wanted)| self.stack_is(st, wanted)).map(|(shape, _)| shape.as_str())
     }
 
-    /// `ItemStackTemplate.apply(count, patch)`: `None` where `ItemStack.validateStrict` finds the
-    /// stack wrong.
+    /// `ItemStackTemplate.apply`: `None` where `ItemStack.validateStrict` finds the stack wrong.
     fn of_template(&self, r: &Recipe, item: &str, count: u32, of: Option<&Stack>) -> Option<Stack> {
         let mut st = Stack { count, components: of.and_then(|st| st.components.clone()), ..self.stack_of(item) };
         for (key, v) in r.components.iter().filter_map(Value::as_object).flatten() {
@@ -415,12 +405,11 @@ impl Sim {
         (!wrong).then_some(st)
     }
 
-    /// `TransmuteRecipe.computeResult`.
     fn transmuted(&self, r: &Recipe, of: &Stack, more: u32) -> Option<Stack> {
         self.of_template(r, r.result.as_deref().unwrap_or(&of.item), r.count + more, Some(of))
     }
 
-    /// `Recipe.assemble` of a grid that is taken to match: `None` is `ItemStack.EMPTY`.
+    /// The grid is taken to match. `None` is `ItemStack.EMPTY`.
     pub(crate) fn assemble(&self, recipe: usize, grid: &Grid) -> Option<Stack> {
         let r = &self.p.data.recipes[recipe];
         let (width, items) = cut(grid)?;
@@ -595,7 +584,6 @@ impl Sim {
         Some(self.settle_stack(made))
     }
 
-    /// `CraftingRecipe.getRemainingItems`, by the cells of the grid.
     pub(crate) fn remaining_items(&self, recipe: usize, grid: &Grid) -> Grid {
         let ty = match &self.p.data.recipes[recipe].kind {
             RecipeKind::Special(ty, _) => ty.as_str(),

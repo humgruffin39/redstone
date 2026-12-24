@@ -1,11 +1,10 @@
-//! `CommandSourceStack`: who runs a command, where, and who hears its result.
+//! `CommandSourceStack`.
 
 use super::callback::Callback;
 use crate::{Dimension, Sim};
 use crate::minecart::wrap_degrees;
 use rdk_core::Pos;
 
-/// `EntityAnchorArgument.Anchor`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Anchor {
     Feet,
@@ -14,10 +13,9 @@ pub(crate) enum Anchor {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Source {
-    /// `getLevel`.
     pub(crate) dimension: Dimension,
     pub(crate) pos: [f64; 3],
-    /// `Vec2`: the pitch, then the yaw.
+    /// The pitch, then the yaw.
     pub(crate) rot: [f32; 2],
     pub(crate) entity: Option<u64>,
     pub(crate) anchor: Anchor,
@@ -33,18 +31,17 @@ impl Source {
         Source { dimension, pos, rot: [0.0; 2], entity: None, anchor: Anchor::Feet, level, callbacks: Vec::new(), noted_at }
     }
 
-    /// `withLevel`: across, the place changes with the scales of the dimensions.
+    /// The place changes with the scales of the dimensions.
     pub(crate) fn in_level(self, to: Dimension) -> Source {
         if to == self.dimension {
             return self;
         }
-        // `DimensionType.getTeleportationScale`.
         let scale = self.dimension.kind().coordinate_scale / to.kind().coordinate_scale;
         let [x, y, z] = self.pos;
         Source { dimension: to, pos: [x * scale, y, z * scale], ..self }
     }
 
-    /// `Anchor.apply(source)`: eye height is added only for a source with an entity.
+    /// Eye height is added only for a source with an entity.
     pub(crate) fn anchored(&self, sim: &Sim) -> [f64; 3] {
         let entity = self.entity.and_then(|uid| sim.entity_in_levels(uid));
         match (self.anchor, entity) {
@@ -56,7 +53,7 @@ impl Source {
         }
     }
 
-    /// `facing(pos)`: turned from the anchor towards `to`.
+    /// Turned from the anchor towards `to`.
     pub(crate) fn facing(self, sim: &Sim, to: [f64; 3]) -> Source {
         let from = self.anchored(sim);
         let [xd, yd, zd]: [f64; 3] = std::array::from_fn(|k| to[k] - from[k]);

@@ -1,11 +1,9 @@
-//! `com.mojang.brigadier.StringReader` and the exception a command throws.
+//! Brigadier's `StringReader` and the exception a command throws.
 
 use std::sync::Arc;
 
-/// Why a command did not run or failed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ErrorKind {
-    /// The text does not parse.
     Syntax,
     /// The command ran and the game itself refuses it.
     Failed,
@@ -13,7 +11,7 @@ pub enum ErrorKind {
     Unsupported,
 }
 
-/// `CommandSyntaxException`: the game's translation key with its arguments, and the cursor.
+/// The message is the game's translation key with its arguments.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct CommandError {
     pub kind: ErrorKind,
@@ -22,7 +20,6 @@ pub struct CommandError {
 }
 
 impl CommandError {
-    /// `SimpleCommandExceptionType.create`.
     pub(crate) fn failed(message: impl Into<String>) -> CommandError {
         CommandError { kind: ErrorKind::Failed, message: message.into(), cursor: None }
     }
@@ -34,7 +31,6 @@ impl CommandError {
 
 pub(crate) type Parsed<T> = Result<T, CommandError>;
 
-/// `StringReader`: the whole input and a cursor into it.
 #[derive(Clone, Debug)]
 pub(crate) struct Reader {
     text: Arc<[char]>,
@@ -46,12 +42,11 @@ impl Reader {
         Reader { text: text.chars().collect(), cursor: 0 }
     }
 
-    /// `createWithContext`: an error at the cursor.
     pub(crate) fn error(&self, message: impl Into<String>) -> CommandError {
         CommandError { kind: ErrorKind::Syntax, message: message.into(), cursor: Some(self.cursor) }
     }
 
-    /// Moves the cursor back to `start` and makes an error there.
+    /// Moves the cursor back to `start` too.
     pub(crate) fn error_at(&mut self, start: usize, message: impl Into<String>) -> CommandError {
         self.cursor = start;
         self.error(message)
@@ -61,7 +56,6 @@ impl Reader {
         self.cursor + n <= self.text.len()
     }
 
-    /// `peek`, or `None` at the end.
     pub(crate) fn peek(&self) -> Option<char> {
         self.text.get(self.cursor).copied()
     }
@@ -88,7 +82,6 @@ impl Reader {
         s
     }
 
-    /// Reads on while `keep` holds.
     pub(crate) fn read_while(&mut self, keep: impl Fn(char) -> bool) -> String {
         let start = self.cursor;
         while self.peek().is_some_and(&keep) {
@@ -97,7 +90,7 @@ impl Reader {
         self.slice(start, self.cursor)
     }
 
-    /// `skipWhitespace`, by `Character.isWhitespace`, which leaves out the no-break spaces.
+    /// `Character.isWhitespace` leaves out the no-break spaces.
     pub(crate) fn skip_whitespace(&mut self) {
         let space = |c: char| {
             c.is_whitespace() && !matches!(c, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}')
@@ -144,7 +137,7 @@ impl Reader {
         self.read_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+'))
     }
 
-    /// `readStringUntil`: only the quote and the backslash are escaped.
+    /// Only the quote and the backslash are escaped.
     fn read_until(&mut self, quote: char) -> Parsed<String> {
         let mut out = String::new();
         let mut escaped = false;

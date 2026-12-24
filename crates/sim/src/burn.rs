@@ -1,15 +1,8 @@
-//! What blocks and fluids do to an entity besides moving it: fire and lava set it alight and
-//! burn it, water puts it out, cactus pricks it. Items have five health and are gone when it runs
-//! out; items whose `DAMAGE_RESISTANT` component covers fire, as netherite's does, never burn.
-//! Effects found while walking the touched blocks are gathered by step and applied after the walk
-//! in a fixed order, as `InsideBlockEffectApplier.StepBasedCollector` does.
-
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::Pos;
 
-/// `InsideBlockEffectType`, in its apply order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Effect {
     Freeze,
@@ -21,19 +14,20 @@ pub(crate) enum Effect {
 
 const ORDER: [Effect; 5] = [Effect::Freeze, Effect::ClearFreeze, Effect::FireIgnite, Effect::LavaIgnite, Effect::Extinguish];
 
-/// Something done to the entity once the walk is over.
+/// Something done to the entity once the walk over the touched blocks is over.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Act {
     Effect(Effect),
     Hurt(&'static str, f32),
     LavaHurt,
-    /// `LayeredCauldronBlock.handleEntityOnFireInside` for the cauldron as the entity found it.
+    /// The cauldron as the entity found it.
     Douse(Pos, rdk_core::data::StateId),
-    /// `PowderSnowBlock.entityInside`'s melting by a burning entity.
+    /// Powder snow that a burning entity melts.
     Melt(Pos),
 }
 
-/// `InsideBlockEffectApplier.StepBasedCollector`.
+/// Gathers effects by step while the touched blocks are walked, as
+/// `InsideBlockEffectApplier.StepBasedCollector` does.
 #[derive(Default)]
 pub(crate) struct Effects {
     step: Option<i32>,
@@ -92,14 +86,13 @@ impl Effects {
         }
     }
 
-    /// `applyAndClear`.
     pub(crate) fn finish(mut self) -> Vec<Act> {
         self.flush();
         self.done
     }
 }
 
-/// Damage types in `minecraft:is_fire` among those the simulator deals (`DamageTypeTagsProvider`).
+/// The damage types of the `is_fire` tag that the simulator deals.
 pub(crate) fn is_fire(source: &str) -> bool {
     matches!(
         source,
@@ -123,8 +116,6 @@ impl Sim {
         }
     }
 
-    /// `ItemEntity.fireImmune`: an item resisting `in_fire` never catches fire. Primed TNT's
-    /// entity type is `fireImmune`.
     pub(crate) fn fire_immune(&self, i: usize) -> bool {
         if let EntityKind::Living(l) = &self.entities[i].kind {
             return l.info.fire_immune || self.is_mob(i) && self.mob_kind(i).fire_immune(self, i);
@@ -135,7 +126,7 @@ impl Sim {
         ) || self.resists(i, "minecraft:in_fire")
     }
 
-    /// `Entity.isOnFire` on the server; a wither skull and a shulker bullet never say they burn.
+    /// A wither skull and a shulker bullet never say they burn.
     pub(crate) fn on_fire(&self, i: usize) -> bool {
         if matches!(self.entities[i].kind, EntityKind::WitherSkull { .. } | EntityKind::ShulkerBullet(_)) {
             return false;
@@ -143,7 +134,6 @@ impl Sim {
         !self.fire_immune(i) && self.entities[i].fire > 0
     }
 
-    /// Sets an entity's `Fire` ticks, as `/data` would, for checks.
     #[doc(hidden)]
     pub fn set_entity_fire(&mut self, uid: u64, ticks: i32) {
         if let Some(e) = self.entities.iter_mut().find(|e| e.uid == uid) {
@@ -151,12 +141,10 @@ impl Sim {
         }
     }
 
-    /// `setRemainingFireTicks`: at most 1 for a player whose abilities make it invulnerable.
     pub(crate) fn set_fire_ticks(&mut self, i: usize, ticks: i32) {
         self.entities[i].fire = if self.abilities_invulnerable(i) { ticks.min(1) } else { ticks };
     }
 
-    /// `Entity.igniteForTicks`, and `LivingEntity`'s, scaled by `burning_time`.
     pub(crate) fn ignite(&mut self, i: usize, ticks: i32) {
         if self.is_living(i) {
             self.ignite_living(i, ticks);
@@ -167,15 +155,11 @@ impl Sim {
         }
     }
 
-    /// `Entity.hurtServer`: items, boats and shulker bullets take damage among the entities the
-    /// simulator moves, and attached entities break; a minecart takes it too, though the
-    /// simulator does not count it.
     pub(crate) fn hurt(&mut self, i: usize, source: &'static str, amount: f32) -> bool {
         self.hurt_by(i, source, amount, None)
     }
 
-    /// `Entity.hurt` with a full damage source: a living entity reads all of it, the others only
-    /// what `getEntity` is.
+    /// A living entity reads the whole source, the others only its causing entity.
     pub(crate) fn hurt_with(&mut self, i: usize, src: &crate::living::DamageSource, amount: f32) -> bool {
         if self.entities[i].stand_in {
             return self.with_original(i, |s, j| s.hurt_with(j, src, amount)).unwrap_or(false);
@@ -198,8 +182,6 @@ impl Sim {
         self.hurt_by(i, src.kind, amount, src.causing.map(Source::Entity))
     }
 
-    /// `Item.onDestroyed` of item entity `i`: a block's item spills its `container` and a bundle
-    /// its contents where it was (`ItemUtils.onContainerDestroyed`).
     fn item_destroyed(&mut self, i: usize) {
         let at = self.entities[i].pos;
         let EntityKind::Item { stack, .. } = &self.entities[i].kind else { return };
@@ -221,13 +203,11 @@ impl Sim {
             *stack = st;
         }
         for s in held.into_iter().flatten().filter(|s| s.count > 0) {
-            // No default pickup delay: it can be picked up at once.
+            // It can be picked up at once.
             self.spawn_item(at, s, 0);
         }
     }
 
-    /// A hurt from a damage source of `kind` whose direct entity is `direct` and whose
-    /// `getEntity` is `causing`.
     pub(crate) fn hurt_from(
         &mut self,
         i: usize,
@@ -239,7 +219,6 @@ impl Sim {
         self.hurt_with(i, &crate::living::DamageSource { kind, direct, causing, at: None }, amount)
     }
 
-    /// `hurtServer` from a damage source whose `getEntity` is `by`.
     pub(crate) fn hurt_by(&mut self, i: usize, source: &'static str, amount: f32, by: Option<Source>) -> bool {
         if self.is_living(i) {
             let uid = match by {
@@ -260,7 +239,6 @@ impl Sim {
             return self.boat_hurt(i, &src, amount);
         }
         match self.entities[i].kind {
-            // `ExperienceOrb.hurtServer`; it is not fire immune.
             EntityKind::ExperienceOrb { .. } => return !self.kept_from_harm(i, source, by) && self.orb_hurt(i, amount),
             EntityKind::EndCrystal { .. } => {
                 let by = match by {
@@ -269,8 +247,6 @@ impl Sim {
                 };
                 return self.crystal_hurt(i, source, by);
             }
-            // `LightningBolt`, `AreaEffectCloud`, `EvokerFangs`, `OminousItemSpawner`, `Marker`,
-            // `Interaction` and `Display` take no damage.
             _ => {}
         }
         if matches!(self.entities[i].kind, EntityKind::Minecart(_)) {
@@ -282,7 +258,7 @@ impl Sim {
             return self.minecart_hurt(i, &src, amount);
         }
         if matches!(self.entities[i].kind, EntityKind::ShulkerBullet(_)) {
-            // `ShulkerBullet.hurtServer`: any damage destroys it, even once it is gone.
+            // Any damage destroys it, even once it is gone.
             self.bullet_destroy(i);
             return true;
         }
@@ -292,14 +268,12 @@ impl Sim {
         if self.kept_from_harm(i, source, by) || is_fire(source) && self.fire_immune(i) || self.resists(i, source) {
             return false;
         }
-        // `MOB_GRIEFING` off keeps mobs from hurting items.
         if let Some(Source::Entity(u)) = by
             && self.index_of(u).is_some_and(|j| self.is_mob(j))
             && !self.rule_on("mob_griefing", true)
         {
             return false;
         }
-        // `ItemEntity.hurtServer`: the damage, its game event, then `Item.onDestroyed`.
         let e = &mut self.entities[i];
         e.health = (e.health as f32 - amount) as i32;
         let (at, gone) = (e.pos, e.health <= 0);
@@ -311,7 +285,6 @@ impl Sim {
         true
     }
 
-    /// `shouldPlayLavaHurtSound` and not `isSilent`: an item that lasts hisses every ten ticks.
     fn lava_hisses(&self, i: usize) -> bool {
         let e = &self.entities[i];
         match &e.kind {
@@ -321,15 +294,12 @@ impl Sim {
         }
     }
 
-    /// The `isInvulnerable` part of `Entity.isInvulnerableToBase`, for an item, an orb or a
-    /// vehicle.
+    /// The `isInvulnerable` part of `Entity.isInvulnerableToBase`.
     pub(crate) fn kept_from_harm(&self, i: usize, source: &'static str, by: Option<Source>) -> bool {
         let src = crate::living::DamageSource { kind: source, direct: None, causing: None, at: None };
         (self.entities[i].invulnerable || self.entities[i].invulnerable_time > 0) && !src.is("minecraft:bypasses_invulnerability") && !self.creative(by)
     }
 
-    /// The burning part of `Entity.baseTick`, and `extinguishSoundCooldown`, which only it counts
-    /// down.
     pub(crate) fn burn_tick(&mut self, i: usize) {
         self.entities[i].extinguish_cooldown -= 1;
         if self.entities[i].fire <= 0 {
@@ -346,20 +316,18 @@ impl Sim {
         self.entities[i].fire -= 1;
     }
 
-    /// `StepBasedCollector.applyAndClear`.
     pub(crate) fn run_effects(&mut self, i: usize, fx: Effects) {
         for act in fx.finish() {
             if !self.is_alive(i) {
                 break;
             }
             match act {
-                // `InsideBlockEffectType.FREEZE`: in powder snow, freezing up to 140 ticks if it can.
                 Act::Effect(Effect::Freeze) => {
                     if self.is_living(i) {
                         self.living_mut(i).in_powder_snow = true;
                         self.freeze_for_a_tick(i);
                     } else if !self.on_fire(i) {
-                        // `canFreeze`: all types immune to freezing are living.
+                        // All types immune to freezing are living.
                         let e = &mut self.entities[i];
                         e.ticks_frozen = (e.ticks_frozen + 1).min(140);
                     }
@@ -371,13 +339,10 @@ impl Sim {
                     self.entities[i].ticks_frozen = 0;
                 }
                 Act::Effect(Effect::FireIgnite) => {
-                    // `BaseFireBlock.fireIgnite`.
                     if !self.fire_immune(i) {
                         if self.entities[i].fire < 0 {
                             self.entities[i].fire += 1;
                         } else if self.is_player(i) {
-                            // RANDOM: `level.getRandom().nextInt(1, 3)`, the fire ticks a player
-                            // gains.
                             let add = self.random.next_int_range(1, 3);
                             self.set_fire_ticks(i, self.entities[i].fire + add);
                             let p = self.entities[i].block_pos();
@@ -397,10 +362,8 @@ impl Sim {
                 Act::Hurt(source, amount) => {
                     self.hurt(i, source, amount);
                 }
-                // `Entity.lavaHurt`: the burn sound's pitch is drawn when it hurts.
                 Act::LavaHurt => {
-                    // `lavaHurt`: what is hurt and not silent hisses, its pitch drawn
-                    // (`2.0F + random.nextFloat() * 0.4F`).
+                    // The hiss's pitch.
                     if !self.fire_immune(i) && self.hurt(i, "minecraft:lava", 4.0) && self.lava_hisses(i) {
                         self.entities[i].random.next_float();
                     }
@@ -422,9 +385,7 @@ impl Sim {
         }
     }
 
-    /// `Entity.mayInteract`, with `Projectile.mayInteract`: a projectile acts for its owner, and
-    /// one a mob owns only when mobs may grief; a player only inside the world border. Spawn
-    /// protection is not copied.
+    /// Spawn protection is not copied.
     pub(crate) fn may_interact(&self, i: usize, pos: Pos) -> bool {
         if !crate::projectile::is_projectile(&self.entities[i]) {
             return !self.is_player(i) || self.border.contains_block(pos);
@@ -436,7 +397,6 @@ impl Sim {
         }
     }
 
-    /// `HoneyBlock.entityInside`: an entity falling past a honey block's side slows to a slide.
     pub(crate) fn honey_inside(&mut self, i: usize, p: Pos) {
         let e = &self.entities[i];
         let old = |dy: f64| dy / 0.98f32 as f64 + 0.08;
@@ -459,16 +419,13 @@ impl Sim {
             v[1] = new_dy;
         }
         self.entities[i].fall_distance = 0.0;
-        // `maybeDoSlideEffects`: a living entity, minecart, primed TNT or boat may sound and
-        // show particles.
         let slides = self.is_living(i)
             || matches!(
                 self.entities[i].kind,
                 EntityKind::Minecart(_) | EntityKind::PrimedTnt { .. } | EntityKind::Boat(_)
             );
         if slides {
-            // RANDOM: `random.nextInt(5)` twice on the level's generator, for the slide sound and
-            // its particles.
+            // One draw for the slide's sound, one for its particles.
             self.random.next_int(5);
             self.random.next_int(5);
             self.chance(p, "whether sliding down honey sounds and shows particles is drawn by chance");

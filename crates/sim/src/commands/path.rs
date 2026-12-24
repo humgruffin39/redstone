@@ -1,4 +1,4 @@
-//! `NbtPathArgument`: paths into NBT, and what the game reads and changes by them.
+//! `NbtPathArgument`.
 
 use super::reader::{CommandError, Parsed, Reader};
 use super::snbt::{matches, read_compound};
@@ -6,27 +6,22 @@ use rdk_core::nbt::{Nbt, byte_value, int_value, long_value};
 
 #[derive(Clone, Debug)]
 enum Node {
-    /// `CompoundChildNode`.
     Key(String),
-    /// `MatchObjectNode`: the key, if what it holds is like the pattern.
+    /// The key, if what it holds is like the pattern.
     MatchKey(String, Nbt),
-    /// `MatchRootObjectNode`.
     MatchRoot(Nbt),
-    /// `AllElementsNode`.
     All,
-    /// `IndexedElementNode`.
     Index(i32),
-    /// `MatchElementNode`.
     MatchElement(Nbt),
 }
 
-/// `NbtPath`: the nodes, each with the text up to its end.
+/// Each node has the text up to its end.
 #[derive(Clone, Debug)]
 pub(crate) struct Path {
     nodes: Vec<(Node, String)>,
 }
 
-/// The items of a `CollectionTag`.
+/// Any `CollectionTag` has items.
 pub(crate) fn items(tag: &Nbt) -> Option<Vec<Nbt>> {
     Some(match tag {
         Nbt::List(l) => l.clone(),
@@ -37,7 +32,7 @@ pub(crate) fn items(tag: &Nbt) -> Option<Vec<Nbt>> {
     })
 }
 
-/// Puts items back into a `CollectionTag`; an array takes only numbers, cut to its type.
+/// An array takes only numbers, cut to its type.
 fn put_items(tag: &mut Nbt, items: Vec<Nbt>) {
     match tag {
         Nbt::List(l) => *l = items,
@@ -48,12 +43,11 @@ fn put_items(tag: &mut Nbt, items: Vec<Nbt>) {
     }
 }
 
-/// Whether a `CollectionTag` takes this item (`addTag`, `setTag`).
+/// `addTag` and `setTag` of a `CollectionTag`.
 fn takes(list: &Nbt, item: &Nbt) -> bool {
     matches!(list, Nbt::List(_)) || crate::load::number(item).is_some()
 }
 
-/// `NbtPath.isTooDeep`.
 pub(crate) fn too_deep(tag: &Nbt, depth: usize) -> bool {
     depth >= 512
         || match tag {
@@ -96,7 +90,6 @@ impl Node {
         }
     }
 
-    /// Which items of a collection the node means.
     fn picks(&self, list: &Nbt, items: &[Nbt]) -> Vec<usize> {
         match self {
             Node::All => (0..items.len()).collect(),
@@ -111,7 +104,6 @@ impl Node {
         }
     }
 
-    /// The value in a compound that the node means, if it is there and like the pattern.
     fn holds(&self, tag: &Nbt) -> bool {
         match (self, tag) {
             (Node::Key(k), Nbt::Compound(m)) => m.contains_key(k),
@@ -121,7 +113,6 @@ impl Node {
         }
     }
 
-    /// `getTag`.
     fn get(&self, tag: &Nbt, out: &mut Vec<Nbt>) {
         if let Some(items) = items(tag) {
             out.extend(self.picks(tag, &items).into_iter().map(|k| items[k].clone()));
@@ -174,7 +165,7 @@ impl Node {
         }
     }
 
-    /// `setTag`: how many values changed.
+    /// Returns how many values changed.
     fn set(&self, tag: &mut Nbt, value: &Nbt) -> i32 {
         if let Some(mut items) = items(tag) {
             if items.is_empty() && matches!(self, Node::All | Node::MatchElement(_)) {
@@ -213,7 +204,7 @@ impl Node {
         }
     }
 
-    /// `removeTag`: how many values went.
+    /// Returns how many values went.
     fn remove(&self, tag: &mut Nbt) -> i32 {
         if let Some(mut items) = items(tag) {
             let picked = self.picks(tag, &items);
@@ -231,7 +222,6 @@ impl Node {
 }
 
 impl Path {
-    /// `NbtPathArgument.parse`.
     pub(crate) fn read(r: &mut Reader) -> Parsed<Path> {
         let start = r.cursor;
         let mut nodes = Vec::new();
@@ -253,7 +243,7 @@ impl Path {
         CommandError::failed(format!("arguments.nbtpath.nothing_found: {}", self.nodes[node].1))
     }
 
-    /// `get`: every value meant, of which there must be one.
+    /// Finding no value is an error.
     pub(crate) fn get(&self, tag: &Nbt) -> Parsed<Vec<Nbt>> {
         let mut found = vec![tag.clone()];
         for (k, (node, _)) in self.nodes.iter().enumerate() {
@@ -267,7 +257,6 @@ impl Path {
         Ok(found)
     }
 
-    /// `countMatching`.
     pub(crate) fn count(&self, tag: &Nbt) -> i32 {
         self.get(tag).map_or(0, |found| found.len() as i32)
     }
@@ -304,7 +293,7 @@ impl Path {
         if create && deepest + 1 < self.nodes.len() { Err(self.nothing_found(deepest)) } else { Ok(()) }
     }
 
-    /// `set`: how many values changed.
+    /// Returns how many values changed.
     pub(crate) fn set(&self, tag: &mut Nbt, value: &Nbt) -> Parsed<i32> {
         if too_deep(value, self.nodes.len()) {
             return Err(CommandError::failed("arguments.nbtpath.too_deep"));
@@ -317,7 +306,7 @@ impl Path {
         Ok(count)
     }
 
-    /// `getOrCreate`: calls `visit` with each value meant.
+    /// Calls `visit` with each value meant.
     pub(crate) fn get_or_create(
         &self,
         tag: &mut Nbt,
@@ -327,7 +316,7 @@ impl Path {
         self.parents(tag, true, &mut |node, t| node.visit(t, Some(new), visit))
     }
 
-    /// `insert`: how many lists the values went into, from the end for a negative index.
+    /// Returns how many lists the values went into. A negative index counts from the end.
     pub(crate) fn insert(&self, index: i32, tag: &mut Nbt, values: &[Nbt]) -> Parsed<i32> {
         if values.iter().any(|v| too_deep(v, self.nodes.len())) {
             return Err(CommandError::failed("arguments.nbtpath.too_deep"));
@@ -353,7 +342,7 @@ impl Path {
         Ok(count)
     }
 
-    /// `remove`: how many values went.
+    /// Returns how many values went.
     pub(crate) fn remove(&self, tag: &mut Nbt) -> Parsed<i32> {
         let mut count = 0;
         self.parents(tag, false, &mut |node, t| {

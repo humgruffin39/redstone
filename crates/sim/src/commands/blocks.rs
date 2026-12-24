@@ -1,5 +1,3 @@
-//! `/setblock` and `/fill`.
-
 use super::args::{ArgType, BlockInput, BlockPredicate, Value};
 use super::reader::{CommandError, Parsed};
 use super::tree::{Context, NodeId, Tree};
@@ -8,12 +6,10 @@ use crate::level::{UPDATE_LIMIT, flag};
 use rdk_core::Pos;
 use rdk_core::data::StateId;
 
-/// `2 | 256`, and `2 | 816` for `strict`.
 pub(super) const PLACE: u32 = flag::CLIENTS | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS;
 pub(super) const STRICT: u32 =
     PLACE | flag::KNOWN_SHAPE | flag::SUPPRESS_DROPS | flag::SKIP_ON_PLACE;
 
-/// What a literal of the same shape as others runs.
 type Run = fn(&mut Sim, &Context) -> Parsed<i32>;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -24,7 +20,6 @@ enum Mode {
     Destroy,
 }
 
-/// Which blocks may be replaced.
 enum Filter<'a> {
     All,
     Empty,
@@ -70,7 +65,6 @@ pub(super) fn register(t: &mut Tree) {
     t.runs(keep, |s, c| fill_filtered(s, c, Mode::Replace, Filter::Empty, false));
 }
 
-/// `FillCommand.wrapWithMode`.
 fn fill_modes(t: &mut Tree, node: NodeId) {
     let modes: [(&str, Run); 4] = [
         ("outline", |s, c| fill_blocks(s, c, Mode::Outline, false)),
@@ -85,7 +79,6 @@ fn fill_modes(t: &mut Tree, node: NodeId) {
     }
 }
 
-/// `BlockPosArgument.getLoadedBlockPos`.
 pub(super) fn loaded_pos(sim: &Sim, c: &Context, name: &str) -> Parsed<Pos> {
     let Some(Value::Coordinates(at)) = c.arg(name) else { return Err(CommandError::unsupported(name)) };
     let pos = at.block_pos(sim, &c.source);
@@ -103,7 +96,6 @@ fn block<'a>(c: &'a Context) -> Parsed<&'a BlockInput> {
 }
 
 impl Sim {
-    /// `BlockInput.place`.
     fn place_block_input(&mut self, input: &BlockInput, pos: Pos, flags: u32) -> bool {
         let mut state = input.state;
         if flags & flag::KNOWN_SHAPE == 0 {
@@ -112,7 +104,7 @@ impl Sim {
         if self.is_air(state) {
             state = input.state;
         }
-        // `overwriteWithDefinedProperties`: what was written wins over the neighbours.
+        // What was written wins over the neighbours.
         if state != input.state {
             for k in &input.set {
                 if let Some(v) = self.p.data.get(input.state, k).map(str::to_string) {
@@ -137,7 +129,6 @@ impl Sim {
         affected
     }
 
-    /// `ServerLevel.updateNeighboursOnBlockSet`.
     pub(super) fn update_neighbours_on_block_set(&mut self, pos: Pos, old: StateId) {
         let s = self.get(pos);
         let block = self.block(s);
@@ -151,13 +142,11 @@ impl Sim {
     }
 }
 
-/// `GameRules.MAX_BLOCK_MODIFICATIONS`.
 pub(super) fn change_limit(sim: &Sim) -> i64 {
     let rule = sim.game_rule("max_block_modifications");
     rule.and_then(|v| v.parse().ok()).unwrap_or(32768)
 }
 
-/// `SetBlockCommand.setBlock`.
 fn set_block(sim: &mut Sim, c: &Context, mode: Mode, filter: Filter, strict: bool) -> Parsed<i32> {
     let (pos, block) = (loaded_pos(sim, c, "pos")?, block(c)?);
     if !filter.test(sim, pos) {
@@ -178,7 +167,6 @@ fn set_block(sim: &mut Sim, c: &Context, mode: Mode, filter: Filter, strict: boo
     Ok(1)
 }
 
-/// A fill that keeps to the `filter` argument, if there is one.
 fn fill_blocks(sim: &mut Sim, c: &Context, mode: Mode, strict: bool) -> Parsed<i32> {
     let filter = match c.arg("filter") {
         Some(Value::BlockPredicate(p)) => Filter::Matching(p),
@@ -187,7 +175,6 @@ fn fill_blocks(sim: &mut Sim, c: &Context, mode: Mode, strict: bool) -> Parsed<i
     fill_filtered(sim, c, mode, filter, strict)
 }
 
-/// `FillCommand.fillBlocks`.
 fn fill_filtered(sim: &mut Sim, c: &Context, mode: Mode, filter: Filter, strict: bool) -> Parsed<i32> {
     let (a, b, block) = (loaded_pos(sim, c, "from")?, loaded_pos(sim, c, "to")?, block(c)?);
     let min = Pos::new(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z));
@@ -200,7 +187,7 @@ fn fill_filtered(sim: &mut Sim, c: &Context, mode: Mode, filter: Filter, strict:
     }
     let air = BlockInput { state: sim.air(), set: Vec::new(), nbt: None };
     let (mut count, mut placed) = (0, Vec::new());
-    // `BlockPos.betweenClosed`: x runs fastest, then y, then z.
+    // x runs fastest, then y, then z, as in `BlockPos.betweenClosed`.
     for z in min.z..=max.z {
         for y in min.y..=max.y {
             for x in min.x..=max.x {

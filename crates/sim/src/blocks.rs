@@ -1,11 +1,7 @@
-//! What the simulator knows about each block: which game behaviour it copies, and fast access
-//! to the properties that behaviour reads.
-
 use rdk_core::Dir;
 use rdk_core::data::{GameData, StateId, flags};
 use std::sync::Arc;
 
-/// The game behaviour a block follows, chosen from its Java class.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     /// No behaviour beyond the facts in the game data.
@@ -41,32 +37,26 @@ pub enum Kind {
     DaylightDetector,
     Carpet,
     Fence,
-    /// Water and lava.
     Liquid,
-    /// Iron bars, glass panes and other `IronBarsBlock`s.
     Bars,
     Wall,
     Stairs,
     Chest,
-    /// Grass, mycelium and podzol, which turn snowy under snow.
     Snowy,
-    /// Sand, gravel, anvils and other `FallingBlock`s.
     Falling,
     ConcretePowder,
     CarvedPumpkin,
     Composter,
     Scaffolding,
-    /// Glow lichen, sculk veins, resin clumps and other `MultifaceBlock`s.
     Multiface,
-    /// Heads and skulls, which show whether they are powered.
     Skull,
     Shelf,
     BubbleColumn,
-    /// A block whose behaviour the simulator does not copy; its reactions are reported as uncertain.
+    /// Not copied; its reactions are reported as uncertain.
     Unmodelled,
 }
 
-/// The Java classes the simulator copies, most specific first.
+/// The most specific class comes first, as the first match wins.
 const CLASSES: &[(&str, Kind)] = &[
     ("RedstoneWireBlock", Kind::Wire),
     ("RepeaterBlock", Kind::Repeater),
@@ -116,7 +106,7 @@ const CLASSES: &[(&str, Kind)] = &[
     ("FallingBlock", Kind::Falling),
 ];
 
-/// Behaviour methods that, overridden by a block the simulator does not copy, make it unmodelled.
+/// A block with no `Kind` that overrides one of these is unmodelled.
 const REACTIVE: &[&str] = &[
     "neighborChanged",
     "updateShape",
@@ -132,7 +122,6 @@ const REACTIVE: &[&str] = &[
     "shouldRedstoneWireConnectTo",
 ];
 
-/// Properties the copied behaviour reads.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum P {
     Power,
@@ -222,7 +211,6 @@ const PROP_NAMES: &[(P, &str)] = &[
 
 const PROPS: usize = 40;
 
-/// Where one property sits in a block's state ids.
 #[derive(Clone, Copy)]
 struct Handle {
     index: u8,
@@ -230,7 +218,6 @@ struct Handle {
     count: u32,
 }
 
-/// Per-block facts the simulator reads on every step.
 pub struct BlockFacts {
     pub kind: Kind,
     pub offset: crate::offset::Offset,
@@ -238,7 +225,6 @@ pub struct BlockFacts {
     handles: [Option<Handle>; PROPS],
 }
 
-/// The block table for one game.
 pub struct Table {
     pub facts: Vec<BlockFacts>,
     pub air: StateId,
@@ -318,11 +304,9 @@ impl Table {
     }
 }
 
-/// The game data with fast property access for its states.
 pub struct Props {
     pub data: Arc<GameData>,
     pub t: Table,
-    /// Each state's fluid.
     pub(crate) fluids: Vec<Option<crate::fluids::Fluid>>,
     /// The other block of each block's item, when there is just one: a wall torch for a torch.
     pub(crate) twins: Vec<Option<u32>>,
@@ -356,7 +340,6 @@ impl Props {
         self.t.facts[self.block(s) as usize].kind
     }
 
-    /// The block's `OffsetType`.
     pub fn offset(&self, s: StateId) -> crate::offset::Offset {
         self.t.facts[self.block(s) as usize].offset
     }
@@ -390,7 +373,7 @@ impl Props {
         self.handle(s, p).is_some()
     }
 
-    /// The index of the property's value in the block's value list.
+    /// The position in the block's value list, not the value.
     pub fn index(&self, s: StateId, p: P) -> u32 {
         let (h, first) = self.handle(s, p).unwrap_or_else(|| panic!("{} has no {p:?}", self.data.name(s)));
         ((s - first) / h.stride) % h.count
@@ -440,7 +423,6 @@ impl Props {
         self.with_text(s, p, d.name())
     }
 
-    /// The next value, wrapping, as `BlockState.cycle`.
     pub fn cycle(&self, s: StateId, p: P) -> StateId {
         let (h, _) = self.handle(s, p).unwrap();
         self.with_index(s, p, (self.index(s, p) + 1) % h.count)

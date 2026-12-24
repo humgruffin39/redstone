@@ -1,23 +1,18 @@
-//! How levels spread from chunk to chunk: `DynamicGraphMinFixedPoint` with its
-//! `LeveledPriorityQueue`, and `ChunkTracker` over it, where a chunk is one level above the
-//! lowest of the eight around it. The order the chunks are settled in is the game's.
+//! `DynamicGraphMinFixedPoint` and `ChunkTracker`; the chunks settle in the game's order.
 
 use super::table::Chunk;
 use super::ticket::Moved;
 use crate::world::FxMap;
 use std::collections::BTreeMap;
 
-/// The levels a tracker reads and writes.
 pub(super) trait Levels {
-    /// `getLevel`.
     fn level(&self, c: Chunk) -> i32;
-    /// `setLevel`.
     fn set_level(&mut self, c: Chunk, level: i32);
-    /// `getLevelFromSource`.
+    /// The level the tickets of `c` itself give it.
     fn source(&self, c: Chunk) -> i32;
 }
 
-/// A `LongLinkedOpenHashSet`: the chunks in the order they were added.
+/// A `LongLinkedOpenHashSet`: it keeps the order of insertion.
 #[derive(Clone, Default)]
 struct Queue {
     order: BTreeMap<u64, Chunk>,
@@ -47,13 +42,13 @@ impl Queue {
     }
 }
 
-/// A `ChunkTracker`. Edges from its source are those with no `from`.
+/// An edge with no `from` comes from the tickets.
 #[derive(Clone)]
 pub(super) struct Graph {
-    /// `levelCount`.
+    /// The number of levels.
     count: i32,
     queues: Vec<Queue>,
-    /// `computedLevels`: the level each queued chunk is to have.
+    /// The level each queued chunk is to have.
     computed: FxMap<Chunk, i32>,
 }
 
@@ -74,17 +69,14 @@ impl Graph {
         level.min(computed).min(self.count - 1) as usize
     }
 
-    /// `ChunkTracker.update`: the level tickets give `c` is now `level`.
     pub(super) fn update(&mut self, c: Chunk, level: i32, only_decreased: bool, at: &impl Levels) {
         self.check_edge(None, c, level, at.level(c), only_decreased, at);
     }
 
-    /// `update`, as `TicketStorage` tells it.
     pub(super) fn moved(&mut self, m: &Moved, at: &impl Levels) {
         self.update(m.chunk, m.level, m.only_decreased, at);
     }
 
-    /// `checkEdge`.
     fn check_edge(&mut self, from: Option<Chunk>, to: Chunk, new: i32, own: i32, only_decreased: bool, at: &impl Levels) {
         let (new, own) = (self.clamp(new), self.clamp(own));
         let queued = self.computed.get(&to).copied();
@@ -105,7 +97,6 @@ impl Graph {
         }
     }
 
-    /// `ChunkTracker.getComputedLevel`.
     fn computed_level(&self, c: Chunk, parent: Option<Chunk>, known: i32, at: &impl Levels) -> i32 {
         let mut best = known;
         for n in around(c) {
@@ -120,7 +111,6 @@ impl Graph {
         best
     }
 
-    /// `checkNeighborsAfterUpdate`, with `checkNeighbor` for each.
     fn check_neighbors(&mut self, c: Chunk, level: i32, only_decreased: bool, at: &impl Levels) {
         if only_decreased && level >= self.count - 2 {
             return;
@@ -139,7 +129,7 @@ impl Graph {
         }
     }
 
-    /// `runUpdates` until nothing is left; whether there was anything.
+    /// Returns whether there was anything to do.
     pub(super) fn run(&mut self, at: &mut impl Levels) -> bool {
         let mut any = false;
         while let Some(c) = self.queues.iter_mut().find_map(Queue::pop) {
@@ -168,7 +158,6 @@ mod tests {
     use super::super::table::Table;
     use super::*;
 
-    /// `SimulationChunkTracker`.
     struct Simulation {
         levels: Table<i32>,
         own: FxMap<Chunk, i32>,
@@ -192,8 +181,8 @@ mod tests {
         }
     }
 
-    /// The levels and the order the game's own `DynamicGraphMinFixedPoint` and fastutil's
-    /// `Long2ByteOpenHashMap` give for the same tickets, printed from them.
+    /// `order.txt` is what the game's `DynamicGraphMinFixedPoint` and fastutil's
+    /// `Long2ByteOpenHashMap` give for the same tickets.
     #[test]
     fn levels_spread_and_are_listed_as_the_games() {
         let mut graph = Graph::new(34);

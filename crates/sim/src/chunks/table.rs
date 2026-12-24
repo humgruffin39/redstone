@@ -1,7 +1,7 @@
-//! A `Long2...OpenHashMap` of fastutil keyed by `ChunkPos.pack`, that lists its chunks in the
-//! order the game's would: the order chunks get their random ticks in follows it.
+//! fastutil's `Long2...OpenHashMap` keyed by `ChunkPos.pack`. It lists its chunks in the game's
+//! order, which the order of random ticks follows.
 
-/// A chunk by its coordinates.
+/// x and z in chunks.
 pub type Chunk = (i32, i32);
 
 /// `HashCommon.mix` of `ChunkPos.pack`.
@@ -28,7 +28,7 @@ pub(crate) struct Table<V> {
     /// The value of chunk (0, 0), whose key is 0 and so kept apart.
     zero: Option<V>,
     size: usize,
-    /// `minN`: the table never shrinks below what it was made with.
+    /// The table never shrinks below what it was made with.
     least: usize,
 }
 
@@ -94,12 +94,11 @@ impl<V> Table<V> {
         Some(gone)
     }
 
-    /// `shiftKeys`: closes the gap at `gap`.
     fn shift(&mut self, gap: usize) {
         self.shift_noting(gap, &mut Vec::new());
     }
 
-    /// The iterator's `shiftKeys`: also notes what moves from the first slots to the last.
+    /// Notes what moves from the first slots to the last, as the iterator's `shiftKeys` does.
     fn shift_noting(&mut self, mut gap: usize, wrapped: &mut Vec<Chunk>) {
         let mask = self.slots.len() - 1;
         let mut i = gap;
@@ -118,7 +117,7 @@ impl<V> Table<V> {
         }
     }
 
-    /// `rehash`: moves the entries over from the last slot to the first.
+    /// The entries move over from the last slot to the first, which their new order hangs on.
     fn rehash(&mut self, n: usize) {
         let old = std::mem::replace(&mut self.slots, empty(n));
         for (k, v) in old.into_iter().rev().flatten() {
@@ -139,8 +138,8 @@ impl<V> Table<V> {
         self.size -= 1;
     }
 
-    /// Goes over the entries as the map's iterator does, dropping those `keep` is false for with
-    /// its `remove`: what that moves from the first slots to the last comes again at the end.
+    /// As the map's iterator with its `remove`: what that moves from the first slots to the last
+    /// comes again at the end.
     pub(crate) fn retain(&mut self, mut keep: impl FnMut(Chunk, &mut V) -> bool) {
         if self.zero.as_mut().is_some_and(|v| !keep((0, 0), v)) {
             self.zero = None;
@@ -161,7 +160,7 @@ impl<V> Table<V> {
         }
     }
 
-    /// The entries as the map's iterator gives them: chunk (0, 0), then the slots from the last.
+    /// In the order of the map's iterator: chunk (0, 0), then the slots from the last.
     pub(crate) fn iter(&self) -> impl Iterator<Item = (Chunk, &V)> {
         self.zero.iter().map(|v| ((0, 0), v)).chain(self.slots.iter().rev().flatten().map(|(k, v)| (*k, v)))
     }

@@ -1,5 +1,3 @@
-//! `/compute`: `ComputeCommand` and `LootContextSources`.
-
 use super::args::{ArgType, Value};
 use super::blocks::loaded_pos;
 use super::items::element;
@@ -11,7 +9,7 @@ use crate::loot::LootParams;
 use rdk_core::Pos;
 use rdk_core::nbt::Nbt;
 
-/// `LootContextSources`: what the provider may look at besides the source.
+/// What the provider may look at besides the source.
 #[derive(Clone, Copy)]
 pub(super) enum Looks {
     Default,
@@ -35,7 +33,6 @@ pub(super) fn register(t: &mut Tree) {
     context_sources(t, root, providers);
 }
 
-/// `LootContextSources.addContextSources`: the words for each context, and `then` what follows.
 pub(super) fn context_sources(t: &mut Tree, root: NodeId, then: impl Fn(&mut Tree, NodeId, Looks)) {
     let default = t.literal(root, "default");
     then(t, default, Looks::Default);
@@ -65,7 +62,7 @@ fn providers(t: &mut Tree, parent: NodeId, looks: Looks) {
     });
 }
 
-/// The number as `/data modify` puts it: `getFloat` or `getInt`, 0 where one cannot be told.
+/// Gives 0 where the number cannot be told.
 pub(super) fn number_tag(sim: &mut Sim, c: &Context, looks: Looks, float: bool) -> Parsed<Nbt> {
     let params = params(sim, c, looks)?;
     let v = element(c, "provider").unwrap_or_default();
@@ -75,7 +72,6 @@ pub(super) fn number_tag(sim: &mut Sim, c: &Context, looks: Looks, float: bool) 
     Ok(tag)
 }
 
-/// `createContext`, which draws from the level's generator.
 fn params(sim: &mut Sim, c: &Context, looks: Looks) -> Parsed<LootParams> {
     let [x, y, z] = c.source.pos.map(|v| v.floor() as i32);
     let mut params = source_params(sim, c, LootParams::origin(Pos::new(x, y, z)));
@@ -108,12 +104,10 @@ fn compute_float(sim: &mut Sim, c: &Context, looks: Looks, scale: f32) -> Parsed
         None => Err(invalid(c, "an arithmetic exception")),
         Some(n) if n.is_nan() => Err(invalid(c, "NaN")),
         Some(n) if n.is_infinite() => Err(invalid(c, if n > 0.0 { "Infinity" } else { "-Infinity" })),
-        // `Mth.floor(float)`.
         Some(n) => Ok((n * scale).floor() as i32),
     }
 }
 
-/// `throwInvalidValue`.
 fn invalid(c: &Context, value: &str) -> CommandError {
     CommandError::failed(match c.arg("provider") {
         Some(Value::Text(id)) => format!("commands.compute.result.named.invalid: {id} {value}"),

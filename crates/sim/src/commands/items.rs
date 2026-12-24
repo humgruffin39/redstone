@@ -1,6 +1,3 @@
-//! Items in commands: `ItemParser`, `ItemPredicateArgument`, `SlotSourceArgument` and the loot
-//! modifiers written out in a command.
-
 use super::args::{Value, read_identifier};
 use super::range::Range;
 use super::reader::{CommandError, ErrorKind, Parsed, Reader};
@@ -49,7 +46,7 @@ const PREDICATES: &[&str] = &[
     "attribute_modifiers", "trim", "jukebox_playable", "villager/variant",
 ];
 
-/// `ItemInput`: an item and its `DataComponentPatch`, a removed component's key after a `!`.
+/// A removed component's key follows a `!`.
 #[derive(Clone, Debug)]
 pub(crate) struct ItemInput {
     id: String,
@@ -73,8 +70,7 @@ enum Test {
     Matches(String, Json),
 }
 
-/// `ItemPredicateArgument.Result`: every condition holds, each through one of its alternatives,
-/// which may be negated.
+/// Every condition holds, each through one of its alternatives, which may be negated.
 #[derive(Clone, Debug)]
 pub(crate) struct ItemPredicate {
     kind: Kind,
@@ -82,14 +78,13 @@ pub(crate) struct ItemPredicate {
     unchecked: Vec<String>,
 }
 
-/// Which items are asked for, as the commands write it: an id, a `#tag` or `*`, and in brackets what
-/// must be so of the components.
+/// Which items are asked for, as commands write it: an id, a `#tag` or `*`, and conditions on the
+/// components in brackets.
 #[derive(Clone, Debug)]
 pub struct ItemTest(ItemPredicate);
 
 impl Sim {
-    /// Reads `ItemPredicateArgument` from all of `text`, with a note at `at` for the values of
-    /// components that are not checked.
+    /// Notes at `at` the values of components that are not checked.
     pub fn item_test(&mut self, text: &str, at: Pos) -> Result<ItemTest, CommandError> {
         let mut r = Reader::new(text);
         let p = ItemPredicate::read(self, &mut r)?;
@@ -103,7 +98,7 @@ impl Sim {
         Ok(ItemTest(p))
     }
 
-    /// Whether `st` is one of the items asked for, with a note at `at` for what is not seen.
+    /// Notes at `at` what the simulator does not see.
     pub fn item_fits(&mut self, test: &ItemTest, st: &Stack, at: Pos) -> bool {
         // A tag that was loaded may write a value otherwise than the codec does.
         let Some(Ok(Nbt::Compound(own))) = st.components.as_deref().map(from_snbt) else {
@@ -120,9 +115,8 @@ impl Sim {
     }
 }
 
-/// What reading a component's value comes to.
 enum Checked {
-    /// Its value as the codec writes it.
+    /// The value as the codec writes it.
     Good(Nbt),
     Malformed,
     Unknown,
@@ -138,8 +132,8 @@ const FLAGS: &[&str] = &[
     "strikethrough", "thundering", "toggles", "trail", "twinkle", "underlined", "use_input_count", "visible",
 ];
 
-/// The value of the field `key` as the JSON the loot code reads: a codec takes any number for a
-/// flag, and a byte for any number. A tag that is only NBT goes as its text, which keeps its types.
+/// A codec takes any number for a flag, and a byte for any number. A tag that is only NBT goes as
+/// its text, which keeps its types.
 fn to_json(key: &str, v: &Nbt) -> Json {
     let key = short(key);
     match v {
@@ -165,7 +159,7 @@ fn to_json(key: &str, v: &Nbt) -> Json {
     }
 }
 
-/// NBT as JSON that `json_to_nbt` gives back with the types its numbers have.
+/// `json_to_nbt` gives it back with the types its numbers have.
 fn typed_json(v: &Nbt) -> Json {
     match v {
         Nbt::Compound(m) => Json::Object(m.iter().map(|(k, v)| (k.clone(), typed_json(v))).collect()),
@@ -180,7 +174,7 @@ fn typed_json(v: &Nbt) -> Json {
     }
 }
 
-/// NBT as JSON whose fields are not known here: a byte of 0 or 1 is what `false` and `true` come to.
+/// For fields that are not known here: a byte of 0 or 1 is what `false` and `true` come to.
 fn plain_json(v: &Nbt) -> Json {
     match v {
         Nbt::Byte(b @ 0..=1) => Json::from(*b == 1),
@@ -219,7 +213,7 @@ fn int_range(v: &Nbt) -> Option<Range<i32>> {
 }
 
 impl Sim {
-    /// `DataComponentType.codec().parse`, for the components whose codec is copied here.
+    /// Knows only the components whose codec is copied here.
     fn check_component(&self, key: &str, v: &Nbt) -> Checked {
         let whole = |low: i32, high: i32| match nbt_int(v) {
             Some(n) if (low..=high).contains(&n) => Checked::Good(Nbt::Int(n)),
@@ -254,7 +248,7 @@ impl Sim {
                 Nbt::Compound(_) | Nbt::List(_) => Checked::Unknown,
                 _ => Checked::Malformed,
             },
-            // `ItemEnchantments.CODEC`: levels from 1 to 255.
+            // Levels go from 1 to 255.
             "enchantments" | "stored_enchantments" => {
                 let Nbt::Compound(m) = v else { return Checked::Malformed };
                 let known = |id: &str| self.p.data.enchantments.list.iter().any(|e| e.id == id);
@@ -268,7 +262,7 @@ impl Sim {
                 }
                 Checked::Good(Nbt::Compound(out))
             }
-            // `PotionContents.CODEC`: a potion alone, or beside a colour and effects.
+            // `PotionContents.CODEC` takes a potion alone, or beside a colour and effects.
             "potion_contents" => {
                 let potion = match v {
                     Nbt::String(s) => s,
@@ -296,7 +290,8 @@ impl Sim {
         }
     }
 
-    /// `ItemStackTemplate.CODEC` of a stack inside another, a count of 1 left out; `None` for what is not checked here.
+    /// `ItemStackTemplate.CODEC`, which leaves out a count of 1. Returns `None` for what is not
+    /// checked here.
     fn check_stack(&self, v: &Nbt) -> Option<Nbt> {
         let Nbt::Compound(m) = v else { return None };
         let Some(Nbt::String(id)) = m.get("id") else { return None };
@@ -313,7 +308,7 @@ impl Sim {
         Some(Nbt::Compound(out))
     }
 
-    /// `ItemInput.createItemStack`: the stack, and a note for each value that was not checked.
+    /// Notes each value that was not checked.
     pub(super) fn item_arg(&mut self, c: &Context, name: &str, count: i32) -> Parsed<Stack> {
         let Some(Value::Item(input)) = c.arg(name) else { return Err(CommandError::failed(format!("no item {name}"))) };
         let plain = self.loot_stack(&input.id, 1);
@@ -355,7 +350,6 @@ impl Sim {
         }
     }
 
-    /// `ItemPredicateArgument.getItemPredicate`.
     pub(super) fn item_predicate_arg(&mut self, c: &Context, name: &str) -> Parsed<ItemPredicate> {
         let Some(Value::ItemPredicate(p)) = c.arg(name) else {
             return Err(CommandError::failed(format!("no item predicate {name}")));
@@ -364,7 +358,7 @@ impl Sim {
         Ok(p.clone())
     }
 
-    /// `ItemPredicateArgument.Result.test`, with a note at `at` for what it cannot see.
+    /// Notes at `at` what it cannot see.
     pub(super) fn item_passes(&mut self, p: &ItemPredicate, st: &Stack, at: Pos) -> bool {
         let is = match &p.kind {
             Kind::Any => true,
@@ -409,7 +403,7 @@ impl Sim {
         passes
     }
 
-    /// The source's entity as `THIS_ENTITY` of a loot context, which is one of the source's level.
+    /// A loot context takes only an entity of the source's level.
     pub(super) fn source_entity_here(&mut self, c: &Context) -> Option<usize> {
         let uid = c.source.entity?;
         let here = self.find_entity(uid);
@@ -419,7 +413,6 @@ impl Sim {
         here
     }
 
-    /// `ItemCommands.applyModifier` to a stack, by the source of the command.
     pub(super) fn apply_modifier(&mut self, c: &Context, modifier: &Json, stacks: Vec<Stack>) -> Vec<Stack> {
         let at = c.source.pos.map(|v| v.floor() as i32);
         let this = self.source_entity_here(c);
@@ -436,8 +429,6 @@ impl Sim {
         made
     }
 
-    /// Whether a loot condition holds for an entity at `at`, as `checkCustomPredicate` and the
-    /// selector option `predicate` ask.
     pub(super) fn predicate_holds(&mut self, test: &Json, this: Option<usize>, at: [f64; 3], noted: Pos) -> bool {
         let [x, y, z] = at.map(|v| v.floor() as i32);
         let params = LootParams { at: Some(at), this, entity: this.is_some(), ..LootParams::origin(Pos::new(x, y, z)) };
@@ -448,7 +439,7 @@ impl Sim {
     }
 }
 
-/// `readComponentType`, and what `~` asks for when `predicate`.
+/// `predicate` is for what stands before a `~`.
 fn read_component(r: &mut Reader, predicate: bool) -> Parsed<String> {
     let start = r.cursor;
     let id = read_identifier(r)?;
@@ -460,7 +451,7 @@ fn read_component(r: &mut Reader, predicate: bool) -> Parsed<String> {
     Err(r.error_at(start, format!("{key}: {id}")))
 }
 
-/// A component's value as its codec takes it, noting in `unchecked` what is not checked.
+/// Notes in `unchecked` what is not checked.
 fn read_value(sim: &Sim, r: &mut Reader, id: &str, unchecked: &mut Vec<String>) -> Parsed<Nbt> {
     let start = r.cursor;
     let tag = read_tag(r)?;
@@ -475,7 +466,6 @@ fn read_value(sim: &Sim, r: &mut Reader, id: &str, unchecked: &mut Vec<String>) 
 }
 
 impl ItemInput {
-    /// `ItemParser.parse`.
     pub(super) fn read(sim: &Sim, r: &mut Reader) -> Parsed<ItemInput> {
         let start = r.cursor;
         let id = read_identifier(r)?;
@@ -527,7 +517,7 @@ impl ItemInput {
 }
 
 impl ItemPredicate {
-    /// `ComponentPredicateParser.createGrammar`: whitespace may come before every piece.
+    /// Whitespace may come before every piece.
     pub(super) fn read(sim: &Sim, r: &mut Reader) -> Parsed<ItemPredicate> {
         r.skip_whitespace();
         let start = r.cursor;
@@ -639,8 +629,7 @@ impl Test {
     }
 }
 
-/// `SlotSourceArgument.parse`: the name of a slot range, or a slot source. The game data has none
-/// of these by name.
+/// The name of a slot range, or a slot source. The game data has none of these by name.
 pub(super) fn read_slots(r: &mut Reader) -> Parsed<Value> {
     let start = r.cursor;
     let name = r.read_while(|c| c != ' ');
@@ -651,8 +640,8 @@ pub(super) fn read_slots(r: &mut Reader) -> Parsed<Value> {
     read_or_id(r, "slot_source", |_| false)
 }
 
-/// `ResourceOrIdArgument.parse`: the id of an element that `has` knows, or an element written out.
-/// Of the latter only that a modifier or a predicate names its type is checked here.
+/// `has` knows the ids. Of an element written out, only that a modifier or a predicate names its
+/// type is checked here.
 pub(super) fn read_or_id(r: &mut Reader, registry: &str, has: impl Fn(&str) -> bool) -> Parsed<Value> {
     let provider = registry.ends_with("_provider");
     // The id is tried first, so a plain number reads as one unless a sign no id has leads it.
@@ -672,7 +661,7 @@ pub(super) fn read_or_id(r: &mut Reader, registry: &str, has: impl Fn(&str) -> b
     if right { Ok(Value::Nbt(tag)) } else { Err(r.error(wrong)) }
 }
 
-/// The element a `ResourceOrIdArgument` read, as data packs write it.
+/// The element as data packs write it.
 pub(super) fn element(c: &Context, name: &str) -> Option<Json> {
     written(c.arg(name)?, name == "feature")
 }
@@ -689,8 +678,7 @@ fn written(v: &Value, plain: bool) -> Option<Json> {
     }
 }
 
-/// `ValidationWrapper.validateStandAlone`: `v`, unless it asks for what a context that gives
-/// `gives` lacks. The error has no cursor.
+/// Refuses what asks for more than a context that gives `gives` has. The error has no cursor.
 pub(super) fn validated(sim: &Sim, kind: Element, v: Value, gives: &[&str]) -> Parsed<Value> {
     if written(&v, false).is_none_or(|e| fits(&sim.p.data, kind, &e, gives)) {
         return Ok(v);
@@ -699,8 +687,7 @@ pub(super) fn validated(sim: &Sim, kind: Element, v: Value, gives: &[&str]) -> P
     Err(CommandError { kind: ErrorKind::Syntax, message, cursor: None })
 }
 
-/// Gives the ids in a written element their namespace, which the codecs add and data packs as
-/// the game writes them have.
+/// The codecs add the namespace, and data packs as the game writes them have it.
 fn full_ids(v: &mut Json) {
     match v {
         Json::Array(all) => all.iter_mut().for_each(full_ids),

@@ -1,19 +1,4 @@
-//! The biome, as far as the weather reads it: `Biome`'s climate (`ClimateSettings`), its
-//! temperature at a position (`getTemperature`, with the height adjustment and the frozen
-//! temperature modifier and their noises), and what that makes of rain and snow
-//! (`getPrecipitationAt`, `shouldFreeze`, `shouldSnow`).
-//!
-//! The world is all one biome, [`Rules::biome_id`], which [`Rules::set_biome`] sets with what the
-//! game data says of it: its climate is [`Rules::biome`], and settings such as
-//! [`Rules::increased_fire_burnout`] stand for its attributes. The climate is plains' by default
-//! (`OverworldBiomes.plains`: precipitation, temperature 0.8, no modifier), where it rains but
-//! never snows or freezes within the build height. Set it to a snowy biome's climate (snowy
-//! plains: temperature 0.0) for snow and ice, or to a desert's (no precipitation) for none.
-//!
-//! [`Rules::biome`]: crate::Rules::biome
-//! [`Rules::biome_id`]: crate::Rules::biome_id
-//! [`Rules::set_biome`]: crate::Rules::set_biome
-//! [`Rules::increased_fire_burnout`]: crate::Rules::increased_fire_burnout
+//! The whole world is one biome, [`Rules::biome_id`](crate::Rules::biome_id).
 
 use crate::Sim;
 use crate::random::LegacyRandom;
@@ -23,35 +8,30 @@ use serde_json::Value;
 use std::sync::OnceLock;
 
 
-/// `Biome.TemperatureModifier`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TemperatureModifier {
-    /// `NONE`: the base temperature.
     None,
-    /// `FROZEN` (frozen oceans): 0.2 in patches the noises draw, else the base temperature.
+    /// Frozen oceans: 0.2 in patches, else the base temperature.
     Frozen,
 }
 
-/// `Biome.ClimateSettings`, without `downfall`, which only colours grass and leaves.
+/// `Biome.ClimateSettings` without `downfall`, which only colours grass and leaves.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Climate {
-    /// `has_precipitation`: whether it rains or snows at all.
     pub has_precipitation: bool,
-    /// `temperature`: the base temperature; under 0.15 it snows instead of raining.
+    /// Under 0.15 it snows instead of raining.
     pub temperature: f32,
-    /// `temperature_modifier`.
     pub temperature_modifier: TemperatureModifier,
 }
 
 impl Default for Climate {
-    /// Plains' (`OverworldBiomes.plains(false, false, false)`).
+    /// The climate of plains.
     fn default() -> Climate {
         Climate { has_precipitation: true, temperature: 0.8, temperature_modifier: TemperatureModifier::None }
     }
 }
 
-/// `Biome.Precipitation`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Precipitation {
@@ -60,9 +40,7 @@ pub enum Precipitation {
     Snow,
 }
 
-// Noise.
-
-/// `GradientNoise.GRADIENT`: the first twelve are the ones `SimplexNoise` reads.
+/// The first twelve gradients of `GradientNoise`, the ones `SimplexNoise` reads.
 const GRADIENT: [[i32; 3]; 12] = [
     [1, 1, 0],
     [-1, 1, 0],
@@ -84,7 +62,6 @@ fn floor(v: f64) -> i32 {
     if v < i as f64 { i - 1 } else { i }
 }
 
-/// `SimplexNoise`, in two dimensions.
 pub(crate) struct Simplex {
     perms: [u8; 256],
     offset_x: f64,
@@ -92,8 +69,7 @@ pub(crate) struct Simplex {
 }
 
 impl Simplex {
-    /// `new SimplexNoise(random, discardNoiseOffset)` (`GradientNoise`'s constructor): the three
-    /// offsets, each a `nextDouble()` (scaled by nothing when discarded), then the permutation.
+    /// The offsets are drawn even when they are discarded.
     pub(crate) fn new(random: &mut LegacyRandom, discard_noise_offset: bool) -> Simplex {
         let scale = if discard_noise_offset { 0.0 } else { 256.0 };
         let offset_x = random.next_double() * scale;
@@ -110,7 +86,6 @@ impl Simplex {
         Simplex { perms, offset_x, offset_y }
     }
 
-    /// `GradientNoise.permute`.
     fn permute(&self, x: i32) -> i32 {
         self.perms[(x & 0xFF) as usize] as i32
     }
@@ -127,7 +102,6 @@ impl Simplex {
         }
     }
 
-    /// `SimplexNoise.get(x, y)`.
     pub(crate) fn get(&self, x_in: f64, y_in: f64) -> f32 {
         let sqrt3 = 3.0f64.sqrt();
         let f2 = 0.5 * (sqrt3 - 1.0);
@@ -157,14 +131,10 @@ impl Simplex {
     }
 }
 
-/// `Biome`'s noises, made once as its static fields are.
 struct Noises {
-    /// `TEMPERATURE_NOISE`: `new SimplexNoise(new WorldgenRandom(new LegacyRandomSource(1234L)), true)`.
     temperature: Simplex,
-    /// `FROZEN_TEMPERATURE_NOISE`: a `NoiseStack` of three, from one generator seeded 3456, by
-    /// frequency and amplitude.
+    /// Each noise with its frequency and amplitude.
     frozen: [(Simplex, f64, f32); 3],
-    /// `BIOME_INFO_NOISE`: seeded 2345.
     info: Simplex,
 }
 
@@ -183,12 +153,10 @@ fn noises() -> &'static Noises {
     })
 }
 
-/// `Biome.TEMPERATURE_NOISE.get(x, y)`.
 pub(crate) fn temperature_noise(x: f64, y: f64) -> f32 {
     noises().temperature.get(x, y)
 }
 
-/// `Biome.FROZEN_TEMPERATURE_NOISE.get(x, y)`: `NoiseStack.get`.
 pub(crate) fn frozen_temperature_noise(x: f64, y: f64) -> f32 {
     let mut value = 0.0f32;
     for (noise, frequency, amplitude) in &noises().frozen {
@@ -197,13 +165,11 @@ pub(crate) fn frozen_temperature_noise(x: f64, y: f64) -> f32 {
     value
 }
 
-/// `Biome.BIOME_INFO_NOISE.get(x, y)`.
 pub(crate) fn biome_info_noise(x: f64, y: f64) -> f32 {
     noises().info.get(x, y)
 }
 
 impl TemperatureModifier {
-    /// `TemperatureModifier.modifyTemperature`.
     fn modify_temperature(self, pos: Pos, base: f32) -> f32 {
         match self {
             TemperatureModifier::None => base,
@@ -224,8 +190,7 @@ impl TemperatureModifier {
 }
 
 impl Climate {
-    /// `Biome.getHeightAdjustedTemperature`, which `getTemperature` only caches: above 17 over
-    /// the sea it is colder the higher, by a noise.
+    /// `Biome.getHeightAdjustedTemperature`, which `getTemperature` only caches.
     pub fn temperature_at(&self, pos: Pos, sea_level: i32) -> f32 {
         let adjusted = self.temperature_modifier.modify_temperature(pos, self.temperature);
         let snow_level = sea_level + 17;
@@ -237,17 +202,14 @@ impl Climate {
         }
     }
 
-    /// `Biome.warmEnoughToRain`.
     pub fn warm_enough_to_rain(&self, pos: Pos, sea_level: i32) -> bool {
         self.temperature_at(pos, sea_level) >= 0.15
     }
 
-    /// `Biome.coldEnoughToSnow`.
     pub fn cold_enough_to_snow(&self, pos: Pos, sea_level: i32) -> bool {
         !self.warm_enough_to_rain(pos, sea_level)
     }
 
-    /// `Biome.getPrecipitationAt`.
     pub fn precipitation_at(&self, pos: Pos, sea_level: i32) -> Precipitation {
         if !self.has_precipitation {
             Precipitation::None
@@ -260,9 +222,7 @@ impl Climate {
 }
 
 impl crate::Rules {
-    /// Puts the whole world in the biome `id`: its climate and the gameplay attributes it sets
-    /// (`EnvironmentAttributeMap`) over what the dimension sets. False, with only the id taken, when the game data does not
-    /// have the biome.
+    /// Returns false, with only the id taken, when the game data does not have the biome.
     pub fn set_biome(&mut self, data: &rdk_core::data::GameData, id: &str) -> bool {
         self.biome_id = if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") };
         let Some(def) = data.biomes.get(&self.biome_id) else { return false };
@@ -287,16 +247,14 @@ impl crate::Rules {
 }
 
 impl Sim {
-    /// The gameplay attribute `name` as the world's biome leaves it, from `base`; the game data
-    /// may not have the biome, which then changes nothing.
+    /// `base` stands when the game data does not have the biome.
     pub(crate) fn biome_flag(&self, name: &str, base: bool) -> bool {
         let attributes = self.p.data.biomes.get(&self.rules.biome_id).and_then(|b| b.get("attributes"));
         attributes.and_then(|a| a.get(format!("minecraft:gameplay/{name}"))).map_or(base, |v| bool_attribute(v, base))
     }
 }
 
-/// `EnvironmentAttributeMap.Entry.applyModifier` for a boolean: the value alone, or an
-/// `argument` with a `BooleanModifier` (`override` when it names none).
+/// An `argument` that names no modifier overrides.
 fn bool_attribute(v: &Value, base: bool) -> bool {
     let Some(o) = v.as_object() else { return v.as_bool().unwrap_or(base) };
     let arg = o.get("argument").and_then(Value::as_bool).unwrap_or(false);
@@ -311,7 +269,7 @@ fn bool_attribute(v: &Value, base: bool) -> bool {
     }
 }
 
-/// One copy of `s` for good: variant ids live as long as the program, and there are few.
+/// Leaks each distinct id: variant ids live as long as the program, and there are few.
 fn intern(s: &str) -> &'static str {
     static SEEN: std::sync::Mutex<std::collections::BTreeSet<&'static str>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
@@ -324,13 +282,10 @@ fn intern(s: &str) -> &'static str {
 }
 
 impl Sim {
-    /// The world's one climate, [`Rules::biome`](crate::Rules::biome).
     pub(crate) fn climate(&self) -> Climate {
         self.rules.biome
     }
 
-    /// `level.getBiome(pos).is(tag)`, for the one biome [`Rules::biome_id`](crate::Rules::biome_id).
-    /// Game data without the biome tags puts it in none, with a note that `what` would ask.
     pub(crate) fn biome_is(&mut self, pos: Pos, tag: &str, what: &str) -> bool {
         match self.p.data.registry_tags.get("minecraft:worldgen/biome") {
             Some(tags) => tags.get(tag).is_some_and(|ids| ids.contains(&self.rules.biome_id)),
@@ -341,13 +296,10 @@ impl Sim {
         }
     }
 
-    /// `VariantUtils.selectVariantToSpawn` at `pos` over `registry`: of the variants whose
-    /// conditions hold there, one of those with the highest priority, drawn from the level's
-    /// generator. `None` for none, and when the game data does not have the registry.
+    /// `VariantUtils.selectVariantToSpawn`.
     pub(crate) fn select_variant(&mut self, registry: &str, pos: Pos) -> Option<&'static str> {
         let data = self.p.data.clone();
         let entries = data.spawn_variants.get(registry)?;
-        // `PriorityProvider.select`: every selector of every variant, highest priority first.
         let mut selectors: Vec<(&str, i64, Option<&Value>)> = Vec::new();
         for (id, def) in entries {
             for s in def.get("spawn_conditions").and_then(Value::as_array).into_iter().flatten() {
@@ -366,32 +318,28 @@ impl Sim {
         if fit.is_empty() {
             return None;
         }
-        // RANDOM: `Util.getRandomSafe(selected, level.getRandom())`: `random.nextInt(size)`.
         let i = self.random.next_int(fit.len() as i32) as usize;
         Some(intern(fit[i]))
     }
 
-    /// [`Sim::select_variant`] for a registry whose fallback fits anywhere at the lowest
-    /// priority; game data without the registry makes the one draw that fallback alone takes,
-    /// with a note, and gives `None`.
+    /// [`Sim::select_variant`] for a registry whose fallback fits anywhere.
     pub(crate) fn spawn_variant(&mut self, registry: &str, pos: Pos) -> Option<&'static str> {
         if self.p.data.spawn_variants.contains_key(registry) {
             return self.select_variant(registry, pos);
         }
-        // RANDOM: `Util.getRandomSafe` over the fallback alone: `random.nextInt(1)`.
+        // The draw the fallback alone takes.
         self.random.next_int(1);
         self.note(pos, format!("the game data has no {registry} registry: the variant is taken to be the one for any biome"));
         None
     }
 
-    /// `SpawnCondition.test`.
     fn spawn_condition(&mut self, c: &Value, pos: Pos) -> bool {
         match c.get("type").and_then(Value::as_str).unwrap_or("").trim_start_matches("minecraft:") {
             "biome" => self.holder_list(c.get("biomes"), "minecraft:worldgen/biome").contains(&self.rules.biome_id),
             "moon_brightness" => {
                 let bright = self.moon_brightness() as f64;
                 match c.get("range") {
-                    // `MinMaxBounds.Doubles`: a number alone asks for just that.
+                    // A number alone is both bounds.
                     Some(Value::Number(n)) => n.as_f64() == Some(bright),
                     Some(r) => {
                         r.get("min").and_then(Value::as_f64).is_none_or(|m| bright >= m)
@@ -400,7 +348,6 @@ impl Sim {
                     None => true,
                 }
             }
-            // `StructureCheck`: `getStructureWithPieceAt(pos, structures).isValid()`.
             "structure" => {
                 self.in_structure_of(c.get("structures"), pos, "a mob's variant")
             }
@@ -412,21 +359,18 @@ impl Sim {
         }
     }
 
-    /// `Biome.shouldFreeze(level, pos)`: still water that is not surrounded by water on all four
-    /// sides, in the dark (block light under 10) where it is cold enough to snow, turns to ice.
     pub(crate) fn biome_should_freeze(&self, pos: Pos, check_neighbors: bool) -> bool {
         if self.climate().warm_enough_to_rain(pos, self.sea_level()) {
             return false;
         }
         if self.inside(pos) && self.block_light(pos) < 10 {
             let s = self.get(pos);
-            // `fluidState.is(Fluids.WATER)`: a source, and `instanceof LiquidBlock`: not waterlogged.
+            // A waterlogged block is no `LiquidBlock`.
             let source_water = self.fluid(s).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water && f.source);
             if source_water && self.p.info(s).is_a("LiquidBlock") {
                 if !check_neighbors {
                     return true;
                 }
-                // `isWaterAt`: any water fluid, flowing or held.
                 let water = |p: Pos| self.fluid_at(p).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water);
                 let surrounded = [Dir::West, Dir::East, Dir::North, Dir::South].iter().all(|&d| water(pos.offset(d)));
                 if !surrounded {
@@ -437,8 +381,6 @@ impl Sim {
         false
     }
 
-    /// `Biome.shouldSnow(level, pos)`: air or snow in the dark where it snows, that snow could
-    /// stand on.
     pub(crate) fn biome_should_snow(&self, pos: Pos) -> bool {
         if self.climate().precipitation_at(pos, self.sea_level()) != Precipitation::Snow {
             return false;
@@ -461,11 +403,7 @@ impl Sim {
 mod tests {
     use super::*;
 
-    /// From the game's own classes: `new SimplexNoise(new WorldgenRandom(new
-    /// LegacyRandomSource(seed)), true)` and the `NoiseStack` as `Biome`'s static fields build them,
-    /// at (x, z): the bits of `TEMPERATURE_NOISE.get(x / 8.0F, z / 8.0F)`,
-    /// `FROZEN_TEMPERATURE_NOISE.get(x * 0.05, z * 0.05)`, `BIOME_INFO_NOISE.get(x * 0.2, z * 0.2)`
-    /// and `BIOME_INFO_NOISE.get(x * 0.09, z * 0.09)`.
+    /// x, z and the bits of the game's own noise values there, in the order the test reads them.
     #[rustfmt::skip]
     const ROWS: &[(i32, i32, u32, u32, u32, u32)] = &[
         (0, 7, 0xbe7e9b7f, 0x3d9a77ba, 0xbe815c0e, 0xbec15c11),

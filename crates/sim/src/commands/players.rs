@@ -1,5 +1,3 @@
-//! `/experience`, `/enchant`, `/attribute`, `/trigger` and `/spreadplayers`.
-
 use super::args::{ArgType, Value};
 use super::entities::Tracker;
 use super::reader::{CommandError, Parsed};
@@ -80,7 +78,6 @@ pub(super) fn register(t: &mut Tree) {
     }
 }
 
-/// `ExperienceCommand.addExperience` and `setExperience`.
 fn change_experience(sim: &mut Sim, c: &Context, add: bool, levels: bool) -> Parsed<i32> {
     let amount = c.int("amount");
     let mut tracker = Tracker::default();
@@ -108,7 +105,6 @@ fn change_experience(sim: &mut Sim, c: &Context, add: bool, levels: bool) -> Par
     tracker.result("commands.experience.set.points.invalid")
 }
 
-/// `EnchantCommand.enchant`.
 fn enchant_items(sim: &mut Sim, c: &Context, level: i32) -> Parsed<i32> {
     let id = c.text("enchantment");
     let targets = sim.entities_arg(c, "targets")?;
@@ -130,7 +126,7 @@ fn enchant_items(sim: &mut Sim, c: &Context, level: i32) -> Parsed<i32> {
     tracker.result("commands.enchant.failed")
 }
 
-/// The part of `enchant` for one entity: why it fails, if it does.
+/// Returns why it fails, if it does.
 fn enchant_item(sim: &mut Sim, i: usize, id: &str, level: i32) -> Option<&'static str> {
     if !sim.is_living(i) {
         return Some("entity");
@@ -152,7 +148,6 @@ fn enchant_item(sim: &mut Sim, i: usize, id: &str, level: i32) -> Option<&'stati
     None
 }
 
-/// `AttributeCommand`.
 fn register_attribute(t: &mut Tree) {
     let root = t.command("attribute", 2);
     let target = t.argument(root, "target", ArgType::Entities { single: true });
@@ -242,7 +237,6 @@ fn no_modifier(c: &Context) -> CommandError {
     CommandError::failed(format!("commands.attribute.failed.no_modifier: {attribute} {id}"))
 }
 
-/// Runs `f` for the target, a living entity with the attribute (`getEntityWithAttribute`).
 fn with_attribute(sim: &mut Sim, c: &Context, f: impl FnOnce(&mut Sim, usize) -> Parsed<i32>) -> Parsed<i32> {
     let uid = sim.entity_arg(c, "target")?;
     let id = c.text("attribute");
@@ -258,8 +252,7 @@ fn with_attribute(sim: &mut Sim, c: &Context, f: impl FnOnce(&mut Sim, usize) ->
     done.unwrap_or(Ok(0))
 }
 
-/// `TriggerCommand`: changes the score of the player that runs it, once for each time it is
-/// enabled.
+/// The score changes once for each time it is enabled.
 fn pull_trigger(sim: &mut Sim, c: &Context, change: impl Fn(i32) -> i32) -> Parsed<i32> {
     let me = sim.source_player(c)?;
     let objective = sim.objective_arg(c, "objective")?;
@@ -271,14 +264,12 @@ fn pull_trigger(sim: &mut Sim, c: &Context, change: impl Fn(i32) -> i32) -> Pars
     changed.ok_or_else(|| CommandError::failed("commands.trigger.failed.unprimed"))
 }
 
-/// `SpreadPlayersCommand.Position`.
 #[derive(Clone, Copy, PartialEq)]
 struct Place {
     x: f64,
     z: f64,
 }
 
-/// The least and most of x and z.
 #[derive(Clone, Copy)]
 struct Area {
     min: Place,
@@ -287,7 +278,7 @@ struct Area {
 
 impl Place {
     fn random(random: &mut LegacyRandom, a: &Area) -> Place {
-        // `Mth.nextDouble(random, min, max)` for each.
+        // `Mth.nextDouble` draws nothing for an empty range.
         let mut next = |min: f64, max: f64| if min >= max { min } else { random.next_double() * (max - min) + min };
         Place { x: next(a.min.x, a.max.x), z: next(a.min.z, a.max.z) }
     }
@@ -297,7 +288,7 @@ impl Place {
         (dx * dx + dz * dz).sqrt()
     }
 
-    /// `getSpawnY`: on the highest block below the limit with two of air above it.
+    /// On the highest block below the limit with two of air above it.
     fn spawn_y(self, sim: &Sim, most: i32) -> i32 {
         let air = |y: i32| sim.is_air(sim.get(Pos::new(self.x.floor() as i32, y, self.z.floor() as i32)));
         let mut y = most + 1;
@@ -324,8 +315,8 @@ impl Place {
     }
 }
 
-/// `spreadPositions`: moves the places apart until all are far enough and safe; the least distance
-/// between two if it takes too long.
+/// Moves the places apart until all are far enough and safe. The error is the least distance
+/// between two when it takes too long.
 fn spread(sim: &Sim, random: &mut LegacyRandom, places: &mut [Place], a: &Area, apart: f64, most: i32) -> Result<(), f64> {
     let mut least = 0.0;
     for round in 1..=10000 {
@@ -374,7 +365,6 @@ fn spread(sim: &Sim, random: &mut LegacyRandom, places: &mut [Place], a: &Area, 
     Err(if least == f32::MAX as f64 { 0.0 } else { least })
 }
 
-/// `SpreadPlayersCommand.spreadPlayers`.
 fn spread_players(sim: &mut Sim, c: &Context, most: i32) -> Parsed<i32> {
     let [x, z] = flat(sim, c, "center").map(|v| v as f32 as f64);
     let (apart, range) = (c.double("spreadDistance"), c.double("maxRange"));
@@ -424,7 +414,7 @@ fn spread_players(sim: &mut Sim, c: &Context, most: i32) -> Parsed<i32> {
         let p = places[at];
         let pos = [p.x.floor() + 0.5, p.spawn_y(sim, most) as f64, p.z.floor() + 0.5];
         sim.with_found(|s| s.index_of(uid), |sim, i| {
-            // `ServerPlayer.teleportTo`.
+            // `ServerPlayer.teleportTo` wakes the player.
             if sim.is_player(i) && sim.is_sleeping(i) {
                 sim.stop_sleep_in_bed(i, true);
             }

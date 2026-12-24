@@ -1,5 +1,3 @@
-//! `/time`, `/weather`, `/difficulty`, `/gamerule`, `/random`, `/worldborder` and `/forceload`.
-
 use super::args::{ArgType, Value};
 use super::entities::Tracker;
 use super::reader::{CommandError, Parsed};
@@ -102,7 +100,6 @@ pub(super) fn register(t: &mut Tree) {
     register_forceload(t);
 }
 
-/// `TimeCommand.addClockNodes`: for the clock named, or the dimension's own.
 fn clock_nodes(t: &mut Tree, node: NodeId) {
     let set = t.literal(node, "set");
     let time = t.argument(set, "time", ArgType::Time { min: 0 });
@@ -180,7 +177,6 @@ fn clock_nodes(t: &mut Tree, node: NodeId) {
     t.runs(repetition, |sim, c| timeline_ticks(sim, c, |now, period| period.map_or(0, |p| (now / p) as i32 as i64)));
 }
 
-/// `queryTimelineTicks` and `queryTimelineRepetitions`.
 fn timeline_ticks(sim: &mut Sim, c: &Context, of: fn(i64, Option<i64>) -> i64) -> Parsed<i32> {
     let (clock, name) = (clock_of(sim, c)?, c.text("timeline"));
     let period = TIMELINES.iter().find(|t| t.0 == name).and_then(|t| t.1);
@@ -191,12 +187,10 @@ fn timeline_ticks(sim: &mut Sim, c: &Context, of: fn(i64, Option<i64>) -> i64) -
     Ok(wrap_time(of(sim.world_clock(clock).total_ticks, period)))
 }
 
-/// `TimeCommand.wrapTime`.
 fn wrap_time(ticks: i64) -> i32 {
     (ticks % i32::MAX as i64) as i32
 }
 
-/// The clock named, or `getDefaultClock`.
 fn clock_of(sim: &Sim, c: &Context) -> Parsed<WorldClock> {
     if let Some(clock) = WorldClock::by_id(c.text("clock")) {
         return Ok(clock);
@@ -210,7 +204,6 @@ fn clock_of(sim: &Sim, c: &Context) -> Parsed<WorldClock> {
     }
 }
 
-/// `RandomCommand`.
 fn register_random(t: &mut Tree) {
     let random = t.command("random", 0);
     for name in ["value", "roll"] {
@@ -258,7 +251,6 @@ fn reset_sequence(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     Ok(1)
 }
 
-/// `RandomCommand.randomSample`.
 fn sample(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     let Some(Value::IntRange(range)) = c.arg("range") else { return Err(CommandError::unsupported("range")) };
     let (min, max) = (range.min.unwrap_or(i32::MIN), range.max.unwrap_or(i32::MAX));
@@ -278,7 +270,6 @@ fn sample(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     Ok(drawn + min)
 }
 
-/// `WorldBorderCommand`.
 fn register_border(t: &mut Tree) {
     let border = t.command("worldborder", 2);
     for (name, adds) in [("add", true), ("set", false)] {
@@ -357,7 +348,6 @@ fn register_border(t: &mut Tree) {
     }
 }
 
-/// `Vec2Argument.getVec2` as doubles.
 pub(super) fn flat(sim: &Sim, c: &Context, name: &str) -> [f64; 2] {
     match c.arg(name) {
         Some(Value::Coordinates(at)) => {
@@ -368,7 +358,7 @@ pub(super) fn flat(sim: &Sim, c: &Context, name: &str) -> [f64; 2] {
     }
 }
 
-/// `ForceLoadCommand`. The simulator runs every chunk, so only the list changes.
+/// The simulator runs every chunk, so only the list changes.
 fn register_forceload(t: &mut Tree) {
     let force = t.command("forceload", 2);
     for (name, adds) in [("add", true), ("remove", false)] {
@@ -400,7 +390,6 @@ fn register_forceload(t: &mut Tree) {
     });
 }
 
-/// `ForceLoadCommand.changeForceLoad`.
 fn change_force_load(sim: &mut Sim, c: &Context, end: &str, add: bool) -> Parsed<i32> {
     let (a, b) = (flat(sim, c, "from").map(|v| v.floor() as i32), flat(sim, c, end).map(|v| v.floor() as i32));
     let (min, max) = ([a[0].min(b[0]), a[1].min(b[1])], [a[0].max(b[0]), a[1].max(b[1])]);

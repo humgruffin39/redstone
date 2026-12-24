@@ -1,32 +1,25 @@
-//! `WorldBorder`: where a level ends for entities, players and block entities, its size and how
-//! it grows or shrinks, and the tests the rest of the game asks of it.
-
 use crate::Sim;
 use crate::entity::{Aabb, EPS};
 use rdk_core::Pos;
 
-/// `WorldBorder.MAX_SIZE`.
 pub const MAX_SIZE: f64 = 5.999997E7f32 as f64;
-/// `WorldBorder.MAX_CENTER_COORDINATE`.
 pub const MAX_CENTER_COORDINATE: f64 = 2.9999984E7;
 /// The float `1.0E-5F` the far edges are held back by.
 const EDGE: f64 = 1.0e-5f32 as f64;
 
-/// `WorldBorder.BorderExtent`.
 #[derive(Clone, Debug)]
 enum Extent {
     Static { size: f64 },
-    /// `MovingBorderExtent`, whose edges are those of `previousSize`, a tick behind its size.
+    /// The edges are those of `previous`, a tick behind the size.
     Moving { from: f64, to: f64, duration: f64, progress: i64, size: f64, previous: f64 },
 }
 
-/// The world border of the simulated level.
 #[derive(Clone, Debug)]
 pub struct WorldBorder {
-    /// `damagePerBlock` and `safeZone`: how a player outside is hurt, and how far out it starts.
+    /// How a player outside is hurt, and how far out that starts.
     pub damage_per_block: f64,
     pub safe_zone: f64,
-    /// `warningTime` in ticks and `warningBlocks`, which only a client shows.
+    /// In ticks and in blocks; only a client shows them.
     pub warning_time: i32,
     pub warning_blocks: i32,
     center: [f64; 2],
@@ -54,19 +47,17 @@ impl WorldBorder {
         (self.center[0], self.center[1])
     }
 
-    /// `setCenter`.
     pub fn set_center(&mut self, x: f64, z: f64) {
         self.center = [x, z];
     }
 
-    /// `getSize`.
     pub fn size(&self) -> f64 {
         match self.extent {
             Extent::Static { size } | Extent::Moving { size, .. } => size,
         }
     }
 
-    /// `getLerpTarget`: the size it is changing to, or its size when it stands still.
+    /// The size it is changing to, or its size when it stands still.
     pub fn lerp_target(&self) -> f64 {
         match self.extent {
             Extent::Static { size } => size,
@@ -74,7 +65,7 @@ impl WorldBorder {
         }
     }
 
-    /// `getLerpTime`: the ticks left until it stands still.
+    /// The ticks left until it stands still.
     pub fn lerp_time(&self) -> i64 {
         match self.extent {
             Extent::Static { .. } => 0,
@@ -82,7 +73,7 @@ impl WorldBorder {
         }
     }
 
-    /// `getLerpSpeed`: how many blocks its size changes each tick.
+    /// In blocks a tick.
     pub fn lerp_speed(&self) -> f64 {
         match self.extent {
             Extent::Static { .. } => 0.0,
@@ -90,12 +81,10 @@ impl WorldBorder {
         }
     }
 
-    /// `setSize`.
     pub fn set_size(&mut self, size: f64) {
         self.extent = Extent::Static { size };
     }
 
-    /// `lerpSizeBetween`: from now on it goes from one size to the other in `ticks`.
     pub fn lerp_size_between(&mut self, from: f64, to: f64, ticks: i64) {
         self.extent = if from == to {
             Extent::Static { size: to }
@@ -109,12 +98,11 @@ impl WorldBorder {
         };
     }
 
-    /// `setAbsoluteMaxSize`: how far from the origin an edge may be (`max-world-size`).
+    /// How far from the origin an edge may be, as `max-world-size` sets it.
     pub fn set_absolute_max_size(&mut self, size: i32) {
         self.absolute_max_size = size;
     }
 
-    /// `WorldBorder.tick`.
     pub(crate) fn tick(&mut self) {
         let next = self.extent.calculate_next();
         if let Extent::Moving { to, progress, size, previous, .. } = &mut self.extent {
@@ -127,9 +115,9 @@ impl WorldBorder {
         }
     }
 
-    /// `getMinX`, `getMinZ`, `getMaxX` and `getMaxZ`.
+    /// The least x and z, then the greatest x and z.
     pub fn edges(&self) -> [f64; 4] {
-        // `getMinX(0.0F)` is at the previous size of a border that moves.
+        // A border that moves has its edges at its previous size.
         let size = match self.extent {
             Extent::Static { size } => size,
             Extent::Moving { previous, .. } => previous,
@@ -140,59 +128,51 @@ impl WorldBorder {
         [at(x - size / 2.0), at(z - size / 2.0), at(x + size / 2.0), at(z + size / 2.0)]
     }
 
-    /// `isWithinBounds(x, z)`.
     pub fn contains(&self, x: f64, z: f64) -> bool {
         self.contains_with_margin(x, z, 0.0)
     }
 
-    /// `isWithinBounds(x, z, margin)`.
     pub fn contains_with_margin(&self, x: f64, z: f64, margin: f64) -> bool {
         let [x0, z0, x1, z1] = self.edges();
         x >= x0 - margin && x < x1 + margin && z >= z0 - margin && z < z1 + margin
     }
 
-    /// `isWithinBounds(BlockPos)`.
     pub fn contains_block(&self, p: Pos) -> bool {
         self.contains(p.x as f64, p.z as f64)
     }
 
-    /// `isWithinBounds(ChunkPos)`.
     pub fn contains_chunk(&self, x: i32, z: i32) -> bool {
         self.contains((x << 4) as f64, (z << 4) as f64) && self.contains(((x << 4) + 15) as f64, ((z << 4) + 15) as f64)
     }
 
-    /// `isWithinBounds(AABB)`.
     pub fn contains_box(&self, b: &[f64; 6]) -> bool {
         self.contains(b[0], b[2]) && self.contains(b[3] - EDGE, b[5] - EDGE)
     }
 
-    /// `clampVec3ToBound`.
     pub fn clamp(&self, p: [f64; 3]) -> [f64; 3] {
         let [x0, z0, x1, z1] = self.edges();
         let at = |v: f64, lo: f64, hi: f64| if v < lo { lo } else { v.min(hi) };
         [at(p[0], x0, x1 - EDGE), p[1], at(p[2], z0, z1 - EDGE)]
     }
 
-    /// `clampToBounds`.
     pub fn clamp_to_block(&self, p: [f64; 3]) -> Pos {
         let [x, y, z] = self.clamp(p).map(|v| v.floor() as i32);
         Pos::new(x, y, z)
     }
 
-    /// `getDistanceToBorder`: to the nearest edge, below zero outside.
+    /// Below zero outside.
     pub fn distance(&self, x: f64, z: f64) -> f64 {
         let [x0, z0, x1, z1] = self.edges();
         (x - x0).min(x1 - x).min(z - z0).min(z1 - z)
     }
 
-    /// `isInsideCloseToBorder` for an entity at `at`.
     pub(crate) fn is_inside_close(&self, at: [f64; 3], b: &Aabb) -> bool {
         let widest = (b[3] - b[0]).abs().max((b[5] - b[2]).abs()).max(1.0);
         self.distance(at[0], at[2]) < widest * 2.0 && self.contains_with_margin(at[0], at[2], widest)
     }
 
-    /// `getCollisionShape`: everything outside the border's whole blocks, as the eight cells the
-    /// game's shape has around the hole.
+    /// Everything outside the border's whole blocks, as the eight cells the game's shape has around
+    /// the hole.
     pub(crate) fn collision_shape(&self) -> [Aabb; 8] {
         let [x0, z0, x1, z1] = self.edges();
         let xs = [f64::NEG_INFINITY, x0.floor(), x1.ceil(), f64::INFINITY];
@@ -204,7 +184,6 @@ impl WorldBorder {
 }
 
 impl Extent {
-    /// `MovingBorderExtent.calculateSize`.
     fn calculate_size(&self) -> f64 {
         match *self {
             Extent::Static { size } => size,
@@ -215,7 +194,6 @@ impl Extent {
         }
     }
 
-    /// The size once another tick has passed.
     fn calculate_next(&self) -> f64 {
         let mut e = self.clone();
         if let Extent::Moving { progress, .. } = &mut e {
@@ -226,18 +204,15 @@ impl Extent {
 }
 
 impl Sim {
-    /// `ServerLevel.getWorldBorder`.
     pub fn world_border(&self) -> &WorldBorder {
         &self.border
     }
 
-    /// The world border, to set as `/worldborder` does.
     pub fn world_border_mut(&mut self) -> &mut WorldBorder {
         &mut self.border
     }
 
-    /// The border's shape when an entity at `at`, moving through `area`, is inside and close enough
-    /// to it to run into it (`CollisionGetter.borderCollision`).
+    /// An entity runs into the border only when it is inside and close to it.
     pub(crate) fn border_colliders(&self, at: Option<[f64; 3]>, area: &Aabb) -> Vec<Aabb> {
         match at {
             Some(at) if self.border.is_inside_close(at, area) => self.border.collision_shape().to_vec(),
@@ -245,7 +220,7 @@ impl Sim {
         }
     }
 
-    /// `CollisionGetter.noBorderCollision` for an entity at `at`; nothing stops at it without one.
+    /// Nothing stops at the border without an entity at `at`.
     pub(crate) fn no_border_collision(&self, at: Option<[f64; 3]>, b: &Aabb) -> bool {
         // `Shapes.joinIsNotEmpty` takes edges within 1.0E-7 of each other for one.
         !self

@@ -1,18 +1,14 @@
-//! `ConduitBlockEntity`: the frame it looks for every two seconds, the power it gives players in
-//! water about it, and the hostile mob it hurts.
-
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::living::EffectInstance;
 use crate::trial_spawner::block_dist_sqr;
 use rdk_core::Pos;
 
-/// `BLOCK_REFRESH_RATE`.
+/// In ticks.
 const REFRESH: u64 = 40;
-/// `MIN_ACTIVE_SIZE` and `MIN_KILL_SIZE`.
+/// In blocks of the frame.
 const ACTIVE_SIZE: usize = 16;
 const KILL_SIZE: usize = 42;
-/// `KILL_RANGE`.
 const KILL_RANGE: f64 = 8.0;
 
 /// `destroyTarget`, as it is saved.
@@ -21,12 +17,10 @@ const TARGET: &str = "Target";
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Conduit {
     active: bool,
-    /// `nextAmbientSoundActivation`.
     next_ambient_sound: u64,
 }
 
 impl Sim {
-    /// `ConduitBlockEntity.serverTick`.
     pub(crate) fn conduit_tick(&mut self, pos: Pos) {
         let Some(uid) = self.bes.get(pos).map(|b| b.uid) else { return };
         let mut c = self.conduits.get(&uid).copied().unwrap_or_default();
@@ -40,14 +34,13 @@ impl Sim {
             }
         }
         if c.active && time > c.next_ambient_sound {
-            // RANDOM: `Level.random` says when the next short ambient sound comes.
             c.next_ambient_sound = time + 60 + self.random.next_int(40) as u64;
         }
         self.conduits.insert(uid, c);
     }
 
-    /// `updateShape`: how many blocks of the frame there are, or none unless water fills the
-    /// three blocks each way about the conduit.
+    /// How many blocks of the frame there are, or none unless water fills the three blocks each way
+    /// about the conduit.
     fn conduit_frame(&self, pos: Pos) -> usize {
         let cube = |r: i32| {
             (-r..=r).flat_map(move |x| (-r..=r).flat_map(move |y| (-r..=r).map(move |z| (x, y, z))))
@@ -64,7 +57,7 @@ impl Sim {
         cube(2).filter(ring).filter(|&d| self.has_tag_of(self.get(at(d)), "minecraft:conduit_effect_block")).count()
     }
 
-    /// `applyEffects`: sixteen blocks of range for each seven of the frame.
+    /// Sixteen blocks of range for each seven of the frame.
     fn conduit_apply(&mut self, pos: Pos, size: usize) {
         let range = (size / 7 * 16) as f64;
         let [x, y, z] = [pos.x, pos.y, pos.z].map(f64::from);
@@ -83,8 +76,7 @@ impl Sim {
         }
     }
 
-    /// `updateAndAttackTarget`. A target that dies or goes too far leaves none until the next
-    /// time.
+    /// A target that dies or goes too far leaves none until the next time.
     fn conduit_attack(&mut self, pos: Pos, hunting: bool) {
         let old = self.be_tag(pos, TARGET).filter(|_| hunting);
         let target = match &old {
@@ -105,7 +97,6 @@ impl Sim {
         self.set_be_tag(pos, TARGET, saved);
     }
 
-    /// `selectNewTarget`: any of the hostile mobs in water or rain within reach.
     fn conduit_select(&mut self, pos: Pos) -> Option<u64> {
         let [x, y, z] = [pos.x, pos.y, pos.z].map(f64::from);
         let r = KILL_RANGE;
@@ -115,7 +106,6 @@ impl Sim {
         if found.is_empty() {
             return None;
         }
-        // RANDOM: `Util.getRandom(candidates, level.getRandom())`.
         let k = self.random.next_int(found.len() as i32) as usize;
         if found.len() > 1 {
             self.chance(pos, "which mob a conduit attacks is drawn by chance");
@@ -123,7 +113,8 @@ impl Sim {
         Some(self.entities[found[k]].uid)
     }
 
-    /// Whether the conduit at `pos` was active when it last looked at its frame.
+    /// Whether the frame was complete when the conduit last looked, which it does every two
+    /// seconds.
     pub fn conduit_active(&self, pos: Pos) -> bool {
         self.bes.get(pos).and_then(|b| self.conduits.get(&b.uid)).is_some_and(|c| c.active)
     }

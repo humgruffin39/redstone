@@ -1,5 +1,3 @@
-//! `/clone`: `CloneCommands`.
-
 use super::args::{ArgType, Value};
 use super::blocks::{PLACE, STRICT, change_limit, loaded_pos};
 use super::execute::level_arg;
@@ -25,7 +23,7 @@ enum Keeps {
     Filter,
 }
 
-/// `CloneBlockInfo`: a block to place, what its block entity saves, and what stood there.
+/// `previous` is what stood at the destination.
 struct Cloned {
     pos: Pos,
     state: StateId,
@@ -41,7 +39,6 @@ pub(super) fn register(t: &mut Tree) {
     regions(t, source);
 }
 
-/// `beginEndDestinationAndModeSuffix`.
 fn regions(t: &mut Tree, parent: NodeId) {
     let begin = t.argument(parent, "begin", ArgType::BlockPos);
     let end = t.argument(begin, "end", ArgType::BlockPos);
@@ -55,7 +52,6 @@ fn regions(t: &mut Tree, parent: NodeId) {
     }
 }
 
-/// `modeSuffix`.
 fn modes(t: &mut Tree, node: NodeId, strict: bool) {
     t.runs(node, move |sim, c| clone(sim, c, Keeps::All, Mode::Normal, strict));
     let replace = t.literal(node, "replace");
@@ -71,7 +67,6 @@ fn modes(t: &mut Tree, node: NodeId, strict: bool) {
     }
 }
 
-/// `CloneCommands.clone`.
 fn clone(sim: &mut Sim, c: &Context, keeps: Keeps, mode: Mode, strict: bool) -> Parsed<i32> {
     let level = |sim: &Sim, name: &str| if c.arg(name).is_some() { level_arg(sim, c, name) } else { Ok(c.source.dimension) };
     let (there, here) = (level(sim, "sourceDimension")?, level(sim, "targetDimension")?);
@@ -126,7 +121,7 @@ fn clone(sim: &mut Sim, c: &Context, keeps: Keeps, mode: Mode, strict: bool) -> 
     let quiet = flag::KNOWN_SHAPE | flag::SUPPRESS_DROPS | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS | flag::SKIP_ON_PLACE;
     let flags = if strict { STRICT } else { PLACE & !flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS };
     let barrier = sim.default_by_id("minecraft:barrier").unwrap_or(sim.air());
-    // What stands at the destination now, before anything is cleared.
+    // What stands at the destination is read before anything is cleared.
     for b in solid.iter_mut().chain(&mut with_data).chain(&mut other) {
         b.previous = sim.in_level(here, |sim| sim.get(b.pos)).unwrap_or(b.state);
     }
@@ -154,7 +149,7 @@ fn clone(sim: &mut Sim, c: &Context, keeps: Keeps, mode: Mode, strict: bool) -> 
         if let Some(Nbt::Compound(tag)) = &b.data
             && sim.bes.get(b.pos).is_some()
         {
-            // `loadCustomOnly`: a command block that is always active starts.
+            // A command block that is always active starts.
             sim.load_block_entity_placed(b.pos, tag.clone());
             sim.block_entity_changed(b.pos);
         }

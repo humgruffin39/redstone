@@ -1,8 +1,3 @@
-//! Furnaces, blast furnaces and smokers, as `AbstractFurnaceBlockEntity.serverTick`: fuel burnt
-//! from the fuel slot while there is something to cook, the input cooked into the result slot
-//! after the recipe's time, and the block lit while fuel burns. Also campfires, as
-//! `CampfireBlockEntity`, which cook up to four items and drop each when it is done.
-
 use crate::vibration::{Context, GameEvent};
 use crate::Sim;
 use crate::world::{Data, Stack};
@@ -10,17 +5,15 @@ use rdk_core::Pos;
 use rdk_core::data::StateId;
 use rdk_core::nbt::{IntArray, Nbt};
 
-/// `CampfireBlockEntity.NUM_SLOTS`.
 const CAMPFIRE_SLOTS: usize = 4;
 
-/// A campfire's slots as its tag holds them: the items, `cookingProgress` and `cookingTime`.
+/// The fields are `cookingProgress` and `cookingTime` in the game.
 struct Campfire {
     items: [Option<Stack>; CAMPFIRE_SLOTS],
     progress: [i32; CAMPFIRE_SLOTS],
     time: [i32; CAMPFIRE_SLOTS],
 }
 
-/// `AbstractFurnaceBlockEntity`'s fields beside its slots.
 #[derive(Clone, Debug, Default)]
 pub struct Cook {
     /// `cookingTimer`: ticks spent on the item in the input slot.
@@ -33,14 +26,13 @@ pub struct Cook {
     pub lit_total: i32,
     /// `speedMultiplier`.
     pub speed: f32,
-    /// `recipesUsed`: how many times each recipe has cooked since experience was last given.
-    /// The game keeps them in a map by the recipe key's identity hash, whose order is not the
-    /// same from one run to the next; here they stay in the order they were first used.
+    /// How many times each recipe has cooked since experience was last given. The game's map goes
+    /// by identity hash, whose order differs from run to run; here they stay in the order they were
+    /// first used.
     pub used: Vec<(String, i32)>,
 }
 
 impl Sim {
-    /// The recipe type a furnace block cooks with.
     pub(crate) fn cooking_kind(&self, s: StateId) -> &'static str {
         let info = self.p.info(s);
         if info.is_a("BlastFurnaceBlock") {
@@ -52,13 +44,12 @@ impl Sim {
         }
     }
 
-    /// `getTotalCookTime`: the recipe's time over the speed of the fuel burning.
+    /// `getTotalCookTime`.
     fn total_cook_time(time: i32, speed: f32) -> i32 {
         if speed > 0.0 { (time as f32 / speed).ceil() as i32 } else { time }
     }
 
-    /// `AbstractFurnaceBlockEntity.setItem` on the input slot with a new item: the timer starts
-    /// again, and the total is the new item's recipe time, or 200 with none.
+    /// `AbstractFurnaceBlockEntity.setItem` on the input slot with a new item.
     pub(crate) fn furnace_input_set(&mut self, pos: Pos) {
         let s = self.get(pos);
         let kind = self.cooking_kind(s);
@@ -72,7 +63,6 @@ impl Sim {
         }
     }
 
-    /// `AbstractFurnaceBlockEntity.serverTick`.
     pub(crate) fn furnace_tick(&mut self, pos: Pos, s: StateId) {
         let Some(Data::Container(inv)) = self.bes.get(pos).map(|b| &b.data) else { return };
         if inv.items.len() != 3 {
@@ -125,7 +115,6 @@ impl Sim {
                                 c.spent = 0;
                                 c.total = Self::total_cook_time(recipe.time, c.speed);
                                 Self::burn(&mut items, result);
-                                // `setRecipeUsed`.
                                 match c.used.iter_mut().find(|(id, _)| *id == recipe.id) {
                                     Some((_, n)) => *n += 1,
                                     None => c.used.push((recipe.id.clone(), 1)),
@@ -159,17 +148,16 @@ impl Sim {
         }
     }
 
-    /// `AbstractFurnaceBlockEntity.getRecipesToAwardAndPopExperience` at `at`: each recipe used
-    /// gives its experience times how often it cooked, the fraction left over given by chance.
+    /// The fraction of a point left over is given by chance.
     pub(crate) fn furnace_pop_experience(&mut self, pos: Pos, at: [f64; 3], used: &[(String, i32)]) {
         let p = self.p.clone();
         for (id, n) in used {
             let Some(recipe) = p.data.cooking.iter().find(|r| &r.id == id) else { continue };
-            // `createExperience`: `amount * value` in float.
+            // `createExperience` multiplies in floats.
             let total = *n as f32 * recipe.experience;
             let mut reward = total.floor() as i32;
             let fraction = total - total.floor();
-            // RANDOM: level.getRandom().nextFloat() < xpFraction, only when there is a fraction.
+            // Nothing is drawn without a fraction.
             if fraction != 0.0 {
                 self.chance(pos, "gives a last point of experience by chance");
                 if self.random.next_float() < fraction {
@@ -180,9 +168,7 @@ impl Sim {
         }
     }
 
-    /// `getBurnDuration` and `getSpeedMultiplier` of fuel `item` in the furnace at `pos`
-    /// (`ResolvableInt.getFromItem` over `COOKING_FUEL`, in the container's loot context): a blast
-    /// furnace and a smoker burn it half as long, twice as fast, as the game data says.
+    /// `getBurnDuration` and `getSpeedMultiplier`, resolved in the container's loot context.
     fn fuel_burn(&mut self, pos: Pos, s: StateId, item: &str) -> (i32, f32) {
         let Some(info) = self.p.data.item(item) else { return (0, 1.0) };
         let Some(c) = info.cooking_fuel_component.clone() else { return info.cooking_fuel.unwrap_or((0, 1.0)) };
@@ -194,8 +180,8 @@ impl Sim {
         (burn, speed)
     }
 
-    /// `consumeFuel`: one fuel used; a fuel that leaves something behind, as a lava bucket its
-    /// bucket, leaves it in the slot, or drops it while more fuel remains.
+    /// A fuel that leaves something behind, as a lava bucket its bucket, leaves it in the slot, or
+    /// drops it while more fuel remains.
     fn consume_fuel(&mut self, pos: Pos, items: &mut [Option<Stack>]) {
         let Some(fuel) = items[1].clone() else { return };
         let rem = self.p.data.item(&fuel.item).and_then(|i| i.remainder.clone());
@@ -210,8 +196,7 @@ impl Sim {
         };
     }
 
-    /// `burn`: the result into its slot, a wet sponge filling a bucket in the fuel slot, and one
-    /// input used.
+    /// A wet sponge fills a bucket in the fuel slot.
     fn burn(items: &mut [Option<Stack>], result: Stack) {
         let input = items[0].clone().expect("an input while cooking");
         match &mut items[2] {
@@ -225,7 +210,6 @@ impl Sim {
     }
 }
 
-/// An item stack as `ItemStack.CODEC` saves it, with its slot when it has one.
 pub(crate) fn stack_nbt(st: &Stack, slot: Option<i8>) -> Nbt {
     let mut m = std::collections::HashMap::new();
     if let Some(slot) = slot {
@@ -240,7 +224,6 @@ pub(crate) fn stack_nbt(st: &Stack, slot: Option<i8>) -> Nbt {
 }
 
 impl Sim {
-    /// `CampfireBlockEntity.loadAdditional`.
     fn campfire(&self, pos: Pos) -> Campfire {
         let mut c = Campfire { items: Default::default(), progress: [0; CAMPFIRE_SLOTS], time: [0; CAMPFIRE_SLOTS] };
         if let Some(Nbt::List(items)) = self.be_tag(pos, "Items") {
@@ -266,12 +249,10 @@ impl Sim {
         c
     }
 
-    /// A campfire's four slots.
     pub(crate) fn campfire_items(&self, pos: Pos) -> Vec<Option<Stack>> {
         self.campfire(pos).items.to_vec()
     }
 
-    /// `CampfireBlockEntity.saveAdditional`.
     fn set_campfire(&mut self, pos: Pos, c: &Campfire) {
         let items = c.items.iter().enumerate().filter_map(|(k, st)| st.as_ref().map(|st| stack_nbt(st, Some(k as i8))));
         self.set_be_tag(pos, "Items", Some(Nbt::List(items.collect())));
@@ -279,8 +260,7 @@ impl Sim {
         self.set_be_tag(pos, "CookingTotalTimes", Some(Nbt::IntArray(IntArray::new(c.time.to_vec()))));
     }
 
-    /// `CampfireBlockEntity.placeFood`: one of `food` goes in the first free slot, to cook as long
-    /// as its recipe says. False when it has none free.
+    /// Returns false when no slot is free.
     pub(crate) fn campfire_place_food(&mut self, pos: Pos, food: &Stack) -> bool {
         let mut c = self.campfire(pos);
         let Some(slot) = c.items.iter().position(Option::is_none) else { return false };
@@ -292,8 +272,6 @@ impl Sim {
         true
     }
 
-    /// The ticker `CampfireBlock.getTicker` gives on the server: cooking while lit, cooling down
-    /// while not. The smoke is the client's.
     pub(crate) fn campfire_tick(&mut self, pos: Pos, s: StateId) {
         if self.p.flag(s, crate::blocks::P::Lit) {
             self.campfire_cook_tick(pos);
@@ -302,8 +280,7 @@ impl Sim {
         }
     }
 
-    /// `CampfireBlockEntity.cookTick`: each item cooks a tick more, and one cooked long enough is
-    /// dropped as its campfire recipe's result, or as itself with none.
+    /// An item without a campfire recipe is dropped as itself.
     fn campfire_cook_tick(&mut self, pos: Pos) {
         let mut c = self.campfire(pos);
         let mut changed = false;
@@ -331,8 +308,6 @@ impl Sim {
         }
     }
 
-    /// `CampfireBlockEntity.cooldownTick`: an unlit campfire loses two ticks of each item's
-    /// progress a tick.
     fn campfire_cooldown_tick(&mut self, pos: Pos) {
         let mut c = self.campfire(pos);
         let mut changed = false;

@@ -1,7 +1,5 @@
-//! The overworld's custom spawners, in the order `ServerLevel.tickCustomSpawners` ticks them:
-//! `PhantomSpawner`, `PatrolSpawner`, `CatSpawner`, `VillageSiege` and `WanderingTraderSpawner`.
-//!
-//! Like [natural spawning](crate::natural_spawner) they run only with
+//! The spawners tick in the order of `ServerLevel.tickCustomSpawners`.
+//! Like [natural spawning](crate::natural_spawner) these run only with
 //! [`Rules::natural_spawning`](crate::Rules::natural_spawning).
 
 use crate::Sim;
@@ -22,7 +20,6 @@ enum SiegeState {
     Done,
 }
 
-/// `VillageSiege`'s fields.
 #[derive(Clone, Copy, Debug, Default)]
 struct Siege {
     set_up: bool,
@@ -32,7 +29,7 @@ struct Siege {
     spawn: Pos,
 }
 
-/// `WanderingTraderSpawner`'s fields and its saved `WanderingTraderData`.
+/// The delay and the chance are saved as `WanderingTraderData`.
 #[derive(Clone, Debug)]
 struct TraderSpawner {
     random: LegacyRandom,
@@ -41,7 +38,6 @@ struct TraderSpawner {
     spawn_chance: i32,
 }
 
-/// The state of the custom spawners.
 #[derive(Clone, Debug)]
 pub(crate) struct CustomSpawners {
     phantom_next_tick: i32,
@@ -69,7 +65,7 @@ impl Default for CustomSpawners {
 }
 
 impl CustomSpawners {
-    /// As a new server makes them: only `WanderingTraderData` is saved.
+    /// Only `WanderingTraderData` is saved, so the rest starts as in a new server.
     pub(crate) fn reload(&mut self, seed: Option<i64>) {
         let old = std::mem::take(self);
         self.trader.random = seed.map_or(old.trader.random, LegacyRandom::new);
@@ -77,15 +73,13 @@ impl CustomSpawners {
         self.trader.spawn_chance = old.trader.spawn_chance;
     }
 
-    /// Starts `WanderingTraderSpawner.random`, a generator of its own, from `seed`.
+    /// `WanderingTraderSpawner.random` is a generator of its own.
     pub(crate) fn seed(&mut self, seed: i64) {
         self.trader.random = LegacyRandom::new(seed);
     }
 }
 
 impl Sim {
-    /// `ServerLevel.tickCustomSpawners`, which `ServerChunkCache.tickChunks` calls while the game
-    /// rule `spawn_mobs` holds.
     pub(crate) fn tick_custom_spawners(&mut self) {
         // `MinecraftServer.createLevels` gives the other dimensions none.
         if !self.rule_on("spawn_mobs", true) || self.dimension() != crate::Dimension::Overworld {
@@ -101,8 +95,8 @@ impl Sim {
         });
     }
 
-    /// Sets how many ticks ago player `uid` last slept or died (the statistic
-    /// `time_since_rest`), which brings phantoms from 72000 on. False when it is no player.
+    /// Sets the ticks since player `uid` last slept or died, which bring phantoms from 72000 on.
+    /// Returns false when it is no player.
     pub fn set_player_time_since_rest(&mut self, uid: u64, ticks: i32) -> bool {
         let Some(p) = self.player_by_id_mut(uid) else { return false };
         p.time_since_rest = ticks;
@@ -110,45 +104,41 @@ impl Sim {
         true
     }
 
-    /// Sets the wandering trader's saved spawn delay and chance (`WanderingTraderData`): by
-    /// default 24000 ticks and 25 per cent, as in a new world.
+    /// In a new world these are 24000 ticks and 25 per cent.
     pub fn set_wandering_trader_data(&mut self, spawn_delay: i32, spawn_chance: i32) {
         self.custom_spawners.trader.spawn_delay = spawn_delay;
         self.custom_spawners.trader.spawn_chance = spawn_chance;
     }
 
-    /// The wandering trader's saved spawn delay and chance.
     pub fn wandering_trader_data(&self) -> (i32, i32) {
         let t = &self.custom_spawners.trader;
         (t.spawn_delay, t.spawn_chance)
     }
 
-    /// A mob of type `id` as its constructor leaves it, at `at`.
+    /// The mob is as its constructor leaves it.
     fn create_mob(&mut self, id: &str, at: [f64; 3]) -> Option<usize> {
         let uid = self.summon_mob(id, at, &MobOptions { reason: None, ..Default::default() })?;
         self.index_of(uid)
     }
 
-    /// `ServerLevel.getRandomPlayer`: any living player, spectators too.
+    /// Any living player, spectators too.
     fn random_player(&mut self) -> Option<usize> {
         let living: Vec<usize> =
             self.player_indices().into_iter().filter(|&p| self.living(p).health > 0.0).collect();
         if living.is_empty() {
             return None;
         }
-        // RANDOM: `this.random.nextInt(players.size())`.
         Some(living[self.random.next_int(living.len() as i32) as usize])
     }
 
-    /// `(base + random.nextInt(24)) * (random.nextBoolean() ? -1 : 1)` on the level's generator.
     fn offset_either_way(&mut self, base: i32) -> i32 {
-        // RANDOM: the distance, then the side.
+        // The distance is drawn before the side.
         let d = base + self.random.next_int(24);
         if self.random.next_bool() { -d } else { d }
     }
 
-    /// `PhantomSpawner.tick`: every one to two minutes of the night, over each player under the
-    /// open sky who has not slept for three days, by a draw that grows with the time.
+    /// Every one to two minutes of the night, over each player under the open sky who has not slept
+    /// for three days.
     fn phantom_spawner_tick(&mut self, enemies: bool) {
         if !enemies || !self.rule_on("spawn_phantoms", true) {
             return;
@@ -157,7 +147,6 @@ impl Sim {
         if self.custom_spawners.phantom_next_tick > 0 {
             return;
         }
-        // RANDOM: `(60 + random.nextInt(60)) * 20`.
         self.custom_spawners.phantom_next_tick += (60 + self.random.next_int(60)) * 20;
         if self.sky_darken() < 5 {
             return;
@@ -172,17 +161,14 @@ impl Sim {
             if at.y < self.sea_level() || !self.can_see_sky(at) {
                 continue;
             }
-            // RANDOM: `difficulty.isHarderThan(random.nextFloat() * 3.0F)`.
             let required = self.random.next_float() * 3.0;
             if self.effective_difficulty(at) <= required {
                 continue;
             }
             let rest = self.player_state(p).map_or(0, |s| s.time_since_rest).max(1);
-            // RANDOM: `random.nextInt(value) >= 72000`.
             if self.random.next_int(rest) < 72000 {
                 continue;
             }
-            // RANDOM: `nextInt(15)` up, then `nextInt(21)` east and south.
             let up = 20 + self.random.next_int(15);
             let east = -10 + self.random.next_int(21);
             let south = -10 + self.random.next_int(21);
@@ -190,7 +176,6 @@ impl Sim {
             if !self.is_valid_empty_spawn_block("minecraft:phantom", spawn) {
                 continue;
             }
-            // RANDOM: `1 + random.nextInt(difficulty.getDifficulty().getId() + 1)`.
             let size = 1 + self.random.next_int(self.difficulty_id() + 1);
             let mut group = None;
             for _ in 0..size {
@@ -203,8 +188,8 @@ impl Sim {
         }
     }
 
-    /// `PatrolSpawner.tick`: every ten to eleven minutes, by day and one time in five, pillagers
-    /// 24 to 47 blocks across from a player away from any village.
+    /// Every ten to eleven minutes, by day and one time in five, 24 to 47 blocks across from a
+    /// player away from any village.
     fn patrol_spawner_tick(&mut self, enemies: bool) {
         if !enemies || !self.rule_on("spawn_patrols", true) {
             return;
@@ -213,9 +198,8 @@ impl Sim {
         if self.custom_spawners.patrol_next_tick > 0 {
             return;
         }
-        // RANDOM: `12000 + random.nextInt(1200)`.
         self.custom_spawners.patrol_next_tick += 12000 + self.random.next_int(1200);
-        // RANDOM: `random.nextInt(5) != 0`, only by day.
+        // Nothing is drawn at night.
         if !bright_outside(self) || self.random.next_int(5) != 0 {
             return;
         }
@@ -223,7 +207,6 @@ impl Sim {
         if players.is_empty() {
             return;
         }
-        // RANDOM: `random.nextInt(playerCount)`.
         let p = players[self.random.next_int(players.len() as i32) as usize];
         let at = self.entities[p].block_pos();
         if self.is_spectator(p) || is_close_to_village(self, at, 2) {
@@ -241,14 +224,12 @@ impl Sim {
             if !self.spawn_patrol_member(spawn, k == 0) && k == 0 {
                 break;
             }
-            // RANDOM: `nextInt(5) - nextInt(5)` for x, then for z.
             spawn.x += self.random.next_int(5) - self.random.next_int(5);
             spawn.z += self.random.next_int(5) - self.random.next_int(5);
         }
     }
 
-    /// `getValue(CAN_PILLAGER_PATROL_SPAWN)`: the biome's say, and not in the clock's first
-    /// 120000 ticks (`Timelines.EARLY_GAME`).
+    /// `Timelines.EARLY_GAME` keeps patrols out of the clock's first 120000 ticks.
     fn can_pillager_patrol_spawn(&self) -> bool {
         self.biome_flag("can_pillager_patrol_spawn", true) && self.clock() >= 120000
     }
@@ -258,7 +239,6 @@ impl Sim {
         self.has_chunks_at(Pos::new(p.x - 10, 0, p.z - 10), Pos::new(p.x + 10, 0, p.z + 10))
     }
 
-    /// `PatrolSpawner.spawnPatrolMember`.
     fn spawn_patrol_member(&mut self, pos: Pos, leader: bool) -> bool {
         let id = "minecraft:pillager";
         if !self.is_valid_empty_spawn_block(id, pos) || !self.check_spawn_rules(id, SpawnReason::Patrol, pos) {
@@ -279,8 +259,7 @@ impl Sim {
         true
     }
 
-    /// `CatSpawner.tick`: every minute, 8 to 31 blocks across from a player, a cat for a village
-    /// or a swamp hut that has too few.
+    /// Every minute, for a village or a swamp hut that has too few cats.
     fn cat_spawner_tick(&mut self) {
         self.custom_spawners.cat_next_tick -= 1;
         if self.custom_spawners.cat_next_tick > 0 {
@@ -316,7 +295,7 @@ impl Sim {
         }
     }
 
-    /// `CatSpawner.spawnCat`: finalized before it is put in place, so where the world's middle is.
+    /// The cat is finalized before it is put in place, so where the world's middle is.
     fn spawn_cat(&mut self, pos: Pos, persistent: bool) {
         let Some(i) = self.create_mob("minecraft:cat", [0.0; 3]) else { return };
         let kind = self.mob_kind(i);
@@ -328,16 +307,15 @@ impl Sim {
         self.chance(pos, "a stray cat came, by chance");
     }
 
-    /// `VillageSiege.tick`: one midnight in ten, twenty zombies in the village a player is in.
+    /// One midnight in ten, twenty zombies come to the village a player is in.
     fn village_siege_tick(&mut self, enemies: bool) {
         if bright_outside(self) || !enemies {
             self.custom_spawners.siege.state = SiegeState::Done;
             self.custom_spawners.siege.set_up = false;
             return;
         }
-        // `ClockTimeMarkers.ROLL_VILLAGE_SIEGE`: 18000 of every 24000.
+        // `ClockTimeMarkers.ROLL_VILLAGE_SIEGE`.
         if self.clock().rem_euclid(24000) == 18000 {
-            // RANDOM: `level.getRandom().nextInt(10) == 0`.
             let tonight = self.random.next_int(10) == 0;
             self.custom_spawners.siege.state = if tonight { SiegeState::Tonight } else { SiegeState::Done };
         }
@@ -364,7 +342,7 @@ impl Sim {
         }
     }
 
-    /// `VillageSiege.tryToSetupSiege`: a place 32 blocks from the first player in a village.
+    /// A place 32 blocks from the first player in a village.
     fn try_to_set_up_siege(&mut self) -> bool {
         for p in self.player_indices() {
             if self.is_spectator(p) {
@@ -377,7 +355,6 @@ impl Sim {
                 continue;
             }
             for _ in 0..10 {
-                // RANDOM: `random.nextFloat() * (Math.PI * 2)`.
                 let angle = self.random.next_float() * (std::f64::consts::PI * 2.0) as f32;
                 let across = |v: f32| (v * 32.0).floor() as i32;
                 self.custom_spawners.siege.spawn = Pos::new(
@@ -397,11 +374,9 @@ impl Sim {
         false
     }
 
-    /// `VillageSiege.findRandomSpawnPos`.
     fn siege_find_spawn_pos(&mut self) -> Option<Pos> {
         let from = self.custom_spawners.siege.spawn;
         for _ in 0..10 {
-            // RANDOM: `random.nextInt(16) - 8` for x, then for z.
             let x = from.x + self.random.next_int(16) - 8;
             let z = from.z + self.random.next_int(16) - 8;
             let pos = Pos::new(x, self.heightmap_world_surface(x, z), z);
@@ -412,21 +387,19 @@ impl Sim {
         None
     }
 
-    /// `VillageSiege.trySpawn`: the zombie is finalized where its constructor leaves it.
+    /// The zombie is finalized where its constructor leaves it.
     fn siege_try_spawn(&mut self) {
         let Some(pos) = self.siege_find_spawn_pos() else { return };
         let Some(i) = self.create_mob("minecraft:zombie", [0.0; 3]) else { return };
         let uid = self.entities[i].uid;
         self.zombie_finalize_spawn(i, SpawnReason::Event, None::<ZombieGroupData>);
         let Some(i) = self.index_of(uid) else { return };
-        // RANDOM: `level.getRandom().nextFloat() * 360.0F`.
         let yaw = self.random.next_float() * 360.0;
         self.mob_snap_to_block(i, pos);
         self.snap_rotation(i, yaw);
     }
 
-    /// `WanderingTraderSpawner.tick`: once a day, by a chance that grows until one comes. The
-    /// draws are on a generator of its own.
+    /// Once a day, by a chance that grows until one comes. The draws are on a generator of its own.
     fn trader_spawner_tick(&mut self) {
         if !self.rule_on("spawn_wandering_traders", true) {
             return;
@@ -444,16 +417,14 @@ impl Sim {
         t.spawn_delay = 24000;
         let chance = t.spawn_chance;
         t.spawn_chance = (chance + 25).clamp(25, 75);
-        // RANDOM: `this.random.nextInt(100) <= chanceToSpawn`.
         if t.random.next_int(100) <= chance && self.spawn_wandering_trader() {
             self.custom_spawners.trader.spawn_chance = 25;
         }
     }
 
-    /// `WanderingTraderSpawner.spawn`: near a bell within 48 of a player, or near the player.
+    /// Near a bell within 48 of a player, or near the player.
     fn spawn_wandering_trader(&mut self) -> bool {
         let Some(p) = self.random_player() else { return true };
-        // RANDOM: `this.random.nextInt(10) != 0`.
         if self.custom_spawners.trader.random.next_int(10) != 0 {
             return false;
         }
@@ -473,7 +444,6 @@ impl Sim {
         let uid = self.entities[i].uid;
         for _ in 0..2 {
             let Some(i) = self.index_of(uid) else { break };
-            // `tryToSpawnLlamaFor`.
             let near = self.entities[i].block_pos();
             let Some(pos) = self.trader_spawn_position_near(near, 4) else { continue };
             let llama = "minecraft:trader_llama";
@@ -491,10 +461,8 @@ impl Sim {
         true
     }
 
-    /// `findSpawnPositionNear`.
     fn trader_spawn_position_near(&mut self, reference: Pos, radius: i32) -> Option<Pos> {
         for _ in 0..10 {
-            // RANDOM: `this.random.nextInt(radius * 2) - radius` for x, then for z.
             let r = &mut self.custom_spawners.trader.random;
             let x = reference.x + r.next_int(radius * 2) - radius;
             let z = reference.z + r.next_int(radius * 2) - radius;
@@ -506,7 +474,7 @@ impl Sim {
         None
     }
 
-    /// `hasEnoughSpace`: nothing to collide with in the two by three by two blocks from `pos` on.
+    /// Nothing to collide with in the two by three by two blocks from `pos` on.
     fn trader_has_enough_space(&self, pos: Pos) -> bool {
         let mut cells = (0..2).flat_map(|x| (0..3).flat_map(move |y| (0..2).map(move |z| Pos::new(x, y, z))));
         cells.all(|d| {

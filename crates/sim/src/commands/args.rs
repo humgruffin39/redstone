@@ -1,5 +1,3 @@
-//! Argument types: how each reads its text, as `net.minecraft.commands.arguments` does.
-
 use super::items::{ItemInput, ItemPredicate, read_or_id, read_slots, validated};
 use super::path::Path;
 use super::range::Range;
@@ -18,90 +16,72 @@ pub(crate) enum ArgType {
     BlockPos,
     Block,
     BlockPredicate,
-    /// `StringArgumentType.greedyString`.
     Greedy,
-    /// `StringArgumentType.word`, and the objectives, which read the same.
+    /// Also an objective, which reads the same.
     Word,
-    /// `CompoundTagArgument`, `NbtTagArgument` and `NbtPathArgument`.
     Compound,
     Nbt,
     NbtPath,
-    /// `DoubleArgumentType.doubleArg()`.
     Double,
-    /// `IntegerArgumentType.integer(min, max)`.
     Int { min: i32, max: i32 },
-    /// `DoubleArgumentType.doubleArg(min, max)`.
     DoubleIn { min: f64, max: f64 },
-    /// `FloatArgumentType.floatArg(min, max)`, kept as a double.
     Float { min: f32, max: f32 },
-    /// `TimeArgument.time(min)`, in ticks.
+    /// In ticks.
     Time { min: i32 },
     Bool,
-    /// `ResourceArgument.resource`: the registry's name and whether it holds an id.
+    /// The registry's name and whether it holds an id.
     Resource(&'static str, fn(&Sim, &str) -> bool),
-    /// `ResourceOrTagArgument.resourceOrTag`: as [`ArgType::Resource`]; a tag keeps its `#`.
+    /// As [`ArgType::Resource`]; a tag keeps its `#`.
     ResourceOrTag(&'static str, fn(&Sim, &str) -> bool),
-    /// `Vec3Argument`, which centres whole numbers, and `RotationArgument`.
+    /// Centres whole numbers.
     Vec3,
     Rotation,
-    /// `Vec2Argument` and `ColumnPosArgument`: x and z.
+    /// x and z.
     Vec2,
     Column,
-    /// `SwizzleArgument`.
     Axes,
     Anchor,
-    /// `EntityArgument`: one or many.
     Entities { single: bool },
-    /// `EntityArgument.players`.
     Players,
-    /// `EntityArgument.player`.
     Player,
-    /// `ScoreHolderArgument`.
     Holders { many: bool },
-    /// `RangeArgument.intRange`.
     IntRange,
     Operation,
     Criteria,
     DisplaySlot,
     Component,
     TeamColour,
-    /// `IdentifierArgument`, and what reads as one.
     Id,
     Heightmap,
-    /// `ResourceOrTagArgument` of a biome; a tag keeps its `#`.
+    /// A tag keeps its `#`.
     Biome,
-    /// `FunctionArgument`; a tag keeps its `#`.
+    /// A tag keeps its `#`.
     Function,
-    /// `ItemArgument` and `ItemPredicateArgument`.
     Item,
     ItemPredicate,
-    /// `SlotSourceArgument`: the name of a range, or a slot source written out.
+    /// The name of a range, or a slot source written out.
     Slots,
-    /// `SlotArgument`, by the name of the slot.
+    /// By the name of the slot.
     Slot,
-    /// `ValidatableResourceOrIdArgument`: an id, or the element written out, with what the
-    /// command's context gives besides an origin and an entity.
+    /// An id or the element written out, with what the command's context gives besides an origin
+    /// and an entity.
     LootTable(&'static [&'static str]),
     Modifier,
     Predicate,
-    /// `ResourceOrTagArgument` of a kind of point of interest; a tag keeps its `#`.
+    /// A tag keeps its `#`.
     PoiType,
-    /// `ResourceOrIdArgument` of a feature.
     Feature,
-    /// `ValidatableResourceOrIdArgument` of a context's float and int providers.
+    /// With what the command's context gives besides an origin and an entity.
     FloatProvider(&'static [&'static str]),
     IntProvider(&'static [&'static str]),
-    /// `HexColorArgument`: an opaque colour.
+    /// An opaque colour.
     HexColour,
-    /// `MessageArgument`.
     Message,
-    /// `ParticleArgument`.
     Particle,
-    /// An argument that reads one of a few words, and the error for any other.
+    /// The error for any other word, then the words.
     OneOf(&'static str, &'static [&'static str]),
 }
 
-/// `ScoreHolderArgument.Result`.
 #[derive(Clone, Debug)]
 pub(crate) enum Holders {
     All,
@@ -132,7 +112,6 @@ pub(crate) enum Value {
     Message(Vec<Selector>),
 }
 
-/// `WorldCoordinate`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Coordinate {
     pub(crate) relative: bool,
@@ -144,7 +123,7 @@ impl Coordinate {
         if self.relative { self.value + original } else { self.value }
     }
 
-    /// `WorldCoordinate.parseDouble`: a whole number without a point is centred if `center`.
+    /// A whole number without a point is centred if `center`.
     fn parse_double(r: &mut Reader, center: bool) -> Parsed<Coordinate> {
         let relative = match r.peek() {
             Some('^') => return Err(r.error("argument.pos.mixed")),
@@ -162,7 +141,6 @@ impl Coordinate {
         Ok(Coordinate { relative, value })
     }
 
-    /// `WorldCoordinate.parseInt`.
     fn parse_int(r: &mut Reader) -> Parsed<Coordinate> {
         let relative = match r.peek() {
             Some('^') => return Err(r.error("argument.pos.mixed")),
@@ -181,8 +159,7 @@ impl Coordinate {
     }
 }
 
-/// `WorldCoordinates`, `LocalCoordinates.XYZ` (left, up, forwards) and `LocalCoordinates.XZ` (left,
-/// forwards).
+/// `Local` is left, up and forwards; `LocalFlat` is left and forwards.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Coordinates {
     World([Coordinate; 3]),
@@ -195,7 +172,7 @@ impl Coordinates {
         let [left, up, forwards] = match *self {
             Coordinates::World(c) => return std::array::from_fn(|k| c[k].get(source.pos[k])),
             Coordinates::Local(l) => l,
-            // `LocalCoordinates.XZ.apply`: by the yaw alone.
+            // Only the yaw counts here.
             Coordinates::LocalFlat([left, forwards]) => {
                 let from = source.anchored(sim);
                 let yaw = ((source.rot[1] + 90.0) * (std::f64::consts::PI / 180.0) as f32) as f64;
@@ -203,7 +180,6 @@ impl Coordinates {
                 return [from[0] + (x * forwards + z * left), from[1], from[2] + (z * forwards - x * left)];
             }
         };
-        // `LocalCoordinates.apply`.
         let from = source.anchored(sim);
         let [pitch, yaw] = source.rot;
         let rad = (std::f64::consts::PI / 180.0) as f32;
@@ -219,7 +195,7 @@ impl Coordinates {
         std::array::from_fn(|k| from[k] + (f[k] * forwards + u[k] * up + l[k] * left))
     }
 
-    /// `WorldCoordinates.getRotation`; a rotation is never local.
+    /// A rotation is never local.
     pub(crate) fn rotation(&self, source: &Source) -> [f32; 2] {
         match self {
             Coordinates::World(c) => std::array::from_fn(|k| c[k].get(source.rot[k] as f64) as f32),
@@ -227,7 +203,6 @@ impl Coordinates {
         }
     }
 
-    /// `isXRelative` and the like: local coordinates always are.
     pub(crate) fn is_relative(&self, axis: usize) -> bool {
         match self {
             Coordinates::World(c) => c[axis].relative,
@@ -235,13 +210,12 @@ impl Coordinates {
         }
     }
 
-    /// `Coordinates.getBlockPos`.
     pub(crate) fn block_pos(&self, sim: &Sim, source: &Source) -> Pos {
         let p = self.position(sim, source).map(|v| v.floor() as i32);
         Pos::new(p[0], p[1], p[2])
     }
 
-    /// `RotationArgument.parse`: the yaw is written first.
+    /// The yaw is written first.
     fn parse_rotation(r: &mut Reader) -> Parsed<Coordinates> {
         let start = r.cursor;
         if r.peek().is_none() {
@@ -256,7 +230,7 @@ impl Coordinates {
         Ok(Coordinates::World([pitch, yaw, Coordinate { relative: true, value: 0.0 }]))
     }
 
-    /// `Coordinates.parseXZ`: `Vec2Argument`, and `ColumnPosArgument` of `whole` numbers.
+    /// `whole` is for `ColumnPosArgument`, which reads whole numbers.
     fn parse_flat(r: &mut Reader, whole: bool) -> Parsed<Coordinates> {
         let start = r.cursor;
         let local = r.peek() == Some('^');
@@ -285,7 +259,7 @@ impl Coordinates {
         Ok(if local { Coordinates::LocalFlat([out[0].value, out[2].value]) } else { Coordinates::World(out) })
     }
 
-    /// `BlockPosArgument.parse`, and `Vec3Argument.parse` when not of `whole` numbers.
+    /// `whole` is for `BlockPosArgument`; without it this is `Vec3Argument`.
     fn parse(r: &mut Reader, whole: bool) -> Parsed<Coordinates> {
         let start = r.cursor;
         let local = r.peek() == Some('^');
@@ -318,7 +292,7 @@ impl Coordinates {
     }
 }
 
-/// `BlockInput`: a state, the properties that were written, and block entity data.
+/// `set` holds the properties that were written.
 #[derive(Clone, Debug)]
 pub(crate) struct BlockInput {
     pub(crate) state: StateId,
@@ -326,7 +300,6 @@ pub(crate) struct BlockInput {
     pub(crate) nbt: Option<Nbt>,
 }
 
-/// `BlockPredicateArgument.Result`.
 #[derive(Clone, Debug)]
 pub(crate) enum BlockPredicate {
     Block(BlockInput),
@@ -357,7 +330,6 @@ impl BlockPredicate {
     }
 }
 
-/// `Identifier.read`: a path without a namespace is of `minecraft`.
 pub(crate) fn read_identifier(r: &mut Reader) -> Parsed<String> {
     let start = r.cursor;
     let raw = r.read_while(|c| matches!(c, '0'..='9' | 'a'..='z' | '_' | ':' | '/' | '.' | '-'));
@@ -368,7 +340,6 @@ pub(crate) fn read_identifier(r: &mut Reader) -> Parsed<String> {
     Ok(format!("{}:{path}", if namespace.is_empty() { "minecraft" } else { namespace }))
 }
 
-/// `BlockStateParser`: the id or tag, the properties in brackets, then the data.
 fn read_block(sim: &Sim, r: &mut Reader, testing: bool) -> Parsed<BlockPredicate> {
     let start = r.cursor;
     let data = &sim.p.data;
@@ -501,7 +472,7 @@ impl ArgType {
                     _ => return Err(r.error("argument.time.invalid_unit")),
                 };
                 let exact: f64 = n * factor;
-                // `Math.round`: the nearest whole number, halves up.
+                // `Math.round` rounds halves up.
                 let ticks = exact.floor() as i64 + (exact - exact.floor() >= 0.5) as i64;
                 if ticks < *min as i64 {
                     return Err(r.error(format!("argument.time.tick_count_too_low: {min} {ticks}")));

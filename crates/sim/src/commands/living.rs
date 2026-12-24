@@ -1,5 +1,3 @@
-//! `/summon`, `/damage` and `/effect`.
-
 use super::args::{ArgType, Value};
 use super::entities::Tracker;
 use super::movement::{in_spawnable_bounds, source_entity, vec3_arg};
@@ -12,7 +10,6 @@ use crate::mob::SpawnReason;
 use crate::load::Map;
 use rdk_core::nbt::Nbt;
 
-/// `ResourceArgument.resource` of the entity types.
 pub(super) const ENTITY_TYPE: ArgType =
     ArgType::Resource("entity_type", |sim, id| sim.p.data.entities.iter().any(|(e, _)| e == id));
 const DAMAGE_TYPE: ArgType = ArgType::Resource("damage_type", |_, id| damage_type(id).is_some());
@@ -108,13 +105,13 @@ fn amplified(t: &mut Tree, node: NodeId, run: fn(&mut Sim, &Context) -> Parsed<i
     t.runs(hide, run);
 }
 
-/// Whether `change` did anything to entity `uid`, if it is a living one, dying or not.
+/// A dying entity still counts as a living one.
 fn change_living(sim: &mut Sim, uid: u64, change: impl FnOnce(&mut Sim, usize) -> bool) -> bool {
     sim.with_entity(uid, |sim, i| sim.is_living(i) && change(sim, i)) == Some(true)
 }
 
-/// `SummonCommand.createEntity`; nothing for one that is discarded as it is made, which the
-/// command takes for a success.
+/// Returns `None` for an entity that is discarded as it is made, which the command takes for a
+/// success.
 pub(super) fn create_entity(sim: &mut Sim, id: &str, at: [f64; 3], mut tag: Map, finalize: bool) -> Parsed<Option<u64>> {
     let fail = |why: &str| Err(CommandError::failed(why));
     if matches!(id, "minecraft:player" | "minecraft:fishing_bobber") {
@@ -126,7 +123,7 @@ pub(super) fn create_entity(sim: &mut Sim, id: &str, at: [f64; 3], mut tag: Map,
     if sim.difficulty_id() == 0 && crate::mob::ai::not_in_peaceful(id) {
         return fail("commands.summon.failed.peaceful");
     }
-    // `tryAddFreshEntityWithPassengers`: no two entities have one UUID.
+    // No two entities may have one UUID.
     if uuids(&tag).iter().any(|&uuid| sim.entity_with_uuid(uuid).is_some()) {
         return fail("commands.summon.failed.uuid");
     }
@@ -143,7 +140,6 @@ pub(super) fn create_entity(sim: &mut Sim, id: &str, at: [f64; 3], mut tag: Map,
     Ok(Some(uid))
 }
 
-/// The UUIDs an entity's data and its passengers' give.
 fn uuids(tag: &Map) -> Vec<u128> {
     let mut found = Vec::new();
     if let Some(Nbt::IntArray(a)) = tag.get("UUID")
@@ -161,14 +157,14 @@ fn uuids(tag: &Map) -> Vec<u128> {
     found
 }
 
-/// `iterableResult`: the effect that was named, or those of its tag, which must have some.
+/// A tag without effects is an error.
 fn effects_arg(sim: &Sim, c: &Context) -> Parsed<Vec<&'static EffectInfo>> {
     let ids = sim.holder_list(Some(&c.text("effect").into()), "minecraft:mob_effect");
     let found: Vec<_> = ids.iter().filter_map(|id| EFFECTS.iter().find(|e| e.id == id)).collect();
     if found.is_empty() { Err(CommandError::failed("commands.effect.no_effects")) } else { Ok(found) }
 }
 
-/// `giveEffect`, with `computeDurationInTicks`: every effect to one entity, then to the next.
+/// One entity gets every effect before the next entity gets any.
 fn give_effect(sim: &mut Sim, c: &Context, seconds: Option<i32>) -> Parsed<i32> {
     let who = sim.entities_arg(c, "targets")?;
     let visible = !matches!(c.arg("hideParticles"), Some(Value::Bool(true)));
@@ -192,7 +188,6 @@ fn give_effect(sim: &mut Sim, c: &Context, seconds: Option<i32>) -> Parsed<i32> 
     tracker.result("commands.effect.give.failed")
 }
 
-/// `clearEffects`.
 fn clear_effects(sim: &mut Sim, who: &[u64]) -> Parsed<i32> {
     let mut tracker = Tracker::default();
     for &uid in who {

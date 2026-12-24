@@ -1,5 +1,3 @@
-//! `Scoreboard`: objectives, scores and display slots, and `/scoreboard`.
-
 use super::args::{ArgType, Holders, Value};
 use super::reader::{CommandError, Parsed};
 use super::team::Team;
@@ -20,20 +18,19 @@ struct Score {
     locked: bool,
 }
 
-/// `Scoreboard`. The game walks its holders in the order of a hash table; here they go by name.
+/// The game walks its holders in the order of a hash table; here they go by name.
 #[derive(Clone, Default, Debug)]
 pub(crate) struct Scoreboard {
     objectives: Vec<Objective>,
     scores: BTreeMap<String, BTreeMap<String, Score>>,
     display: BTreeMap<String, String>,
     pub(super) teams: Vec<Team>,
-    /// `teamsByPlayer`: which team each holder is on.
+    /// The team of each holder.
     pub(super) members: BTreeMap<String, String>,
     /// The entities removed in this tick whose scores are gone; what is set after that stays.
     pub(crate) forgotten: std::collections::HashSet<u64>,
 }
 
-/// `ObjectiveCriteria.isReadOnly`.
 fn read_only(criteria: &str) -> bool {
     matches!(criteria, "health" | "food" | "air" | "armor" | "xp" | "level")
 }
@@ -47,30 +44,26 @@ impl Scoreboard {
         self.objective(name).is_some()
     }
 
-    /// `getPlayerScoreInfo`.
     pub(crate) fn score(&self, who: &str, objective: &str) -> Option<i32> {
         self.scores.get(who)?.get(objective).map(|s| s.value)
     }
 
-    /// `getOrCreatePlayerScore`.
     fn entry(&mut self, who: &str, objective: &str) -> &mut Score {
         let all = self.scores.entry(who.to_string()).or_default();
         all.entry(objective.to_string()).or_insert(Score { value: 0, locked: true })
     }
 
-    /// Sets a score of an objective that still stands.
+    /// Does nothing for an objective that was removed.
     pub(crate) fn set(&mut self, who: &str, objective: &str, value: i32) {
         if self.has_objective(objective) {
             self.entry(who, objective).value = value;
         }
     }
 
-    /// Whether any objective is of a criterion.
     pub(crate) fn has_criteria(&self, criteria: &str) -> bool {
         self.objectives.iter().any(|o| o.criteria == criteria)
     }
 
-    /// `forAllObjectives`: changes the score of `who` in every objective of a criterion.
     pub(crate) fn for_all_objectives(&mut self, criteria: &str, who: &str, change: impl Fn(i32) -> i32) {
         for k in 0..self.objectives.len() {
             if self.objectives[k].criteria == criteria {
@@ -85,8 +78,7 @@ impl Scoreboard {
         self.objective(objective).is_some_and(|o| o.criteria == "trigger")
     }
 
-    /// `TriggerCommand.getScore` and the change: the new value of a score that was enabled, which
-    /// it no longer is.
+    /// `/trigger`: the new value of a score that was enabled, which it no longer is.
     pub(super) fn pull(&mut self, who: &str, objective: &str, change: impl Fn(i32) -> i32) -> Option<i32> {
         let score = self.scores.get_mut(who)?.get_mut(objective).filter(|s| !s.locked)?;
         *score = Score { value: change(score.value), locked: true };
@@ -108,13 +100,13 @@ impl Scoreboard {
 }
 
 impl Sim {
-    /// The score of a holder, by its name or UUID, in an objective.
+    /// `holder` is a name or a UUID.
     pub fn score(&self, holder: &str, objective: &str) -> Option<i32> {
         self.scoreboard.score(holder, objective)
     }
 
-    /// `Scoreboard.entityRemoved`: an entity that is gone, unless a player, loses its scores
-    /// and its team.
+    /// `Scoreboard.entityRemoved`: an entity that is gone, unless a player, loses its scores and
+    /// its team.
     pub(crate) fn forget_scores_of_the_dead(&mut self) {
         for i in 0..self.entities.len() {
             let gone = !self.entities[i].alive && self.entities[i].moved_to.is_none();
@@ -126,7 +118,7 @@ impl Sim {
         }
     }
 
-    /// `ScoreHolderArgument.getNames`: the holders named, with every tracked one for `*`.
+    /// `*` stands for every tracked holder.
     pub(super) fn holders(&mut self, c: &Context, name: &str) -> Parsed<Vec<String>> {
         match c.arg(name) {
             Some(Value::Holders(Holders::All)) => {
@@ -137,7 +129,7 @@ impl Sim {
         }
     }
 
-    /// The same where `*` stands for no holder.
+    /// Here `*` stands for no holder.
     pub(super) fn named_holders(&mut self, c: &Context, name: &str) -> Parsed<Vec<String>> {
         let found = match c.arg(name) {
             Some(Value::Holders(Holders::Name(text))) => {
@@ -158,7 +150,6 @@ impl Sim {
         if found.is_empty() { Err(CommandError::failed("argument.entity.notfound.entity")) } else { Ok(found) }
     }
 
-    /// `ObjectiveArgument.getObjective`: its name, known to exist.
     pub(super) fn objective_arg(&self, c: &Context, name: &str) -> Parsed<String> {
         let name = c.text(name);
         if self.scoreboard.has_objective(name) {
@@ -167,7 +158,6 @@ impl Sim {
         Err(CommandError::failed(format!("arguments.objective.notFound: {name}")))
     }
 
-    /// `getWritableObjective`.
     fn writable_objective(&self, c: &Context, name: &str) -> Parsed<String> {
         let name = self.objective_arg(c, name)?;
         match self.scoreboard.objective(&name) {
@@ -296,7 +286,6 @@ fn targets_and_objective(t: &mut Tree, parent: NodeId, name: &str) -> NodeId {
     t.argument(who, "objective", ArgType::Word)
 }
 
-/// `ScoreboardCommand.addObjective`.
 fn add_objective(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     let (name, criteria) = (c.text("objective").to_string(), c.text("criteria").to_string());
     if sim.scoreboard.has_objective(&name) {
@@ -309,7 +298,7 @@ fn add_objective(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     Ok(sim.scoreboard.objectives.len() as i32)
 }
 
-/// `setScore`, `addScore` and `removeScore`: the result is the sum of the scores they leave.
+/// The result is the sum of the scores the change leaves.
 fn change(sim: &mut Sim, c: &Context, to: impl Fn(i32, i32) -> i32) -> Parsed<i32> {
     let (who, what) = (sim.holders(c, "targets")?, sim.writable_objective(c, "objective")?);
     let by = c.int("score");
@@ -320,7 +309,7 @@ fn change(sim: &mut Sim, c: &Context, to: impl Fn(i32, i32) -> i32) -> Parsed<i3
     }))
 }
 
-/// `ScoreboardCommand.performOperation`; an error leaves what was done before it.
+/// An error leaves what was done before it.
 fn operate(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     let who = sim.holders(c, "targets")?;
     let what = sim.writable_objective(c, "targetObjective")?;
@@ -369,14 +358,13 @@ fn operate(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     Ok(total)
 }
 
-/// `TeamColor`.
 pub(super) const COLOURS: [&str; 16] = [
     "black", "dark_blue", "dark_green", "dark_aqua", "dark_red", "dark_purple", "gold", "gray", "dark_gray", "blue",
     "green", "aqua", "red", "light_purple", "yellow", "white",
 ];
 
-/// `ObjectiveCriteria.byName`: the name of one of the game's own criteria, of a team's kills, or
-/// of a statistic such as `minecraft.mined:minecraft.stone`, which may be written shorter.
+/// A criterion is one of the game's own, a team's kills, or a statistic such as
+/// `minecraft.mined:minecraft.stone`, which may be written shorter.
 pub(super) fn criteria(sim: &Sim, name: &str) -> Option<String> {
     let own = ["dummy", "trigger", "deathCount", "playerKillCount", "totalKillCount"];
     if own.contains(&name) || read_only(name) {

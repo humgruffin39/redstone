@@ -1,6 +1,3 @@
-//! The commands a command block or a command block minecart runs: `Commands`, Brigadier's tree
-//! and the game's execution queue. A command the simulator cannot run fails and is noted.
-
 mod args;
 mod blocks;
 pub(crate) mod bossbar;
@@ -84,8 +81,7 @@ const UNSUPPORTED: &[&str] = &[
 ];
 
 impl Sim {
-    /// `Commands.performPrefixedCommand`: runs a command, notes what the simulator cannot do or
-    /// read, and returns what went wrong.
+    /// Notes what the simulator cannot do or read, and returns what went wrong.
     pub(crate) fn perform_prefixed_command(&mut self, command: &str, source: Source) -> Vec<CommandError> {
         let text = command.strip_prefix('/').unwrap_or(command);
         self.as_command(source.noted_at, || format!("/{text}"), |s| s.perform_stripped(command, text, source))
@@ -106,14 +102,13 @@ impl Sim {
         errors
     }
 
-    /// Notes a command that may ask what a command block last said, which holds the time of day.
+    /// A command block's last output holds the time of day.
     fn note_last_output(&mut self, at: Pos, text: &str) {
         if text.contains("LastOutput") {
             self.note(at, "the simulator does not keep the `LastOutput` of command blocks");
         }
     }
 
-    /// Notes what the simulator cannot do or read of a command.
     fn note_errors(&mut self, at: Pos, command: &str, errors: &[CommandError]) {
         for e in errors {
             let place = e.cursor.map_or(String::new(), |c| format!(" at character {c}"));

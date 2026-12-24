@@ -9,7 +9,7 @@ pub(crate) struct Range<T> {
 }
 
 impl<T: std::str::FromStr + PartialOrd + Copy> Range<T> {
-    /// `Bounds.fromReader`: any error is told where the range starts.
+    /// Any error is told where the range starts.
     pub(crate) fn read(r: &mut Reader) -> Parsed<Range<T>> {
         let start = r.cursor;
         let range = Range::read_bounds(r).map_err(|e| r.error_at(start, e))?;
@@ -19,7 +19,7 @@ impl<T: std::str::FromStr + PartialOrd + Copy> Range<T> {
         Ok(range)
     }
 
-    /// `Ints.fromReader` and `Doubles.fromReader`, which refuse a range upside down.
+    /// Refuses a range upside down.
     pub(crate) fn read_ordered(r: &mut Reader) -> Parsed<Range<T>> {
         let start = r.cursor;
         let range = Range::read(r)?;
@@ -40,7 +40,7 @@ impl<T: std::str::FromStr + PartialOrd + Copy> Range<T> {
         Ok(Range { min, max })
     }
 
-    /// `readNumber`: a point is part of it unless another follows.
+    /// A point is part of the number unless another follows.
     fn read_number(r: &mut Reader) -> Result<Option<T>, String> {
         let mut text = String::new();
         while let Some(c) = r.peek() {

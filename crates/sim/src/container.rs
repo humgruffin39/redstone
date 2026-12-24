@@ -1,9 +1,6 @@
-//! A player entity opening and closing the menu of a block: a chest, barrel, ender chest, shulker
-//! box, hopper, dispenser, dropper, crafter, furnace, brewing stand, lectern, crafting table or
-//! one of the blocks of `workstation`, or of a chest minecart, hopper minecart, chest boat or
-//! mount. The bench player has no client and opens no menus. A chest's lid, signal and vibrations
-//! go through the same opener counters as a copper golem's, in [`crate::beblock`]; the clicks are
-//! in [`crate::menu`].
+//! The bench player has no client and opens no menus. A chest's lid, signal and vibrations go
+//! through the same opener counters as a copper golem's, in [`crate::beblock`]; the clicks are in
+//! [`crate::menu`].
 
 use crate::blocks::P;
 use crate::enchant::{Rng, intern};
@@ -18,7 +15,6 @@ use rdk_core::Pos;
 use rdk_core::nbt::Nbt;
 
 impl Sim {
-    /// The menu class of the block at `pos`, if a player entity can open it.
     fn menu_kind(&self, pos: Pos) -> Option<Kind> {
         let info = self.p.info(self.get(pos));
         const KINDS: [(&str, Kind); 17] = [
@@ -49,8 +45,7 @@ impl Sim {
         KINDS.into_iter().find(|(class, _)| info.is_a(class)).map(|(_, kind)| kind)
     }
 
-    /// The menu the block's `useWithoutItem` opens for a player that is no spectator. Only an
-    /// ordinary chest checks for a sitting cat.
+    /// Only an ordinary chest checks for a sitting cat.
     pub(crate) fn container_menu_at(&self, pos: Pos) -> Option<Menu> {
         let free = match self.menu_kind(pos)? {
             Kind::EnderChest => !self.conductor_at(pos.above()),
@@ -78,15 +73,14 @@ impl Sim {
         Some(Menu::new(kind, halves))
     }
 
-    /// `ContainerUser.getContainerInteractionRange`: a copper golem reaches three blocks;
-    /// a player's reach is its block interaction attribute, with half a block more in creative.
+    /// `ContainerUser.getContainerInteractionRange`: a copper golem reaches three blocks.
     pub(crate) fn container_interaction_range(&self, i: usize) -> f64 {
         let Some(p) = self.player_state(i) else { return 3.0 };
         let range = self.living(i).attributes.value("minecraft:block_interaction_range");
         if p.creative { (range + 0.5).min(64.0) } else { range }
     }
 
-    /// `Player.isWithinBlockInteractionRange`: from the eyes to the nearest point of the block.
+    /// From the eyes to the nearest point of the block.
     pub(crate) fn in_container_range(&self, i: usize, pos: Pos, extra: f64) -> bool {
         let range = self.container_interaction_range(i) + extra;
         let [x, _, z] = self.entities[i].pos;
@@ -95,8 +89,8 @@ impl Sim {
         dx * dx + dy * dy + dz * dz < range * range
     }
 
-    /// `RandomizableContainerBlockEntity.canOpen` and `LockCode.canUnlock`: a spectator
-    /// bypasses the lock but cannot roll loot. A lock tests the main hand, even when empty.
+    /// A spectator bypasses the lock but cannot roll loot. A lock tests the main hand, even when
+    /// empty.
     fn container_can_open(&mut self, i: usize, pos: Pos) -> bool {
         if self.is_spectator(i) {
             return self.be_tag(pos, "LootTable").is_none();
@@ -111,10 +105,9 @@ impl Sim {
         ok
     }
 
-    /// A player added by [`Sim::add_player`] tries to open the menu of the block at `pos`.
-    /// Returns whether it got a menu, not whether the block consumed the click. Unlike
-    /// [`Sim::use_block`], this holds the container open until the player closes it, opens
-    /// another, moves out of range or loses the block entity.
+    /// Returns whether the player got a menu, not whether the block consumed the click. Unlike
+    /// [`Sim::use_block`], this holds the container open until the player closes it, opens another,
+    /// moves out of range or loses the block entity.
     pub fn player_open_container(&mut self, player: u64, pos: Pos) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && self.is_alive(i)) else { return false };
         // `ServerGamePacketListenerImpl.handleUseItemOn` allows one block beyond reach.
@@ -123,9 +116,8 @@ impl Sim {
         }
         let spectator = self.is_spectator(i);
         let ender = self.menu_kind(pos) == Some(Kind::EnderChest);
-        // `ServerPlayerGameMode.useItemOn`: a spectator uses only the block's menu provider.
-        // An ender chest makes its provider in `useWithoutItem`, not `getMenuProvider`, and a
-        // shulker box looks for room for its lid there.
+        // A spectator uses only the block's menu provider. An ender chest makes its provider in
+        // `useWithoutItem`, and a shulker box looks for room for its lid there.
         if !spectator
             && self.player_state(i).is_some_and(|p| p.crouching)
             && [Slot::MainHand, Slot::OffHand].iter().any(|&h| self.living(i).item(h).is_some_and(|s| s.count > 0))
@@ -139,8 +131,8 @@ impl Sim {
         };
         let Some(menu) = menu else { return false };
         let kind = menu.kind;
-        // `ServerPlayer.openMenu` closes the previous menu before `createMenu` checks the
-        // lock. A blocked chest has no provider, so it never gets this far.
+        // `ServerPlayer.openMenu` closes the previous menu before `createMenu` checks the lock. A
+        // blocked chest has no provider, so it never gets this far.
         self.player_close_container(player);
         let opened = ender || menu.halves.iter().all(|&(p, _)| self.container_can_open(i, p));
         if opened {
@@ -149,8 +141,8 @@ impl Sim {
                     self.unpack_container_loot(p, Some(i));
                 }
             }
-            // `ChestMenu` calls `startOpen` on each half, right before left. The containers with
-            // no lid do nothing then.
+            // `ChestMenu` calls `startOpen` on each half, right before left. The containers with no
+            // lid do nothing then.
             let range = self.container_interaction_range(i);
             for &(p, uid) in &menu.halves {
                 if self.bes.get(p).is_some_and(|b| b.uid == uid) {
@@ -173,14 +165,13 @@ impl Sim {
         opened
     }
 
-    /// `ServerPlayer.doCloseContainer`: the menu's `removed` gives back what is on the cursor and
-    /// closes the lid, leaving any other users in place. Whether a menu other than the inventory
-    /// screen was open.
+    /// Gives back what is on the cursor and closes the lid, leaving any other users in place.
+    /// Returns whether a menu other than the inventory screen was open.
     pub fn player_close_container(&mut self, player: u64) -> bool {
         self.index_of(player).filter(|&i| self.is_player(i)).is_some_and(|i| self.close_container(i))
     }
 
-    /// [`Sim::player_close_container`] for player `i`, who may just have been removed.
+    /// Player `i` may just have been removed.
     pub(crate) fn close_container(&mut self, i: usize) -> bool {
         let player = self.entities[i].uid;
         let Some(p) = self.living_mut(i).player.as_mut() else { return false };
@@ -210,9 +201,8 @@ impl Sim {
         true
     }
 
-    /// Player `player` opens the inventory of a chest or hopper minecart or a chest boat by using
-    /// it. A chest boat with room for the player takes a passenger instead unless it crouches.
-    /// Mirrors `ContainerEntity.interactWithContainerVehicle` and what calls it.
+    /// `ContainerEntity.interactWithContainerVehicle` and what calls it. A chest boat with room for
+    /// the player takes a passenger instead unless it crouches.
     pub fn player_open_vehicle(&mut self, player: u64, vehicle: u64) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && self.is_alive(i)) else { return false };
         let Some(v) = self.index_of(vehicle).filter(|&v| self.entities[v].alive) else { return false };
@@ -226,20 +216,18 @@ impl Sim {
             _ => return false,
         };
         let boat = matches!(self.entities[v].kind, EntityKind::Boat(_));
-        // `Player.interactOn`: a spectator only opens the menu. It takes no seat, makes no game event
-        // and angers no piglin.
+        // `Player.interactOn`: a spectator only opens the menu. It takes no seat, makes no game
+        // event and angers no piglin.
         if boat && !self.is_spectator(i) && !self.player_state(i).is_some_and(|p| p.crouching) && self.can_add_passenger(v, i) {
             return false;
         }
         self.vehicle_open(i, v, kind)
     }
 
-    /// `ContainerEntity.interactWithContainerVehicle`, or
-    /// `AbstractChestBoat.openCustomInventoryScreen`.
     fn vehicle_open(&mut self, i: usize, v: usize, kind: Kind) -> bool {
         let (player, vehicle) = (self.entities[i].uid, self.entities[v].uid);
         self.player_close_container(player);
-        // `createMenu`: a spectator does not roll the loot, and sees nothing before it is.
+        // A spectator does not roll the loot, and sees nothing before it is.
         let unrolled = match &self.entities[v].kind {
             EntityKind::Minecart(c) => c.loot.is_some(),
             EntityKind::Boat(b) => b.loot.is_some(),
@@ -261,9 +249,8 @@ impl Sim {
         true
     }
 
-    /// Player `player` opens the inventory of what it rides, a mount or a chest boat, as its
-    /// inventory key does. Mirrors `ServerGamePacketListenerImpl.handlePlayerCommand` for
-    /// `OPEN_INVENTORY`.
+    /// `ServerGamePacketListenerImpl.handlePlayerCommand` for `OPEN_INVENTORY`: a mount or a chest
+    /// boat, by the inventory key.
     pub fn player_open_ridden_inventory(&mut self, player: u64) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && self.is_alive(i)) else { return false };
         let Some(v) = self.entities[i].vehicle.and_then(|v| self.index_of(v)) else { return false };
@@ -273,13 +260,11 @@ impl Sim {
         self.is_mob(v) && self.mount_open_inventory(v, i)
     }
 
-    /// The `inventory` of the mount at index `v`: what its chests hold.
     pub(crate) fn mount_chests(&self, v: usize) -> &[Option<Stack>] {
         self.mob_ext::<HorseExt>(v).map_or(&[], |h| &h.inventory)
     }
 
-    /// `openCustomInventoryScreen` of the horse, camel, llama or nautilus `v` for player `i`: a
-    /// tame one opens unless someone else rides it, a camel for anyone.
+    /// A tame mount opens unless someone else rides it, a camel for anyone.
     pub(crate) fn mount_open_inventory(&mut self, v: usize, i: usize) -> bool {
         let uid = self.entities[i].uid;
         let e = &self.entities[v];
@@ -303,7 +288,7 @@ impl Sim {
         true
     }
 
-    /// `Player.isWithinEntityInteractionRange` of entity `v`'s box, with `buffer` to spare.
+    /// From the eyes to the nearest point of the box.
     pub(crate) fn in_entity_range(&self, i: usize, v: usize, buffer: f64) -> bool {
         let creative = self.player_state(i).is_some_and(|p| p.creative);
         let range = self.living(i).attributes.value("minecraft:entity_interaction_range")
@@ -315,7 +300,6 @@ impl Sim {
         d(0) * d(0) + d(1) * d(1) + d(2) * d(2) < range * range
     }
 
-    /// Whether the player's menu includes the block entity now at `pos`.
     pub fn player_has_container_open(&self, player: u64, pos: Pos) -> bool {
         self.index_of(player).is_some_and(|i| self.player_menu_contains(i, pos))
     }
@@ -326,16 +310,14 @@ impl Sim {
         self.bes.get(pos).is_some_and(|be| menu.halves.contains(&(pos, be.uid)))
     }
 
-    /// Closes a player's open menu once it is no longer valid. A dead player's stays open until
-    /// the player is gone.
+    /// A dead player's menu stays open until the player is gone.
     pub(crate) fn check_container_menu(&mut self, i: usize) {
         if self.player_state(i).is_some_and(|p| p.container_menu.is_some()) && !self.menu_still_valid(i) {
             self.player_close_container(self.entities[i].uid);
         }
     }
 
-    /// Keeps the last place of each entity about to leave the list in the menus open on it, for
-    /// the game event of closing them.
+    /// The game event of closing a menu needs the last place of an entity that left the list.
     pub(crate) fn menus_keep_gone_entities(&mut self) {
         let gone: Vec<(u64, [f64; 3])> = self.entities.iter().filter(|e| !e.alive).map(|e| (e.uid, e.pos)).collect();
         if gone.is_empty() {
@@ -351,11 +333,9 @@ impl Sim {
         }
     }
 
-    /// The slots of the player's open menu, or none if it is no longer valid. The container's
-    /// come first (54 for a double chest, right before left), then inventory slots 9 to 35, then
-    /// hotbar slots 0 to 8, as numbered by [`Sim::player_inventory`]; a crafter's result is last.
-    /// A crafting table has its result, then its grid. With no menu open these are the inventory
-    /// screen's: the result, the grid of four, head to feet, the inventory and the off hand.
+    /// The container's slots (a double chest's right half first), inventory slots 9 to 35, the
+    /// hotbar, and a crafter's result. The inventory screen has the result, the grid of four, head
+    /// to feet, the inventory and the off hand. Empty if the menu is no longer valid.
     pub fn player_menu_slots(&self, player: u64) -> Vec<Option<Stack>> {
         let Some(i) = self.index_of(player) else { return Vec::new() };
         if !self.is_alive(i) || !self.menu_still_valid(i) {
@@ -364,7 +344,7 @@ impl Sim {
         (0..self.menu_len(i)).map(|n| self.menu_item(i, n)).collect()
     }
 
-    /// Shift-click a slot of [`Sim::player_menu_slots`]. Returns how many items moved.
+    /// Shift-clicks a slot of [`Sim::player_menu_slots`]. Returns how many items moved.
     pub fn player_quick_move(&mut self, player: u64, slot: usize) -> u32 {
         let Some(i) = self.index_of(player) else { return 0 };
         let count = |sim: &Sim| sim.menu_item(i, slot).map_or(0, |s| s.count);
@@ -375,8 +355,8 @@ impl Sim {
         before.saturating_sub(count(self))
     }
 
-    /// `RandomizableContainer.unpackLootTable`: clear the table before filling so the next
-    /// access sees the same items. Automation provides no player or luck.
+    /// The table is cleared before filling, so the next access sees the same items. Automation
+    /// provides no player or luck.
     pub(crate) fn unpack_container_loot(&mut self, pos: Pos, player: Option<usize>) {
         let Some(Nbt::String(id)) = self.be_tag(pos, "LootTable") else { return };
         let id = if id.contains(':') { id } else { format!("minecraft:{id}") };
@@ -415,7 +395,7 @@ impl Sim {
         }
     }
 
-    /// `ContainerEntity.unpackChestVehicleLootTable` of the minecart or boat `i`, which has slots.
+    /// The entity has slots.
     pub(crate) fn unpack_vehicle_loot(&mut self, i: usize, player: Option<usize>) {
         let loot = match &mut self.entities[i].kind {
             EntityKind::Minecart(c) => c.loot.take(),
@@ -468,7 +448,7 @@ impl Sim {
         slots.into_iter().rev().zip(stacks).collect()
     }
 
-    /// `LootTable.shuffleAndSplitItems`: set singles aside, then split a random stack while
+    /// `LootTable.shuffleAndSplitItems`: singles are set aside, then a random stack is split while
     /// another fits. A larger piece gets a coin toss to go back in the draw.
     fn split_container_loot(&mut self, items: Vec<Stack>, slots: usize, rng: Rng) -> Vec<Stack> {
         let (mut done, mut pending): (Vec<_>, Vec<_>) =
@@ -500,7 +480,7 @@ impl Sim {
         done
     }
 
-    /// `Util.shuffle` for both the free slots and the stacks.
+    /// `Util.shuffle`.
     fn shuffle_container<T>(&mut self, list: &mut [T], rng: Rng) {
         for n in (2..=list.len()).rev() {
             list.swap(n - 1, self.rng_int_pub(rng, n as i32) as usize);

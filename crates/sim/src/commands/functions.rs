@@ -1,6 +1,3 @@
-//! `/function`, `/return`, `/schedule`, `execute if function` and the functions they run:
-//! `CommandFunction`, `MacroFunction` and `ServerFunctionManager`.
-
 use super::args::{ArgType, Value};
 use super::callback::Callback;
 use super::data::{Accessor, PROVIDERS, path_arg, single_tag};
@@ -14,7 +11,6 @@ use rdk_core::nbt::{Nbt, to_snbt};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-/// A parsed command, as `BuildContexts.Unbound` holds it.
 pub(super) type Line = Arc<Vec<Context>>;
 
 /// The commands and modifiers that act on the queue: `CustomCommandExecutor` and
@@ -29,7 +25,6 @@ pub(crate) enum Special {
     IfFunction(bool),
 }
 
-/// Where `/function` takes a macro's arguments from.
 #[derive(Clone, Copy)]
 pub(crate) enum Arguments {
     None,
@@ -38,25 +33,23 @@ pub(crate) enum Arguments {
     Path,
 }
 
-/// One line of a function, or a macro's line still to be filled in.
+/// A macro's line is still to be filled in.
 enum Entry {
     Plain(Line),
-    /// `StringTemplate`: the text around the parameters, by their index.
+    /// The text around the parameters, and the parameters by their index.
     Macro { segments: Vec<String>, parameters: Vec<usize> },
 }
 
-/// `CommandFunction`.
 enum Function {
     Plain(Arc<Vec<Line>>),
     Macro { parameters: Vec<String>, entries: Vec<Entry> },
 }
 
-/// `ServerFunctionManager`, and the `TimerQueue` of `/schedule`.
 #[derive(Clone, Default)]
 pub(crate) struct Functions {
     by_id: HashMap<String, Arc<Function>>,
     tags: HashMap<String, Vec<String>>,
-    /// `postReload`: `#minecraft:load` runs in the next tick.
+    /// `#minecraft:load` runs in the next tick.
     loaded: bool,
     /// The time, and the function or the tag, in the order they were scheduled.
     events: Vec<(i64, String)>,
@@ -106,7 +99,6 @@ pub(super) fn register(t: &mut Tree) {
     });
 }
 
-/// `ScheduleCommand.schedule`.
 fn schedule_function(sim: &mut Sim, c: &Context, replace: bool) -> Parsed<i32> {
     let functions = sim.functions_arg(c, "function")?;
     let time = c.int("time");
@@ -121,7 +113,7 @@ fn schedule_function(sim: &mut Sim, c: &Context, replace: bool) -> Parsed<i32> {
     if replace {
         sim.functions.unschedule(id);
     }
-    // `TimerQueue.schedule`: once at each time.
+    // A function is scheduled only once for each time.
     let event = (at, id.to_string());
     if !sim.functions.events.contains(&event) {
         sim.functions.events.push(event);
@@ -130,20 +122,19 @@ fn schedule_function(sim: &mut Sim, c: &Context, replace: bool) -> Parsed<i32> {
 }
 
 impl Functions {
-    /// `TimerQueue.remove`.
     fn unschedule(&mut self, id: &str) -> usize {
         let before = self.events.len();
         self.events.retain(|(_, e)| e != id);
         before - self.events.len()
     }
 
-    /// `ServerFunctionLibrary.getTag`: none for a tag that `TagLoader` could not build.
+    /// A tag with anything missing has no functions at all.
     fn tagged(&self, tag: &str) -> Vec<(String, Arc<Function>)> {
         let mut found = Vec::new();
         if self.build_tag(tag, &mut Vec::new(), &mut found) { found } else { Vec::new() }
     }
 
-    /// `TagLoader.tryBuildTag`: each function once; false where one, or a tag, is missing.
+    /// Takes each function once. Returns false where one, or a tag, is missing.
     fn build_tag<'a>(&'a self, tag: &'a str, within: &mut Vec<&'a str>, found: &mut Vec<(String, Arc<Function>)>) -> bool {
         let Some(ids) = self.tags.get(tag).filter(|_| !within.contains(&tag)) else { return false };
         within.push(tag);
@@ -165,7 +156,6 @@ impl Functions {
 }
 
 impl Function {
-    /// `CommandFunction.instantiate`.
     fn instantiate(&self, sim: &Sim, id: &str, arguments: Option<&Nbt>, source: &Source) -> Result<Arc<Vec<Line>>, String> {
         let (parameters, entries) = match self {
             Function::Plain(lines) => return Ok(lines.clone()),
@@ -200,7 +190,6 @@ impl Function {
     }
 }
 
-/// `MacroFunction.stringify`.
 fn stringify(value: &Nbt) -> String {
     match value {
         Nbt::Float(n) => decimal(*n as f64),
@@ -229,7 +218,6 @@ fn decimal(n: f64) -> String {
     format!("{sign}{}", if digits.len() > 1 { digits.trim_start_matches('0') } else { digits })
 }
 
-/// `FunctionBuilder.getArgumentIndex` and `StringTemplate.fromString`.
 fn template(text: &str, names: &mut Vec<String>) -> Result<Entry, String> {
     let (mut segments, mut parameters) = (Vec::new(), Vec::new());
     let (mut start, mut from) = (0, 0);
@@ -256,9 +244,9 @@ fn template(text: &str, names: &mut Vec<String>) -> Result<Entry, String> {
 }
 
 impl Sim {
-    /// `CommandFunction.fromLines`: adds the function `id` (`namespace:path`) from the text of its
-    /// file; the error is the game's reason not to load it. The game data holds no functions, so
-    /// commands know only those added here.
+    /// Adds the function `id` (`namespace:path`) from the text of its file. The error is the game's
+    /// reason not to load it. The game data holds no functions, so commands know only those added
+    /// here.
     pub fn add_function(&mut self, id: &str, text: &str) -> Result<(), String> {
         let trim = |line: &str| line.trim_matches(|c: char| c <= ' ').to_string();
         let source = self.server_source();
@@ -298,21 +286,18 @@ impl Sim {
         Ok(())
     }
 
-    /// Adds a tag of functions and `#tags`, all named `namespace:path`; the game does not load it
-    /// if one of them is missing. `minecraft:tick` runs every tick and
-    /// `minecraft:load` in the next one.
+    /// Adds a tag of functions and `#tags`, all named `namespace:path`. It is empty if one of them
+    /// is missing. `minecraft:tick` runs every tick and `minecraft:load` in the next one.
     pub fn add_function_tag(&mut self, id: &str, functions: &[&str]) {
         self.functions.tags.insert(id.to_string(), functions.iter().map(|f| f.to_string()).collect());
         self.functions.loaded = true;
     }
 
-    /// `ServerFunctionManager.getGameLoopSender`.
     fn server_source(&self) -> Source {
         let at = self.world_spawn().map_or(Pos::new(0, 0, 0), |s| s.pos);
         Source::new(self.dimension(), [at.x as f64, at.y as f64, at.z as f64], 2, at)
     }
 
-    /// `ServerFunctionManager.tick`.
     /// The senders stand in the overworld when the server has one.
     pub(crate) fn tick_functions(&mut self) {
         let home = self.dimension();
@@ -330,8 +315,7 @@ impl Sim {
         }
     }
 
-    /// `TimerQueue.tick`: what was scheduled for `now` runs in the order of its time, then of
-    /// when it was scheduled.
+    /// They run in the order of their time, then of when they were scheduled.
     pub(crate) fn run_scheduled_functions(&mut self, now: i64) {
         loop {
             let events = self.functions.events.iter().enumerate();
@@ -348,7 +332,7 @@ impl Sim {
         }
     }
 
-    /// `ServerFunctionManager.execute`: a macro does not run without arguments.
+    /// A macro does not run without arguments.
     fn run_function(&mut self, id: &str, function: &Function) {
         let source = self.server_source();
         let at = source.noted_at;
@@ -359,7 +343,7 @@ impl Sim {
         }
     }
 
-    /// `FunctionArgument.getFunctionCollection`; at least one function, or an error.
+    /// An empty tag gives no function, which is not an error here.
     fn functions_arg(&self, c: &Context, name: &str) -> Parsed<Vec<(String, Arc<Function>)>> {
         let id = c.text(name);
         let unknown = |what| Err(CommandError::unsupported(format!("the simulator does not hold the {what} `{id}`")));
@@ -373,12 +357,11 @@ impl Sim {
     }
 }
 
-/// `FunctionCommand.modifySenderForExecution` of a source without its callbacks.
+/// The callbacks go to the functions' frame instead.
 fn function_source(source: &Source) -> Source {
     Source { level: source.level.min(2), callbacks: Vec::new(), ..source.clone() }
 }
 
-/// `CustomCommandExecutor.run`.
 pub(super) fn run_special(
     run: &mut Execution,
     sim: &mut Sim,
@@ -407,7 +390,6 @@ pub(super) fn run_special(
     }
 }
 
-/// `FunctionCustomExecutor.arguments`.
 fn arguments_of(sim: &mut Sim, c: &Context, from: Arguments) -> Parsed<Option<Nbt>> {
     Ok(Some(match from {
         Arguments::None => return Ok(None),
@@ -426,7 +408,6 @@ fn arguments_of(sim: &mut Sim, c: &Context, from: Arguments) -> Parsed<Option<Nb
     }))
 }
 
-/// `FunctionCustomExecutor.runGuarded` and `queueFunctions`.
 fn call_functions(
     run: &mut Execution,
     sim: &mut Sim,
@@ -466,8 +447,7 @@ fn call_functions(
     Ok(())
 }
 
-/// `ExecuteCommand.scheduleFunctionConditionsAndTest` for the stage `at`; `sources` are the
-/// original one and those it led to.
+/// `sources` are the original one and those it led to.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn test_functions(
     run: &mut Execution,
