@@ -186,7 +186,7 @@ impl Sim {
         unobstructed
     }
 
-    fn level_is_unobstructed(&self, i: usize) -> bool {
+    pub(crate) fn level_is_unobstructed(&self, i: usize) -> bool {
         let me = &self.entities[i];
         let b = me.aabb();
         !self.entities.iter().enumerate().any(|(k, e)| {

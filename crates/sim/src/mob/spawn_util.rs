@@ -105,12 +105,7 @@ impl Sim {
             }
             let kind = self.mob_kind(g);
             kind.finalize_spawn(self, g, m.reason);
-            // `PathfinderMob.checkSpawnRules`.
-            let rules = !self.entity_is_class(g, "PathfinderMob") || {
-                let p = self.entities[g].block_pos();
-                self.mob_kind(g).walk_target_value(self, g, p) >= 0.0
-            };
-            if rules && self.check_spawn_obstruction(g) {
+            if self.mob_check_spawn_rules(g) && self.mob_check_spawn_obstruction(g) {
                 // The sound of a creaking draws a pitch.
                 let kind = self.mob_kind(g);
                 kind.play_ambient_sound(self, g);
@@ -141,22 +136,5 @@ impl Sim {
         let w = (scale * t.width / 2.0) as f64;
         let b = [x - w, y, z - w, x + w, y + (scale * t.height) as f64, z + w];
         self.no_collision(&b, &super::control::empty_ctx())
-    }
-
-    fn check_spawn_obstruction(&self, g: usize) -> bool {
-        match self.living(g).id.as_str() {
-            "minecraft:iron_golem" => self.iron_golem_spawn_unobstructed(g),
-            // `Warden.checkSpawnObstruction` tests the standing box, not the box of an emerging
-            // warden.
-            "minecraft:warden" => {
-                let p = self.entities[g].pos;
-                let (w, h) = ((0.9f32 / 2.0) as f64, 2.9f32 as f64);
-                let full = [p[0] - w, p[1], p[2] - w, p[0] + w, p[1] + h, p[2] + w];
-                !self.contains_any_liquid(&self.entities[g].aabb())
-                    && self.entity_unobstructed(g)
-                    && self.no_collision(&full, &self.coll_ctx(g))
-            }
-            _ => !self.contains_any_liquid(&self.entities[g].aabb()) && self.entity_unobstructed(g),
-        }
     }
 }

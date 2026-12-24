@@ -315,16 +315,17 @@ impl Entity {
         }
     }
 
+    /// False for a spectator, which `isUnobstructed` never looks at.
     pub(crate) fn blocks_building(&self) -> bool {
-        matches!(
-            self.kind,
-            EntityKind::Living(_)
-                | EntityKind::Boat(_)
-                | EntityKind::Minecart(_)
-                | EntityKind::PrimedTnt { .. }
-                | EntityKind::FallingBlock { .. }
-                | EntityKind::EndCrystal { .. }
-        )
+        match &self.kind {
+            EntityKind::Living(l) => !l.player.as_ref().is_some_and(|p| p.spectator),
+            EntityKind::Boat(_)
+            | EntityKind::Minecart(_)
+            | EntityKind::PrimedTnt { .. }
+            | EntityKind::FallingBlock { .. }
+            | EntityKind::EndCrystal { .. } => true,
+            _ => false,
+        }
     }
 
     pub fn aabb(&self) -> Aabb {

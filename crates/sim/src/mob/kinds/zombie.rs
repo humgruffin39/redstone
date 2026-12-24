@@ -1,5 +1,4 @@
 use crate::Sim;
-use crate::entity::EntityKind;
 use crate::goal_basics;
 use crate::living::{DamageSource, EffectInstance, Modifier, Operation, Slot};
 use crate::mob::group::{GroupData, GroupKind};
@@ -521,7 +520,7 @@ impl Sim {
             let b = self.entities[ri].aabb();
             let ctx = self.coll_ctx(ri);
             let liquids_ok = id == "minecraft:drowned" || !self.contains_any_liquid(&b);
-            if self.zombie_unobstructed(ri) && self.no_collision(&b, &ctx) && liquids_ok {
+            if self.level_is_unobstructed(ri) && self.no_collision(&b, &ctx) && liquids_ok {
                 let t = self.index_of(target_uid);
                 self.mob_set_target(ri, t);
                 let kind = self.mob_kind(ri);
@@ -570,25 +569,6 @@ impl Sim {
             let p = self.entities[j].pos;
             let d = (p[0] - at[0]).powi(2) + (p[1] - at[1]).powi(2) + (p[2] - at[2]).powi(2);
             !self.is_spectator(j) && self.is_alive(j) && d < range * range
-        })
-    }
-
-    /// Only entities that block building count.
-    fn zombie_unobstructed(&self, i: usize) -> bool {
-        let b = self.entities[i].aabb();
-        let uid = self.entities[i].uid;
-        !self.entities.iter().any(|e| {
-            e.alive
-                && e.uid != uid
-                && matches!(
-                    e.kind,
-                    EntityKind::Living(_)
-                        | EntityKind::FallingBlock { .. }
-                        | EntityKind::Minecart(_)
-                        | EntityKind::PrimedTnt { .. }
-                        | EntityKind::Boat(_)
-                )
-                && crate::entity::intersects(&b, &e.aabb())
         })
     }
 
@@ -1782,6 +1762,69 @@ mod tests {
             break_egg_sound(&mut sim, i, Pos::new(0, 1, 0));
             assert_eq!(sim.entities[i].random.clone().next_long(), own.next_long(), "{silent}");
             assert_eq!(sim.random.clone().next_long(), level.next_long(), "{silent}");
+        }
+    }
+
+    /// `Level.isUnobstructed` asks `blocksBuilding`, and looks at no spectator.
+    #[test]
+    fn an_end_crystal_obstructs_and_a_spectator_does_not() {
+        for (crystal, free) in [(true, false), (false, true)] {
+            let mut sim = super::super::test_sim();
+            let uid = sim.summon_mob("minecraft:zombie", [0.5, 1.0, 0.5], &Default::default()).unwrap();
+            if crystal {
+                sim.summon_end_crystal([0.5, 1.0, 0.5]);
+            } else {
+                let spectator = crate::PlayerOptions { spectator: true, ..Default::default() };
+                sim.add_player([0.5, 1.0, 0.5], &spectator);
+            }
+            assert_eq!(sim.level_is_unobstructed(sim.index_of(uid).unwrap()), free);
+        }
+    }
+
+    /// `defineSynchedData` runs in the constructor of `Entity`, and so before that of
+    /// `LivingEntity` draws the yaw.
+    #[test]
+    fn a_zombie_villager_draws_its_profession_before_its_yaw() {
+        let mut professions = std::collections::BTreeSet::new();
+        for seed in 0..20 {
+            let mut sim = super::super::test_sim();
+            sim.seed(seed);
+            let mut own = sim.clone().new_entity_random();
+            let opts = crate::mob::MobOptions { reason: None, ..Default::default() };
+            let uid = sim.summon_mob("minecraft:zombie_villager", [0.5, 1.0, 0.5], &opts).unwrap();
+            let i = sim.index_of(uid).unwrap();
+            let k = own.next_int(15) as usize;
+            assert_eq!(ext(&sim, i).villager_data.profession, Profession::ALL[k], "{seed}");
+            assert_eq!(sim.living(i).y_head_rot, own.next_float() * 360.0, "{seed}");
+            professions.insert(k);
+        }
+        assert!(professions.len() > 3);
+    }
+
+    /// `Entity.setRemoved` calls `stopRiding`.
+    #[test]
+    fn an_item_that_goes_leaves_its_vehicle() {
+        let mut sim = super::super::test_sim();
+        let uid = sim.summon_mob("minecraft:zombie", [0.5, 1.0, 0.5], &Default::default()).unwrap();
+        let cart = sim.summon_minecart("minecart", [0.5, 1.0, 0.5], [0.0; 3]).unwrap();
+        for id in [900_001, 900_002] {
+            sim.summon_item([0.5, 1.0, 0.5], [0.0; 3], "minecraft:iron_helmet", 1, id);
+            let (item, v) = (sim.index_of(id).unwrap(), sim.index_of(cart).unwrap());
+            assert!(sim.entity_start_riding(item, v, true));
+            if id == 900_001 {
+                let i = sim.index_of(uid).unwrap();
+                sim.living_mut(i).equipment = Default::default();
+                sim.mob_pick_up_item_default(i, item);
+                assert!(!sim.entities[item].alive);
+            } else {
+                // It goes in its vehicle's own tick.
+                let crate::EntityKind::Item { age, .. } = &mut sim.entities[item].kind else { panic!() };
+                *age = 5999;
+                sim.run(1);
+                assert!(sim.index_of(id).is_none());
+            }
+            let v = sim.index_of(cart).unwrap();
+            assert!(sim.entities[v].passengers.is_empty(), "{id}");
         }
     }
 

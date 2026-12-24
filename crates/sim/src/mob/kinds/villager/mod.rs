@@ -33,7 +33,7 @@ use super::super::brain::{
 };
 use super::super::{MobExt, MobKind, MobOptions, SpawnReason};
 use crate::Sim;
-use crate::entity::{EntityKind, intersects};
+use crate::entity::EntityKind;
 use crate::living::DamageSource;
 use crate::poi::PoiType;
 use crate::world::Stack;
@@ -569,26 +569,7 @@ impl Sim {
         if !self.valid_empty_spawn_block_for_golem(pos, true) {
             return false;
         }
-        self.entity_unobstructed(g)
-    }
-
-    /// Only entities that block building count.
-    pub(crate) fn entity_unobstructed(&self, g: usize) -> bool {
-        let bb = self.entities[g].aabb();
-        !self.entities.iter().enumerate().any(|(k, e)| {
-            k != g
-                && e.alive
-                && matches!(
-                    e.kind,
-                    EntityKind::Living(_)
-                        | EntityKind::FallingBlock { .. }
-                        | EntityKind::Minecart(_)
-                        | EntityKind::PrimedTnt { .. }
-                        | EntityKind::Boat(_)
-                        | EntityKind::EndCrystal { .. }
-                )
-                && intersects(&bb, &e.aabb())
-        })
+        self.level_is_unobstructed(g)
     }
 
     pub fn villager_gossip(&mut self, i: usize, j: usize, time: i64) {
