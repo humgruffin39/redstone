@@ -1,5 +1,5 @@
-//! A player gliding, with an elytra or another glider. Its client flies it; the server keeps
-//! whether it glides, wears the glider, tells sculk, and lets a rocket carry it (`LivingEntity.updateFallFlying`).
+//! A player's client flies it. The server keeps whether it glides, wears the glider, tells sculk
+//! and lets a rocket carry it.
 
 use crate::Sim;
 use crate::actor::UseResult;
@@ -14,9 +14,7 @@ impl Sim {
         self.player_state(i).is_some_and(|p| p.gliding.is_some())
     }
 
-    /// `ServerboundPlayerCommandPacket.START_FALL_FLYING`: player `uid` opens its elytra in the
-    /// air (`Player.tryToStartFallFlying`). A player that glides already, or may not, stops.
-    /// Whether it glides now.
+    /// A player that glides already, or may not, stops. Returns whether it glides now.
     pub fn player_start_gliding(&mut self, uid: u64) -> bool {
         let Some(i) = self.index_of(uid).filter(|&i| self.is_player(i) && self.entities[i].alive) else { return false };
         let e = &self.entities[i];
@@ -31,8 +29,7 @@ impl Sim {
         }
     }
 
-    /// The slots whose item its wearer can glide with (`LivingEntity.canGlideUsing`): one with
-    /// the `GLIDER` component worn where it belongs, that a hit more would not break.
+    /// `LivingEntity.canGlideUsing`.
     fn glider_slots(&self, i: usize) -> Vec<Slot> {
         let worn = |&slot: &Slot| {
             self.living(i).item(slot).filter(|s| s.count > 0).is_some_and(|s| {
@@ -50,7 +47,6 @@ impl Sim {
         Slot::ALL.into_iter().filter(worn).collect()
     }
 
-    /// `Player.canGlide`: in the air, not flying, with something to glide with on.
     fn can_glide(&self, i: usize) -> bool {
         let e = &self.entities[i];
         !self.is_flying(i)
@@ -60,8 +56,7 @@ impl Sim {
             && !self.glider_slots(i).is_empty()
     }
 
-    /// `LivingEntity.updateFallFlying`: every ten ticks of gliding sculk hears it, and every
-    /// twenty wear the elytra.
+    /// `LivingEntity.updateFallFlying`.
     pub(crate) fn player_glide_tick(&mut self, i: usize) {
         let Some(ticks) = self.player_state(i).and_then(|p| p.gliding) else { return };
         // `checkFallDistanceAccumulation`.
@@ -80,7 +75,6 @@ impl Sim {
         }
         if ticks % 20 == 0 {
             let slots = self.glider_slots(i);
-            // RANDOM: `Util.getRandom(slotsWithGliders, this.random)`.
             let slot = slots[self.entities[i].random.next_int(slots.len() as i32) as usize];
             if !self.is_creative(i) {
                 self.mob_hurt_equipment(i, slot, 1);
@@ -89,7 +83,6 @@ impl Sim {
         self.entity_event(i, GameEvent::ElytraGlide, None);
     }
 
-    /// `FireworkRocketItem.use`: a gliding player rides on the rocket.
     pub(crate) fn use_firework_gliding(&mut self, i: usize, held: &Stack) -> UseResult {
         if !self.is_gliding(i) {
             return UseResult::Pass;
@@ -106,14 +99,13 @@ impl Sim {
         UseResult::Success
     }
 
-    /// `FireworkRocketEntity.tick` of a rocket stuck to entity `j`: it goes where that goes, and
-    /// speeds up a glider toward where it looks.
+    /// `FireworkRocketEntity.tick` of a rocket stuck to entity `j`.
     pub(crate) fn firework_carries(&mut self, i: usize, j: usize) {
         let mut at = self.entities[j].pos;
         if self.is_gliding(j) {
             let l = self.living(j);
             let look = crate::shooter::view_vector(l.x_rot, l.y_rot);
-            // `getHandHoldingItemAngle`, of a right-handed player.
+            // `getHandHoldingItemAngle` of a right-handed player.
             let rocket = |s: Slot| l.item(s).is_some_and(|s| s.item == "minecraft:firework_rocket");
             let turn = if rocket(Slot::OffHand) && !rocket(Slot::MainHand) { -80.0 } else { 80.0 };
             at = add(at, scale(crate::shooter::view_vector(0.0, l.y_rot + turn), 0.5));

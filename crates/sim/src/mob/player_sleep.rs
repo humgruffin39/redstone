@@ -1,7 +1,3 @@
-//! A player sleeping in a bed (`ServerPlayer.startSleepInBed`), and the night it skips
-//! (`SleepStatus` and `ServerLevel.tick`). The dimension's `BedRule` says whether a player may
-//! sleep and spawn at a bed, and whether the bed is destroyed by using or leaving it.
-
 use crate::Sim;
 use crate::dimension::{BedRule, When};
 use crate::explosion::Interaction;
@@ -15,7 +11,6 @@ use rdk_core::{Dir, Pos};
 const WAKE_UP: i64 = 0;
 const DAY: i64 = 24000;
 
-/// `ServerPlayer.RespawnConfig`: where a player comes back, and which way it looks then.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Respawn {
     pub dimension: crate::Dimension,
@@ -27,7 +22,6 @@ pub struct Respawn {
 }
 
 impl Sim {
-    /// `AbstractBedBlock.getBedRule` of the bed `s`.
     pub(crate) fn bed_rule(&self, s: StateId) -> BedRule {
         let kind = self.dimension_type();
         if self.p.info(s).is_a("StrawBedBlock") { kind.straw_bed_rule } else { kind.bed_rule }
@@ -42,8 +36,7 @@ impl Sim {
         }
     }
 
-    /// `AbstractBedBlock.destroyOnUse` of the bed with its head at `head`, where the rule has it:
-    /// a bed blows up and a straw bed is gone. Returns whether it was destroyed.
+    /// `head` is where the bed's head is. Returns whether the bed was destroyed.
     pub(crate) fn destroy_bed_on_use(&mut self, head: Pos) -> bool {
         let s = self.get(head);
         if !self.bed_rule(s).destroy_on_use {
@@ -66,8 +59,7 @@ impl Sim {
         true
     }
 
-    /// `AbstractBedBlock.useWithoutItem` by player `i`: a bed with both halves wakes a villager
-    /// in it, or takes the player.
+    /// `AbstractBedBlock.useWithoutItem`.
     pub(crate) fn player_use_bed(&mut self, i: usize, pos: Pos, s: StateId) -> UseResult {
         let Some(facing) = self.p.data.get(s, "facing").and_then(Dir::parse) else { return UseResult::Consume };
         let is_head = self.p.data.get(s, "part") == Some("head");
@@ -96,8 +88,8 @@ impl Sim {
         UseResult::Success
     }
 
-    /// `ServerPlayer.startSleepInBed`: whether the player lay down. It spawns there from now on
-    /// even when it may not sleep yet.
+    /// Returns whether the player lay down. It spawns there from now on even when it may not sleep
+    /// yet.
     fn start_sleep_in_bed(&mut self, i: usize, pos: Pos) -> bool {
         let s = self.get(pos);
         let facing = self.p.data.get(s, "facing").and_then(Dir::parse).unwrap_or(Dir::North);
@@ -106,7 +98,6 @@ impl Sim {
         }
         let foot = pos.offset(facing.opposite());
         let at = self.entities[i].pos;
-        // `isReachableBedBlock`.
         let near = |b: Pos| {
             (at[0] - (b.x as f64 + 0.5)).abs() <= 3.0
                 && (at[1] - b.y as f64).abs() <= 2.0
@@ -115,7 +106,6 @@ impl Sim {
         if !near(pos) && !near(foot) {
             return false;
         }
-        // `bedBlocked`.
         if [pos.above(), foot.above()].iter().any(|&p| self.suffocating(self.get(p), p)) {
             return false;
         }
@@ -154,8 +144,7 @@ impl Sim {
         true
     }
 
-    /// `ServerPlayer.stopSleepInBed`: a player gets up, by itself or because something woke it
-    /// (`forceful`).
+    /// `forceful` is whether something woke the player.
     pub(crate) fn stop_sleep_in_bed(&mut self, i: usize, forceful: bool) {
         self.stop_sleeping(i);
         if let Some(p) = self.living_mut(i).player.as_mut() {
@@ -163,15 +152,13 @@ impl Sim {
         }
     }
 
-    /// `ServerboundPlayerCommandPacket.STOP_SLEEPING`: a player leaves its bed.
     pub fn player_leave_bed(&mut self, uid: u64) -> bool {
         let Some(i) = self.index_of(uid).filter(|&i| self.is_player(i) && self.is_sleeping(i)) else { return false };
         self.stop_sleep_in_bed(i, false);
         true
     }
 
-    /// The start of `Player.tick`: a sleeper is fast asleep after 100 ticks, and gets up when it
-    /// is no longer dark.
+    /// Runs at the start of `Player.tick`.
     pub(crate) fn player_sleep_tick(&mut self, i: usize) {
         let sleeps = self.is_sleeping(i);
         let s = self.get(self.entities[i].block_pos());
@@ -191,8 +178,6 @@ impl Sim {
         }
     }
 
-    /// `ServerLevel.tick`: when enough players are fast asleep the clock moves to the morning,
-    /// everyone gets up and the rain ends.
     pub(crate) fn skip_night(&mut self) {
         let players: Vec<usize> = (0..self.entities.len()).filter(|&i| self.entities[i].alive && self.is_player(i)).collect();
         let sleepers: Vec<usize> = players.iter().copied().filter(|&i| self.is_sleeping(i)).collect();
@@ -202,7 +187,6 @@ impl Sim {
         let active = players.iter().filter(|&&i| !self.is_spectator(i)).count();
         let percentage =
             self.game_rule("players_sleeping_percentage").and_then(|v| v.parse::<i32>().ok()).unwrap_or(100);
-        // `SleepStatus.sleepersNeeded`.
         let needed = ((active as i32 * percentage) as f32 / 100.0).ceil().max(1.0) as usize;
         let sleeping = sleepers.iter().filter(|&&i| !self.is_spectator(i)).count();
         let deep = sleepers.iter().filter(|&&i| self.player_state(i).is_some_and(|p| p.sleep_counter >= 100)).count();

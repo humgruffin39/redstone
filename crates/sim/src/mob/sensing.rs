@@ -1,54 +1,41 @@
-//! What a mob can see: `Sensing` (its per-tick line of sight cache), `LivingEntity.hasLineOfSight`,
-//! `TargetingConditions`, and the level's `getNearestPlayer`, `getNearestEntity` and
-//! `getNearbyEntities` queries with the class filters goals hand them.
-
 use super::util::dist_sqr;
 use crate::Sim;
 use crate::entity::{Aabb, ClipBlock, ClipFluid, EntityKind};
 
-/// `Sensing`: the entities seen and not seen this tick, by entity id.
+/// The entities seen and not seen this tick, by entity id.
 #[derive(Clone, Debug, Default)]
 pub struct Sensing {
     seen: Vec<u64>,
     unseen: Vec<u64>,
 }
 
-/// A `Class<? extends LivingEntity>` a goal or sensor looks for, or an entity type or tag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntityFilter {
-    /// `LivingEntity.class`.
     Living,
-    /// `Player.class`: a player entity.
     Player,
-    /// Any entity whose classes (from the game data) include this one, such as `"Animal"`.
+    /// Any entity whose classes, as the game data lists them, include this one, such as `"Animal"`.
     Class(&'static str),
-    /// Exactly this entity type, such as `"minecraft:cow"`.
     Type(&'static str),
-    /// Entity types in this tag.
     Tag(&'static str),
 }
 
-/// `TargetingConditions.Selector`: given the simulator, the targeter (if any) and the target.
+/// Takes the simulator, the targeter, if any, and the target.
 pub type TargetSelector = fn(&Sim, Option<usize>, usize) -> bool;
 
-/// `TargetingConditions`.
 #[derive(Clone, Copy, Debug)]
 pub struct Targeting {
     pub combat: bool,
     pub range: f64,
     pub check_line_of_sight: bool,
     pub test_invisible: bool,
-    /// `selector`: given the simulator, the targeter (if any) and the target.
     pub selector: Option<TargetSelector>,
 }
 
 impl Targeting {
-    /// `forCombat`.
     pub fn combat() -> Targeting {
         Targeting { combat: true, range: -1.0, check_line_of_sight: true, test_invisible: true, selector: None }
     }
 
-    /// `forNonCombat`.
     pub fn non_combat() -> Targeting {
         Targeting { combat: false, ..Targeting::combat() }
     }
@@ -71,7 +58,7 @@ impl Targeting {
 }
 
 impl Sim {
-    /// `Sensing.hasLineOfSight`: cached for the tick.
+    /// Cached for the tick.
     pub fn mob_has_line_of_sight(&mut self, i: usize, j: usize) -> bool {
         let uid = self.entities[j].uid;
         let s = &self.mob(i).sensing;
@@ -92,18 +79,15 @@ impl Sim {
         r
     }
 
-    /// `Sensing.tick`.
     pub(crate) fn sensing_tick(&mut self, i: usize) {
         let s = &mut self.mob_mut(i).sensing;
         s.seen.clear();
         s.unseen.clear();
     }
 
-    /// `LivingEntity.hasLineOfSight(target)`: a ray from the eyes to the target's eyes meets no
-    /// block's collision shape, within 128 blocks.
     pub fn has_line_of_sight(&self, i: usize, j: usize) -> bool {
         let (a, b) = (&self.entities[i], &self.entities[j]);
-        // One in another level is out of sight.
+        // An entity in another level is out of sight.
         if b.stand_in {
             return false;
         }
@@ -116,7 +100,6 @@ impl Sim {
         self.clip(from, to, ClipBlock::Collider, ClipFluid::None, &ctx).is_none()
     }
 
-    /// `Entity.isAlive`: not removed, and for a living entity, health left.
     pub fn is_alive(&self, j: usize) -> bool {
         let e = &self.entities[j];
         e.is_there()
@@ -126,34 +109,28 @@ impl Sim {
             }
     }
 
-    /// `isSpectator`: only a player in spectator mode.
     pub fn is_spectator(&self, j: usize) -> bool {
         self.player_state(j).is_some_and(|p| p.spectator)
     }
 
-    /// `Player.isCreative`.
     pub fn is_creative(&self, j: usize) -> bool {
         self.player_state(j).is_some_and(|p| p.creative)
     }
 
-    /// `Player.abilities.invulnerable`, which creative and spectator mode set.
     pub(crate) fn abilities_invulnerable(&self, j: usize) -> bool {
         self.is_creative(j) || self.is_spectator(j)
     }
 
-    /// `LivingEntity.canBeSeenByAnyone`.
     pub fn can_be_seen_by_anyone(&self, j: usize) -> bool {
         !self.is_spectator(j) && self.is_alive(j)
     }
 
-    /// `LivingEntity.canBeSeenAsEnemy`: not invulnerable (a creative player's abilities count).
     pub fn can_be_seen_as_enemy(&self, j: usize) -> bool {
         let invulnerable = self.living(j).invulnerable || self.player_state(j).is_some_and(|p| p.creative);
         let kind_lets = !self.is_mob(j) || self.mob_kind(j).can_be_seen_as_enemy(self, j);
         !invulnerable && self.can_be_seen_by_anyone(j) && kind_lets
     }
 
-    /// `canAttack` of the living entity `i`: `Mob.canAttack` also refuses ghasts.
     pub fn can_attack(&self, i: usize, j: usize) -> bool {
         if !self.is_living(j) {
             return false;
@@ -171,8 +148,6 @@ impl Sim {
         self.can_be_seen_as_enemy(j)
     }
 
-    /// `LivingEntity.getVisibilityPercent`: crouching players and the invisible are harder to
-    /// see, as is who wears the head of `targeter`'s type (`MobVisibility`, a half).
     pub fn visibility_percent(&self, j: usize, targeter: Option<usize>) -> f64 {
         let mut v = 1.0;
         if self.player_state(j).is_some_and(|p| p.crouching) {
@@ -180,7 +155,7 @@ impl Sim {
         }
         let l = self.living(j);
         if l.has_effect("minecraft:invisibility") {
-            // `getArmorCoverPercentage`: the share of armor slots that hold something.
+            // `getArmorCoverPercentage`.
             let slots = [super::Slot::Feet, super::Slot::Legs, super::Slot::Chest, super::Slot::Head];
             let worn = slots.iter().filter(|s| l.item(**s).is_some()).count();
             let mut cover = worn as f32 / slots.len() as f32;
@@ -205,12 +180,10 @@ impl Sim {
         super::util::clamp_d(v, 0.0, 10.0)
     }
 
-    /// `Entity.isAlliedTo(other)`: either considers the other an ally.
     pub fn is_allied_to(&self, i: usize, j: usize) -> bool {
         i == j || self.considers_ally(i, j) || self.considers_ally(j, i)
     }
 
-    /// `TargetingConditions.test(level, targeter, target)`.
     pub fn targeting_test(&mut self, t: &Targeting, targeter: Option<usize>, target: usize) -> bool {
         if targeter == Some(target) {
             return false;
@@ -249,7 +222,6 @@ impl Sim {
         true
     }
 
-    /// Whether entity `j` passes a class filter.
     pub fn entity_matches(&self, j: usize, f: EntityFilter) -> bool {
         if !self.is_living(j) {
             return false;
@@ -264,8 +236,7 @@ impl Sim {
         }
     }
 
-    /// Whether entity `j`'s classes, as the game data lists them, include `class`
-    /// (`instanceof`).
+    /// `instanceof`, by the classes that the game data lists.
     pub fn entity_is_class(&self, j: usize, class: &str) -> bool {
         let id = self.entity_type_id(j);
         if class == "Player" {
@@ -274,29 +245,26 @@ impl Sim {
         self.type_classes(&id).iter().any(|c| c == class)
     }
 
-    /// The classes of an entity type, most specific first.
+    /// Most specific first.
     pub(crate) fn type_classes(&self, id: &str) -> &[String] {
         self.p.data.entities.iter().find(|(e, _)| e == id).map_or(&[], |(_, c)| c.as_slice())
     }
 
-    /// `getClass() == other.getClass()`: the same most specific class.
     pub fn same_class(&self, i: usize, j: usize) -> bool {
         let (a, b) = (self.entity_type_id(i), self.entity_type_id(j));
         a == b || self.type_classes(&a).first().is_some_and(|c| self.type_classes(&b).first() == Some(c))
     }
 
-    /// `Level.players()`: the player entities, in the order they joined.
+    /// In the order they joined.
     pub fn player_indices(&self) -> Vec<usize> {
         self.entities.players()
     }
 
-    /// `ServerEntityGetter.getNearestPlayer(conditions, source, x, y, z)`.
     pub fn nearest_player_targeted(&mut self, t: &Targeting, source: Option<usize>, at: [f64; 3]) -> Option<usize> {
         let players = self.player_indices();
         self.nearest_of(players, t, source, at)
     }
 
-    /// `ServerEntityGetter.getNearestEntity(list, conditions, source, x, y, z)`.
     pub fn nearest_of(
         &mut self,
         list: Vec<usize>,
@@ -318,8 +286,7 @@ impl Sim {
         result
     }
 
-    /// `EntityGetter.getNearestPlayer(x, y, z, range, predicate)`: by plain distance, `range`
-    /// negative for any distance.
+    /// A negative `range` is any distance.
     pub fn nearest_player(&self, at: [f64; 3], range: f64, keep: impl Fn(&Sim, usize) -> bool) -> Option<usize> {
         let mut best = -1.0;
         let mut result = None;
@@ -335,33 +302,30 @@ impl Sim {
         result
     }
 
-    /// `getEntitiesOfClass(class, box)`: living entities meeting the box that pass the filter,
-    /// in the level's order.
+    /// In the level's order.
     pub fn living_in(&self, area: &Aabb, f: EntityFilter) -> Vec<usize> {
         let mut out = self.entities_in(area, |e| matches!(e.kind, EntityKind::Living(_)));
         out.retain(|&j| self.entity_matches(j, f));
         out
     }
 
-    /// `getNearbyEntities(class, conditions, source, box)`.
     pub fn nearby_targeted(&mut self, f: EntityFilter, t: &Targeting, source: usize, area: &Aabb) -> Vec<usize> {
         let found = self.living_in(area, f);
         found.into_iter().filter(|&j| self.targeting_test(t, Some(source), j)).collect()
     }
 
-    /// `Entity.distanceToSqr(Entity)`.
     pub fn dist_sqr_between(&self, i: usize, j: usize) -> f64 {
         dist_sqr(self.entities[i].pos, self.entities[j].pos)
     }
 
-    /// `Entity.distanceTo`: worked out in floats, each difference rounded first.
+    /// Worked out in floats, with each difference rounded first.
     pub fn distance_to(&self, i: usize, j: usize) -> f32 {
         let (a, b) = (self.entities[i].pos, self.entities[j].pos);
         let d: [f32; 3] = std::array::from_fn(|k| (a[k] - b[k]) as f32);
         (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
     }
 
-    /// `Entity.hasIndirectPassenger`: whether `j` rides `i`, or something that does.
+    /// Whether `j` rides `i`, or something that does.
     pub fn has_indirect_passenger(&self, i: usize, j: usize) -> bool {
         let mut at = j;
         while let Some(v) = self.entities[at].vehicle.and_then(|u| self.entities.iter().position(|e| e.uid == u)) {
@@ -373,13 +337,11 @@ impl Sim {
         false
     }
 
-    /// `getEyeY`.
     pub fn eye_y(&self, i: usize) -> f64 {
         self.entities[i].pos[1] + self.entities[i].eye_height() as f64
     }
 }
 
-/// `AABB.inflate(x, y, z)`.
 pub fn inflate(b: &Aabb, x: f64, y: f64, z: f64) -> Aabb {
     [b[0] - x, b[1] - y, b[2] - z, b[3] + x, b[4] + y, b[5] + z]
 }

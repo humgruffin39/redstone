@@ -1,8 +1,5 @@
-//! A `Player`: a living entity of type `minecraft:player` that stands where it is put, holds
-//! items, and can be creative, a spectator or crouching, so that mobs can see, follow, be
-//! tempted by and attack it. It ticks after the level as a server player does, but goes back
-//! where it was each tick: a server moves players only as their clients say, and the simulator
-//! has no client. What it keeps and touches is in [`crate::mob::inventory`].
+//! A server moves players only as their clients say, and the simulator has no client, so a player
+//! goes back where it was each tick.
 
 use crate::Sim;
 use crate::entity::EntityKind;
@@ -12,102 +9,80 @@ use crate::world::Stack;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
 
-/// What a player entity keeps beyond `LivingEntity`.
 #[derive(Clone, Debug, Default)]
 pub struct PlayerState {
-    /// `abilities.instabuild` and `invulnerable`: creative mode.
     pub creative: bool,
-    /// Whether nothing hurts it, though mobs go after it.
     pub(crate) unharmed: bool,
-    /// Whether it has the operator permission `Player.canUseGameMasterBlocks` asks for.
+    /// The permission that `Player.canUseGameMasterBlocks` asks for.
     pub operator: bool,
-    /// Spectator mode.
     pub spectator: bool,
-    /// Adventure mode, in which it builds and breaks only what its item says.
     pub adventure: bool,
-    /// `abilities.flying` in creative mode; a spectator always flies.
+    /// Only for creative mode. A spectator always flies.
     pub(crate) flying: bool,
-    /// `isCrouching` (`isShiftKeyDown`).
     pub crouching: bool,
-    /// `ServerPlayer.lastClientInput`.
     pub input: PlayerInput,
-    /// `getPose`, among those a player takes by itself: `updatePlayerPose` sets it each tick.
+    /// Only the poses a player takes by itself.
     pub pose: PlayerPose,
-    /// `ServerPlayer.lastKnownClientMovement`: how far the client moved it in its last tick.
+    /// How far the client moved it in its last tick.
     pub known_movement: [f64; 3],
-    /// `receivedMovementThisTick`: whether its client has reported a step since the last tick.
+    /// Whether its client has reported a step since the last tick.
     pub(crate) received_movement: bool,
-    /// `lastVehicle` when the player steers it, by entity id, with `vehicleFirstGood` and
+    /// `lastVehicle` while the player steers it, by entity id, with `vehicleFirstGood` and
     /// `vehicleLastGood`.
     pub(crate) steered: Option<(u64, [f64; 3], [f64; 3])>,
-    /// `isSwimming`, as its client would set it (sprinting under water).
+    /// As its client would set it, by sprinting under water.
     pub swimming: bool,
-    /// `ServerPlayer.wardenSpawnTracker`.
     pub warden_tracker: crate::sculk::WardenSpawnTracker,
-    /// `Player.cooldowns`.
     pub cooldowns: crate::living::ItemCooldowns,
-    /// `Player.inventory`: see [`crate::mob::inventory`].
     pub inventory: crate::mob::inventory::Inventory,
-    /// `Player.containerMenu`, while a block's menu is open.
     pub container_menu: Option<crate::menu::Menu>,
-    /// `Player.inventoryMenu`: the inventory screen, with its two by two crafting grid.
     pub inventory_menu: crate::menu::Menu,
-    /// What an enchanting table's offers are drawn from, 0 until the player first enchants.
+    /// What an enchanting table's offers are drawn from. It is 0 until the player first enchants.
     pub enchantment_seed: i32,
-    /// `PlayerEnderChestContainer`: the same private inventory at every ender chest.
     pub ender_chest: Box<[Option<Stack>; 27]>,
-    /// `Player.foodData`.
     pub food: crate::mob::inventory::FoodData,
-    /// `experienceLevel`, `experienceProgress`, `totalExperience` and the score.
     pub experience: crate::mob::inventory::Experience,
-    /// `takeXpDelay`: ticks before it takes another experience orb.
+    /// Ticks before it takes another experience orb.
     pub take_xp_delay: i32,
-    /// `isSprinting`, as its client would set it.
+    /// As its client would set it.
     pub sprinting: bool,
-    /// `attackStrengthTicker` and `lastItemInMainHand`.
     pub attack_strength_ticker: i32,
     pub last_item_in_main_hand: Option<crate::world::Stack>,
-    /// `LivingEntity.lastHurtMob` and `lastHurtMobTimestamp`, by entity id and tick count.
     pub last_hurt_mob: Option<u64>,
     pub last_hurt_mob_timestamp: u32,
-    /// `ServerPlayer.raidOmenPosition`: where its raid omen will start a raid.
+    /// Where its raid omen will start a raid.
     pub raid_omen_position: Option<rdk_core::Pos>,
-    /// `LivingEntity.swingState`: how long the current swing takes, and its ticks so far.
+    /// How many ticks the current swing takes.
     pub swing: Option<i32>,
     pub swing_ticks: i32,
-    /// `sleepCounter`: up to 100 ticks asleep, then 10 more after it wakes.
+    /// Up to 100 ticks asleep, then 10 more after it wakes.
     pub sleep_counter: i32,
-    /// `autoSpinAttackTicks`, `autoSpinAttackDmg` and `autoSpinAttackItemStack`, while a riptide
-    /// trident carries it.
+    /// The ticks left, the damage and the trident, while a riptide trident carries it.
     pub(crate) spin_attack: Option<(i32, f32, Stack)>,
-    /// `fallFlyTicks` while it glides (`isFallFlying`).
+    /// `fallFlyTicks` while it glides.
     pub(crate) gliding: Option<i32>,
-    /// `ServerPlayer.respawnConfig`, set by a bed.
     pub respawn: Option<super::player_sleep::Respawn>,
-    /// `ServerPlayer.seenCredits`: whether it goes from the End to the overworld like anything else.
+    /// Whether it goes from the End to the overworld like anything else.
     pub seen_credits: bool,
     /// Whether the server put it elsewhere this tick, which its client follows.
     pub(crate) teleported: bool,
-    /// The statistic `time_since_rest`: ticks since it last slept or died.
+    /// Ticks since it last slept or died.
     pub time_since_rest: i32,
-    /// `ServerPlayerGameMode`'s block being broken.
     pub digging: crate::mining::Digging,
-    /// `ServerPlayer.shoulderEntityLeft`, `shoulderEntityRight` and `timeEntitySatOnShoulder`.
     pub shoulders: [Option<Box<crate::mob::kinds::ShoulderParrot>>; 2],
     pub time_entity_sat_on_shoulder: u64,
-    /// `ServerPlayer.stats`, by `Stat.buildName`, and the scores last told to the objectives
-    /// that show them.
+    /// `stats` is by `Stat.buildName`. `recorded` has the scores last told to the objectives that
+    /// show them.
     pub(crate) stats: std::collections::BTreeMap<String, i32>,
     pub(crate) recorded: crate::statistics::Recorded,
-    /// `ServerRecipeBook.known`, but for what advancements unlock, which are not simulated.
+    /// `ServerRecipeBook.known`, without what advancements unlock, as they are not simulated.
     pub(crate) recipes: std::collections::BTreeSet<String>,
-    /// `ServerPlayer.postEffects`.
     pub post_effects: Vec<String>,
-    /// `ServerPlayer.camera`: the entity a spectator looks through, unless it is the player.
+    /// The entity a spectator looks through, unless it is the player itself.
     pub camera: Option<u64>,
 }
 
-/// The poses of `Player.getDismountPoses`, in its order.
+/// In the order of `Player.getDismountPoses`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PlayerPose {
     #[default]
@@ -119,7 +94,7 @@ pub enum PlayerPose {
 impl PlayerPose {
     pub(crate) const ALL: [PlayerPose; 3] = [PlayerPose::Standing, PlayerPose::Crouching, PlayerPose::Swimming];
 
-    /// `Avatar.POSES`: the width, height and eye height.
+    /// The width, height and eye height.
     pub(crate) fn dimensions(self) -> (f32, f32, f32) {
         match self {
             PlayerPose::Standing => (0.6, 1.8, 1.62),
@@ -129,7 +104,6 @@ impl PlayerPose {
     }
 }
 
-/// `Input`: the movement keys a player holds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PlayerInput {
     pub forward: bool,
@@ -139,7 +113,6 @@ pub struct PlayerInput {
 }
 
 impl PlayerState {
-    /// `GameType.getName` of its game mode.
     pub(crate) fn game_mode(&self) -> &'static str {
         if self.spectator {
             "spectator"
@@ -153,34 +126,28 @@ impl PlayerState {
     }
 }
 
-/// Options for [`Sim::add_player`].
 #[derive(Clone, Debug, Default)]
 pub struct PlayerOptions {
     pub creative: bool,
-    /// Whether nothing hurts it, though mobs go after it, as with the bench's player in the game.
+    /// Nothing hurts it, though mobs go after it.
     pub unharmed: bool,
     pub spectator: bool,
     pub adventure: bool,
-    /// Whether a creative player flies.
     pub flying: bool,
     pub crouching: bool,
-    /// `isSprinting`.
     pub sprinting: bool,
-    /// The item in the main hand and the off hand.
     pub main_hand: Option<Stack>,
     pub off_hand: Option<Stack>,
-    /// `yRot`.
     pub y_rot: f32,
 }
 
-/// `DamageType.scaling`: `ALWAYS` for these, `WHEN_CAUSED_BY_LIVING_NON_PLAYER` for the rest
-/// that the simulator deals (`DamageTypes`).
+/// `DamageType.scaling` is `ALWAYS` for these, and `WHEN_CAUSED_BY_LIVING_NON_PLAYER` for the rest
+/// that the simulator deals.
 const ALWAYS_SCALES: &[&str] =
     &["minecraft:explosion", "minecraft:player_explosion", "minecraft:sonic_boom", "minecraft:bad_respawn_point"];
 
 impl Sim {
-    /// Turns the player entity `uid` to face `y_rot` (its head and body too) and `x_rot`, as the
-    /// player moving its mouse would.
+    /// Turns the head and the body too.
     pub fn set_player_rotation(&mut self, uid: u64, y_rot: f32, x_rot: f32) -> bool {
         let Some(i) = self.index_of(uid).filter(|&i| self.is_player(i)) else { return false };
         let l = self.living_mut(i);
@@ -191,7 +158,6 @@ impl Sim {
         true
     }
 
-    /// Puts a player at `at`, as one joining the server; returns its entity id.
     pub fn add_player(&mut self, at: [f64; 3], opts: &PlayerOptions) -> u64 {
         let info = crate::living::type_info("minecraft:player").expect("player type");
         let mut l = Living::new(info, &[]);
@@ -253,22 +219,19 @@ impl Sim {
         self.entities[i].uid
     }
 
-    /// `ServerPlayer.setLastClientInput`: the keys the player holds from now on.
     pub fn set_player_input(&mut self, uid: u64, input: PlayerInput) -> bool {
         let Some(p) = self.player_by_id_mut(uid) else { return false };
         p.input = input;
         true
     }
 
-    /// `ServerPlayer.getLastClientMoveIntent`: which way the keys held would move the player.
     pub(crate) fn move_intent(&self, i: usize) -> [f64; 3] {
         let Some(k) = self.player_state(i).map(|p| p.input) else { return [0.0; 3] };
         let way = |on: bool, off: bool| on as i32 as f64 - off as i32 as f64;
         crate::living::input_vector([way(k.left, k.right), 0.0, way(k.forward, k.backward)], 1.0, self.living(i).y_rot)
     }
 
-    /// Puts a player at `at`, however far that is. [`Sim::walk_player`] moves it there as its
-    /// client would.
+    /// Moves it however far that is. [`Sim::walk_player`] moves it as its client would.
     pub fn move_player(&mut self, uid: u64, at: [f64; 3]) {
         if let Some(i) = self.index_of(uid) {
             let was = self.entities[i].pos;
@@ -285,26 +248,23 @@ impl Sim {
         }
     }
 
-    /// `handlePlayerAbilities`: player `uid` starts or stops flying, which only one in creative
-    /// or spectator mode may. Whether it flies now.
+    /// Only a player in creative or spectator mode may fly. Returns whether it flies now.
     pub fn set_player_flying(&mut self, uid: u64, flying: bool) -> bool {
         let Some(p) = self.player_by_id_mut(uid) else { return false };
         p.flying = flying;
         self.index_of(uid).is_some_and(|i| self.is_flying(i))
     }
 
-    /// `abilities.mayfly`: creative and spectator mode.
     pub(crate) fn may_fly(&self, i: usize) -> bool {
         self.is_creative(i) || self.is_spectator(i)
     }
 
-    /// `abilities.mayBuild`: neither adventure nor spectator mode.
     pub(crate) fn may_build(&self, i: usize) -> bool {
         self.player_state(i).is_none_or(|p| !p.adventure && !p.spectator)
     }
 
     /// `ItemStack.canPlaceOnBlockInAdventureMode` or `canBreakBlockInAdventureMode`, by the
-    /// component `key`: whether any of its predicates takes the block at `pos`.
+    /// component `key`.
     pub(crate) fn adventure_allows(&mut self, st: &Stack, key: &str, pos: Pos) -> bool {
         let list = match crate::loot::component(st, key) {
             Some(Nbt::List(l)) => l,
@@ -326,13 +286,11 @@ impl Sim {
         })
     }
 
-    /// `Player.mayUseItemAt` for a player that looks at the side `face` of the block next to `pos`.
+    /// For a player that looks at the side `face` of the block next to `pos`.
     pub(crate) fn may_use_item_at(&mut self, i: usize, pos: Pos, face: Dir, st: &Stack) -> bool {
         self.may_build(i) || self.adventure_allows(st, "minecraft:can_place_on", pos.offset(face.opposite()))
     }
 
-    /// `Player.blockActionRestricted`: whether its game mode keeps player `i` from breaking the
-    /// block at `pos` with what it holds.
     pub(crate) fn block_action_restricted(&mut self, i: usize, pos: Pos) -> bool {
         if self.may_build(i) {
             return false;
@@ -341,12 +299,10 @@ impl Sim {
         self.is_spectator(i) || !held.is_some_and(|st| self.adventure_allows(&st, "minecraft:can_break", pos))
     }
 
-    /// `abilities.flying` of a player.
     pub fn is_flying(&self, i: usize) -> bool {
         self.is_spectator(i) || self.player_state(i).is_some_and(|p| p.flying && p.creative)
     }
 
-    /// `Entity.isSwimming`, with `Player`'s: not one that flies.
     pub(crate) fn is_swimming(&self, i: usize) -> bool {
         match self.player_state(i) {
             Some(p) => p.swimming && !self.is_flying(i),
@@ -354,7 +310,6 @@ impl Sim {
         }
     }
 
-    /// `Entity.isSprinting`: only players, cats and ocelots sprint.
     pub(crate) fn is_sprinting(&self, i: usize) -> bool {
         match self.player_state(i) {
             Some(p) => p.sprinting,
@@ -362,17 +317,14 @@ impl Sim {
         }
     }
 
-    /// The player state of a player entity to change, by its id.
     pub fn player_by_id_mut(&mut self, uid: u64) -> Option<&mut PlayerState> {
         self.living_by_id_mut(uid).and_then(|l| l.player.as_mut())
     }
 
-    /// Whether entity `j` is a player.
     pub fn is_player(&self, j: usize) -> bool {
         matches!(&self.entities[j].kind, EntityKind::Living(l) if l.player.is_some())
     }
 
-    /// The player state of entity `j`, if it is a player.
     pub fn player_state(&self, j: usize) -> Option<&PlayerState> {
         match &self.entities[j].kind {
             EntityKind::Living(l) => l.player.as_ref(),
@@ -380,8 +332,7 @@ impl Sim {
         }
     }
 
-    /// `ServerPlayer.tick`, in the level's entity pass: the block it breaks, its warden warnings
-    /// and open menu.
+    /// Runs in the level's entity pass, before [`Sim::tick_players`].
     pub(crate) fn server_player_tick(&mut self, i: usize) {
         let uid = self.entities[i].uid;
         self.digging_tick(i);
@@ -393,7 +344,7 @@ impl Sim {
         self.follow_camera(i);
     }
 
-    /// `ServerPlayer.setCamera`: a new one is where the player goes, and `None` is itself.
+    /// The player goes to a new camera. `None` is the player itself.
     pub(crate) fn set_camera(&mut self, i: usize, camera: Option<u64>) {
         let camera = camera.filter(|&u| u != self.entities[i].uid);
         let Some(p) = self.living_mut(i).player.as_mut() else { return };
@@ -420,8 +371,6 @@ impl Sim {
         self.teleport_to(i, level, &to, false);
     }
 
-    /// `ServerPlayer.tick`: a spectator goes where its camera is, until that is gone or the
-    /// player sneaks.
     fn follow_camera(&mut self, i: usize) {
         let Some(camera) = self.player_state(i).and_then(|p| p.camera) else { return };
         let look = |s: &Sim, k: usize| s.is_alive(k).then(|| (s.entities[k].pos, s.entity_y_rot(k), s.entity_rot(k).1));
@@ -443,11 +392,9 @@ impl Sim {
         }
     }
 
-    /// `ServerGamePacketListenerImpl.tickPlayer` of each player, once the level has ticked:
-    /// `ServerPlayer.doTick` runs `Player.tick` (the living tick, a turtle shell's water
-    /// breathing, then `cooldowns.tick()`), and
-    /// then the player goes back where its client last put it (`absSnapTo`), with the client's
-    /// rotations: the simulator has no client to move it.
+    /// `ServerGamePacketListenerImpl.tickPlayer` of each player, once the level has ticked. The
+    /// player then goes back where its client last put it, with the client's rotations
+    /// (`absSnapTo`).
     pub(crate) fn tick_players(&mut self) {
         if self.has_other_levels() {
             return self.tick_players_of_all_levels();
@@ -459,8 +406,7 @@ impl Sim {
         }
     }
 
-    /// The same over every level, in the order the players joined (`ServerConnectionListener`'s
-    /// connections); each ticks in the level it is in by then.
+    /// In the order the players joined. Each ticks in the level it is in by then.
     fn tick_players_of_all_levels(&mut self) {
         let home = self.dimension();
         let mut players = Vec::new();
@@ -480,7 +426,6 @@ impl Sim {
         self.enter_level(home);
     }
 
-    /// One player's tick for [`Sim::tick_players`].
     fn tick_player(&mut self, i: usize) {
         let what = crate::causes::What::Work { name: "a player's tick" };
         let pos = self.entities[i].block_pos();
@@ -492,21 +437,18 @@ impl Sim {
         let l = self.living(i);
         let (y_rot, x_rot, head) = (l.y_rot, l.x_rot, l.y_head_rot);
         let uid = self.entities[i].uid;
-        // `Player.tick`: a spectator passes through everything, and neither it nor a rider
-        // stands on the ground.
         let spectator = self.is_spectator(i);
         self.entities[i].no_physics = spectator;
         if spectator || self.entities[i].vehicle.is_some() {
             self.entities[i].on_ground = false;
         }
-        // `Player.tick` counts down `takeXpDelay` next, then the sleep goes on.
+        // `Player.tick` counts down `takeXpDelay` before the sleep goes on.
         if let Some(p) = self.living_mut(i).player.as_mut()
             && p.take_xp_delay > 0
         {
             p.take_xp_delay -= 1;
         }
         self.player_sleep_tick(i);
-        // `LivingEntity.tick` runs `swingState.tick()`.
         if let Some(p) = self.living_mut(i).player.as_mut()
             && let Some(duration) = p.swing
         {
@@ -521,8 +463,6 @@ impl Sim {
             return;
         }
         self.player_attack_strength_tick(i);
-        // `turtleHelmetTick`: out of water, a turtle shell gives 10 seconds of water
-        // breathing, without particles but with its icon.
         if !self.entities[i].eye_in_water
             && self.living(i).item(Slot::Head).is_some_and(|h| h.item == "minecraft:turtle_helmet")
         {
@@ -544,8 +484,7 @@ impl Sim {
         if !self.is_living(i) {
             return;
         }
-        // `ServerPlayer.teleport` resets the snap position if a gateway moves the player, and
-        // getting out of bed does as well.
+        // A gateway and getting out of bed both reset the place the player snaps back to.
         let l = self.living_mut(i);
         let teleported = l.player.as_mut().is_some_and(|p| std::mem::take(&mut p.teleported));
         if !teleported {
@@ -558,8 +497,7 @@ impl Sim {
         self.player_rests(i);
     }
 
-    /// `Player.updatePlayerPose`: the pose it wants if there is room, else the tallest that fits;
-    /// none changes while not even swimming fits.
+    /// No pose changes while not even swimming fits.
     fn update_player_pose(&mut self, i: usize) {
         let fits = |sim: &Sim, pose: PlayerPose| {
             let b = sim.box_for_pose(i, pose, sim.entities[i].pos);
@@ -590,7 +528,6 @@ impl Sim {
         self.set_player_pose(i, pose);
     }
 
-    /// `setPose` of a player; nothing for another entity.
     pub(crate) fn set_player_pose(&mut self, i: usize, pose: PlayerPose) {
         if let EntityKind::Living(l) = &mut self.entities[i].kind
             && let Some(p) = &mut l.player
@@ -599,13 +536,10 @@ impl Sim {
         }
     }
 
-    /// `Player.hurtServer`: nothing in creative, and damage from a living non-player scaled by
-    /// the difficulty. Without any damage only a snowball has an effect.
     pub(crate) fn player_hurt(&mut self, i: usize, src: &DamageSource, damage: f32) -> bool {
         if self.living_invulnerable_to(i, src) {
             return false;
         }
-        // `ServerPlayer.hurtServer`: `canHarmPlayer` of the player behind it.
         if src.causing.and_then(|u| self.met(u)).is_some_and(|j| !self.player_may_harm(j, i)) {
             return false;
         }

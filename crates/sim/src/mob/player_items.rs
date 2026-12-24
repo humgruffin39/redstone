@@ -1,7 +1,3 @@
-//! Taking items from a player's `Inventory` and giving them back: what a use costs
-//! (`ItemStack.consume`), what it gives (`ItemUtils.createFilledResult`), and what no longer
-//! fits and is thrown (`LivingEntity.drop`).
-
 use crate::Sim;
 use crate::living::Slot;
 use crate::placing::{cos, sin};
@@ -11,7 +7,6 @@ const DEG_TO_RAD: f32 = (std::f64::consts::PI / 180.0) as f32;
 const TWO_PI: f32 = (std::f64::consts::PI * 2.0) as f32;
 
 impl Sim {
-    /// `Inventory.removeItem(slot, count)` of player `i`: what came out.
     pub(crate) fn inv_remove(&mut self, i: usize, slot: usize, count: u32) -> Option<Stack> {
         let mut there = self.inv_get(i, slot)?;
         let out = Stack { count: count.min(there.count), ..there.clone() };
@@ -23,7 +18,6 @@ impl Sim {
         Some(out)
     }
 
-    /// `ItemStack.consume(count, player)` of the item in `hand`: a creative player keeps it.
     pub(crate) fn player_consume(&mut self, i: usize, hand: Slot, count: u32) {
         if self.is_creative(i) {
             return;
@@ -34,9 +28,8 @@ impl Sim {
         }
     }
 
-    /// `ItemUtils.createFilledResult(stack, player, result, limitCreativeStackSize)` and putting
-    /// what it returns in `hand`: one of the hand's items becomes `result`, in the hand if it
-    /// was the last. A limited creative player gets one only when it has none.
+    /// `ItemUtils.createFilledResult`, with what it returns put in `hand`. With `limit_creative`, a
+    /// creative player gets one only when it has none.
     pub(crate) fn player_filled_result(&mut self, i: usize, hand: Slot, mut result: Stack, limit_creative: bool) {
         if limit_creative && self.is_creative(i) {
             let has = (0..43).any(|s| {
@@ -55,15 +48,14 @@ impl Sim {
         }
     }
 
-    /// `ServerPlayer.handleExtraItemsCreatedOnUse`: into the inventory, and what does not fit is
-    /// dropped.
+    /// `ServerPlayer.handleExtraItemsCreatedOnUse`.
     pub(crate) fn player_add_or_drop(&mut self, i: usize, mut stack: Stack) {
         if !self.inventory_add(i, &mut stack) {
             self.player_drop(i, stack, false);
         }
     }
 
-    /// `Inventory.placeItemBackInInventory`: slot by slot while one has room, then dropped.
+    /// `Inventory.placeItemBackInInventory`.
     pub(crate) fn player_place_back(&mut self, i: usize, mut stack: Stack) {
         while stack.count > 0 {
             let Some(slot) = self.inv_slot_with_room(i, &stack).or_else(|| self.inv_free_slot(i)) else {
@@ -76,7 +68,7 @@ impl Sim {
                 return;
             }
             stack.count -= part.count;
-            // `Inventory.add(slot, part)`; the slot takes all of it.
+            // The slot takes all of it.
             if there == 0 {
                 self.inv_set(i, slot, Some(part));
             } else {
@@ -85,8 +77,7 @@ impl Sim {
         }
     }
 
-    /// `LivingEntity.drop(stack, thrownFromHand, prediction)`: the player swings its arm. The
-    /// thrown item's index.
+    /// Returns the index of the thrown item.
     pub(crate) fn player_drop(&mut self, i: usize, stack: Stack, from_hand: bool) -> Option<usize> {
         if stack.count == 0 {
             return None;
@@ -94,7 +85,6 @@ impl Sim {
         self.player_swing(i);
         let (id, count) = (stack.item.clone(), stack.count);
         let item = self.create_item_to_drop(i, stack, false)?;
-        // `ItemEntity.setThrower`.
         if from_hand {
             self.award_stat(i, "dropped", &id, count as i32);
             self.award_custom(i, "drop", 1);
@@ -103,8 +93,8 @@ impl Sim {
         Some(item)
     }
 
-    /// `LivingEntity.createItemStackToDrop` and adding it to the level: thrown the way the
-    /// entity looks or, `randomly`, any way. The draws are the entity's own.
+    /// The draws are the entity's own. It is thrown the way the entity looks or, `randomly`, any
+    /// way.
     pub(crate) fn create_item_to_drop(&mut self, i: usize, stack: Stack, randomly: bool) -> Option<usize> {
         if stack.count == 0 || stack.item == "minecraft:air" {
             return None;
@@ -134,8 +124,7 @@ impl Sim {
         Some(item)
     }
 
-    /// `Player.dropEquipment` at death: unless the inventory is kept, items cursed to vanish go
-    /// and the rest is thrown about, the 36 slots first and then what is worn.
+    /// The 36 slots go first and then what is worn.
     pub(crate) fn player_drop_equipment(&mut self, i: usize) {
         if self.is_spectator(i) || self.rule_on("keep_inventory", false) {
             return;
@@ -149,7 +138,7 @@ impl Sim {
         }
     }
 
-    /// `ServerPlayer.drop(all)`, the drop key: throws one of the selected item, or all of it.
+    /// The drop key.
     pub fn player_drop_selected(&mut self, uid: u64, all: bool) -> bool {
         let Some(i) = self.index_of(uid).filter(|&i| self.is_player(i) && self.is_alive(i)) else { return false };
         if self.is_spectator(i) {
@@ -170,7 +159,6 @@ impl Sim {
         dropped
     }
 
-    /// `ServerGamePacketListenerImpl.handleSetCarriedItem`: selects hotbar slot `slot`.
     pub fn set_player_selected_slot(&mut self, uid: u64, slot: usize) -> bool {
         let Some(i) = self.index_of(uid).filter(|&i| self.is_player(i)) else { return false };
         if slot >= 9 {
@@ -192,7 +180,6 @@ impl Sim {
         true
     }
 
-    /// `ServerboundPlayerActionPacket.SWAP_ITEM_WITH_OFFHAND`: the hands swap their items.
     pub fn player_swap_hands(&mut self, uid: u64) -> bool {
         let Some(i) = self.index_of(uid).filter(|&i| self.is_player(i) && !self.is_spectator(i)) else { return false };
         self.living_mut(i).equipment.swap(Slot::MainHand as usize, Slot::OffHand as usize);

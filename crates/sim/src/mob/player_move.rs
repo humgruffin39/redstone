@@ -1,5 +1,4 @@
-//! A player moving as its client says: `ServerGamePacketListenerImpl.handleMovePlayer`. The
-//! server moves no player by itself (`isClientAuthoritative`): it checks each step the client
+//! The server moves no player by itself (`isClientAuthoritative`). It checks each step the client
 //! reports, and works out the fall from it.
 
 use crate::Sim;
@@ -9,20 +8,15 @@ use super::player::PlayerPose;
 const REST: f64 = -0.0784000015258789;
 
 impl Sim {
-    /// Moves player `uid` to `at` in one step of its client, which says whether it is
-    /// `on_ground` there (`handlePlayerPositionChange`). A step into blocks is taken back.
-    /// Call it at most once before each tick; the game drops a client that sends more. Whether
-    /// the player went.
-    ///
-    /// A sneaking player goes no further than the edge of what it stands on
-    /// (`maybeBackOffFromEdge`), so a step well past it is taken back.
+    /// Returns whether the player went. A step into blocks is taken back, as is one well past an
+    /// edge while sneaking. Call it at most once before each tick, as the game drops a client that
+    /// sends more.
     pub fn walk_player(&mut self, uid: u64, at: [f64; 3], on_ground: bool) -> bool {
         self.step_player(uid, at, on_ground, None)
     }
 
-    /// [`Sim::walk_player`] by a client that says whether it bumped into a wall
-    /// (`horizontalCollision`), which ends a riptide's spin. Without that the server's own move
-    /// decides, which a step already cut short at the wall does not bump.
+    /// `wall` is whether the client bumped into a wall, which ends a riptide's spin. Without it the
+    /// server's own move decides, and a step already cut short at the wall does not bump.
     pub fn walk_player_into(&mut self, uid: u64, at: [f64; 3], on_ground: bool, wall: bool) -> bool {
         self.step_player(uid, at, on_ground, Some(wall))
     }
@@ -32,8 +26,8 @@ impl Sim {
         if self.entities[i].vehicle.is_some() || self.is_sleeping(i) {
             return false;
         }
-        // `containsInvalidValues`, for which the game drops the client. An infinite step is not one
-        // to it, but goes too far below.
+        // `containsInvalidValues`, for which the game drops the client. An infinite step passes it,
+        // but goes too far below.
         if at.iter().any(|c| c.is_nan()) {
             return false;
         }
@@ -41,8 +35,8 @@ impl Sim {
         let at = [at[0].clamp(-3.0e7, 3.0e7), at[1].clamp(-2.0e7, 2.0e7), at[2].clamp(-3.0e7, 3.0e7)];
         let start = self.entities[i].pos;
         let step = [at[0] - start[0], at[1] - start[1], at[2] - start[2]];
-        // `shouldCheckPlayerMovement`: more than 10 blocks past its speed is too quick, and
-        // for a glider more than 17.
+        // `shouldCheckPlayerMovement`. The limits are squares of blocks: 10, and about 17 for a
+        // glider.
         let v = self.entities[i].vel;
         let sqr = |v: [f64; 3]| v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
         let glides = self.is_gliding(i);
@@ -62,7 +56,7 @@ impl Sim {
         }
         self.entity_move(i, step);
         let Some(i) = self.index_of(uid).filter(|&i| self.entities[i].alive) else { return false };
-        // The height never counts: the game sets it to nothing whatever it is.
+        // The height never counts, as the game sets it to zero whatever it is.
         let now = self.entities[i].pos;
         let (dx, dz) = (at[0] - now[0], at[2] - now[2]);
         let free = self.is_creative(i) || self.is_spectator(i) || self.living(i).impulse_grace > 0;
@@ -70,8 +64,7 @@ impl Sim {
         let ctx = self.coll_ctx(i);
         let went = self.entities[i].no_physics
             || (!wrong || !self.no_collision(&old_box, &ctx)) && !self.collides_with_anything_new(i, old_box, at);
-        // `setOnGroundWithMovement`, then the fall. A step taken back falls nothing, and leaves
-        // the ground as the server's move found it.
+        // A step taken back falls nothing, and leaves the ground as the server's move found it.
         let moved = if went { step } else { [0.0; 3] };
         if went {
             self.set_entity_pos(i, at);
@@ -88,7 +81,6 @@ impl Sim {
         if !went {
             return false;
         }
-        // `handlePlayerKnownMovement`.
         if let Some(p) = self.living_mut(i).player.as_mut() {
             p.known_movement = step;
             p.received_movement = true;
@@ -106,8 +98,6 @@ impl Sim {
         true
     }
 
-    /// `teleport` to where the player was before the step (`teleportSetPosition`): its speed and
-    /// the moves of this tick are forgotten.
     fn teleport_back(&mut self, i: usize, to: [f64; 3]) {
         self.set_entity_pos(i, to);
         let e = &mut self.entities[i];
@@ -116,12 +106,11 @@ impl Sim {
         e.moves.clear();
     }
 
-    /// `ServerPlayer.checkMovementStatistics`, for how far the step tires the player.
     fn check_movement_statistics(&mut self, i: usize, d: [f64; 3]) {
         if d == [0.0; 3] {
             return;
         }
-        // `Math.round((float)Math.sqrt(...) * 100.0F)`.
+        // In centimetres, as `Math.round` of a float.
         let cm = |sqr: f64| (sqr.sqrt() as f32 * 100.0 + 0.5).floor();
         let far = cm(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
         let across = cm(d[0] * d[0] + d[2] * d[2]);
@@ -138,8 +127,8 @@ impl Sim {
             0.0
         };
         let sneaks = self.player_state(i).is_some_and(|p| p.pose == PlayerPose::Crouching);
-        // Less than half a centimetre is counted too where the game does not ask, which starts a
-        // score at nothing.
+        // `least` is 0 where the game counts even a step that rounds to 0, which starts a score at
+        // 0.
         let (what, count, least) = if swims {
             ("swim_one_cm", far, 1.0)
         } else if under {
@@ -147,7 +136,7 @@ impl Sim {
         } else if wet {
             ("walk_on_water_one_cm", across, 1.0)
         } else if self.on_climbable(i) {
-            // `Math.round(dy * 100.0)`, of a step up.
+            // Only a step up counts.
             ("climb_one_cm", if d[1] > 0.0 { (d[1] * 100.0 + 0.5).floor() as f32 } else { -1.0 }, 0.0)
         } else if on_ground {
             (if sprints { "sprint_one_cm" } else if sneaks { "crouch_one_cm" } else { "walk_one_cm" }, across, 1.0)
@@ -162,8 +151,8 @@ impl Sim {
         self.player_exhaust(i, tired);
     }
 
-    /// `handleClientTickEnd`, which reaches the server before its next tick: a client that has
-    /// reported no step since the last one stands still.
+    /// `handleClientTickEnd` reaches the server before its next tick. A client that has reported no
+    /// step since the last one stands still.
     pub(crate) fn end_client_ticks(&mut self) {
         for i in 0..self.entities.len() {
             if self.is_player(i)
@@ -175,8 +164,8 @@ impl Sim {
         }
     }
 
-    /// Whether a client that stays where it is stands on something: gravity pulls it down and it
-    /// does not go.
+    /// Gravity pulls down a client that stays where it is, so one that does not move stands on
+    /// something.
     pub(crate) fn player_rests(&mut self, i: usize) {
         if self.entities[i].no_physics || self.entities[i].vehicle.is_some() {
             return;
