@@ -1,5 +1,4 @@
-//! Trading with villagers: `MerchantMenu`, prices, stock and what a trade gives. Expected values are
-//! worked out from the game's Java.
+//! Expected values follow the game's Java.
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
@@ -47,8 +46,7 @@ fn cost(item: &str, count: i32) -> ItemCost {
     ItemCost { item: format!("minecraft:{item}"), count, components: None }
 }
 
-/// A farmer that buys 20 wheat, twice, and sells bread for an emerald and a book, with a player
-/// beside it.
+/// The farmer buys 20 wheat, twice, and sells bread for an emerald and a book.
 fn farmer(sim: &mut Sim) -> (u64, usize, u64) {
     let opts = MobOptions { no_ai: true, ..Default::default() };
     let v = sim.summon_mob("villager", [0.5, 1.0, 0.5], &opts).unwrap();
@@ -75,8 +73,7 @@ fn farmer(sim: &mut Sim) -> (u64, usize, u64) {
     (v, i, p)
 }
 
-/// `MerchantResultSlot.onTake`: shift-clicking trades until the offer is sold out; the villager
-/// goes up a level at 10 experience and remembers the player.
+/// `MerchantResultSlot.onTake`. The villager goes up a level at 10 experience.
 #[test]
 fn a_shift_click_trades_until_the_offer_runs_out() {
     let mut sim = sim();
@@ -98,7 +95,7 @@ fn a_shift_click_trades_until_the_offer_runs_out() {
     assert_eq!((e.offers.as_ref().unwrap()[0].uses, e.xp, e.data.level), (2, 20, 2));
     let orb = |k: &EntityKind| if let EntityKind::ExperienceOrb { value, count, .. } = k { value * count } else { 0 };
     let experience: i32 = sim.entities().iter().map(|e| orb(&e.kind)).sum();
-    // 3 to 6 for each, and 5 more for the level.
+    // Each trade gives 3 to 6, and the level 5 more.
     assert!((11..=17).contains(&experience), "{experience}");
     assert!(sim.player_close_container(p));
     let bag = sim.player_inventory(p);
@@ -107,7 +104,6 @@ fn a_shift_click_trades_until_the_offer_runs_out() {
     assert_eq!(sim.villager_ext(i).unwrap().trading_player, None);
 }
 
-/// Two costs may lie in either order, and both are paid.
 #[test]
 fn a_trade_of_two_items_takes_them_either_way_round() {
     let mut sim = sim();
@@ -129,8 +125,8 @@ fn a_trade_of_two_items_takes_them_either_way_round() {
     assert_eq!((at(&sim, p, 0), at(&sim, p, 1)), (("emerald".into(), 2), ("book".into(), 2)));
 }
 
-/// `updateSpecialPrices`: a hero pays 0.3 of the price less (6 of 20), a gossip of 25 at 0.05 one
-/// less; the prices end with the trade, which ends out of reach.
+/// `updateSpecialPrices`: a hero pays 0.3 of the price less (6 of 20), and a gossip of 25 at 0.05
+/// takes one more off. The trade ends out of reach, and the prices with it.
 #[test]
 fn a_hero_and_a_friend_pay_less_while_they_trade() {
     let mut sim = sim();
@@ -146,14 +142,14 @@ fn a_hero_and_a_friend_pay_less_while_they_trade() {
     sim.move_player(p, [30.5, 1.0, 0.5]);
     sim.run(1);
     assert_eq!((sim.villager_ext(i).unwrap().trading_player, price(&sim)), (None, 20));
-    // One with nothing to sell shakes its head.
+    // A villager with nothing to sell shakes its head.
     sim.villager_ext_mut(i).offers = Some(Vec::new());
     assert!(sim.interact_mob(v, other, Slot::MainHand));
     assert_eq!(sim.villager_ext(i).unwrap().unhappy_counter, 40);
 }
 
-/// `BundleItem.broadcastChangesOnContainerMenu`: a bundle clicked in the inventory has
-/// `MerchantMenu.slotsChanged` look at the offer again, and the villager speaks.
+/// `BundleItem.broadcastChangesOnContainerMenu` has `MerchantMenu.slotsChanged` look at the offer
+/// again, and the villager speaks.
 #[test]
 fn a_bundle_click_updates_the_trade() {
     let mut sim = sim();

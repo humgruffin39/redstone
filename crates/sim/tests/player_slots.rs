@@ -1,5 +1,4 @@
-//! The recipe book, and what a client does to its inventory outside a menu's clicks. Expected
-//! values are worked out from the game's Java.
+//! Expected values follow the game's Java, not a recorded run.
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
@@ -37,7 +36,7 @@ fn stack(sim: &Sim, item: &str, count: u32) -> Stack {
     Stack { count, ..sim.held(item) }
 }
 
-/// A player with `block`'s menu open and `hotbar` in its first slots.
+/// Opens the menu of `block` for a new player with `hotbar` in its first slots.
 fn open(sim: &mut Sim, block: &str, creative: bool, hotbar: &[(&str, u32)]) -> u64 {
     put(sim, AT, block);
     let p = sim.add_player([1.5, 1.0, 1.5], &PlayerOptions { creative, ..Default::default() });
@@ -49,20 +48,19 @@ fn open(sim: &mut Sim, block: &str, creative: bool, hotbar: &[(&str, u32)]) -> u
     p
 }
 
-/// The item and count in slot `n` of the menu.
 fn at(sim: &Sim, p: u64, n: usize) -> (String, u32) {
     let st = sim.player_menu_slots(p)[n].clone();
     st.map_or((String::new(), 0), |s| (s.item.trim_start_matches("minecraft:").to_string(), s.count))
 }
 
-/// How many of `item` the 36 slots and the off hand hold.
+/// Counts `item` in the whole inventory, off hand and armour included.
 fn count(sim: &Sim, p: u64, item: &str) -> u32 {
     let id = format!("minecraft:{item}");
     sim.player_inventory(p).iter().flatten().filter(|s| s.item == id).map(|s| s.count).sum()
 }
 
-/// `ServerPlaceRecipe`: one more with each click, or as many as there are, in the middle of the
-/// grid; a recipe with something missing empties the grid.
+/// `ServerPlaceRecipe`: a click adds one more, or as many as there are. A recipe with something
+/// missing empties the grid.
 #[test]
 fn the_recipe_book_fills_a_crafting_table() {
     let mut sim = sim();
@@ -81,15 +79,14 @@ fn the_recipe_book_fills_a_crafting_table() {
     assert_eq!(grid(&sim), [0, 5, 0, 0, 5, 0, 0, 0, 0]);
     assert!(sim.player_place_recipe(p, "minecraft:chest", false));
     assert_eq!(grid(&sim), [1, 1, 1, 1, 0, 1, 1, 1, 1]);
-    // Which wood goes in is up to the game's hash order: only the sum is certain.
+    // Which wood goes in depends on the game's hash order, so only the sum is certain.
     let planks = |sim: &Sim| count(sim, p, "oak_planks") + count(sim, p, "birch_planks");
     assert_eq!((at(&sim, p, 0).0, planks(&sim)), ("chest".into(), 5));
     assert!(!sim.player_place_recipe(p, "minecraft:torch", false));
     assert_eq!((grid(&sim), at(&sim, p, 0).1, planks(&sim)), (vec![0; 9], 0, 13));
 }
 
-/// `StackedContents.RecipePicker`: each ingredient gets an item of its own, one wood each when
-/// neither is enough for both, and named items are not used.
+/// `StackedContents.RecipePicker` does not use named items.
 #[test]
 fn the_recipe_book_shares_items_between_ingredients() {
     let mut sim = sim();
@@ -108,7 +105,7 @@ fn the_recipe_book_shares_items_between_ingredients() {
     assert_eq!(count(&sim, p, "charcoal"), 5);
 }
 
-/// `AbstractFurnaceMenu.handlePlacement`: the ingredient, and the result comes out too.
+/// `AbstractFurnaceMenu.handlePlacement`.
 #[test]
 fn the_recipe_book_fills_a_furnace() {
     let mut sim = sim();
@@ -119,7 +116,7 @@ fn the_recipe_book_fills_a_furnace() {
     assert_eq!((at(&sim, p, 0).1, count(&sim, p, "raw_iron")), (0, 20));
 }
 
-/// `handleSetCreativeModeSlot` sets the inventory screen's slots whatever is open.
+/// `handleSetCreativeModeSlot` counts slots in the inventory screen, whatever menu is open.
 #[test]
 fn a_creative_player_sets_its_slots() {
     let mut sim = sim();
@@ -134,8 +131,7 @@ fn a_creative_player_sets_its_slots() {
     assert!(!sim.player_set_creative_slot(q, 9, None));
 }
 
-/// `tryPickItem`: the hotbar slot is selected, an item further in trades places with the first
-/// empty one, and only a creative player gets one it has not got.
+/// `tryPickItem`: an item outside the hotbar trades places with the first empty hotbar slot.
 #[test]
 fn the_middle_button_picks_items() {
     let mut sim = sim();
@@ -157,7 +153,7 @@ fn the_middle_button_picks_items() {
     assert_eq!(hand(&sim, q), Some(sand));
 }
 
-/// `handleEditBook`: pages are written, then the book is signed and is no longer writable.
+/// `handleEditBook`.
 #[test]
 fn a_player_writes_and_signs_a_book() {
     let mut sim = sim();
@@ -180,7 +176,7 @@ fn a_player_writes_and_signs_a_book() {
     assert!(!sim.player_edit_book(p, 0, &["more"], None));
 }
 
-/// `Bucketable.bucketMobPickup` does not limit a creative player to one bucket of each.
+/// `Bucketable.bucketMobPickup` does not limit a creative player to one bucket of each kind.
 #[test]
 fn a_creative_player_gets_a_bucket_for_every_fish() {
     let mut sim = sim();
@@ -192,7 +188,7 @@ fn a_creative_player_gets_a_bucket_for_every_fish() {
     assert_eq!((count(&sim, p, "water_bucket"), count(&sim, p, "cod_bucket")), (1, 2));
 }
 
-/// `BundleItem.dropContent`: a bundle emptied by use is as a new one.
+/// `BundleItem.dropContent`.
 #[test]
 fn a_bundle_emptied_by_use_is_as_new() {
     let mut sim = sim();
@@ -205,8 +201,7 @@ fn a_bundle_emptied_by_use_is_as_new() {
     assert_eq!(sim.player_inventory(p)[0].as_ref().unwrap().components, None);
 }
 
-/// `limited_crafting`: a recipe makes nothing for a player who does not know it, and one that is
-/// crafted without the rule is learnt (`awardUsedRecipes`).
+/// A recipe crafted without the rule is learnt (`awardUsedRecipes`).
 #[test]
 fn limited_crafting_makes_only_what_a_player_knows() {
     let mut sim = sim();
@@ -216,7 +211,6 @@ fn limited_crafting_makes_only_what_a_player_knows() {
     };
     rule(&mut sim, true);
     let lay = |sim: &mut Sim| {
-        // A plank in the middle of the grid and one above it.
         sim.player_click(p, 37, 0, rdk_sim::menu::ContainerInput::Pickup);
         sim.player_click(p, 2, 1, rdk_sim::menu::ContainerInput::Pickup);
         sim.player_click(p, 5, 1, rdk_sim::menu::ContainerInput::Pickup);

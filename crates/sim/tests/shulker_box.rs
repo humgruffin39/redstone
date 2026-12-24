@@ -1,5 +1,4 @@
-//! Shulker boxes: the lid (`ShulkerBoxBlockEntity.updateAnimation`), what it does to redstone,
-//! fences and entities, and what may go in. Expected values are worked out from the game's Java.
+//! Expected values follow the game's Java.
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::from_snbt;
@@ -41,9 +40,9 @@ fn player(sim: &mut Sim) -> u64 {
     sim.add_player([0.5, 1.0, 3.5], &PlayerOptions::default())
 }
 
-/// The torch below the box powers it, and the box powers the lamp beside it. The first tick of
-/// opening updates the lamp, which goes out four ticks later. Closing, the box is a full block
-/// again on its tenth tick, and the lamp lights at once.
+/// The torch powers the box, and the box the lamp. The first tick of opening updates the lamp,
+/// which goes out four ticks later. On its tenth tick of closing the box is a full block again, and
+/// the lamp lights at once.
 #[test]
 fn an_open_box_conducts_no_redstone() {
     let mut sim = sim();
@@ -67,8 +66,7 @@ fn an_open_box_conducts_no_redstone() {
     assert_eq!(prop(&sim, lamp, "lit"), "true");
 }
 
-/// `getBlockSupportShape`: an open box holds things up only by its back, so the torch on its side
-/// falls off on the first tick, and the one on its back stays.
+/// `getBlockSupportShape`: an open box holds things up only by its back.
 #[test]
 fn an_open_box_holds_a_torch_only_on_its_back() {
     let mut sim = sim();
@@ -85,8 +83,8 @@ fn an_open_box_holds_a_torch_only_on_its_back() {
     assert_ne!(sim.get(back), air);
 }
 
-/// `moveCollidedEntities` moves an entity by a tenth and a hundredth of a block a tick. Between
-/// the first two pushes the item falls back on the lid, which has risen a twentieth.
+/// `moveCollidedEntities` moves an entity by a tenth and a hundredth of a block a tick. Between the
+/// first two pushes the item falls back on the lid, which has risen a twentieth.
 #[test]
 fn the_lid_pushes_an_item_up() {
     let mut sim = sim();
@@ -103,7 +101,7 @@ fn the_lid_pushes_an_item_up() {
     }
 }
 
-/// `getShape`: the lid stands half a block out when open.
+/// `getShape`: the open lid stands half a block out.
 #[test]
 fn an_item_rests_on_the_open_lid() {
     let mut sim = sim();
@@ -149,7 +147,7 @@ fn a_box_takes_no_box() {
     assert_eq!(sim.player_quick_move(p, 55), 64);
 }
 
-/// `ShulkerBoxBlock.playerWillDestroy`: in creative, a filled box drops with its components.
+/// `ShulkerBoxBlock.playerWillDestroy`.
 #[test]
 fn a_creative_player_s_box_keeps_its_items() {
     let mut sim = sim();

@@ -1,7 +1,4 @@
-//! Mobs a player kills: the experience they drop (`dropExperience`, `getExperienceReward`), the
-//! loot only a player's kill gives (`killed_by_player`), and sculk catalysts taking the
-//! experience of whatever dies near them. Expected values are worked out from the game's Java,
-//! not recorded from a running game.
+//! Expected values follow the game's Java, not a recorded run.
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
@@ -20,8 +17,7 @@ fn data() -> Arc<GameData> {
     .clone()
 }
 
-/// A sim with a stone floor from -40 to 40 at y 0, and a player at (35, 1, 35), out of reach of
-/// the orbs at the origin.
+/// The player is out of reach of the orbs at the origin.
 fn sim() -> (Sim, u64) {
     let data = data();
     let mut rules = Rules::detect(&data);
@@ -43,7 +39,7 @@ fn mob(sim: &mut Sim, id: &str, at: [f64; 3], age: Option<i32>) -> u64 {
     sim.summon_mob(id, at, &opts).expect("a mob")
 }
 
-/// The experience in the orbs lying about.
+/// The total experience in the orbs.
 fn orbs(sim: &Sim) -> i32 {
     sim.entities()
         .iter()
@@ -66,7 +62,7 @@ fn items(sim: &Sim, id: &str) -> u32 {
         .sum()
 }
 
-/// A zombie with nothing on is worth `Monster`'s 5, dropped only when a player killed it.
+/// `Monster` is worth 5.
 #[test]
 fn a_zombie_drops_experience_only_for_a_player() {
     let (mut sim, p) = sim();
@@ -81,7 +77,7 @@ fn a_zombie_drops_experience_only_for_a_player() {
     assert_eq!(orbs(&sim), 0);
 }
 
-/// A baby zombie is worth `(int) (5 * 2.5)`; a baby cow nothing, an adult 1 to 3.
+/// A baby zombie is worth `(int) (5 * 2.5)`, an adult cow 1 to 3.
 #[test]
 fn babies_are_worth_more_or_nothing() {
     let (mut sim, p) = sim();
@@ -101,8 +97,7 @@ fn babies_are_worth_more_or_nothing() {
     assert!((1..=3).contains(&orbs(&sim)), "{}", orbs(&sim));
 }
 
-/// Blaze rods are in a pool under `killed_by_player`: twenty blazes killed by a player drop at
-/// least one, twenty dying otherwise none.
+/// The rods' pool has the condition `killed_by_player`.
 #[test]
 fn blaze_rods_drop_only_for_a_player() {
     let (mut sim, p) = sim();
@@ -151,9 +146,8 @@ fn bloom(sim: &Sim, at: (i32, i32, i32)) -> bool {
     sim.data().name(sim.get(Pos::new(at.0, at.1, at.2))).contains("bloom=true")
 }
 
-/// The nearest catalyst within 8 blocks takes a dying zombie's 5 as a charge, whoever killed it,
-/// and blooms for 8 ticks; no orbs drop, and a farther catalyst finds nothing left to bloom for.
-/// The same tick spends one of the charge on the stone under it.
+/// The nearest catalyst within 8 blocks takes the zombie's 5 as a charge, whoever killed it, and
+/// blooms for 8 ticks. The same tick spends one of the charge on the stone under the zombie.
 #[test]
 fn a_catalyst_takes_the_experience_of_what_dies_near() {
     let (mut sim, p) = sim();
@@ -179,7 +173,7 @@ fn a_catalyst_takes_the_experience_of_what_dies_near() {
     assert!(bloom(&sim, (3, 0, 0)));
 }
 
-/// A catalyst 9 blocks off hears nothing, and the player's kill drops its orbs.
+/// A catalyst hears a death within 8 blocks.
 #[test]
 fn a_far_catalyst_leaves_the_orbs() {
     let (mut sim, p) = sim();
@@ -191,8 +185,8 @@ fn a_far_catalyst_leaves_the_orbs() {
     assert!(cursors(&sim, (9, 0, 0)).is_empty());
 }
 
-/// `entities/pig`: `furnace_smelt` when `this` is on fire, or when the direct attacker's weapon
-/// has an enchantment in `#minecraft:smelts_loot`.
+/// `entities/pig`: `furnace_smelt` applies when the pig burns or the weapon has an enchantment in
+/// `#minecraft:smelts_loot`.
 #[test]
 fn burning_pigs_and_fire_aspect_drop_cooked_porkchops() {
     for (burning, weapon, cooked) in [
@@ -216,7 +210,7 @@ fn burning_pigs_and_fire_aspect_drop_cooked_porkchops() {
     }
 }
 
-/// `entities/magma_cube`: a small one killed by a frog gives the froglight of its variant.
+/// `entities/magma_cube`: only a small one gives a froglight.
 #[test]
 fn a_frog_s_kill_gives_its_froglight() {
     let (mut sim, _) = sim();
@@ -227,8 +221,8 @@ fn a_frog_s_kill_gives_its_froglight() {
     assert_eq!(items(&sim, "minecraft:ochre_froglight"), 1);
 }
 
-/// `Monster.shouldDropLoot` asks only the game rule, so a baby zombie drops its loot (up to two
-/// rotten flesh); any other baby drops nothing (`LivingEntity.shouldDropLoot`).
+/// `Monster.shouldDropLoot` asks only the game rule; `LivingEntity.shouldDropLoot` leaves out
+/// babies.
 #[test]
 fn baby_monsters_drop_loot_and_other_babies_do_not() {
     for (id, item, drops) in [("zombie", "minecraft:rotten_flesh", true), ("pig", "minecraft:porkchop", false)] {
@@ -242,8 +236,7 @@ fn baby_monsters_drop_loot_and_other_babies_do_not() {
     }
 }
 
-/// `LivingEntity.createWitherRose`: what a wither killed leaves a rose, planted when mobs may
-/// grief and it can stand there, else as an item. Another killer leaves none.
+/// `LivingEntity.createWitherRose`.
 #[test]
 fn a_wither_s_kill_leaves_a_wither_rose() {
     for (killer, ground, griefing, planted, dropped) in [
@@ -270,7 +263,7 @@ fn a_wither_s_kill_leaves_a_wither_rose() {
     }
 }
 
-/// `LivingEntity.die` stops the use of an item: a skeleton killed with its bow drawn lets go.
+/// `LivingEntity.die`.
 #[test]
 fn a_dying_mob_stops_using_its_item() {
     let (mut sim, _) = sim();

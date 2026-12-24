@@ -1,4 +1,4 @@
-//! Blocks from a world of before 1.13 finding out about their neighbours, as `UpgradeData` does.
+//! Blocks from a world of before 1.13 find out about their neighbours as in `UpgradeData`.
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::{from_snbt, to_snbt};

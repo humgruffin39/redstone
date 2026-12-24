@@ -1,6 +1,4 @@
-//! Structure blocks: what they save and place, turned and mirrored, and entities loaded from
-//! saved data. Expected values are worked out from `StructureTemplate`, `StructureBlockEntity`
-//! and `Entity.load`.
+//! Expected values follow `StructureTemplate`, `StructureBlockEntity` and `Entity.load`.
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt, path, to_snbt};
@@ -49,7 +47,7 @@ fn snbt(s: &str) -> Nbt {
     from_snbt(s).unwrap()
 }
 
-/// A structure block at `p` with these fields, set off by a redstone block under it.
+/// Places a structure block with these fields and sets it off by a redstone block under it.
 fn trigger(sim: &mut Sim, p: (i32, i32, i32), fields: &str) {
     put(sim, p, "structure_block[mode=load]");
     sim.load_block_entity(at(p), snbt(fields));
@@ -91,7 +89,7 @@ fn a_structure_is_saved_and_placed_again_with_what_it_holds() {
     assert_eq!(path(&be, &["author"]), Some(&Nbt::String(String::new())));
 }
 
-/// `Rotation.CLOCKWISE_90` sends (x, z) to (-z, x) and turns every facing.
+/// `Rotation.CLOCKWISE_90` sends (x, z) to (-z, x).
 #[test]
 fn a_structure_is_placed_turned() {
     let mut sim = sim();
@@ -103,8 +101,8 @@ fn a_structure_is_placed_turned() {
     assert_eq!(prop(&sim, (19, 1, 2), "facing"), "north");
 }
 
-/// `ChestBlock.mirror` keeps `type`, `DoorBlock.mirror` always changes the hinge, `AnvilBlock`
-/// has no `mirror`, and `StairBlock.mirror` keeps an inner corner from front to back.
+/// `ChestBlock.mirror` keeps `type`, `DoorBlock.mirror` always changes the hinge, `AnvilBlock` has
+/// no `mirror`, and `StairBlock.mirror` keeps an inner corner from front to back.
 #[test]
 fn blocks_mirror_as_their_classes_do() {
     let mut sim = sim();
@@ -115,7 +113,7 @@ fn blocks_mirror_as_their_classes_do() {
     put(&mut sim, (0, 1, 7), "iron_door[facing=north,half=lower,hinge=left]");
     put(&mut sim, (0, 2, 7), "iron_door[facing=north,half=upper,hinge=left]");
     save(&mut sim, "mirrored", (1, 2, 8), "");
-    // Strict, so that the blocks keep the shapes they are placed with.
+    // Strict loading keeps the shapes the blocks are placed with.
     load(&mut sim, "mirrored", ",mirror:\"FRONT_BACK\",strict:1b");
     assert_eq!((prop(&sim, (20, 1, 0), "facing"), prop(&sim, (20, 1, 0), "type")), ("west".into(), "left".into()));
     assert_eq!(prop(&sim, (20, 1, 1), "facing"), "east");
@@ -124,8 +122,8 @@ fn blocks_mirror_as_their_classes_do() {
     assert_eq!((prop(&sim, (20, 1, 7), "facing"), prop(&sim, (20, 1, 7), "hinge")), ("north".into(), "right".into()));
 }
 
-/// `BlockRotProcessor`: with one generator, first the palette's draw, then one float a block,
-/// whole blocks before the others, from the bottom up, x before z.
+/// `BlockRotProcessor` has one generator: first the palette's draw, then one float a block, whole
+/// blocks before the others, from the bottom up, x before z.
 #[test]
 fn integrity_leaves_out_the_blocks_its_seed_draws() {
     let mut sim = sim();
@@ -170,8 +168,7 @@ fn placed_blocks_join_their_neighbours_unless_strict() {
     }
 }
 
-/// `shouldApplyWaterlogging`: a block placed in a water source takes the water, and one beside a
-/// source fills from it.
+/// `shouldApplyWaterlogging`: a block beside a source fills from it too.
 #[test]
 fn placed_blocks_take_the_water_that_was_there() {
     let mut sim = sim();
@@ -199,7 +196,7 @@ fn entities_are_saved_and_placed_with_their_data_but_not_their_riders() {
         .unwrap();
     assert_eq!(sim.passengers_of(cart).len(), 1);
     save(&mut sim, "cart", (2, 2, 1), ",ignoreEntities:0b");
-    // Mirrored left to right (z to 1 - z) then turned a quarter: (1 - 0.75, 1.5).
+    // Mirrored left to right (z to 1 - z), then turned a quarter: (1 - 0.75, 1.5).
     load(&mut sim, "cart", ",ignoreEntities:0b,mirror:\"LEFT_RIGHT\",rotation:\"CLOCKWISE_90\"");
     let new: Vec<u64> = sim.entities().iter().filter(|e| e.pos[0] > 15.0 && e.alive).map(|e| e.uid).collect();
     assert_eq!(new.len(), 1);
@@ -213,7 +210,7 @@ fn entities_are_saved_and_placed_with_their_data_but_not_their_riders() {
     assert_eq!((c.fuse, c.y_rot), (35, 240.0));
 }
 
-/// `HangingEntity.rotate`: a frame turns with its wall.
+/// `HangingEntity.rotate`.
 #[test]
 fn item_frames_turn_with_the_structure() {
     let mut sim = sim();
@@ -249,7 +246,7 @@ fn the_screen_scans_saves_and_loads() {
     assert_eq!((get("sizeX"), get("sizeY"), get("sizeZ")), (Some(Nbt::Int(3)), Some(Nbt::Int(3)), Some(Nbt::Int(5))));
     assert!(sim.set_structure_block(p, block, &snbt("{}"), StructureUpdate::Save));
 
-    // The first press of a structure of another size only takes its size over.
+    // The first press for a structure of another size only takes its size over.
     put(&mut sim, (30, 1, 0), "structure_block[mode=load]");
     let (at2, load) = (at((30, 1, 0)), snbt(r#"{mode:"LOAD",name:"box"}"#));
     assert!(!sim.set_structure_block(p, at2, &load, StructureUpdate::Load));
@@ -272,8 +269,8 @@ fn a_structure_file_is_read_and_written() {
     assert_eq!(state(&sim, (20, 1, 0)), "oak_slab[type=top,waterlogged=false]");
 }
 
-/// `Entity.load`: a speed over 10 on an axis is dropped, the rotation is 0 unless saved, a mob is
-/// not finalized, and what is not read stays in what is saved.
+/// `Entity.load`: a speed over 10 on an axis is dropped, the rotation is 0 unless saved, and a mob
+/// is not finalized.
 #[test]
 fn an_entity_is_loaded_from_its_data() {
     let mut sim = sim();
@@ -294,7 +291,7 @@ fn an_entity_is_loaded_from_its_data() {
         let want = if k == "Tags" { snbt("[\"t\"]") } else { path(&tag, &[k]).unwrap().clone() };
         assert_eq!(path(&back, &[k]), Some(&want), "{k}");
     }
-    // The name alone makes no Johnny of a loaded vindicator: its own key does.
+    // The name alone does not make a loaded vindicator a Johnny; its own key does.
     for (more, saved) in [("", None), (",Johnny:1b", Some(Nbt::Byte(1)))] {
         let tag = format!(r#"{{id:"minecraft:vindicator",CustomName:"Johnny"{more}}}"#);
         let uid = sim.load_entity(&snbt(&tag), Some([5.5, 1.0, 5.5])).unwrap();
@@ -304,8 +301,8 @@ fn an_entity_is_loaded_from_its_data() {
     assert!(sim.load_entity(&snbt(r#"{id:"minecraft:item"}"#), None).is_none(), "an item entity needs an item");
 }
 
-/// `BaseCommandBlock.save`: `LastExecution` is written unless it is -1, so 0 is kept, and only
-/// while `UpdateLastExecution` is on.
+/// `BaseCommandBlock.save` writes `LastExecution` unless it is -1, and only while
+/// `UpdateLastExecution` is on.
 #[test]
 fn command_blocks_and_their_minecarts_save_when_they_last_ran() {
     let cases = [
@@ -333,8 +330,8 @@ fn command_blocks_and_their_minecarts_save_when_they_last_ran() {
     }
 }
 
-/// `useWithoutItem` of the jigsaw, structure and test blocks: SUCCESS for a creative operator,
-/// PASS for anyone else. `StructureBlock.setPlacedBy` keeps the placer's name.
+/// `useWithoutItem` of the jigsaw, structure and test blocks. `StructureBlock.setPlacedBy` keeps
+/// the placer's name.
 #[test]
 fn master_blocks_answer_only_operators() {
     let mut sim = sim();
@@ -365,9 +362,8 @@ fn master_blocks_answer_only_operators() {
 }
 
 /// `AbstractMinecart.readAdditionalSaveData` reads `HasTicked` into `firstTick`, false without the
-/// key: a loaded minecart splashes into water (`updateFluidInteraction`) in its first tick, unless it
-/// was saved before it ever ticked. (In lava it breaks in its first tick anyway: `move` and `tick`
-/// both let the block hurt it.)
+/// key. A minecart splashes (`updateFluidInteraction`) unless it is in its first tick. Lava would
+/// not show this, as it breaks the minecart in its first tick anyway.
 #[test]
 fn a_loaded_minecart_splashes_in_its_first_tick() {
     let world = |fluid: &str| {
@@ -390,14 +386,13 @@ fn a_loaded_minecart_splashes_in_its_first_tick() {
         sim.run(7);
         assert_eq!(prop(&sim, (3, 1, 0), "sculk_sensor_phase") == "active", !first, "a splash{more}");
     }
-    // One just made has not ticked.
+    // A minecart just made has not ticked.
     let mut sim = world("air");
     let uid = sim.summon_minecart("minecraft:minecart", [0.5, 1.0, 0.5], [0.0; 3]).unwrap();
     assert_eq!(get(&sim, uid, "HasTicked"), Some(Nbt::Byte(1)));
 }
 
-/// `Projectile.tick`: `gameEvent(PROJECTILE_SHOOT)` in the first tick of one that `HasBeenShot` does
-/// not hold for, which a sculk sensor hears, and never again.
+/// `Projectile.tick` calls `gameEvent(PROJECTILE_SHOOT)` only while `HasBeenShot` is false.
 #[test]
 fn a_loaded_arrow_is_shot_only_once() {
     for shot in [false, true] {
@@ -430,7 +425,7 @@ fn a_placed_entitys_yaw_may_pass_a_turn() {
     assert_eq!((l.y_rot, l.y_head_rot, l.x_rot), (440.0, 440.0, 90.0));
 }
 
-/// A cushion turns as any entity does, and keeps the block its point is in.
+/// A cushion keeps the block its point is in.
 #[test]
 fn a_cushion_turns_with_the_structure() {
     let mut sim = sim();
@@ -461,13 +456,12 @@ fn a_scanned_size_is_cut_only_when_the_block_is_loaded() {
     let power = sim.data().id_of(&BlockState::parse("redstone_block").unwrap()).unwrap();
     sim.set(at((-3, 0, 0)), power);
     assert_eq!(path(&sim.structure("long").unwrap(), &["size"]), Some(&snbt("[59,3,3]")));
-    // The screen sends the fields back, which are read again.
+    // The screen sends the fields back, and `loadAdditional` reads them again.
     assert!(sim.set_structure_block(p, block, &snbt("{}"), StructureUpdate::Save));
     assert_eq!(path(&sim.structure("long").unwrap(), &["size"]), Some(&snbt("[48,3,3]")));
 }
 
-/// `CommandBlockEntity.loadAdditional` calls `setAutomatic`: a repeating block placed with `auto`
-/// starts by itself, and one without does not.
+/// `CommandBlockEntity.loadAdditional` calls `setAutomatic`.
 #[test]
 fn a_placed_automatic_command_block_starts() {
     for auto in [false, true] {
@@ -482,7 +476,7 @@ fn a_placed_automatic_command_block_starts() {
     }
 }
 
-/// A new structure or test block saves the mode of its block (their constructors).
+/// The constructors of the structure and test blocks' entities take the mode from the block.
 #[test]
 fn a_new_block_entity_saves_its_blocks_mode() {
     let mut sim = sim();
@@ -496,8 +490,8 @@ fn a_new_block_entity_saves_its_blocks_mode() {
     assert_eq!(modes, [Some(Nbt::String("CORNER".into())), Some(Nbt::String("log".into()))]);
 }
 
-/// `Turtle` and `Creaking` read `home_pos`, a turtle's its place without it, and `Zoglin` reads
-/// `IsBaby`; `LivingEntity` reads who hurt it.
+/// `Turtle` and `Creaking` read `home_pos`, and a turtle without one takes its own place. `Zoglin`
+/// reads `IsBaby`, and `LivingEntity` who hurt it.
 #[test]
 fn homes_babies_and_attackers_are_loaded() {
     let mut sim = sim();
@@ -531,8 +525,7 @@ fn homes_babies_and_attackers_are_loaded() {
     }
 }
 
-/// What the game always saves but holds nothing out of the ordinary is not noted; what the
-/// simulator does not follow is, and all of it stays.
+/// A note is left only for data that is out of the ordinary and that the simulator does not follow.
 #[test]
 fn only_what_is_not_followed_is_noted() {
     let mut sim = sim();
@@ -542,7 +535,7 @@ fn only_what_is_not_followed_is_noted() {
     let ball = r#"{id:"minecraft:fireball",Item:{id:"minecraft:stick",count:1}}"#;
     let ball = sim.load_entity(&snbt(ball), Some([0.5, 1.0, 0.5])).unwrap();
     let shown = sim.load_entity(&snbt(r#"{id:"minecraft:block_display",width:2.0f}"#), Some([0.5, 1.0, 0.5])).unwrap();
-    // What older versions and mods left is not in the game's entity classes, nor is a frog's age read.
+    // The game's entity classes read none of this, which older versions and mods left.
     let old = r#"{id:"minecraft:frog",HurtByTimestamp:7,Leashed:1b,LastEntityID:3,"forge:spawn_type":"NATURAL",Age:-50}"#;
     let old = sim.load_entity(&snbt(old), Some([0.5, 1.0, 0.5])).unwrap();
     let kept = sim.entity_data(old).unwrap();

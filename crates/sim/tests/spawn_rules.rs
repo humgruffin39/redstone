@@ -1,8 +1,5 @@
-//! Spawn rules: `SpawnPlacements.checkSpawnRules` with the predicates the types register
-//! (`Monster.checkMonsterSpawnRules` and its darkness, `Animal.checkAnimalSpawnRules`, the
-//! peaceful refusal, and the bat's, drowned's, guardian's, husk's, strider's and silverfish's
-//! own). The cases are built so no draw decides them. Expected values are worked out from the
-//! game's Java, not recorded from a running game.
+//! `SpawnPlacements.checkSpawnRules` with the predicates the types register. The cases are built so
+//! that no draw decides them. Expected values follow the game's Java, not a recorded run.
 
 use rdk_core::BlockState;
 use rdk_core::Pos;
@@ -22,7 +19,6 @@ fn data() -> Arc<GameData> {
     DATA.get_or_init(|| Arc::new(load())).clone()
 }
 
-/// A sim on `data` with a stone floor from -8 to 8 at y 0.
 fn sim_on(data: Arc<GameData>) -> Sim {
     let mut rules = Rules::detect(&data);
     rules.random_tick_speed = 0;
@@ -32,7 +28,7 @@ fn sim_on(data: Arc<GameData>) -> Sim {
     sim
 }
 
-/// A sim on the instance's difficulty (easy).
+/// The difficulty is the instance's, easy.
 fn sim() -> Sim {
     sim_on(data())
 }
@@ -48,15 +44,14 @@ fn fill(sim: &mut Sim, a: Pos, b: Pos, block: &str) {
     }
 }
 
-/// A stone room around the two blocks at (0, 1, 0) and (0, 2, 0), with no light in it.
+/// Builds a stone room around the two blocks at (0, 1, 0) and (0, 2, 0), with no light in it.
 fn dark_room(sim: &mut Sim) -> Pos {
     fill(sim, Pos::new(-2, 1, -2), Pos::new(2, 4, 2), "stone");
     fill(sim, Pos::new(0, 1, 0), Pos::new(0, 2, 0), "air");
     Pos::new(0, 1, 0)
 }
 
-/// In the dark, with no sky light, no block light and a brightness of 0, `isDarkEnoughToSpawn`
-/// holds whatever it draws; stone below is a valid spawn (`isFaceSturdy` up, no light).
+/// With no light at all `isDarkEnoughToSpawn` holds whatever it draws.
 #[test]
 fn a_zombie_spawns_on_stone_in_the_dark() {
     let mut sim = sim();
@@ -67,8 +62,8 @@ fn a_zombie_spawns_on_stone_in_the_dark() {
     assert!(sim.spawn_rules_allow("minecraft:zombie", SpawnReason::Spawner, pos));
 }
 
-/// The overworld's `monsterSpawnBlockLightLimit` is 0: any block light refuses, even for a
-/// spawner. Only a trial spawner `ignoresLightRequirements`.
+/// The overworld's `monsterSpawnBlockLightLimit` is 0. Only a trial spawner
+/// `ignoresLightRequirements`.
 #[test]
 fn block_light_stops_a_zombie_but_for_a_trial_spawner() {
     let mut sim = sim();
@@ -93,8 +88,8 @@ fn glass_refuses_a_natural_zombie_but_not_a_spawner() {
     assert!(sim.spawn_rules_allow("minecraft:zombie", SpawnReason::Spawner, pos));
 }
 
-/// `checkAnimalSpawnRules`: `#animals_spawnable_on` below (grass, not stone) and a raw
-/// brightness over 8, which a trial spawner does without.
+/// `checkAnimalSpawnRules`: `#animals_spawnable_on` below and a raw brightness over 8, which a
+/// trial spawner does without.
 #[test]
 fn a_cow_needs_grass_and_light() {
     let mut sim = sim();
@@ -110,7 +105,7 @@ fn a_cow_needs_grass_and_light() {
     assert!(sim.spawn_rules_allow("minecraft:cow", SpawnReason::TrialSpawner, pos));
 }
 
-/// On peaceful a type built `notInPeaceful` never spawns; others go on to their rules.
+/// `notInPeaceful`.
 #[test]
 fn peaceful_refuses_monsters_only() {
     let mut data = load();
@@ -143,8 +138,7 @@ fn no_bat_at_the_surface() {
     assert!(!sim.spawn_rules_allow("minecraft:bat", SpawnReason::Spawner, open));
 }
 
-/// `checkDrownedSpawnRules`: no water below refuses all but a spawner, which in the dark
-/// passes without water.
+/// `checkDrownedSpawnRules`: a spawner needs no water, only the dark.
 #[test]
 fn a_drowned_needs_water_but_for_a_spawner() {
     let mut sim = sim();
@@ -153,8 +147,8 @@ fn a_drowned_needs_water_but_for_a_spawner() {
     assert!(sim.spawn_rules_allow("minecraft:drowned", SpawnReason::Spawner, pos));
 }
 
-/// `checkGuardianSpawnRules`: water here and below; under a stone roof the sky is out of sight
-/// from below the water (`canSeeSkyFromBelowWater`), so its one-in-20 draw does not matter.
+/// `checkGuardianSpawnRules`: a stone roof hides the sky from below the water
+/// (`canSeeSkyFromBelowWater`), so the one-in-20 draw does not matter.
 #[test]
 fn a_guardian_spawns_in_covered_water() {
     let mut sim = sim();
@@ -167,7 +161,7 @@ fn a_guardian_spawns_in_covered_water() {
     assert!(!sim.spawn_rules_allow("minecraft:guardian", SpawnReason::Spawner, dry));
 }
 
-/// `checkSurfaceMonstersSpawnRules`: a husk needs the sky in sight but for a spawner.
+/// `checkSurfaceMonstersSpawnRules`.
 #[test]
 fn a_husk_needs_the_sky_but_for_a_spawner() {
     let mut sim = sim();
@@ -176,7 +170,7 @@ fn a_husk_needs_the_sky_but_for_a_spawner() {
     assert!(sim.spawn_rules_allow("minecraft:husk", SpawnReason::Spawner, pos));
 }
 
-/// `checkStriderSpawnRules`: air above the lava column.
+/// `checkStriderSpawnRules`.
 #[test]
 fn a_strider_needs_air_above_the_lava() {
     let mut sim = sim();
@@ -197,7 +191,6 @@ fn a_silverfish_shuns_a_near_player() {
     assert!(sim.spawn_rules_allow("minecraft:silverfish", SpawnReason::Spawner, pos));
 }
 
-/// A type with no registered predicate, such as an allay, passes.
 #[test]
 fn an_unregistered_type_passes() {
     let mut sim = sim();
@@ -205,8 +198,8 @@ fn an_unregistered_type_passes() {
     assert!(sim.spawn_rules_allow("minecraft:allay", SpawnReason::Natural, pos));
 }
 
-/// `Monster.checkColdVariantSpawnRules`: a stray and a frostbite need the sky in sight, over
-/// powder snow too, but for a spawner or a biome of `#spawns_cold_variants_underground`.
+/// `Monster.checkColdVariantSpawnRules`: the sky must be in sight but for a spawner or a biome of
+/// `#spawns_cold_variants_underground`.
 #[test]
 fn cold_variants_spawn_underground_only_in_ice_caves() {
     for (biome, underground) in [("snowy_plains", false), ("ice_caves", true)] {
@@ -223,7 +216,7 @@ fn cold_variants_spawn_underground_only_in_ice_caves() {
     }
 }
 
-/// `Blocks`: only a polar bear spawns on brittle ice, as on ice, and nothing on a honey block.
+/// `Blocks`: only a polar bear spawns on brittle ice, and nothing on a honey block.
 #[test]
 fn brittle_ice_takes_polar_bears_and_honey_nothing() {
     let mut sim = sim();

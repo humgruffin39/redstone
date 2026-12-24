@@ -1,6 +1,5 @@
-//! A player sleeping: when a bed takes it, what wakes it and the night it skips
-//! (`ServerPlayer.startSleepInBed`, `SleepStatus`). Expected values are read from the game's
-//! Java, not recorded from a running game.
+//! Expected values follow the game's `ServerPlayer.startSleepInBed` and `SleepStatus`, not a
+//! recorded run.
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Dir, Pos};
@@ -8,7 +7,6 @@ use rdk_sim::mob::kinds::feline_ext;
 use rdk_sim::{EntityKind, Forecast, MobOptions, PlayerOptions, Rules, Sim, Slot, UseResult};
 use std::sync::Arc;
 
-/// The game's data with `players_sleeping_percentage` at `percentage`.
 fn data(percentage: &str) -> Arc<GameData> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
     let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
@@ -25,12 +23,11 @@ fn put(sim: &mut Sim, at: Pos, text: &str) {
     sim.put(at, s);
 }
 
-/// A bed facing east beside a player, on stone, at `time` of the day.
+/// A bed facing east with a player beside it, at `time` of the day.
 fn sim(bed: &str, time: i64) -> (Sim, u64) {
     sim_with(bed, time, "100")
 }
 
-/// [`sim`] with `players_sleeping_percentage` at `percentage`.
 fn sim_with(bed: &str, time: i64, percentage: &str) -> (Sim, u64) {
     let data = data(percentage);
     let mut rules = Rules::detect(&data);
@@ -62,8 +59,8 @@ fn occupied(sim: &Sim) -> bool {
     sim.data().get(sim.get(HEAD), "occupied") == Some("true")
 }
 
-/// The player lies on the head of the bed, 9 sixteenths up and an eighth over it, and after 100
-/// ticks of sleep the clock is at the next morning, the rain is over and it stands by the bed.
+/// The player lies an eighth of a block above the bed's 9 sixteenths. 100 ticks of sleep end the
+/// night and the rain.
 #[test]
 fn a_night_is_slept_through() {
     let (mut sim, p) = sim("red_bed", 14000);
@@ -86,7 +83,7 @@ fn a_night_is_slept_through() {
     assert!((at[0] - 2.5).abs() <= 2.0 && (at[2] - 0.5).abs() == 1.0, "{at:?}");
 }
 
-/// By day nobody sleeps, but the bed is where the player comes back.
+/// The bed still sets the respawn point.
 #[test]
 fn a_bed_by_day_only_sets_the_spawn() {
     let (mut sim, p) = sim("red_bed", 6000);
@@ -95,7 +92,7 @@ fn a_bed_by_day_only_sets_the_spawn() {
     assert_eq!(respawn.pos, HEAD);
 }
 
-/// A monster within 8 blocks, or a block over the bed, keeps the player up.
+/// A monster counts within 8 blocks of the bed.
 #[test]
 fn nobody_sleeps_near_monsters_or_under_a_block() {
     let (mut sim, p) = sim("red_bed", 14000);
@@ -110,7 +107,7 @@ fn nobody_sleeps_near_monsters_or_under_a_block() {
     assert!(lie_down(&mut sim, p));
 }
 
-/// Of two players both must sleep, by `players_sleeping_percentage`'s 100.
+/// `players_sleeping_percentage` is 100.
 #[test]
 fn one_of_two_players_skips_no_night() {
     let (mut sim, p) = sim("red_bed", 14000);
@@ -138,7 +135,7 @@ fn a_part_of_the_players_may_be_enough() {
     }
 }
 
-/// `BedRule.DESTROY_ON_LEAVE`: a straw bed falls apart, and sets no spawn.
+/// `BedRule.DESTROY_ON_LEAVE`.
 #[test]
 fn a_straw_bed_goes_when_left() {
     let (mut sim, p) = sim("straw_bed", 14000);
@@ -152,7 +149,7 @@ fn a_straw_bed_goes_when_left() {
     assert_eq!(sim.living_by_id(p).unwrap().player.as_ref().unwrap().respawn, None);
 }
 
-/// The player asleep with its tame cat, of world `seed`, a few blocks off.
+/// The player asleep, with its tame cat a few blocks off.
 fn asleep_with_a_cat(seed: u64) -> (Sim, u64, u64) {
     let (mut sim, p) = sim("red_bed", 14000);
     sim.seed(seed);
@@ -162,7 +159,6 @@ fn asleep_with_a_cat(seed: u64) -> (Sim, u64, u64) {
     (sim, p, cat)
 }
 
-/// The items lying about, and where.
 fn items(sim: &Sim) -> Vec<(String, [f64; 3])> {
     let of = |e: &rdk_sim::Entity| match &e.kind {
         EntityKind::Item { stack, .. } if e.alive => Some((stack.item.clone(), e.pos)),
@@ -171,8 +167,7 @@ fn items(sim: &Sim) -> Vec<(String, [f64; 3])> {
     sim.entities().iter().filter_map(of).collect()
 }
 
-/// `Cat.CatRelaxOnOwnerGoal`: the cat comes to the foot of the bed and lies down, and seven
-/// mornings in ten (`CAT_WAKING_UP_GIFT_CHANCE`) leaves something from `cat_morning_gift`.
+/// `Cat.CatRelaxOnOwnerGoal`: a gift comes with `CAT_WAKING_UP_GIFT_CHANCE`, 0.7.
 #[test]
 fn a_cat_sleeps_on_the_bed_and_brings_a_gift() {
     let table = ["rabbit_hide", "rabbit_foot", "chicken", "feather", "rotten_flesh", "string", "phantom_membrane"];
@@ -192,7 +187,7 @@ fn a_cat_sleeps_on_the_bed_and_brings_a_gift() {
             assert!(table.contains(&item.trim_start_matches("minecraft:")), "{item}");
             assert!((at[0] - 1.5).abs() < 8.0 && (at[2] - 0.5).abs() < 8.0, "{at:?}");
         }
-        // One that falls by the player is picked up at once.
+        // A gift that falls by the player is picked up at once.
         let taken = sim.player_inventory(p).iter().flatten().count();
         assert!(found.len() + taken < 2);
         gifts += found.len() + taken;
@@ -200,7 +195,7 @@ fn a_cat_sleeps_on_the_bed_and_brings_a_gift() {
     assert!((8..20).contains(&gifts), "{gifts} of 20");
 }
 
-/// Before the morning the chance is 0, and a cat told to sit stays where it is.
+/// Before the morning the chance is 0.
 #[test]
 fn no_gift_comes_at_night_nor_from_a_sitting_cat() {
     for seed in 1..=5 {
@@ -219,8 +214,7 @@ fn no_gift_comes_at_night_nor_from_a_sitting_cat() {
     }
 }
 
-/// `DismountHelper.findSafeDismountLocation` measures the floor from the block, however high it is:
-/// who gets out of a bed or a minecart stands on the ground beside it.
+/// `DismountHelper.findSafeDismountLocation` measures the floor from the block itself.
 #[test]
 fn getting_out_finds_the_ground_at_any_height() {
     for y in [-40, 60, 200] {

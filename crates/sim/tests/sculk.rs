@@ -1,6 +1,3 @@
-//! Sculk sensors hearing vibrations, and frosted ice melting, using the game data of the
-//! josanism profile.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::{Rules, Sim};
@@ -62,9 +59,8 @@ impl T {
     }
 }
 
-/// A piston four blocks away extends: its `block_activate` (frequency 10) reaches the sensor after
-/// four ticks, the sensor powers the dust beside it with `15 - floor(15 / 8 * 4)` = 8, stays
-/// active for 30 ticks, cools down for 10 and listens again.
+/// `block_activate` has frequency 10. Four blocks away the sensor gives `15 - floor(15 / 8 * 4)`
+/// = 8. It stays active for 30 ticks and cools down for 10.
 #[test]
 fn sensor_hears_a_piston_and_powers_dust() {
     let mut t = T::new();
@@ -72,7 +68,7 @@ fn sensor_hears_a_piston_and_powers_dust() {
     t.put((0, 1, 1), "redstone_wire[north=side,south=side]");
     t.put((4, 1, 0), "piston[facing=up]");
     t.set((5, 1, 0), "redstone_block");
-    // The block event runs in the tick; the selector takes it a game time later.
+    // The block event runs in the tick; the selector takes it one game time later.
     t.sim.run(1);
     assert_eq!(t.prop((4, 1, 0), "extended"), "true");
     assert_eq!(t.prop((0, 1, 0), "sculk_sensor_phase"), "inactive");
@@ -91,7 +87,6 @@ fn sensor_hears_a_piston_and_powers_dust() {
     assert_eq!(t.prop((0, 1, 0), "sculk_sensor_phase"), "inactive");
 }
 
-/// The comparator reads the last frequency while the sensor is active.
 #[test]
 fn comparator_reads_the_frequency() {
     let mut t = T::new();
@@ -105,8 +100,6 @@ fn comparator_reads_the_frequency() {
     assert_eq!(t.prop((0, 1, 2), "power"), "13");
 }
 
-/// Wool between the piston and the sensor blocks every line, so nothing is heard; without it
-/// the sensor activates.
 #[test]
 fn wool_blocks_a_vibration() {
     for wool in [true, false] {
@@ -122,7 +115,6 @@ fn wool_blocks_a_vibration() {
     }
 }
 
-/// Placing wool itself is dampened, and breaking it too.
 #[test]
 fn wool_dampens_its_own_events() {
     let mut t = T::new();
@@ -135,8 +127,7 @@ fn wool_dampens_its_own_events() {
     assert_eq!(t.prop((0, 1, 0), "sculk_sensor_phase"), "inactive");
 }
 
-/// A calibrated sensor with a signal of 10 behind it hears a piston (frequency 10) but not a
-/// placed block (13).
+/// A piston has frequency 10 and a placed block 13.
 #[test]
 fn calibrated_sensor_filters_by_frequency() {
     for (piston, want) in [(false, "inactive"), (true, "active")] {
@@ -155,8 +146,7 @@ fn calibrated_sensor_filters_by_frequency() {
     }
 }
 
-/// Of two events in the same game time the nearer wins; the sensor's power follows its
-/// distance.
+/// Of two events in the same game time the nearer wins.
 #[test]
 fn the_nearest_vibration_of_a_tick_wins() {
     let mut t = T::new();
@@ -169,7 +159,6 @@ fn the_nearest_vibration_of_a_tick_wins() {
     assert_eq!(t.prop((0, 1, 0), "power"), "12");
 }
 
-/// Frosted ice in daylight ages and melts to water.
 #[test]
 fn frosted_ice_melts_in_daylight() {
     let mut t = T::new();
@@ -180,7 +169,7 @@ fn frosted_ice_melts_in_daylight() {
     assert_eq!(t.name((0, 1, 0)), "water[level=0]");
 }
 
-/// A sensor's own power, placed without the tick that would end it, is reset on placing.
+/// `SculkSensorBlock.onPlace` resets a power that no tick is there to end.
 #[test]
 fn a_placed_powered_sensor_loses_its_power() {
     let mut t = T::new();
@@ -188,8 +177,7 @@ fn a_placed_powered_sensor_loses_its_power() {
     assert_eq!(t.prop((0, 1, 0), "power"), "0");
 }
 
-/// Sand falls and lands three blocks away: `hit_ground` has frequency 2, which the comparator
-/// passes on.
+/// `hit_ground` has frequency 2.
 #[test]
 fn sensor_hears_sand_land() {
     let mut t = T::new();
@@ -208,7 +196,7 @@ fn sensor_hears_sand_land() {
     assert_eq!(t.prop((0, 1, 2), "power"), "2");
 }
 
-/// `SculkSensorBlock.stepOn`: a cow on a sensor sets it off at once; a warden does not.
+/// `SculkSensorBlock.stepOn`.
 #[test]
 fn a_warden_does_not_set_off_a_sensor_it_stands_on() {
     for (mob, active) in [("cow", true), ("warden", false)] {
@@ -221,8 +209,7 @@ fn a_warden_does_not_set_off_a_sensor_it_stands_on() {
     }
 }
 
-/// `BellBlock.attemptToRing`: a bell rung by redstone or by a click sends `block_change`
-/// (frequency 11), and losing the signal sends nothing.
+/// `BellBlock.attemptToRing` sends `block_change`, frequency 11. Losing the signal sends nothing.
 #[test]
 fn sensor_hears_a_bell() {
     for clicked in [false, true] {
@@ -246,7 +233,7 @@ fn sensor_hears_a_bell() {
     }
 }
 
-/// A catalyst at `at` that holds one charge at `from`.
+/// Places a catalyst at `at` that holds one charge at `from`.
 fn charged(t: &mut T, at: (i32, i32, i32), from: (i32, i32, i32), charge: i32) {
     t.put(at, "sculk_catalyst[bloom=false]");
     let (x, y, z) = from;
@@ -254,7 +241,6 @@ fn charged(t: &mut T, at: (i32, i32, i32), from: (i32, i32, i32), charge: i32) {
     t.sim.load_block_entity(Pos::new(at.0, at.1, at.2), rdk_core::nbt::from_snbt(&tag).unwrap());
 }
 
-/// The charge and position of each cursor the catalyst at `at` holds.
 fn cursors(t: &T, at: (i32, i32, i32)) -> Vec<(i64, Vec<i32>)> {
     use rdk_core::nbt::Nbt;
     let tag = t.sim.block_entity(Pos::new(at.0, at.1, at.2)).and_then(|b| b.nbt.clone()).unwrap();
@@ -267,10 +253,9 @@ fn cursors(t: &T, at: (i32, i32, i32)) -> Vec<(i64, Vec<i32>)> {
         .collect()
 }
 
-/// `ChargeCursor.update` in the air over stone: a vein grows under the charge
-/// (`getSameSpaceSpreader`), and as a vein it turns the stone to sculk for one, whose sides'
-/// neighbours grow veins on their tops (`WRAP_AROUND`). The charge moves on to one of those, and
-/// the vein it leaves, with only sculk under it, goes (`onDischarged`). It then waits a tick.
+/// `ChargeCursor.update` in the air over stone. A vein grows under the charge
+/// (`getSameSpaceSpreader`) and turns the stone to sculk for one, whose neighbours grow veins
+/// (`WRAP_AROUND`). The charge moves on to one of those, and its old vein goes (`onDischarged`).
 #[test]
 fn a_charge_turns_the_block_under_it_to_sculk_and_moves_on() {
     let mut t = T::new();
@@ -292,7 +277,6 @@ fn a_charge_turns_the_block_under_it_to_sculk_and_moves_on() {
     assert_eq!(cursors(&t, (8, 1, 0))[0].0, 3);
 }
 
-/// A charge in a water source leaves the water as it was.
 #[test]
 fn a_charge_leaves_the_water_it_passes() {
     let mut t = T::new();
@@ -309,7 +293,7 @@ fn a_charge_leaves_the_water_it_passes() {
     assert!(t.name((0, 1, 0)).contains("waterlogged=true") || t.name((0, 1, 0)).starts_with("water"));
 }
 
-/// Obsidian is not `sculk_replaceable`: the charge leaves veins on it and no sculk.
+/// Obsidian is not `sculk_replaceable`.
 #[test]
 fn a_charge_cannot_turn_obsidian_to_sculk() {
     let mut t = T::new();
@@ -326,8 +310,8 @@ fn a_charge_cannot_turn_obsidian_to_sculk() {
     assert!(cursors(&t, (8, 1, 0)).is_empty(), "the charge halves away");
 }
 
-/// `SculkBlock.attemptUseCharge`: growth only 4 blocks or more from the catalyst, on sculk,
-/// and shriekers that cannot summon.
+/// `SculkBlock.attemptUseCharge`: growth is 4 blocks or more from the catalyst, on sculk, and its
+/// shriekers cannot summon.
 #[test]
 fn sensors_and_shriekers_grow_away_from_the_catalyst() {
     let (mut sensors, mut shriekers) = (0, 0);
@@ -357,7 +341,7 @@ fn sensors_and_shriekers_grow_away_from_the_catalyst() {
     assert!(sensors > shriekers && shriekers > 0, "{sensors} sensors, {shriekers} shriekers");
 }
 
-/// Two charges that meet become one while they come to no more than 1000 (`mergeWith`).
+/// `mergeWith` joins charges that come to no more than 1000.
 #[test]
 fn charges_that_meet_merge() {
     for (charge, left) in [(400, 1), (600, 2)] {
@@ -373,20 +357,20 @@ fn charges_that_meet_merge() {
     }
 }
 
-/// The frequency of what the sensor at `at` last heard, 0 while it hears nothing.
+/// The frequency the sensor at `at` last heard, 0 while it hears nothing.
 fn heard(t: &T, at: (i32, i32, i32)) -> String {
     t.prop((at.0, at.1, at.2 + 2), "power")
 }
 
-/// A sensor whose comparator powers a wire with the frequency it hears.
+/// Builds a sensor whose comparator powers a wire with the frequency it hears.
 fn listener(t: &mut T, at: (i32, i32, i32)) {
     t.put(at, "sculk_sensor");
     t.put((at.0, at.1, at.2 + 1), "comparator[facing=north]");
     t.put((at.0, at.1, at.2 + 2), "redstone_wire[north=side,south=side]");
 }
 
-/// `AbstractMinecart` emits `MovementEmission.EVENTS` and `isOnRails` counts as walking, so a
-/// moving minecart steps, with frequency 1; one that stands still makes nothing.
+/// `AbstractMinecart` emits `MovementEmission.EVENTS`, and `isOnRails` counts as walking, so a
+/// moving minecart makes steps, frequency 1.
 #[test]
 fn sensor_hears_a_minecart_roll_by() {
     for (speed, frequency) in [(0.4, "1"), (0.0, "0")] {
@@ -402,7 +386,7 @@ fn sensor_hears_a_minecart_roll_by() {
     }
 }
 
-/// Afloat, a boat makes no step but `swim`, with frequency 1 too.
+/// A boat afloat makes `swim`, also of frequency 1, instead of steps.
 #[test]
 fn sensor_hears_a_boat_drift_by() {
     for (speed, frequency) in [(0.6, "1"), (0.0, "0")] {
@@ -425,8 +409,8 @@ fn sensor_hears_a_boat_drift_by() {
     }
 }
 
-/// `BrushableBlock.onBrokenAfterFall`: suspicious sand breaks as it lands and gives off
-/// `block_destroy`, with frequency 12, over the `hit_ground` of any falling block.
+/// `BrushableBlock.onBrokenAfterFall`: `block_destroy`, frequency 12, wins over the `hit_ground` of
+/// any falling block.
 #[test]
 fn sensor_hears_suspicious_sand_break() {
     let mut t = T::new();
@@ -442,9 +426,8 @@ fn sensor_hears_suspicious_sand_break() {
     assert_eq!(heard(&t, (0, 1, 0)), "12");
 }
 
-/// Blocks that change by themselves are heard: a big dripleaf's leaf (`setTilt`), farmland and a
-/// path under a block (`turnToBaseBlock`), snow and a berry bush at a random tick, a sniffer egg and
-/// potent sulfur (`onPlace`), and a shelf with power (`neighborChanged`).
+/// `setTilt` of a big dripleaf, `turnToBaseBlock` of farmland and a path, the random ticks of snow
+/// and a berry bush, `onPlace` of a sniffer egg and potent sulfur, and a shelf's `neighborChanged`.
 #[test]
 fn a_sensor_hears_blocks_that_change_by_themselves() {
     let cases = [
@@ -456,7 +439,7 @@ fn a_sensor_hears_blocks_that_change_by_themselves() {
         ("sniffer_egg", None, 0),
         ("potent_sulfur[potent_sulfur_state=continuous]", None, 0),
         ("oak_shelf[powered=false]", Some("redstone_block"), 0),
-        // Not everything that is set down is.
+        // Setting a block down is not heard by itself.
         ("stone", Some("redstone_block"), 1000),
     ];
     for (block, above, ticks) in cases {
@@ -470,7 +453,7 @@ fn a_sensor_hears_blocks_that_change_by_themselves() {
         t.sim.run(1);
         t.set((3, 1, 0), block);
         if let Some(above) = above {
-            // Beside the bush, which wants light, and on the rest.
+            // The light goes beside the bush and the snow, and the other blocks are covered.
             let at = if block.contains("bush") || block.starts_with("snow") { (3, 1, 1) } else { (3, 2, 0) };
             t.set(at, above);
         }
@@ -482,8 +465,8 @@ fn a_sensor_hears_blocks_that_change_by_themselves() {
     }
 }
 
-/// `CrackingIceBlock.slightlyMelt` and `IceBlock.melt`: each crack is a `block_change`, and melting
-/// a `block_destroy`, also in the Nether, where no water is left.
+/// `CrackingIceBlock.slightlyMelt` makes a `block_change`, and `IceBlock.melt` a `block_destroy`,
+/// also in the Nether, where no water is left.
 #[test]
 fn sensor_hears_ice_crack_and_melt() {
     for (ice, dimension, cracks, left) in [
@@ -517,7 +500,7 @@ fn sensor_hears_ice_crack_and_melt() {
 }
 
 /// `ServerPlayerGameMode.destroyBlock` runs `Block.playerWillDestroy`, and so its `block_destroy`,
-/// for whatever is there, also air: five blocks away it gives `15 - floor(15 / 8 * 5)` = 6.
+/// also for air. Five blocks away it gives `15 - floor(15 / 8 * 5)` = 6.
 #[test]
 fn sensor_hears_a_player_break_air() {
     let mut t = T::new();

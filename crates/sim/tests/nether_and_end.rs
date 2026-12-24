@@ -1,4 +1,3 @@
-//! Blocks, weather, light, spawns and portals in the Nether and the End against the overworld.
 //! Expected values are read from `DimensionTypes.bootstrap` and the code each test names.
 
 use rdk_core::data::GameData;
@@ -28,7 +27,6 @@ fn rules(dimension: Dimension) -> Rules {
 
 use Dimension::{Overworld, TheEnd, TheNether};
 
-/// A stone floor from -12 to 12 at y 0.
 fn sim(dimension: Dimension) -> Sim {
     let mut sim = Sim::new(data(), rules(dimension));
     sim.seed(5);
@@ -62,13 +60,11 @@ fn there(sim: &Sim, uid: u64) -> bool {
     sim.entities().iter().any(|e| e.uid == uid && e.alive)
 }
 
-/// `LavaFluid`: `isFastLava` makes it lose one level a block instead of two and tick after 10
-/// instead of 30.
+/// `LavaFluid`: fast lava loses one level a block instead of two and ticks after 10 instead of 30.
 #[test]
 fn lava_runs_farther_and_faster_in_the_nether() {
     for (d, delay, reach) in [(Overworld, 30, 3), (TheNether, 10, 7), (TheEnd, 30, 3)] {
         let mut s = sim(d);
-        // A channel along x.
         for x in -1..=10 {
             for z in [-1, 1] {
                 put(&mut s, (x, 1, z), "stone");
@@ -86,8 +82,8 @@ fn lava_runs_farther_and_faster_in_the_nether() {
     }
 }
 
-/// `BucketItem.emptyContents`, `WetSpongeBlock.onPlace` and `IceBlock.playerDestroy`, where
-/// `WATER_EVAPORATES`.
+/// `WATER_EVAPORATES`, as used by `BucketItem.emptyContents`, `WetSpongeBlock.onPlace` and
+/// `IceBlock.playerDestroy`.
 #[test]
 fn water_evaporates_in_the_nether_alone() {
     for d in Dimension::ALL {
@@ -137,7 +133,7 @@ fn beds_blow_up_outside_the_overworld_and_anchors_outside_the_nether() {
     }
 }
 
-/// `FireBlock.tick`: `infiniburn` is the dimension's own tag, which holds bedrock in the End.
+/// `FireBlock.tick`: the End's own `infiniburn` tag holds bedrock.
 #[test]
 fn fire_never_goes_out_on_bedrock_in_the_end() {
     for d in Dimension::ALL {
@@ -173,14 +169,14 @@ fn the_sky_of_the_nether_and_the_end_stands_still() {
             };
             assert_eq!(s.sky_darken(), want, "{d:?} at {clock}");
         }
-        // The moon of tick 96000 is new; without the `moon` timeline it is always full.
+        // The moon of tick 96000 is new. Without the `moon` timeline it is always full.
         s.set_clock(4 * 24000);
         assert_eq!(s.moon_brightness(), if over { 0.0 } else { 1.0 }, "{d:?}");
     }
 }
 
-/// `LevelLightEngine` has no sky engine in the Nether, so it reads 0 there, and the daylight
-/// detector has no ticker; in the End the sun's angle stays 0 and the sky at 15.
+/// The Nether has no sky light engine, and its detector no ticker. In the End the sun's angle
+/// stays 0 and the sky light 15.
 #[test]
 fn a_daylight_detector_reads_the_dimension_s_sky() {
     for (d, sky, noon, night) in [(Overworld, 15, "15", "0"), (TheNether, 0, "0", "0"), (TheEnd, 15, "15", "15")] {
@@ -199,8 +195,8 @@ fn a_daylight_detector_reads_the_dimension_s_sky() {
     }
 }
 
-/// `Monster.isDarkEnoughToSpawn`: in the Nether any block light up to a brightness of 7, with no
-/// draw; in the End no block light, and any sky light its one draw lets by.
+/// `Monster.isDarkEnoughToSpawn`: the Nether lets a brightness up to 7 pass without a draw. The
+/// End lets no block light pass, and tests its sky light with one draw.
 #[test]
 fn monsters_spawn_by_the_dimension_s_light_test() {
     let often = |d: Dimension, torch: i32| {
@@ -240,12 +236,12 @@ fn chorus_fruit_stays_under_the_nether_s_roof() {
         }
         top
     };
-    // `randomTeleport` keeps the fraction of the height drawn above the floor.
+    // `randomTeleport` keeps the fraction of the drawn height above the floor.
     assert!(highest(Overworld) >= 128.0);
     assert!(highest(TheNether) < 124.0);
 }
 
-/// `NetherPortalBlock.getPortalDestination` scales x and z by 8 one way and an eighth the other;
+/// `NetherPortalBlock.getPortalDestination` scales x and z by 8 or an eighth.
 /// `EndPortalBlock.getPortalDestination` goes to `END_SPAWN_POINT` or the world's spawn.
 #[test]
 fn portals_lead_to_the_other_dimension() {
@@ -272,7 +268,7 @@ fn portals_lead_to_the_other_dimension() {
     }
 }
 
-/// `EndPortalBlock.entityInside`: a player in the End sees the credits at once.
+/// `EndPortalBlock.entityInside`.
 #[test]
 fn a_player_leaving_the_end_sees_the_credits() {
     for d in [Overworld, TheEnd] {
@@ -286,12 +282,11 @@ fn a_player_leaving_the_end_sees_the_credits() {
     }
 }
 
-/// `AbstractPiglin.isConverting`, `Hoglin.isConverting` and `SnowGolem.aiStep`, by the settings
-/// `set_dimension` makes.
+/// `AbstractPiglin.isConverting`, `Hoglin.isConverting` and `SnowGolem.aiStep`.
 #[test]
 fn piglins_stay_themselves_in_the_nether_and_snow_golems_melt() {
     for d in Dimension::ALL {
-        // Each alone, as a zoglin attacks the others.
+        // Each is alone, as a zoglin attacks the others.
         for id in ["piglin", "hoglin", "snow_golem"] {
             let mut s = sim(d);
             let uid = s.summon_mob(&format!("minecraft:{id}"), [0.5, 1.0, 0.5], &MobOptions::default()).unwrap();
@@ -301,7 +296,6 @@ fn piglins_stay_themselves_in_the_nether_and_snow_golems_melt() {
     }
 }
 
-/// `CompassItem.useOn` keeps the dimension in `lodestone_tracker`.
 #[test]
 fn a_lodestone_compass_remembers_the_dimension() {
     for d in Dimension::ALL {
@@ -315,7 +309,7 @@ fn a_lodestone_compass_remembers_the_dimension() {
     }
 }
 
-/// `MapItem.update` under a ceiling draws dirt and stone by the place alone, half as far.
+/// `MapItem.update`: under a ceiling the colours depend on the place alone, at half the reach.
 #[test]
 fn a_map_of_the_nether_shows_noise() {
     let drawn = |d| {
@@ -327,7 +321,6 @@ fn a_map_of_the_nether_shows_noise() {
         }
         let m = s.map_data(&map).unwrap();
         let colors: std::collections::BTreeSet<u8> = m.colors.iter().map(|c| c >> 2).collect();
-        // Straight down from the middle, 70 pixels away being out of half the reach.
         (colors, m.colors.iter().filter(|&&c| c != 0).count())
     };
     let (nether, some) = drawn(TheNether);
@@ -340,7 +333,7 @@ fn a_map_of_the_nether_shows_noise() {
 }
 
 /// `ServerPlayer.startSleepInBed` by each dimension's `BedRule`, and
-/// `RespawnAnchorBlock.useWithoutItem` where an anchor works.
+/// `RespawnAnchorBlock.useWithoutItem`.
 #[test]
 fn a_player_spawns_at_a_bed_or_an_anchor_by_the_dimension() {
     for d in Dimension::ALL {
@@ -365,7 +358,6 @@ fn a_player_spawns_at_a_bed_or_an_anchor_by_the_dimension() {
     }
 }
 
-/// `BucketItem.emptyContents` by a player.
 #[test]
 fn a_player_s_water_evaporates_in_the_nether() {
     for d in Dimension::ALL {
@@ -381,7 +373,7 @@ fn a_player_s_water_evaporates_in_the_nether() {
     }
 }
 
-/// `IceBlock.melt`, by the light of a torch in a random tick.
+/// `IceBlock.melt`.
 #[test]
 fn ice_melts_into_nothing_in_the_nether() {
     for d in Dimension::ALL {
@@ -403,8 +395,7 @@ fn ice_melts_into_nothing_in_the_nether() {
     }
 }
 
-/// `PointedDripstoneBlock.getFluidAboveStalactite`: where water evaporates mud holds none, and so
-/// never dries to clay.
+/// `PointedDripstoneBlock.getFluidAboveStalactite`: mud holds no water where water evaporates.
 #[test]
 fn mud_stays_mud_in_the_nether() {
     for d in Dimension::ALL {
@@ -420,7 +411,7 @@ fn mud_stays_mud_in_the_nether() {
     }
 }
 
-/// `NetherPortalBlock.randomTick`: `NETHER_PORTAL_SPAWNS_PIGLIN` is on in the overworld alone.
+/// `NetherPortalBlock.randomTick` needs `NETHER_PORTAL_SPAWNS_PIGLIN`.
 #[test]
 fn piglins_come_through_portals_in_the_overworld_alone() {
     let mut data = load();
@@ -446,9 +437,8 @@ fn piglins_come_through_portals_in_the_overworld_alone() {
     }
 }
 
-/// `FallingBlockEntity.teleport`: a falling block that lands in the tick in which it goes to or
-/// from the End is there twice, `forceTickAfterTeleportToDuplicate`; here it drops, as nothing
-/// takes the place of a portal.
+/// `forceTickAfterTeleportToDuplicate`: a falling block that lands in the tick in which it changes
+/// dimension exists twice. The one left here drops, as nothing takes the place of a portal.
 #[test]
 fn a_block_landing_in_an_end_portal_is_doubled() {
     for (d, portal) in [(Overworld, "end_portal"), (TheEnd, "end_portal"), (Overworld, "air")] {
@@ -467,7 +457,7 @@ fn a_block_landing_in_an_end_portal_is_doubled() {
         assert_eq!(items, usize::from(through), "{d:?} {portal}");
         assert_eq!(name(&s, (0, 1, 0)), if through { "end_portal" } else { "sand" });
     }
-    // Slow enough to go before it lands, it is not.
+    // From lower down it leaves before it lands.
     let mut s = sim(Overworld);
     put(&mut s, (0, 1, 0), "end_portal");
     set(&mut s, (0, 3, 0), "sand");
@@ -476,8 +466,8 @@ fn a_block_landing_in_an_end_portal_is_doubled() {
     assert!(s.entities().iter().all(|e| !e.alive));
 }
 
-/// `ThrownEnderpearl.canTeleport`: a pearl does not leave the End for the overworld before its
-/// player has seen the credits. Another's does, and so does any that goes into the End.
+/// `ThrownEnderpearl.canTeleport`: a player's pearl stays in the End until the player has seen the
+/// credits.
 #[test]
 fn a_player_s_pearl_stays_in_the_end() {
     for (d, thrower, leaves) in [(TheEnd, "player", false), (TheEnd, "pig", true), (Overworld, "player", true)] {

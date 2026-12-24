@@ -1,8 +1,4 @@
-//! Shields: `startUsingItem` for an item with `BLOCKS_ATTACKS`, its block delay,
-//! `applyItemBlocking` (what comes from in front is taken, what comes from behind is not), the
-//! wear of `hurtBlockingItem`, and an axe's `WEAPON` putting a player's shield on cooldown
-//! (`BlocksAttacks.disable`). Expected values are worked out from the game's Java, not recorded
-//! from a running game.
+//! Expected values follow the game's Java, not a recorded run.
 
 use rdk_core::Pos;
 use rdk_core::data::GameData;
@@ -27,7 +23,7 @@ fn stack(id: &str) -> Stack {
     Stack { item: id.to_string(), count: 1, max: 1, components: None }
 }
 
-/// A sim on the instance's difficulty (easy) with a stone floor from -16 to 16 at y 0.
+/// The difficulty is the instance's, easy.
 fn sim() -> Sim {
     let data = data();
     let mut rules = Rules::detect(&data);
@@ -43,7 +39,7 @@ fn sim() -> Sim {
     sim
 }
 
-/// A survival player at the origin facing south (+z), a shield in its off hand.
+/// The player faces south.
 fn shielded(sim: &mut Sim) -> u64 {
     sim.add_player([0.5, 1.0, 0.5], &PlayerOptions { off_hand: Some(stack("minecraft:shield")), ..Default::default() })
 }
@@ -62,7 +58,7 @@ fn zombie(sim: &mut Sim, at: [f64; 3], main_hand: Option<&str>) -> u64 {
     sim.summon_mob("minecraft:zombie", at, &opts).expect("a zombie")
 }
 
-/// Runs until `f` holds or `max` ticks pass; the tick it held on.
+/// Runs until `f` holds, for at most `max` ticks, and returns the tick it held on.
 fn run_until(sim: &mut Sim, max: u32, f: impl Fn(&Sim) -> bool) -> Option<u32> {
     for n in 1..=max {
         sim.run(1);
@@ -89,8 +85,7 @@ fn a_shield_blocks_after_five_ticks_up() {
     assert!(!sim.is_blocking_uid(p));
 }
 
-/// A zombie's hit from in front (3 attack damage, 2.5 on easy) is all taken: no health lost and,
-/// below the shield's `item_damage` threshold of 3, no wear.
+/// A zombie deals 3, which is 2.5 on easy, below the shield's `item_damage` threshold of 3.
 #[test]
 fn a_raised_shield_takes_a_hit_from_in_front() {
     let mut sim = sim();
@@ -99,13 +94,12 @@ fn a_raised_shield_takes_a_hit_from_in_front() {
     sim.run(5);
     let z = zombie(&mut sim, [0.5, 1.0, 3.5], None);
     let hit = run_until(&mut sim, 200, |s| s.living_by_id(z).is_some_and(|l| l.mob.as_ref().is_some_and(|m| m.last_hurt_mob == Some(p))));
-    // A blocked hit is no success, so the zombie keeps no `lastHurtMob`; it goes on swinging.
+    // A blocked hit is no success, so the zombie keeps no `lastHurtMob` and goes on swinging.
     assert!(hit.is_none());
     assert_eq!(health(&sim, p), 20.0);
     assert_eq!(damage_value(&shield(&sim, p)), 0);
 }
 
-/// From behind, more than 90 degrees from where the head faces, the hit gets through.
 #[test]
 fn a_shield_does_not_take_a_hit_from_behind() {
     let mut sim = sim();
@@ -118,7 +112,7 @@ fn a_shield_does_not_take_a_hit_from_behind() {
     assert_eq!(health(&sim, p), 17.5);
 }
 
-/// A sword's hit (3 + 5 attack damage, 5 on easy) is over the threshold: the shield wears
+/// A sword's hit, 3 + 5 and so 5 on easy, is over the threshold: the shield wears by
 /// `floor(1 + 1 * 5)` = 6.
 #[test]
 fn a_blocked_heavy_hit_wears_the_shield() {
@@ -133,8 +127,7 @@ fn a_blocked_heavy_hit_wears_the_shield() {
     assert_eq!(health(&sim, p), 20.0);
 }
 
-/// An iron axe's `disable_blocking_for_seconds` 5 puts the shield down for 100 ticks of the
-/// player's cooldowns: the use stops and it cannot be raised again until they end.
+/// An iron axe's `disable_blocking_for_seconds` is 5, which is 100 ticks.
 #[test]
 fn an_axe_puts_a_shield_down() {
     let mut sim = sim();
@@ -148,7 +141,7 @@ fn an_axe_puts_a_shield_down() {
     // Left alone, the zombie would kill the player, who drops the shield.
     sim.damage_entity(z, "minecraft:generic_kill", f32::MAX);
     // The zombie hit in the level's pass, and the player's own tick after it counted the
-    // cooldown's first tick: 99 more.
+    // cooldown's first tick, so 99 are left.
     let mut up = None;
     for n in 1..=100 {
         sim.run(1);
@@ -160,8 +153,7 @@ fn an_axe_puts_a_shield_down() {
     assert_eq!(up, Some(99));
 }
 
-/// `#knocks_back_players_even_with_zero_damage`: a snowball pushes a player and hurts it not; a
-/// shield in its way takes the push too.
+/// `#knocks_back_players_even_with_zero_damage` holds a snowball's damage.
 #[test]
 fn a_snowball_pushes_a_player_unless_it_blocks() {
     for blocks in [false, true] {

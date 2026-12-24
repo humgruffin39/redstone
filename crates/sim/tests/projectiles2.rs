@@ -1,5 +1,4 @@
-//! The projectiles mobs and players shoot, and the eye of ender, made with their `summon_...`
-//! calls and checked against numbers worked out from the game's code.
+//! Expected numbers were worked out from the game's code.
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
@@ -22,7 +21,6 @@ struct T {
 }
 
 impl T {
-    /// A stone floor at y 0, from x -3 to 23 and z -3 to 3; seed 1.
     fn new() -> T {
         let data = data();
         let mut sim = Sim::new(data.clone(), Rules::detect(&data));
@@ -61,7 +59,7 @@ impl T {
             .count()
     }
 
-    /// Runs until the entity is gone and gives the number of ticks it took, at most `n`.
+    /// Runs until the entity is gone and returns the number of ticks it took, at most `n`.
     fn until_gone(&mut self, uid: u64, n: u64) -> Option<u64> {
         for k in 1..=n {
             self.sim.run(1);
@@ -77,8 +75,8 @@ impl T {
     }
 }
 
-/// `AbstractHurtingProjectile.applyInertia`: each tick the speed gains a tenth along its way and
-/// keeps 0.95 (a float) of the sum, and the fireball moves by the new speed.
+/// `AbstractHurtingProjectile.applyInertia`: the speed gains a tenth and keeps 0.95F of the sum,
+/// and the fireball moves by the new speed.
 #[test]
 fn a_ghast_fireball_speeds_up_by_its_acceleration_and_keeps_095_of_it() {
     let mut t = T::new();
@@ -95,8 +93,7 @@ fn a_ghast_fireball_speeds_up_by_its_acceleration_and_keeps_095_of_it() {
     }
 }
 
-/// `LargeFireball.onHitEntity` deals 6 to a boat, which takes ten times that; past 40 it breaks.
-/// Then the fireball bursts where it hit.
+/// `LargeFireball.onHitEntity` deals 6. A boat takes ten times that and breaks past 40.
 #[test]
 fn a_ghast_fireball_breaks_a_boat_it_hits_and_bursts() {
     let mut t = T::new();
@@ -108,8 +105,7 @@ fn a_ghast_fireball_breaks_a_boat_it_hits_and_bursts() {
 }
 
 /// `WitherSkull.getBlockExplosionResistance`: a dangerous skull meets at most 0.8 in any block
-/// but those in `minecraft:wither_immune`, so its burst of 1 breaks the obsidian it hits; a plain
-/// skull's cannot, and neither breaks bedrock.
+/// outside `minecraft:wither_immune`.
 #[test]
 fn a_dangerous_wither_skull_blows_up_obsidian_and_a_plain_one_does_not() {
     for dangerous in [false, true] {
@@ -124,7 +120,7 @@ fn a_dangerous_wither_skull_blows_up_obsidian_and_a_plain_one_does_not() {
     }
 }
 
-/// `WitherSkull.onHitEntity` with no owner: 5 magic damage, 50 to a boat, which breaks.
+/// `WitherSkull.onHitEntity` with no owner: 5 magic damage, 50 to a boat.
 #[test]
 fn a_wither_skull_breaks_a_boat() {
     let mut t = T::new();
@@ -134,8 +130,8 @@ fn a_wither_skull_breaks_a_boat() {
     assert!(t.get(boat).is_none());
 }
 
-/// `DragonFireball.onHit` leaves a cloud on a mob near and no burst: after its 20 ticks' wait
-/// the breath (instant damage II at half strength) hurts by `(int)(0.5 * 12 + 0.5)`.
+/// `DragonFireball.onHit`: after the cloud's 20 ticks' wait the breath, instant damage II at half
+/// strength, deals `(int)(0.5 * 12 + 0.5)`.
 #[test]
 fn a_dragon_fireball_leaves_a_cloud_where_it_lands() {
     let mut t = T::new();
@@ -154,10 +150,9 @@ fn a_dragon_fireball_leaves_a_cloud_where_it_lands() {
     assert_eq!(t.name((4, 1, 0)), "obsidian");
 }
 
-/// A wind charge bursts a quarter block off the face it hits, at radius 1.2 or, from a breeze, 3:
-/// a boat 2.8 blocks away (off to the side, out of the charge's path) is beyond twice the small radius and within twice the large one, and
-/// is pushed away by `(1 - distance / 6) * 1.22` of what it sees. (Items ignore a wind charge's
-/// burst: `shouldAffectBlocklikeEntities` is false for it.)
+/// The burst has a radius of 1.2, or 3 from a breeze, and reaches twice that. The boat is 2.8
+/// blocks away, out of the charge's path. An item would not do: `shouldAffectBlocklikeEntities` is
+/// false for this burst.
 #[test]
 fn a_breeze_wind_charge_bursts_wider_than_a_players() {
     for breeze in [false, true] {
@@ -181,9 +176,8 @@ fn a_breeze_wind_charge_bursts_wider_than_a_players() {
     }
 }
 
-/// A shulker bullet with no target falls by its gravity of 0.04 a tick with no drag, passing
-/// through nothing, and is destroyed by the floor it hits on the fifteenth tick
-/// (`5.5 - 0.02 * n * (n + 1)` first falls below 1 at n = 15).
+/// The bullet falls by 0.04 a tick with no drag: `5.5 - 0.02 * n * (n + 1)` first falls below 1 at
+/// n = 15.
 #[test]
 fn a_shulker_bullet_without_a_target_falls_until_it_hits_the_floor() {
     let mut t = T::new();
@@ -194,7 +188,7 @@ fn a_shulker_bullet_without_a_target_falls_until_it_hits_the_floor() {
     assert_eq!(t.until_gone(b, 20), Some(5));
 }
 
-/// `ShulkerBullet.onHitEntity`: 4 damage, 40 to a boat, which is not past 40 and holds.
+/// `ShulkerBullet.onHitEntity`: 4 damage, 40 to a boat, which breaks only past 40.
 #[test]
 fn a_shulker_bullet_damages_a_boat_without_breaking_it() {
     let mut t = T::new();
@@ -206,8 +200,7 @@ fn a_shulker_bullet_damages_a_boat_without_breaking_it() {
     assert_eq!(t.sim.boat_by_id(boat).expect("the boat").damage, 39.0);
 }
 
-/// A shulker bullet that hits a ghast's fireball turns it the way the bullet moved last tick
-/// (`MOMENTUM_DEFLECT`), at a speed of one, and makes it speed up by 0.1 again.
+/// `MOMENTUM_DEFLECT` turns the fireball the way the bullet moved last tick, at a speed of 1.
 #[test]
 fn a_shulker_bullet_turns_a_fireball_it_hits() {
     let mut t = T::new();
@@ -225,8 +218,8 @@ fn a_shulker_bullet_turns_a_fireball_it_hits() {
     t.until_gone(f, 5).expect("it falls and bursts on the floor");
 }
 
-/// `ThrownTrident.onHitEntity`: 8 damage, 80 to a boat, which breaks and drops itself; the
-/// trident bounces back (`REVERSE` with 0.02, 0.2, 0.02) and stays.
+/// `ThrownTrident.onHitEntity`: 8 damage, 80 to a boat. `REVERSE` keeps 0.02, 0.2 and 0.02 of the
+/// speed.
 #[test]
 fn a_trident_breaks_a_boat_and_bounces_off() {
     let mut t = T::new();
@@ -239,7 +232,7 @@ fn a_trident_breaks_a_boat_and_bounces_off() {
     assert!(e.vel[0] < 0.0 && e.vel[0] > -0.1, "{:?}", e.vel);
 }
 
-/// `SpeleothemBlock.onProjectileHit`: only a trident faster than 0.6 breaks pointed dripstone.
+/// `SpeleothemBlock.onProjectileHit` needs a trident faster than 0.6.
 #[test]
 fn a_fast_trident_breaks_pointed_dripstone_and_a_slow_one_sticks() {
     for (from, speed, broken) in [(1.5, 1.5, true), (2.5, 0.5, false)] {
@@ -252,8 +245,7 @@ fn a_fast_trident_breaks_pointed_dripstone_and_a_slow_one_sticks() {
     }
 }
 
-/// `ThrownTrident.tickDespawn`: a loyal trident anyone may pick up never despawns; one without
-/// loyalty goes after 1200 ticks in the ground, as an arrow does.
+/// `ThrownTrident.tickDespawn`: without loyalty it goes after 1200 ticks in the ground.
 #[test]
 fn a_loyal_trident_stays_in_the_ground() {
     let mut t = T::new();
@@ -266,8 +258,7 @@ fn a_loyal_trident_stays_in_the_ground() {
     assert!(t.get(loyal).is_some());
 }
 
-/// `LlamaSpit.tick` moves by the speed it had before this tick's drag of 0.99 (a float) and fall
-/// of 0.06, and goes when it hits a block.
+/// `LlamaSpit.tick` moves by the speed it had before this tick's drag of 0.99F and fall of 0.06.
 #[test]
 fn llama_spit_falls_and_goes_on_the_floor() {
     let mut t = T::new();
@@ -285,8 +276,6 @@ fn llama_spit_falls_and_goes_on_the_floor() {
     t.until_gone(s, 30).expect("it hits the floor");
 }
 
-/// An ender pearl is thrown as a snowball is and powers a target for 8 ticks; with no owner it
-/// teleports nobody and goes.
 #[test]
 fn an_ender_pearl_powers_a_target_and_goes() {
     let mut t = T::new();
@@ -296,9 +285,8 @@ fn an_ender_pearl_powers_a_target_and_goes() {
     assert_ne!(t.sim.data().get(t.sim.get(Pos::new(4, 1, 0)), "power"), Some("0"));
 }
 
-/// `EyeOfEnder.signalTo` brings a target 20 blocks off to 12 blocks that way and 8 up, at
-/// (12.5, 13.5, 0.5); `updateDeltaMovement` then sets the speed after each move, and after 80
-/// ticks the eye is gone.
+/// `EyeOfEnder.signalTo` turns a target 20 blocks off into the point 12 blocks that way and 8 up.
+/// `updateDeltaMovement` sets the speed after each move.
 #[test]
 fn an_eye_of_ender_flies_toward_its_target_and_ends_after_eighty_ticks() {
     let mut t = T::new();
@@ -320,7 +308,7 @@ fn an_eye_of_ender_flies_toward_its_target_and_ends_after_eighty_ticks() {
     assert!(t.get(eye).is_none());
 }
 
-/// `FishingHook.tick`: a bobber with no player is gone in its first tick.
+/// `FishingHook.tick`.
 #[test]
 fn a_fishing_bobber_without_a_player_is_gone_at_once() {
     let mut t = T::new();
@@ -328,8 +316,7 @@ fn a_fishing_bobber_without_a_player_is_gone_at_once() {
     assert_eq!(t.until_gone(b, 5), Some(1));
 }
 
-/// A shulker bullet aimed at a boat steps toward it a block at a time, each way and its length
-/// drawn by chance, until it hits it for 40 damage.
+/// The length and direction of each step are drawn by chance.
 #[test]
 fn a_shulker_bullet_fired_at_a_boat_homes_in_and_hits_it() {
     let mut t = T::new();
@@ -340,8 +327,7 @@ fn a_shulker_bullet_fired_at_a_boat_homes_in_and_hits_it() {
     assert!(t.sim.boat_by_id(boat).expect("the boat").damage >= 39.0);
 }
 
-/// `ShulkerBullet.tick`: a target that is not alive is no longer flown toward, though the bullet
-/// keeps it, and gravity takes over.
+/// `ShulkerBullet.tick`: the bullet keeps its target but falls by its gravity.
 #[test]
 fn a_shulker_bullet_falls_once_its_target_is_dying() {
     let mut t = T::new();

@@ -1,5 +1,4 @@
-//! Wild animals with brains: goats, frogs, tadpoles, axolotls, allays, sniffers and nautiluses. Expected draws and outcomes are worked out from the game's
-//! Java (named in each test), not recorded from a running game.
+//! Expected draws and outcomes follow the game's Java, not a recorded run.
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Dir, Pos};
@@ -23,7 +22,6 @@ struct T {
 }
 
 impl T {
-    /// A sim with no random ticks and a stone floor from -16 to 16 at y 0.
     fn new() -> T {
         let data = data();
         let mut rules = Rules::detect(&data);
@@ -81,21 +79,17 @@ fn stack(item: &str, count: u32) -> Stack {
     Stack { item: item.into(), count, max: 64, components: None }
 }
 
-/// `UniformInt.sample`.
 fn sample(r: &mut LegacyRandom, min: i32, max: i32) -> i32 {
     r.next_int(max - min + 1) + min
 }
 
-/// `Mob.finalizeSpawn`'s own draws on the level's generator.
+/// The draws of `Mob.finalizeSpawn` itself.
 fn mob_finalize(r: &mut LegacyRandom) {
     r.triangle(0.0, 0.11485000000000001);
     r.next_float();
 }
 
-// --- goat --------------------------------------------------------------------------------------
-
-/// `Goat.finalizeSpawn` on the level's generator: `GoatAi.initMemories` (the long jump, then
-/// the ram), the screaming check, the one-horn check (and which horn), then `Mob`'s.
+/// `Goat.finalizeSpawn`: `GoatAi.initMemories` comes before the scream and horn draws.
 #[test]
 fn a_spawned_goat_draws_its_cooldowns_scream_and_horns_from_the_level() {
     let mut t = T::new();
@@ -118,13 +112,11 @@ fn a_spawned_goat_draws_its_cooldowns_scream_and_horns_from_the_level() {
     assert_eq!(b.get_int(Memory::LongJumpCooldownTicks), Some(jump));
     assert_eq!(b.get_int(Memory::RamCooldownTicks), Some(ram));
     assert_eq!(t.sim.goat_state(g), Some((screaming, left, right)));
-    // `ageBoundaryReached`: an adult rams for 2.
+    // `Goat.ageBoundaryReached` sets an adult's attack damage to 2.
     assert_eq!(t.sim.living_by_id(g).unwrap().attributes.value("minecraft:attack_damage"), 2.0);
 }
 
-/// `RamTarget` after `PrepareRamNearestTarget`: with no ram cooldown left, a goat walks to a
-/// spot four or more blocks in line with the nearest living thing, waits a second, charges,
-/// and hurts it for its attack damage (`mobAttackNoAggro`), then cools down.
+/// `PrepareRamNearestTarget`, then `RamTarget`.
 #[test]
 fn a_goat_lines_up_and_rams_the_nearest_mob() {
     let mut t = T::new();
@@ -146,17 +138,15 @@ fn a_goat_lines_up_and_rams_the_nearest_mob() {
     }
     assert!(rammed, "the goat rammed the pig");
     assert_eq!(start - t.health(p), 2.0);
-    // `finishRam`: the next ram is 600 to 6000 ticks away.
+    // `RamTarget.finishRam`.
     let cooldown = t.sim.brain(t.idx(g)).get_int(Memory::RamCooldownTicks).expect("a cooldown");
     assert!((600..=6000).contains(&cooldown), "{cooldown}");
     assert!(!t.sim.brain(t.idx(g)).has_memory(Memory::RamTarget));
-    // The pig is thrown away from where the goat came from.
     let v = t.sim.entities()[t.idx(p)].vel;
     assert!(v[0].abs() + v[2].abs() > 0.3, "{v:?}");
 }
 
-/// `Goat.dropHorn`: an adult drops one horn (a goat horn of a regular goat's instrument) and
-/// then the other; with none left it drops nothing.
+/// `Goat.dropHorn`.
 #[test]
 fn a_goat_drops_its_two_horns_one_at_a_time() {
     let mut t = T::new();
@@ -178,7 +168,6 @@ fn a_goat_drops_its_two_horns_one_at_a_time() {
     }
 }
 
-/// `Goat.mobInteract`: a bucket on an adult becomes a milk bucket.
 #[test]
 fn a_goat_fills_a_bucket_with_milk() {
     let mut t = T::new();
@@ -189,8 +178,7 @@ fn a_goat_fills_a_bucket_with_milk() {
     assert_eq!(t.held(pl, Slot::MainHand).as_deref(), Some("minecraft:milk_bucket"));
 }
 
-/// `Goat.mobInteract` then `Animal.mobInteract`: wheat puts it in love, with the eating sound
-/// played twice (`Animal`'s call and the goat's own), each pitch from the level's generator.
+/// `Animal.mobInteract` and `Goat.mobInteract` each play the eating sound and draw its pitch.
 #[test]
 fn a_goat_fed_wheat_falls_in_love_and_draws_two_eating_pitches() {
     let mut t = T::new();
@@ -206,19 +194,16 @@ fn a_goat_fed_wheat_falls_in_love_and_draws_two_eating_pitches() {
     assert!(t.sim.mob_by_id(g).unwrap().in_love > 0);
 }
 
-/// `Goat.calculateFallDamage`: ten less than other mobs take, so a fall of ten blocks is free.
+/// `Goat.calculateFallDamage`.
 #[test]
 fn a_goat_takes_ten_less_fall_damage() {
     let mut t = T::new();
     let g = t.summon("goat", [0.5, 11.0, 0.5]);
     let p = t.summon("pig", [4.5, 11.0, 0.5]);
-    // (A mob with no AI would hang in the air.)
     t.sim.run(60);
     assert_eq!(t.health(g), 10.0);
     assert!(t.health(p) < 10.0);
 }
-
-// --- frog and tadpole --------------------------------------------------------------------------
 
 impl T {
     fn of_type(&self, id: &str) -> Vec<u64> {
@@ -232,8 +217,7 @@ impl T {
     }
 }
 
-/// `Frog.finalizeSpawn` on the level's generator: the variant (`nextInt(1)` among those that
-/// fit), the first long jump (`FrogAi.initMemories`), then `Mob`'s.
+/// `Frog.finalizeSpawn`: one variant fits the biome, so its draw is `nextInt(1)`.
 #[test]
 fn a_spawned_frog_draws_its_variant_and_first_long_jump_from_the_level() {
     let mut t = T::new();
@@ -247,8 +231,7 @@ fn a_spawned_frog_draws_its_variant_and_first_long_jump_from_the_level() {
     assert!(!t.sim.living_by_id(f).unwrap().is_baby());
 }
 
-/// `ShootTongue` after `FrogAttackablesSensor` and `StartAttacking`: a frog walks up to a size 1
-/// slime, pulls it in and eats it (10 damage), and the slime is gone at once.
+/// `ShootTongue`, by way of `FrogAttackablesSensor`.
 #[test]
 fn a_frog_eats_a_small_slime_with_its_tongue() {
     let mut t = T::new();
@@ -267,11 +250,10 @@ fn a_frog_eats_a_small_slime_with_its_tongue() {
         }
     }
     assert!(eaten, "the frog ate the slime");
-    // No smaller slimes split off.
     assert!(t.of_type("minecraft:slime").is_empty());
 }
 
-/// `Frog.canEat`: a cube mob bigger than size 1 is not food.
+/// `Frog.canEat` takes only cube mobs of size 1.
 #[test]
 fn a_frog_leaves_a_big_slime_alone() {
     let mut t = T::new();
@@ -286,8 +268,7 @@ fn a_frog_leaves_a_big_slime_alone() {
     assert!(!t.sim.brain(t.idx(f)).has_memory(Memory::AttackTarget));
 }
 
-/// `Frog.spawnChildFromBreeding`: two frogs in love make no child; the one that breeds is
-/// pregnant (`IS_PREGNANT`), and both wait to breed again.
+/// `Frog.spawnChildFromBreeding`.
 #[test]
 fn breeding_frogs_make_one_pregnant_and_no_child() {
     let mut t = T::new();
@@ -307,14 +288,13 @@ fn breeding_frogs_make_one_pregnant_and_no_child() {
     assert_eq!(pregnant(&t), 1);
     assert_eq!(t.of_type("minecraft:frog").len(), 2);
     assert!(t.of_type("minecraft:tadpole").is_empty());
-    // 6000, less the tick each has aged since (one may tick after the other bred).
+    // 6000, less the tick a frog may have aged since breeding.
     for u in [a, b] {
         assert!((5999..=6000).contains(&t.sim.mob_by_id(u).unwrap().age));
     }
 }
 
-/// `TryLaySpawnOnFluidNearLand`: a pregnant frog on land beside still water lays frogspawn on
-/// it and is no longer pregnant.
+/// `TryLaySpawnOnFluidNearLand`.
 #[test]
 fn a_pregnant_frog_lays_frogspawn_on_water_by_land() {
     let mut t = T::new();
@@ -337,8 +317,7 @@ fn a_pregnant_frog_lays_frogspawn_on_water_by_land() {
     assert!(!t.sim.brain(t.idx(f)).has_memory(Memory::IsPregnant));
 }
 
-/// `FrogspawnBlock.hatchFrogspawn`: the frogspawn goes and two to five tadpoles come, kept for
-/// good, half a block down, in the block's column.
+/// `FrogspawnBlock.hatchFrogspawn`.
 #[test]
 fn frogspawn_hatches_into_tadpoles() {
     let mut t = T::new();
@@ -354,7 +333,7 @@ fn frogspawn_hatches_into_tadpoles() {
     }
 }
 
-/// `Tadpole.setAge`: at 24000 a tadpole becomes a frog, kept for good.
+/// `Tadpole.setAge` turns it into a frog at 24000.
 #[test]
 fn a_tadpole_grows_up_into_a_frog() {
     let mut t = T::new();
@@ -370,8 +349,7 @@ fn a_tadpole_grows_up_into_a_frog() {
     assert!(t.sim.mob_by_id(frogs[0]).unwrap().persistent);
 }
 
-/// `Tadpole.mobInteract`: slime balls age it up by a tenth of what is left; a golden dandelion
-/// locks its age; a water bucket scoops it up with its age.
+/// `Tadpole.mobInteract`: each slime ball takes off a tenth of the time left.
 #[test]
 fn a_tadpole_is_fed_locked_and_scooped_up() {
     let mut t = T::new();
@@ -380,7 +358,7 @@ fn a_tadpole_is_fed_locked_and_scooped_up() {
     let opts = PlayerOptions { main_hand: Some(stack("minecraft:slime_ball", 1)), ..Default::default() };
     let pl = t.sim.add_player([2.5, 1.0, 0.5], &opts);
     assert!(t.sim.interact_mob(p, pl, Slot::MainHand));
-    // 24000 left: 120 seconds, 2400 ticks.
+    // 24000 ticks are 1200 seconds: a tenth is 120 seconds, 2400 ticks.
     assert_eq!(t.sim.tadpole_age(p), Some((2400, false)));
     t.sim.living_by_id_mut(pl).unwrap().equipment[Slot::MainHand as usize] =
         Some(stack("minecraft:golden_dandelion", 1));
@@ -396,10 +374,7 @@ fn a_tadpole_is_fed_locked_and_scooped_up() {
     assert!(t.of_type("minecraft:tadpole").is_empty());
 }
 
-// --- axolotl -----------------------------------------------------------------------------------
-
 impl T {
-    /// Water from y 1 to `top` over x and z in -4..=4, walled by the stone floor's edge.
     fn pool(&mut self, top: i32) {
         for x in -4..=4 {
             for z in -4..=4 {
@@ -411,8 +386,7 @@ impl T {
     }
 }
 
-/// `Axolotl.finalizeSpawn` on the level's generator: two common variants for the group
-/// (`Util.getRandom` over four), one of them picked, then `Mob`'s.
+/// `Axolotl.finalizeSpawn`: two of the four common variants for the group, then one of them.
 #[test]
 fn a_spawned_axolotl_draws_its_group_variants_from_the_level() {
     let mut t = T::new();
@@ -427,8 +401,7 @@ fn a_spawned_axolotl_draws_its_group_variants_from_the_level() {
     assert_eq!(t.sim.axolotl_state(a), Some((names[v as usize], false, false)));
 }
 
-/// `Axolotl.handleAirSupply`: out of water it loses air each tick and at -20 dries out for 2;
-/// back in water its air is full (6000).
+/// `Axolotl.handleAirSupply`: at -20 the air returns to 0 and the axolotl takes 2 damage.
 #[test]
 fn an_axolotl_dries_out_on_land_and_breathes_in_water() {
     let mut t = T::new();
@@ -449,9 +422,7 @@ fn an_axolotl_dries_out_on_land_and_breathes_in_water() {
     assert_eq!(t.sim.living_by_id(a).unwrap().air, 6000);
 }
 
-/// `Axolotl.hurtServer`: hurt in water by something, it plays dead when `nextInt(3) == 0` and
-/// then `nextInt(3) < damage` (or it is below half health); then `PlayDead` gives it
-/// regeneration, and it lies still, unseen as an enemy.
+/// `Axolotl.hurtServer`: `nextInt(3) == 0`, then `nextInt(3) < damage` or below half health.
 #[test]
 fn a_hurt_axolotl_in_water_plays_dead_as_drawn() {
     let mut t = T::new();
@@ -478,8 +449,7 @@ fn a_hurt_axolotl_in_water_plays_dead_as_drawn() {
     let (_, dead, _) = t.sim.axolotl_state(a).unwrap();
     assert!(dead, "it plays dead the tick after");
     assert_eq!(t.sim.brain(t.idx(a)).get_int(Memory::PlayDeadTicks), Some(199));
-    // `PlayDead` starts in the `PLAY_DEAD` activity once `HurtBySensor` (every 20 ticks) has
-    // set `HURT_BY_ENTITY`.
+    // `PlayDead` waits for `HURT_BY_ENTITY`, which `HurtBySensor` sets every 20 ticks.
     let mut waited = 0;
     while t.sim.living_by_id(a).unwrap().effect("minecraft:regeneration").is_none() {
         assert!(waited < 21, "it plays dead within a sensor scan");
@@ -492,8 +462,7 @@ fn a_hurt_axolotl_in_water_plays_dead_as_drawn() {
     assert_eq!(t.sim.axolotl_state(a).map(|s| s.1), Some(true));
 }
 
-/// `AxolotlAttackablesSensor`, `StartAttacking` and `MeleeAttack`: an axolotl hunts a cod in
-/// the water, then rests from hunting for two minutes (`HAS_HUNTING_COOLDOWN`).
+/// `AxolotlAttackablesSensor`, `StartAttacking` and `MeleeAttack`.
 #[test]
 fn an_axolotl_hunts_a_cod_then_rests() {
     let mut t = T::new();
@@ -516,8 +485,7 @@ fn an_axolotl_hunts_a_cod_then_rests() {
     assert!(!b.has_memory(Memory::AttackTarget));
 }
 
-/// `Bucketable.bucketMobPickup` and `Axolotl.saveToBucketTag`: a water bucket takes the axolotl
-/// with its variant and age; a bucket of tropical fish feeds one and leaves a water bucket.
+/// `Bucketable.bucketMobPickup` and `Axolotl.saveToBucketTag`.
 #[test]
 fn an_axolotl_is_fed_from_a_fish_bucket_and_scooped_up() {
     let mut t = T::new();
@@ -538,7 +506,7 @@ fn an_axolotl_is_fed_from_a_fish_bucket_and_scooped_up() {
     assert!(t.sim.axolotl_state(a).is_none());
 }
 
-/// `AbstractThrownPotion.affectEntitiesAround`: a splash of water gives an axolotl 1800 air.
+/// `AbstractThrownPotion.affectEntitiesAround` gives an axolotl 1800 air.
 #[test]
 fn splash_water_rehydrates_an_axolotl() {
     let mut t = T::new();
@@ -549,11 +517,9 @@ fn splash_water_rehydrates_an_axolotl() {
     water.components = Some("{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}".into());
     t.sim.summon_projectile(water, [-0.5, 1.2, 0.5], [1.0, 0.0, 0.0], None).unwrap();
     t.sim.run(1);
-    // Its own tick first: a no-AI axolotl breathes as any living entity (+4); then the 1800.
+    // The axolotl ticks first, and with no AI it breathes like any living entity (+4).
     assert_eq!(t.sim.living_by_id(a).unwrap().air, 1904);
 }
-
-// --- allay -------------------------------------------------------------------------------------
 
 impl T {
     fn main_hand(&self, uid: u64) -> Option<Stack> {
@@ -573,8 +539,7 @@ impl T {
     }
 }
 
-/// `Allay.mobInteract`: an empty-handed allay takes one of what the player holds and likes
-/// the player, who then cannot hurt it; an empty main hand takes it back.
+/// `Allay.mobInteract`.
 #[test]
 fn an_allay_takes_an_item_likes_the_player_and_gives_it_back() {
     let mut t = T::new();
@@ -585,7 +550,7 @@ fn an_allay_takes_an_item_likes_the_player_and_gives_it_back() {
     assert_eq!(t.main_hand(a).map(|s| (s.item, s.count)), Some(("minecraft:diamond".into(), 1)));
     assert_eq!(t.main_hand(pl).map(|s| s.count), Some(1));
     assert_eq!(t.sim.brain(t.idx(a)).get(Memory::LikedPlayer), Some(&MemoryValue::Entity(pl)));
-    // `hurtServer`: the player it likes cannot hurt it.
+    // `Allay.hurtServer`.
     assert!(!t.sim.damage_entity_by(a, "minecraft:player_attack", 2.0, pl));
     assert_eq!(t.sim.living_by_id(a).unwrap().health, 20.0);
     t.sim.living_by_id_mut(pl).unwrap().equipment[Slot::MainHand as usize] = None;
@@ -595,9 +560,7 @@ fn an_allay_takes_an_item_likes_the_player_and_gives_it_back() {
     assert_eq!(t.sim.brain(t.idx(a)).get(Memory::LikedPlayer), None);
 }
 
-/// `GoToWantedItem`, `InventoryCarrier.pickUpItem` and `GoAndGiveItemsToTarget`: an allay that
-/// holds a diamond flies to a diamond on the ground, takes it, and throws it to the player it
-/// likes.
+/// `GoToWantedItem`, `InventoryCarrier.pickUpItem` and `GoAndGiveItemsToTarget`.
 #[test]
 fn an_allay_gathers_a_matching_item_and_throws_it_to_its_player() {
     let mut t = T::new();
@@ -627,8 +590,7 @@ fn an_allay_gathers_a_matching_item_and_throws_it_to_its_player() {
     assert!(t.sim.brain(t.idx(a)).has_memory(Memory::ItemPickupCooldownTicks));
 }
 
-/// `Allay.VibrationUser`: an allay hears a note block played within 16 blocks and likes it for
-/// 30 seconds, once the vibration has travelled (a tick a block).
+/// `Allay.VibrationUser` listens within 16 blocks; the vibration travels a block a tick.
 #[test]
 fn an_allay_hears_and_likes_a_note_block() {
     let mut t = T::new();
@@ -647,8 +609,7 @@ fn an_allay_hears_and_likes_a_note_block() {
     assert!(t.sim.brain(t.idx(a)).get_int(Memory::LikedNoteblockCooldownTicks).is_some_and(|c| c > 590));
 }
 
-/// `Allay.JukeboxListener` and `duplicateAllay`: an allay by a playing jukebox dances; an
-/// amethyst shard then makes a second allay, and both rest from it for five minutes.
+/// `Allay.JukeboxListener` and `Allay.duplicateAllay`.
 #[test]
 fn a_dancing_allay_duplicates_for_an_amethyst_shard() {
     let mut t = T::new();
@@ -674,11 +635,10 @@ fn a_dancing_allay_duplicates_for_an_amethyst_shard() {
     for u in allays {
         assert_eq!(t.sim.allay_state(u).unwrap().2, 6000);
     }
-    // Resting, it does not split again.
     assert!(!t.sim.interact_mob(a, pl, Slot::MainHand) || t.main_hand(a).is_some());
 }
 
-/// `Allay.aiStep`: it heals one every ten ticks.
+/// `Allay.aiStep` heals 1 every ten ticks.
 #[test]
 fn an_allay_heals_every_half_second() {
     let mut t = T::new();
@@ -689,11 +649,7 @@ fn an_allay_heals_every_half_second() {
     assert_eq!(t.sim.living_by_id(a).unwrap().health, 17.0);
 }
 
-// --- sniffer -----------------------------------------------------------------------------------
-
-/// `SnifferEggBlock.tick`: a cracking egg cracks further (and its new state schedules the next
-/// crack); at the last crack it hatches a baby sniffer, a baby for twice as long as most, facing
-/// a way drawn from the level after the hatch sound's pitch.
+/// `SnifferEggBlock.tick`: the hatch sound's pitch is drawn before the baby's yaw.
 #[test]
 fn a_sniffer_egg_cracks_then_hatches_a_baby() {
     let mut t = T::new();
@@ -717,7 +673,7 @@ fn a_sniffer_egg_cracks_then_hatches_a_baby() {
     assert_eq!(t.sim.living_by_id(s[0]).unwrap().y_rot, yaw);
 }
 
-/// `Sniffer.spawnChildFromBreeding`: two sniffers in love lay an egg item rather than a child.
+/// `Sniffer.spawnChildFromBreeding`.
 #[test]
 fn breeding_sniffers_drop_an_egg() {
     let mut t = T::new();
@@ -727,7 +683,7 @@ fn breeding_sniffers_drop_an_egg() {
     let pl = t.sim.add_player([2.0, 1.0, 4.5], &opts);
     let mut r = t.sim.level_random();
     assert!(t.sim.interact_mob(a, pl, Slot::MainHand));
-    // `Animal`'s eating sound and the sniffer's own, each from the level's generator.
+    // `Animal` and `Sniffer` each play the eating sound and draw its pitch.
     r.next_float();
     r.next_float();
     assert_eq!(t.sim.level_random().next_long(), r.next_long());
@@ -746,9 +702,7 @@ fn breeding_sniffers_drop_an_egg() {
     }
 }
 
-/// `SnifferAi.Digging` and `FinishedDigging`: a sniffer set to dig with grass ahead of it digs
-/// there, lower while it does, drops a torchflower seed or a pitcher pod, then rises, remembers
-/// where it stood, rests from sniffing and is happy.
+/// `SnifferAi.Digging` and `SnifferAi.FinishedDigging`.
 #[test]
 fn a_sniffer_digs_up_a_seed_and_remembers_the_spot() {
     use rdk_sim::mob::brain::Activity;
@@ -791,8 +745,6 @@ fn a_sniffer_digs_up_a_seed_and_remembers_the_spot() {
     assert!(!b.has_memory(Memory::SnifferDigging));
 }
 
-// --- nautilus ----------------------------------------------------------------------------------
-
 impl T {
     fn hand_player(&mut self, at: [f64; 3], item: Option<&str>, count: u32) -> u64 {
         let main_hand = item.map(|i| stack(i, count));
@@ -804,8 +756,7 @@ impl T {
     }
 }
 
-/// `Nautilus.finalizeSpawn` on the level's generator: `NautilusAi.initMemories` (the wait
-/// before it hunts), then `Mob`'s; a zombie nautilus draws its variant first.
+/// `NautilusAi.initMemories` draws the hunting wait; a zombie nautilus draws its variant first.
 #[test]
 fn a_spawned_nautilus_draws_its_first_hunting_wait_from_the_level() {
     let mut t = T::new();
@@ -826,8 +777,7 @@ fn a_spawned_nautilus_draws_its_first_hunting_wait_from_the_level() {
     assert_eq!(t.sim.zombie_nautilus_is_warm(z), Some(false));
 }
 
-/// `AbstractNautilus.mobInteract` and `tryToTame`: a wild nautilus wants only pufferfish, and
-/// each one fed tames it when `nextInt(3) == 0`; the eating sound draws its pitch after.
+/// `AbstractNautilus.tryToTame`: `nextInt(3) == 0` tames; the eating sound draws its pitch after.
 #[test]
 fn a_wild_nautilus_is_tamed_by_pufferfish_one_time_in_three() {
     let mut t = T::new();
@@ -856,8 +806,7 @@ fn a_wild_nautilus_is_tamed_by_pufferfish_one_time_in_three() {
     assert!(t.sim.mob_by_id(n).unwrap().persistent);
 }
 
-/// A tame nautilus takes a saddle, then carries its owner, who breathes with the breath of
-/// the nautilus (`applyEffects`); being tame, it keeps a home where it is (`checkRestriction`).
+/// `AbstractNautilus.applyEffects` and `AbstractNautilus.checkRestriction`.
 #[test]
 fn a_tame_nautilus_takes_a_saddle_and_its_rider_breathes() {
     let mut t = T::new();
@@ -878,8 +827,7 @@ fn a_tame_nautilus_takes_a_saddle_and_its_rider_breathes() {
     assert!(e.is_some_and(|e| e.duration > 50 && e.amplifier == 0));
 }
 
-/// `Nautilus.handleAirSupply`: out of water it loses air each tick and at -20 dries out for 2;
-/// a zombie nautilus does not (at night, out of the sun).
+/// `Nautilus.handleAirSupply`. It is night for the zombie nautilus, which would burn by day.
 #[test]
 fn a_nautilus_dries_out_on_land() {
     let mut t = T::new();
@@ -897,8 +845,7 @@ fn a_nautilus_dries_out_on_land() {
     assert_eq!(t.health(z), 15.0);
 }
 
-/// `AbstractNautilus.hurtServer` angers it at its attacker (`NautilusAi.setAngerTarget`); in
-/// the water it then charges them (`ChargeAttack`) and hits for its attack damage.
+/// `AbstractNautilus.hurtServer`, `NautilusAi.setAngerTarget` and `ChargeAttack`.
 #[test]
 fn a_hurt_nautilus_charges_its_attacker_in_the_water() {
     let mut t = T::new();
@@ -923,8 +870,7 @@ fn a_hurt_nautilus_charges_its_attacker_in_the_water() {
     assert!(b.has_memory(Memory::ChargeCooldownTicks));
 }
 
-/// `ZombieNautilus.sunProtectionSlot`: in daylight a bare zombie nautilus burns; one in
-/// nautilus armor does not, and a helmet would not have helped.
+/// `ZombieNautilus.sunProtectionSlot` is the body slot.
 #[test]
 fn a_zombie_nautilus_burns_in_daylight_unless_armored() {
     let mut t = T::new();
@@ -948,9 +894,7 @@ fn a_zombie_nautilus_burns_in_daylight_unless_armored() {
     assert!(!t.sim.mob_by_id(bare).unwrap().is_baby());
 }
 
-/// `Allay.wantsToPickUp` and `InventoryCarrier.pickUpItem`: its one slot takes a stack of what
-/// it holds and leaves the rest, and nothing else; `mobInteract` with an empty hand throws it
-/// out, and `dropEquipment` drops it when the allay dies.
+/// `Allay.wantsToPickUp`, `InventoryCarrier.pickUpItem` and `Allay.dropEquipment`.
 #[test]
 fn an_allay_fills_its_one_slot_and_gives_it_up() {
     for dies in [false, true] {
@@ -980,7 +924,6 @@ fn an_allay_fills_its_one_slot_and_gives_it_up() {
         assert_eq!(ground(&t), some(&[("diamond", 16), ("emerald", 5)]));
         if dies {
             assert!(t.sim.damage_entity(a, "minecraft:magic", 100.0));
-            // What it gathered and what it held.
             assert_eq!(ground(&t), some(&[("diamond", 1), ("diamond", 16), ("diamond", 64), ("emerald", 5)]));
         } else {
             assert!(t.sim.interact_mob(a, pl, Slot::MainHand));

@@ -1,4 +1,4 @@
-//! Player riders, as `ServerLevel.tick`, `tickPassenger` and `Entity.teleportSameDimension` run them.
+//! Expected values follow `ServerLevel.tick`, `tickPassenger` and `Entity.teleportSameDimension`.
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::from_snbt;
@@ -62,8 +62,8 @@ fn an_end_gateway_keeps_the_boats_new_seat_order() {
     assert!(sim.start_riding(mannequin, boat));
     sim.run(1);
     assert_eq!(entity(&sim, mannequin).pos[2], 0.5);
-    // `Entity.addPassenger` seats the player in front. The next passenger tick moves the
-    // mannequin to the back, after the boat and its passengers go through the gateway.
+    // `Entity.addPassenger` seats the player in front. The mannequin moves to the back only at the
+    // next passenger tick, after the boat and its passengers go through the gateway.
     let player = sim.add_player([2.5, 1.0, 0.5], &Default::default());
     assert!(sim.start_riding(player, boat));
     assert_eq!(sim.passengers_of(boat), vec![player, mannequin]);

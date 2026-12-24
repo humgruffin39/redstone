@@ -1,5 +1,3 @@
-//! Sign interactions through the same use and placement paths as the bench player.
-
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt, path};
 use rdk_core::{BlockState, Dir, Pos};
@@ -61,12 +59,12 @@ fn the_players_position_selects_the_side_for_all_four_mounts() {
 
 #[test]
 fn vertical_aim_and_wall_board_offset_break_side_on_ties() {
-    // Actor.aim sets a pitch of 89.9, leaving the player a little north of the hit.
+    // `Actor.aim` sets a pitch of 89.9, leaving the player a little north of the hit.
     let mut sim = world("oak_sign[rotation=0]", BOTH);
     assert!(apply(&mut sim, "red_dye", Dir::Up, Dir::Down));
     assert_eq!(path(tag(&sim, HERE), &["back_text", "color"]), Some(&Nbt::String("red".into())));
 
-    // North of the block centre, but south of the wall sign's board.
+    // The hit is north of the block's centre but south of the wall sign's board.
     let mut sim = world("oak_wall_sign[facing=south]", BOTH);
     let dye = sim.held("red_dye");
     assert!(sim.use_item_on(HERE, &dye, Dir::East, [1.0, 2.5, 0.2], Dir::West));
@@ -138,7 +136,7 @@ fn only_changed_text_or_wax_wakes_a_comparator_and_emits_frequency_eleven() {
                 put(&mut sim, Pos::new(x, 1, z), "stone");
             }
         }
-        // A stale comparator recomputes only on BlockEntity.setChanged.
+        // A stale comparator recomputes only on `BlockEntity.setChanged`.
         let stale = HERE.offset(Dir::West);
         put(&mut sim, stale, "comparator[facing=east,powered=true]");
         put(&mut sim, Pos::new(4, 2, 0), "sculk_sensor");
@@ -193,7 +191,7 @@ fn only_root_click_actions_handle_an_unwaxed_sign() {
         {text:"",extra:[{text:"Go",click_event:{action:"run_command",command:"/help"}}]},"",""]}}"#;
     let mut sim = world("oak_sign[rotation=0]", text);
     assert!(sim.use_block(HERE, Dir::North));
-    // `/help` runs, which is not copied.
+    // The simulator does not copy `/help` and leaves a note instead.
     assert!(sim.take_notes().iter().any(|n| n.what.contains("/help")));
     assert!(sim.use_block(HERE, Dir::South));
     let notes = sim.take_notes();
@@ -204,7 +202,7 @@ fn only_root_click_actions_handle_an_unwaxed_sign() {
     assert!(!sim.use_block(HERE, Dir::North));
 }
 
-/// `executeClickCommandsIfPresent`: every line's command, from the middle of the sign.
+/// `executeClickCommandsIfPresent` runs every line's command from the middle of the sign.
 #[test]
 fn a_click_runs_the_commands_of_the_side_faced() {
     // `getBooleanOr` takes the low byte of any number.
@@ -224,7 +222,7 @@ fn a_click_runs_the_commands_of_the_side_faced() {
     }
 }
 
-/// `createCommandSourceStack` with the player who clicked.
+/// `createCommandSourceStack`.
 #[test]
 fn a_sign_s_command_runs_as_the_player() {
     let text = r#"{allow_op_features:true,is_waxed:true,front_text:{messages:[
@@ -255,13 +253,12 @@ fn placing_a_written_sign_keeps_both_sides_and_respects_wax() {
     assert!(!sim.notes().iter().any(|n| n.what.contains("editor")));
 }
 
-/// `updateSignText`: only the player with the editor open writes, once; each line keeps its style,
-/// formatting codes go, and nobody else may dye or open the sign meanwhile.
+/// `updateSignText`: each line keeps its style, and formatting codes go.
 #[test]
 fn a_player_writes_on_a_sign_while_nobody_else_may() {
     let text = r#"{front_text:{messages:[{text:"F",color:"red",extra:["x"]},"","",""],filtered_messages:["X","","",""]}}"#;
     let mut sim = world("oak_sign[rotation=0]", text);
-    // South of a sign that faces south.
+    // The players stand south of a sign that faces south.
     let [a, b] = [0.3, 0.7].map(|x| sim.add_player([x, 2.0, 2.5], &PlayerOptions::default()));
     let dye = sim.held("blue_dye");
     sim.set_player_inventory_slot(b, 0, Some(dye));

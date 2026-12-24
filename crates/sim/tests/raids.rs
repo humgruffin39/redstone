@@ -1,6 +1,4 @@
-//! Raids: the bad omen that starts one, its countdown and waves, where they come from, how it
-//! ends, and what bells and villagers make of it. Expected draws, counts and timings are worked
-//! out from the game's Java (named in each test), not recorded from a running game.
+//! Expected draws, counts and timings follow the game's Java, not a recorded run.
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
@@ -22,7 +20,7 @@ fn data(difficulty: &str, raids: bool) -> Arc<GameData> {
     Arc::new(d)
 }
 
-/// Where the village's one claimed bed is, and with it the raid's center.
+/// The village's one claimed bed, and with it the raid's centre.
 const BED: Pos = Pos { x: 0, y: 1, z: 0 };
 
 struct T {
@@ -31,8 +29,6 @@ struct T {
 }
 
 impl T {
-    /// A stone floor from -16 to 16 at y 0 with a claimed bed in the middle, and a creative
-    /// player next to it.
     fn new(difficulty: &str) -> T {
         T::with(data(difficulty, true))
     }
@@ -65,7 +61,6 @@ impl T {
         self.sim.put(at, s);
     }
 
-    /// Sets a block with its updates.
     fn set(&mut self, at: Pos, text: &str) {
         let s = self.sim.data().id_of(&BlockState::parse(text).unwrap()).unwrap();
         self.sim.set(at, s);
@@ -75,7 +70,6 @@ impl T {
         self.sim.living_by_id(self.player).unwrap().effect(effect).map(|e| e.duration)
     }
 
-    /// Runs until the raid of a bad omen of `amplifier` is there.
     fn start(&mut self, amplifier: i32) {
         self.sim.add_effect(self.player, "bad_omen", 120000, amplifier);
         self.sim.run(601);
@@ -86,7 +80,6 @@ impl T {
         self.sim.raid_at(BED).expect("a raid")
     }
 
-    /// Runs until wave `n` is out.
     fn wave(&mut self, n: i32) {
         for _ in 0..700 {
             if self.raid().groups_spawned == n {
@@ -97,7 +90,6 @@ impl T {
         panic!("wave {n} never came: {:?}", self.raid());
     }
 
-    /// The types of the raiders in the raid, sorted.
     fn types(&self) -> Vec<String> {
         let mut ids: Vec<String> =
             self.raid().raiders().iter().map(|&u| self.sim.living_by_id(u).unwrap().id.clone()).collect();
@@ -109,7 +101,6 @@ impl T {
         self.types().iter().filter(|t| *t == id).count() as i32
     }
 
-    /// The player kills every raider.
     fn kill_all(&mut self) {
         for u in self.raid().raiders() {
             self.sim.damage_entity_by(u, "minecraft:player_attack", 1000.0, self.player);
@@ -118,7 +109,6 @@ impl T {
     }
 }
 
-/// The level of `enchantment` in an item's components.
 fn level(components: &str, enchantment: &str) -> i32 {
     let rest = components.split_once(enchantment).expect("the enchantment").1;
     let digits: String = rest.chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).collect();
@@ -129,8 +119,8 @@ fn head(sim: &Sim, uid: u64) -> Option<String> {
     sim.living_by_id(uid)?.equipment[rdk_sim::Slot::Head as usize].as_ref().map(|s| s.item.clone())
 }
 
-/// `BadOmenMobEffect` adds the raid omen while `LivingEntity.tickEffects` walks the effect map:
-/// removing the bad omen then throws, so it goes only on the next tick, which refreshes the raid
+/// `BadOmenMobEffect` adds the raid omen while `LivingEntity.tickEffects` walks the effect map.
+/// Removing the bad omen then throws, so it goes only on the next tick, which refreshes the raid
 /// omen's 600 ticks. `RaidOmenMobEffect` acts with one tick left.
 #[test]
 fn a_bad_omen_in_a_village_becomes_a_raid() {
@@ -149,7 +139,6 @@ fn a_bad_omen_in_a_village_becomes_a_raid() {
     assert_eq!((r.center, r.raid_omen_level, r.num_groups, r.cooldown, r.started), (BED, 1, 3, 300, false));
 }
 
-/// Away from any village, for a spectator, on peaceful or with the game rule off, no raid comes.
 #[test]
 fn no_raid_without_a_village_or_a_say() {
     let mut t = T::new("easy");
@@ -186,8 +175,8 @@ fn sin(x: f64) -> f32 {
     (i / 10430.378350470453).sin() as f32
 }
 
-/// `Raid.findRandomSpawnPos(level, 8)` on this floor: a try off the floor meets y -64, which is
-/// 65 below the center (in range) but has no ground, and the bed is no place either.
+/// `Raid.findRandomSpawnPos(level, 8)` on this floor. A try off the floor meets y -64, which is
+/// in range, 65 below the centre, but has no ground. The bed is no place either.
 fn find(r: &mut LegacyRandom, cooldown: i32) -> Option<Pos> {
     let seconds = cooldown / 20;
     let far = 0.22f32 * seconds as f32 - 0.24f32;
@@ -204,9 +193,8 @@ fn find(r: &mut LegacyRandom, cooldown: i32) -> Option<Pos> {
     None
 }
 
-/// The countdown looks for a place every fifth tick until it finds one, and the first wave comes
-/// there with the 300th tick: on easy 4 pillagers, with up to one more pillager and vindicator,
-/// each drawn as `nextInt(nextInt(2) + 1)`.
+/// The countdown looks for a place every fifth tick until it finds one. On easy the first wave is 4
+/// pillagers, with up to one more pillager and vindicator, each drawn as `nextInt(nextInt(2) + 1)`.
 #[test]
 fn the_first_wave_comes_where_and_as_large_as_drawn() {
     let mut t = T::new("easy");
@@ -236,26 +224,26 @@ fn the_first_wave_comes_where_and_as_large_as_drawn() {
     let place = place.expect("a place");
     for u in t.raid().raiders() {
         let e = t.sim.entities().iter().find(|e| e.uid == u).unwrap();
-        // They fell a tick or so from a block above the place, pushing each other.
+        // They fell for a tick or so from a block above the place, pushing each other.
         assert!((e.pos[0] - place.x as f64 - 0.5).abs() < 2.0 && (e.pos[2] - place.z as f64 - 0.5).abs() < 2.0);
         let r = t.sim.raider_by_id(u).unwrap();
         assert!(r.can_join_raid && r.wave == 1 && r.raid.is_some());
     }
-    // `setLeader`: one raider wears the banner.
+    // `setLeader`.
     let leader = t.raid().leader(1).expect("a leader");
     let banners: Vec<u64> = t.raid().raiders().into_iter().filter(|&u| head(&t.sim, u).is_some()).collect();
     assert_eq!(banners, [leader]);
     assert_eq!(head(&t.sim, leader).as_deref(), Some("minecraft:white_banner"));
     assert!(t.sim.raider_by_id(leader).unwrap().patrol_leader);
-    // `applyRaidBuffs` gives a vindicator its axe; every pillager has a crossbow.
+    // `applyRaidBuffs` gives a vindicator its axe.
     for u in t.raid().raiders() {
         let hand = t.sim.living_by_id(u).unwrap().equipment[0].as_ref().map(|s| s.item.as_str());
         assert!(matches!(hand, Some("minecraft:iron_axe" | "minecraft:crossbow")), "{hand:?}");
     }
 }
 
-/// A raid on easy has three waves; the player who kills them is a hero 40 ticks after the last:
-/// `postRaidTicks` already counts the tick that spawns it, which looked for raiders before.
+/// `postRaidTicks` counts to 40 and already counts the tick that spawns the last wave, which looked
+/// for raiders before.
 #[test]
 fn killing_every_wave_wins_the_raid() {
     let mut t = T::new("easy");
@@ -283,9 +271,9 @@ fn killing_every_wave_wins_the_raid() {
     assert_eq!(t.raid().status, RaidStatus::Victory);
     let e = t.sim.living_by_id(t.player).unwrap().effect("minecraft:hero_of_the_village").cloned().unwrap();
     assert_eq!((e.amplifier, e.ambient, e.visible, e.show_icon), (0, false, false, true));
-    // Given in the level's tick, it has had the player's one.
+    // The effect is given in the level's tick, and the player's tick after it takes one off.
     assert_eq!(e.duration, 47999);
-    // 600 ticks of celebration, then it stops and the next tick drops it.
+    // The celebration lasts 600 ticks, and the next tick drops the raid.
     t.sim.run(599);
     assert!(t.sim.raid_at(BED).is_some());
     t.sim.run(1);
@@ -293,7 +281,7 @@ fn killing_every_wave_wins_the_raid() {
 }
 
 /// With an omen level over 1 a bonus wave follows, of the last wave's size (`numGroups`' column)
-/// on normal with up to 1 ravager more; waves 5 and up put pillagers on ravagers' backs.
+/// and on normal with up to 1 ravager more. Pillagers ride the ravagers of wave 5 and up.
 #[test]
 fn a_higher_omen_brings_a_bonus_wave_and_riders() {
     let mut t = T::new("normal");
@@ -305,8 +293,8 @@ fn a_higher_omen_brings_a_bonus_wave_and_riders() {
             assert_eq!(t.count("minecraft:witch"), 3);
         }
         if n == 5 {
-            // Column 5: 4 vindicators, an evoker, 4 pillagers, no witch (one may come extra) and
-            // a ravager, ridden by one more pillager.
+            // Column 5: 4 vindicators, an evoker, 4 pillagers, no witch (one may come extra) and a
+            // ravager, ridden by one more pillager.
             assert!((4..=5).contains(&t.count("minecraft:vindicator")));
             assert_eq!((t.count("minecraft:evoker"), t.count("minecraft:ravager")), (1, 1));
             assert!((5..=6).contains(&t.count("minecraft:pillager")));
@@ -319,7 +307,7 @@ fn a_higher_omen_brings_a_bonus_wave_and_riders() {
         t.kill_all();
     }
     t.wave(6);
-    // Column 5 again, with one more ravager at most; no wave 6 has riders.
+    // This is column 5 again, with one more ravager at most. No ravager of wave 6 has a rider.
     assert!((4..=5).contains(&t.count("minecraft:vindicator")) && (4..=5).contains(&t.count("minecraft:pillager")));
     assert_eq!(t.count("minecraft:evoker"), 1);
     assert!((1..=2).contains(&t.count("minecraft:ravager")) && t.count("minecraft:witch") <= 1);
@@ -352,8 +340,6 @@ fn a_higher_omen_brings_a_bonus_wave_and_riders() {
     assert_eq!(e.amplifier, 4);
 }
 
-/// With the village gone a raid that has not begun stops; one that has is lost, and its raiders
-/// celebrate.
 #[test]
 fn losing_the_village_ends_the_raid() {
     let mut t = T::new("easy");
@@ -370,7 +356,7 @@ fn losing_the_village_ends_the_raid() {
     t.put(BED, "air");
     t.sim.run(1);
     assert_eq!(t.raid().status, RaidStatus::Loss);
-    // Those on their way to a bed finish that first.
+    // Raiders on their way to a bed finish that first.
     let cheer = |t: &T| raiders.iter().any(|&u| t.sim.raider_by_id(u).is_some_and(|r| r.celebrating));
     for _ in 0..400 {
         if cheer(&t) {
@@ -379,7 +365,7 @@ fn losing_the_village_ends_the_raid() {
         t.sim.run(1);
     }
     assert!(cheer(&t));
-    // Only from here do they jump, one tick in 25 of the goal's.
+    // They jump only from here on, one tick in 25 of the goal's.
     let mut jumped = false;
     for _ in 0..100 {
         t.sim.run(1);
@@ -388,8 +374,8 @@ fn losing_the_village_ends_the_raid() {
     assert!(jumped, "nobody jumped");
 }
 
-/// `Raider.aiStep`: a pillager about joins the raid on a multiple of 20 of the game time, in the
-/// wave last spawned, and a raider with a raid is never far enough away to go.
+/// `Raider.aiStep`: a pillager nearby joins on a multiple of 20 of the game time, in the wave last
+/// spawned.
 #[test]
 fn a_raider_nearby_joins() {
     let mut t = T::new("easy");
@@ -411,14 +397,13 @@ fn a_raider_nearby_joins() {
     assert_eq!(t.raid().raiders_alive(), 0);
 }
 
-/// `ObtainRaidLeaderBannerGoal`: with the leader dead, another raider fetches the banner it
-/// dropped and leads.
+/// `ObtainRaidLeaderBannerGoal`.
 #[test]
 fn a_raider_takes_up_the_fallen_banner() {
     let mut t = T::new("easy");
     t.start(0);
     t.wave(1);
-    // Let them land and spread out.
+    // They need to land and spread out.
     t.sim.run(5);
     let leader = t.raid().leader(1).unwrap();
     t.sim.damage_entity(leader, "minecraft:generic_kill", 1000.0);
@@ -439,8 +424,7 @@ fn a_raider_takes_up_the_fallen_banner() {
     assert!(!left, "the banner still lies about");
 }
 
-/// The pillager's loot table gives an ominous bottle for a captain (`RaiderPredicate` with
-/// `has_raid` false), so not for one in a raid.
+/// The pillager's loot table asks for a captain with `has_raid` false (`RaiderPredicate`).
 #[test]
 fn a_captain_drops_an_ominous_bottle_outside_a_raid() {
     let bottles = |sim: &Sim| {
@@ -450,7 +434,7 @@ fn a_captain_drops_an_ominous_bottle_outside_a_raid() {
         sim.entities().iter().filter(ominous).count()
     };
     let mut t = T::new("easy");
-    // Every spawn draws 0.06 for the lead: some of 200 have it.
+    // Every spawn draws 0.06 for the lead, so some of 200 have it.
     let mut captains = 0;
     for _ in 0..200 {
         let p = t.sim.summon_mob("pillager", [10.5, 1.0, 10.5], &MobOptions::default()).unwrap();
@@ -470,7 +454,7 @@ fn a_captain_drops_an_ominous_bottle_outside_a_raid() {
     assert_eq!(bottles(&t.sim), 0, "{id}");
 }
 
-/// `BellBlockEntity`: rung, it resonates from its fifth tick with a raider within 32, and makes
+/// `BellBlockEntity`: the bell resonates from its fifth tick with a raider within 32, and makes
 /// raiders glow when 40 more ticks are counted, on the 45th.
 #[test]
 fn a_bell_makes_raiders_glow() {
@@ -480,7 +464,6 @@ fn a_bell_makes_raiders_glow() {
     let still = MobOptions { no_ai: true, ..Default::default() };
     let p = t.sim.summon_mob("pillager", [10.5, 1.0, 10.5], &still).unwrap();
     let cow = t.sim.summon_mob("cow", [8.5, 1.0, 10.5], &still).unwrap();
-    // A signal rings it.
     t.set(Pos::new(-5, 1, 0), "redstone_block");
     let glows = |t: &T, u| t.sim.living_by_id(u).unwrap().has_effect("minecraft:glowing");
     let mut at = None;
@@ -495,9 +478,8 @@ fn a_bell_makes_raiders_glow() {
     assert!(!glows(&t, cow));
 }
 
-/// `SetRaidStatus` puts a villager in `PRE_RAID` until a wave is out and in `RAID` while one is;
-/// `ResetRaidStatus` lets it go back once the raid is gone. A bell sends it to hide only with no
-/// raid about (`ReactToBell`).
+/// `SetRaidStatus`, `ResetRaidStatus` and `ReactToBell`, which sends a villager to hide only with
+/// no raid about.
 #[test]
 fn villagers_follow_the_raid() {
     let mut t = T::new("easy");
@@ -508,7 +490,7 @@ fn villagers_follow_the_raid() {
     };
     t.start(0);
     assert_eq!(default(&t), Activity::Idle);
-    // One tick in 20 looks: 200 ticks without a look are 1 in 28000.
+    // One tick in 20 looks, so 200 ticks without a look are 1 in 28000.
     t.sim.run(200);
     assert_eq!(default(&t), Activity::PreRaid);
     t.put(Pos::new(-4, 1, 0), "bell[attachment=floor,facing=north,powered=false]");
@@ -516,7 +498,7 @@ fn villagers_follow_the_raid() {
     t.sim.run(2);
     let i = t.sim.entity_index(v).unwrap();
     assert!(!t.sim.brain(i).is_active(Activity::Hide));
-    // Kept away from the raiders so none of them kills it.
+    // The walls keep the raiders from killing the villager.
     for x in -13..=-8 {
         for z in -13..=-8 {
             for y in 1..=3 {
@@ -530,7 +512,6 @@ fn villagers_follow_the_raid() {
     t.sim.run(200);
     assert_eq!(default(&t), Activity::Raid);
 
-    // The raid stops with the village gone, and the villager idles again.
     let mut t = T::new("easy");
     let v = t.sim.summon_mob("villager", [-10.5, 1.0, -10.5], &MobOptions::default()).unwrap();
     t.start(0);
@@ -552,8 +533,8 @@ fn villagers_follow_the_raid() {
     assert!(t.sim.brain(i).is_active(Activity::Hide));
 }
 
-/// `CelebrateVillagersSurvivedRaid`: under the open sky a villager lets off rockets of its own
-/// after a won raid, one tick in 200 for up to 600.
+/// `CelebrateVillagersSurvivedRaid`: a villager under the open sky lets off a rocket one tick in
+/// 200 for up to 600.
 #[test]
 fn villagers_celebrate_a_won_raid() {
     let mut t = T::new("easy");
@@ -580,7 +561,7 @@ fn villagers_celebrate_a_won_raid() {
 }
 
 /// `Villager.playCelebrateSound` is `makeSound`, which asks `getVoicePitch` before `playSound`
-/// minds the silence: a silent villager draws as much as any.
+/// minds the silence.
 #[test]
 fn a_silent_villager_draws_its_cheers_too() {
     let randoms = |silent: bool| {
@@ -601,8 +582,8 @@ fn a_silent_villager_draws_its_cheers_too() {
     assert_eq!(randoms(false), randoms(true));
 }
 
-/// `Raid.moveRaidCenterToNearbyVillageSection`: with its bed gone but another two sections west,
-/// the raid goes on from the middle of the nearest section beside that one.
+/// `Raid.moveRaidCenterToNearbyVillageSection`: the raid goes on from the middle of the nearest
+/// section beside the one with the other bed.
 #[test]
 fn a_raid_moves_to_what_is_left_of_the_village() {
     let mut t = T::new("easy");
@@ -618,8 +599,8 @@ fn a_raid_moves_to_what_is_left_of_the_village() {
     assert_eq!((t.raid().center, t.raid().status), (Pos::new(-8, 8, -8), RaidStatus::Ongoing));
 }
 
-/// `Raids.createOrExtendRaid` asks `CAN_START_RAID`, which `DimensionTypes` turns off in the
-/// Nether: the raid omen runs out and nothing comes. In the End a raid does.
+/// `Raids.createOrExtendRaid` asks `CAN_START_RAID`, which `DimensionTypes` turns off only in the
+/// Nether.
 #[test]
 fn no_raid_starts_in_the_nether() {
     for (dimension, raided) in [(Dimension::TheNether, false), (Dimension::TheEnd, true)] {

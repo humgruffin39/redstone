@@ -1,4 +1,4 @@
-//! Projectiles a dispenser fires, checked against numbers worked out from the game's code.
+//! Expected numbers were worked out from the game's code.
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Dir, Pos};
@@ -91,7 +91,6 @@ fn dispenser_items(t: &T, at: (i32, i32, i32)) -> Vec<(String, u32)> {
     }
 }
 
-/// A dispenser facing east at (0, 1, 0) holding `item`, with a lever beside it; seed 1.
 fn dispenser(item: &str) -> T {
     let mut t = T::new(Wires::Vanilla);
     t.sim.seed(1);
@@ -101,7 +100,7 @@ fn dispenser(item: &str) -> T {
     t
 }
 
-/// Runs until `f` holds and gives the number of ticks it took, at most `n`.
+/// Runs until `f` holds and returns the number of ticks it took, at most `n`.
 fn ticks_until(t: &mut T, n: u64, f: impl Fn(&T) -> bool) -> Option<u64> {
     for k in 1..=n {
         t.sim.run(1);
@@ -127,10 +126,9 @@ fn noted(t: &T, what: &str) -> bool {
     t.sim.notes().iter().any(|n| n.what.contains(what))
 }
 
-/// Worked out with the game's `LegacyRandomSource`, `Vec3`, `AABB.clip` and `Mth`, from the
-/// arrow's own seed: it meets the target's west face at (4.0, 1.39285152, 0.61745385), 0.1175 off the
-/// middle, for a strength of 12, and rests 0.05 back. `default_projectile.json` starts it 0.7F as a
-/// double from the middle of the dispenser, 1.2e-8 less than 0.7.
+/// Worked out with the game's own classes from the arrow's seed. It meets the target's west face
+/// 0.1175 off the middle, for a strength of 12, and rests 0.05 back. `default_projectile.json`
+/// starts it at 0.7F as a double, 1.2e-8 less than 0.7.
 #[test]
 fn a_dispensed_arrow_powers_a_target_by_where_it_hits_for_twenty_ticks() {
     let mut t = dispenser("minecraft:arrow");
@@ -145,14 +143,13 @@ fn a_dispensed_arrow_powers_a_target_by_where_it_hits_for_twenty_ticks() {
     assert_eq!(t.prop((4, 1, 0), "power"), "12");
     t.sim.run(1);
     assert_eq!(t.prop((4, 1, 0), "power"), "0");
-    // The arrow stays stuck and does not hit again.
     t.sim.run(100);
     assert_eq!(t.prop((4, 1, 0), "power"), "0");
     assert_eq!(arrows(&t).len(), 1);
 }
 
-/// Bamboo stands moved by a hash of its column: at (1, 0) its stalk spans 0.39 to 0.58 across
-/// z, in the arrow's way, where at the origin it would span 0.16 to 0.34 and let it by.
+/// Bamboo is moved by a hash of its column: at (1, 0) its stalk spans 0.39 to 0.58 across z, in
+/// the arrow's way. At the origin it would span 0.16 to 0.34 and let the arrow by.
 #[test]
 fn an_arrow_hits_bamboo_where_its_column_moves_it() {
     let mut t = dispenser("minecraft:arrow");
@@ -191,7 +188,7 @@ fn an_arrow_keeps_a_wooden_button_pressed_while_it_is_stuck_in_it() {
         assert_eq!(arrows(&t).len(), 1, "{button}");
         assert!(arrows(&t)[0].0, "{button}");
         assert_eq!(t.prop((3, 1, 0), "powered"), pressed.to_string(), "{button}");
-        // Past its 30 ticks, the button looks again and finds the arrow still there.
+        // After its 30 ticks the button looks again and finds the arrow still there.
         t.sim.run(200);
         assert_eq!(t.prop((3, 1, 0), "powered"), pressed.to_string(), "{button}");
     }
@@ -252,14 +249,13 @@ fn a_dispensed_firework_flies_out_its_lifetime() {
         _ => None,
     });
     let lifetime = life.expect("a rocket");
-    // Two flights: 20 ticks, and up to 11 more by chance.
+    // The lifetime is 20 ticks and up to 11 more by chance.
     assert!((20..=31).contains(&lifetime), "{lifetime}");
     t.sim.run(40);
     assert!(t.sim.entities().iter().all(|e| !matches!(e.kind, EntityKind::Firework { .. })));
 }
 
-/// `TntBlock.onProjectileHit` with `Projectile.mayInteract`: a burning arrow a mob shot lights
-/// TNT only when mobs may grief; one with no owner always does.
+/// `TntBlock.onProjectileHit` with `Projectile.mayInteract`: an arrow with no owner always may.
 #[test]
 fn a_mobs_burning_arrow_lights_tnt_only_when_mobs_may_grief() {
     for (griefing, owned, lit) in [(false, false, true), (true, true, true), (false, true, false)] {
@@ -289,8 +285,8 @@ fn a_mobs_burning_arrow_lights_tnt_only_when_mobs_may_grief() {
     }
 }
 
-/// `Projectile.mayInteract` and `ownerCanBreakBlock`: an arrow with an owner that is no player breaks
-/// a chorus flower under `mob_griefing`, whatever its item says; one with no owner breaks it anyway.
+/// `Projectile.mayInteract` and `ownerCanBreakBlock`: `can_break` counts only for a player, and an
+/// arrow with no owner always may.
 #[test]
 fn a_mobs_arrow_breaks_a_chorus_flower_only_when_mobs_may_grief() {
     for (owned, can_break, griefing, breaks) in

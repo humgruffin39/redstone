@@ -1,5 +1,4 @@
-//! What projectiles do for the entity they came from, and what becomes of them far above the world.
-//! Expected results are worked out from the game's Java.
+//! Expected results follow the game's Java.
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
@@ -44,8 +43,7 @@ fn arrow() -> Stack {
     Stack { item: "minecraft:arrow".to_string(), count: 1, max: 64, components: None }
 }
 
-/// `Projectile.ownerCanBreakBlock`: a mob's arrow breaks a decorated pot as a player's does, under
-/// `mob_griefing`.
+/// `Projectile.ownerCanBreakBlock`.
 #[test]
 fn a_mobs_arrow_breaks_a_decorated_pot_with_mob_griefing() {
     for griefing in [true, false] {
@@ -62,11 +60,10 @@ fn a_mobs_arrow_breaks_a_decorated_pot_with_mob_griefing() {
     }
 }
 
-/// `AbstractHurtingProjectile.killIfTooHigh`: over 30 blocks above the top of the world a fireball or a
-/// wither skull goes off, and a dragon's fireball is just gone.
+/// `AbstractHurtingProjectile.killIfTooHigh`: a dragon's fireball does not go off.
 #[test]
 fn a_fireball_ends_far_above_the_world() {
-    // The highest block is at y 319.
+    // The highest block is at y 319, and the limit is 30 above the top of the world.
     for (y, ends) in [(349.5, false), (350.5, true)] {
         for (kind, hurts) in [("fireball", true), ("skull", true), ("dragon", false)] {
             let mut sim = sim();
@@ -86,7 +83,7 @@ fn a_fireball_ends_far_above_the_world() {
     }
 }
 
-/// `DragonFireball.onHit` leaves its cloud whoever it hits, its owner as well once it has left it.
+/// `DragonFireball.onHit` does not ask whom it hits.
 #[test]
 fn a_dragon_fireball_leaves_its_breath_on_its_owner() {
     let mut sim = sim();
@@ -98,7 +95,8 @@ fn a_dragon_fireball_leaves_its_breath_on_its_owner() {
     assert_eq!(sim.entities().iter().filter(|e| e.alive && matches!(e.kind, EntityKind::AreaEffectCloud(_))).count(), 1);
 }
 
-/// `Projectile.isOutsideOwnerCollisionRange` minds an owner nothing can point at, such as an item.
+/// `Projectile.isOutsideOwnerCollisionRange` counts an owner that nothing can point at, such as an
+/// item.
 #[test]
 fn a_projectile_has_not_left_an_owner_that_cannot_be_picked() {
     let mut sim = sim();
@@ -110,8 +108,7 @@ fn a_projectile_has_not_left_an_owner_that_cannot_be_picked() {
     assert_eq!(sim.left_owner(shot), Some(true));
 }
 
-/// `EnderDragonPart.getGraphRoot` is the dragon's, so what the dragon shoots passes its parts until it
-/// has left it.
+/// `EnderDragonPart.getGraphRoot` is the dragon's.
 #[test]
 fn a_projectile_passes_the_parts_of_the_dragon_that_shot_it() {
     for owned in [false, true] {
@@ -136,7 +133,8 @@ fn arrows(sim: &Sim) -> usize {
     sim.entities().iter().filter(|e| e.alive && matches!(e.kind, EntityKind::Arrow { .. })).count()
 }
 
-/// `Entity.spawnAtLocation` drops no broken item: a returning trident whose owner is dead.
+/// `Entity.spawnAtLocation` drops no broken item. The trident returns to a dead owner and lasts
+/// 250.
 #[test]
 fn a_worn_out_trident_does_not_drop() {
     for (damage, drops) in [(249, 1), (250, 0)] {
@@ -159,8 +157,8 @@ fn a_worn_out_trident_does_not_drop() {
     }
 }
 
-/// The same of an arrow that all but stops as an invulnerable mob turns it back
-/// (`AbstractArrow.onHitEntity`).
+/// `AbstractArrow.onHitEntity`: an arrow drops when an invulnerable mob turns it back and it all
+/// but stops.
 #[test]
 fn a_worn_out_arrow_does_not_drop() {
     for (damage, drops) in [(9, 1), (10, 0)] {

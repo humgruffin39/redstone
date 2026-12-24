@@ -1,5 +1,5 @@
-//! Stopping and starting the server in the middle of things. What survives is worked out from
-//! `SerializableChunkData`, `LevelChunkTicks`, `PistonMovingBlockEntity` and `Entity.load`.
+//! What survives a stop and a start follows `SerializableChunkData`, `LevelChunkTicks`,
+//! `PistonMovingBlockEntity` and `Entity.load`.
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt, path, to_snbt};
@@ -48,7 +48,6 @@ fn name(sim: &Sim, p: Pos) -> String {
     sim.data().name(sim.get(p)).to_string()
 }
 
-/// Every change in the box, as its tick, place and new state.
 fn changes(sim: &mut Sim, ticks: u64) -> Vec<(u64, Pos, String)> {
     sim.run(ticks);
     sim.take_changes().iter().map(|c| (c.tick, c.pos, sim.data().name(c.to).to_string())).collect()
@@ -79,7 +78,7 @@ fn scheduled_ticks_go_on_with_the_time_they_had_left() {
         let mut seen = changes(&mut s, stop);
         let left: Vec<i64> = s.scheduled().iter().map(|t| s.delay(t)).collect();
         assert_eq!(s.restart(&Restart { seed: Some(9), order: 3, idle: 7 }), Forgotten::default());
-        // Time that passes with the chunk away does not count.
+        // Time that passes with the chunk unloaded does not count.
         assert_eq!(s.scheduled().iter().map(|t| s.delay(t)).collect::<Vec<_>>(), left);
         seen.extend(changes(&mut s, 60 - stop));
         assert_eq!(seen, whole, "stopped after {stop}");
@@ -88,7 +87,7 @@ fn scheduled_ticks_go_on_with_the_time_they_had_left() {
 
 #[test]
 fn a_moving_piston_starts_its_last_step_again() {
-    // The event moves the block in the tick after the power; its block entity steps in that tick
+    // The event moves the block in the tick after the power. Its block entity steps in that tick
     // and the next, and the one after sets the block down.
     let push = |restart_after: Option<u64>| {
         let mut s = sim();
@@ -110,7 +109,7 @@ fn a_moving_piston_starts_its_last_step_again() {
     };
     let (done, _) = push(None);
     assert_eq!(done, 3);
-    // `progressO` alone is saved: 0 after the first step, 0.5 after the second.
+    // Only `progressO` is saved: 0 after the first step, 0.5 after the second.
     for after in [1, 2] {
         let (late, lost) = push(Some(after));
         assert_eq!(late, done + 1, "after {after}");
@@ -127,7 +126,7 @@ fn a_block_event_not_yet_run_is_lost() {
     assert_eq!(lost.block_events, vec![at(0, 0, 0)]);
     s.run(10);
     assert_eq!(name(&s, at(0, 0, 0)), "piston[extended=false,facing=east]");
-    // Any update makes it look again.
+    // Any update makes the piston look again.
     set(&mut s, at(0, 0, 1), "stone");
     s.run(1);
     assert_eq!(name(&s, at(0, 0, 0)), "piston[extended=true,facing=east]");
@@ -226,7 +225,6 @@ fn a_player_finds_its_own_minecart_again() {
 
 #[test]
 fn nothing_saved_changes_by_itself() {
-    // Whatever a block entity saves it reads again.
     let d = data();
     let mut s = sim();
     let mut placed = Vec::new();
@@ -248,7 +246,6 @@ fn nothing_saved_changes_by_itself() {
     }
 }
 
-/// The keys two compounds differ in.
 fn differing(a: &Nbt, b: &Nbt) -> Vec<String> {
     let (Nbt::Compound(a), Nbt::Compound(b)) = (a, b) else { return vec!["?".into()] };
     let mut keys: Vec<String> = a.keys().chain(b.keys()).filter(|k| a.get(*k) != b.get(*k)).cloned().collect();
@@ -285,7 +282,7 @@ fn every_entity_type_reads_what_it_saves() {
                     bad.push(format!("{id} {keys:?} {:?} {:?}", get(&before), get(&after)));
                 }
             }
-            // `EntityType.canSerialize`: these two are not saved.
+            // `EntityType.canSerialize` is false for these two.
             None if ["minecraft:leash_knot", "minecraft:lightning_bolt"].contains(&&**id) => {}
             None => bad.push(format!("{id} gone")),
         }
@@ -295,8 +292,8 @@ fn every_entity_type_reads_what_it_saves() {
 
 #[test]
 fn after_a_restart_chunks_tie_for_their_ticks() {
-    // `LevelChunkTicks.unpack` numbers each chunk's ticks from its own end, so the first of two
-    // chunks may now run second: the order is that of the level's table of chunks.
+    // `LevelChunkTicks.unpack` numbers each chunk's ticks on its own, so between two chunks the
+    // order is that of the level's table of chunks.
     let order = |restart: bool, first: i32| {
         let mut s = sim();
         let places = [at(first * 16, 1, 0), at((1 - first) * 16, 1, 0)];

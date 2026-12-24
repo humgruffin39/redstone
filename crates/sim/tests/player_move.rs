@@ -1,5 +1,5 @@
-//! A player entity stepping as its client reports (`handleMovePlayer`): plates, walls and falls.
-//! Expected values are read from the game's Java, not recorded from a running game.
+//! A player moves as its client reports (`handleMovePlayer`). Expected values follow the game's
+//! Java, not a recorded run.
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
@@ -22,7 +22,6 @@ fn put(sim: &mut Sim, at: Pos, text: &str) {
     sim.put(at, s);
 }
 
-/// A player at (0.5, 1, 0.5) on a stone floor.
 fn sim() -> (Sim, u64) {
     let data = data();
     let mut rules = Rules::detect(&data);
@@ -43,7 +42,6 @@ fn pos(sim: &Sim, p: u64) -> [f64; 3] {
     sim.entities().iter().find(|e| e.uid == p).unwrap().pos
 }
 
-/// A step onto a pressure plate presses it.
 #[test]
 fn a_player_walks_onto_a_pressure_plate() {
     let (mut sim, p) = sim();
@@ -56,7 +54,6 @@ fn a_player_walks_onto_a_pressure_plate() {
     assert_eq!(sim.data().get(sim.get(plate), "powered"), Some("true"));
 }
 
-/// A step into a wall is taken back.
 #[test]
 fn a_player_cannot_step_into_a_wall() {
     let (mut sim, p) = sim();
@@ -67,7 +64,7 @@ fn a_player_cannot_step_into_a_wall() {
     assert_eq!(pos(&sim, p), [0.5, 1.0, 1.0]);
 }
 
-/// `calculateFallDamage`: ten blocks down take 10 less the safe 3.
+/// `calculateFallDamage`: 10 blocks less the safe 3.
 #[test]
 fn a_player_is_hurt_by_a_fall() {
     let (mut sim, p) = sim();
@@ -81,8 +78,7 @@ fn a_player_is_hurt_by_a_fall() {
     assert_eq!(sim.living_by_id(p).unwrap().health, 13.0);
 }
 
-/// `updateFallFlying`: every 20 ticks of gliding wear the elytra by one, a rocket used in the air
-/// goes along with the player, and landing ends it.
+/// `updateFallFlying`: 20 ticks of gliding wear the elytra by one.
 #[test]
 fn a_player_glides_with_an_elytra() {
     let (mut sim, p) = sim();
@@ -117,8 +113,7 @@ fn vel(sim: &Sim, p: u64) -> [f64; 3] {
     sim.entities().iter().find(|e| e.uid == p).unwrap().vel
 }
 
-/// `teleport` after a refused step: the fire on the way to the wall burns nothing, and the speed
-/// of the jump is gone.
+/// `teleport` after a refused step.
 #[test]
 fn a_step_taken_back_leaves_nothing_behind() {
     let burns = |wall: bool| {
@@ -138,8 +133,7 @@ fn a_step_taken_back_leaves_nothing_behind() {
     assert_eq!(burns(true), (false, [0.0; 3]));
 }
 
-/// `containsInvalidValues` refuses what is no number, and `clampHorizontal` keeps the rest within
-/// thirty million blocks.
+/// `containsInvalidValues`.
 #[test]
 fn a_step_to_nowhere_is_refused() {
     let (mut sim, p) = sim();
@@ -148,8 +142,7 @@ fn a_step_to_nowhere_is_refused() {
     assert_eq!(pos(&sim, p), [0.5, 1.0, 0.5]);
 }
 
-/// `LivingEntity.jumpFromGround`: a sprinter jumps 0.2 forwards, and `ServerPlayer`'s tires it by
-/// 0.2 rather than 0.05.
+/// `LivingEntity.jumpFromGround`; a sprinter's jump costs 0.2 of exhaustion rather than 0.05.
 #[test]
 fn a_sprinting_player_jumps_forwards() {
     for (sprints, forwards, tired) in [(false, 0.0, 0.05f32), (true, 0.2, 0.2)] {
@@ -163,8 +156,7 @@ fn a_sprinting_player_jumps_forwards() {
     }
 }
 
-/// `checkMovementStatistics`: a block sprinted costs 0.1 of exhaustion, one through water 0.01
-/// and one walked nothing.
+/// `checkMovementStatistics`: the cost is for each block.
 #[test]
 fn sprinting_and_swimming_tire_a_player() {
     for (sprints, wet, tired) in [(false, false, 0.0), (true, false, 0.1f32), (true, true, 0.01)] {
@@ -184,8 +176,8 @@ fn sprinting_and_swimming_tire_a_player() {
     }
 }
 
-/// `Projectile.shootFromRotation` adds `getKnownMovement`, which lasts until the client has sent
-/// a tick without a step (`handleClientTickEnd`).
+/// `Projectile.shootFromRotation` adds `getKnownMovement`, which lasts until the client has sent a
+/// tick without a step (`handleClientTickEnd`).
 #[test]
 fn a_thrown_item_takes_the_players_step_along() {
     let thrown = |step: f64, rests: u64| {
@@ -204,7 +196,7 @@ fn a_thrown_item_takes_the_players_step_along() {
     }
 }
 
-/// `Entity.spawnSprintParticle` in `baseTick`: a sprinter on dry ground draws the place of its dust.
+/// `Entity.spawnSprintParticle` draws the place of the dust, x then z.
 #[test]
 fn a_sprinter_kicks_up_dust() {
     for (block, wet, draws) in [("stone", false, 2), ("barrier", false, 0), ("stone", true, 0)] {

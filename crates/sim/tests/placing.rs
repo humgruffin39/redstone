@@ -1,5 +1,5 @@
-//! What a player's clicks do, written from the game's `getStateForPlacement`, `canBeReplaced`,
-//! `setPlacedBy`, `useItemOn` and `useWithoutItem`.
+//! Expected states follow the game's `getStateForPlacement`, `canBeReplaced`, `setPlacedBy`,
+//! `useItemOn` and `useWithoutItem`.
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::from_snbt;
@@ -26,7 +26,6 @@ fn p(at: (i32, i32, i32)) -> Pos {
 }
 
 impl T {
-    /// A stone floor at y 0.
     fn new() -> T {
         let data = data();
         let mut sim = Sim::new(data.clone(), Rules::detect(&data));
@@ -56,8 +55,8 @@ impl T {
         self.sim.data().get(self.sim.get(p(at)), key).unwrap_or("-").to_string()
     }
 
-    /// Right-clicks the middle of a face of `clicked` with the item for `block`, looking `look`
-    /// and `up` of the way up a side face. Returns where the block went.
+    /// Right-clicks the middle of a face of `clicked`, or `up` of the way up a side face, looking
+    /// `look`. Returns where the block went.
     fn click_at(&mut self, block: &str, clicked: (i32, i32, i32), face: Dir, look: Dir, up: f64) -> Option<Pos> {
         let c = p(clicked);
         let v = face.vec();
@@ -89,10 +88,9 @@ fn slabs_take_the_half_clicked_and_join_into_a_double_slab() {
     let mut t = T::new();
     assert_eq!(t.click("stone_slab", (0, 0, 0), Dir::Up, Dir::Down), Some(p((0, 1, 0))));
     assert_eq!(t.name((0, 1, 0)), "stone_slab[type=bottom,waterlogged=false]");
-    // `SlabBlock.canBeReplaced`: the top of a bottom slab, clicked with the same slab, takes it.
+    // `SlabBlock.canBeReplaced`.
     assert_eq!(t.click("stone_slab", (0, 1, 0), Dir::Up, Dir::Down), Some(p((0, 1, 0))));
     assert_eq!(t.name((0, 1, 0)), "stone_slab[type=double,waterlogged=false]");
-    // The upper half of a side face gives a top slab.
     t.put((2, 1, 0), "stone");
     assert_eq!(t.click_at("stone_slab", (2, 1, 0), Dir::East, Dir::West, 0.75), Some(p((3, 1, 0))));
     assert_eq!(t.prop((3, 1, 0), "type"), "top");
@@ -120,7 +118,7 @@ fn beds_and_tall_plants_place_their_other_half() {
     t.click("rose_bush", (4, 0, 0), Dir::Up, Dir::North);
     assert_eq!(t.name((4, 1, 0)), "rose_bush[half=lower]");
     assert_eq!(t.name((4, 2, 0)), "rose_bush[half=upper]");
-    // `DoublePlantBlock.getStateForPlacement`: nothing goes under a block that stays.
+    // `DoublePlantBlock.getStateForPlacement`: the upper half has no room.
     t.put((6, 0, 0), "grass_block[snowy=false]");
     t.put((6, 2, 0), "stone");
     assert_eq!(t.click("rose_bush", (6, 0, 0), Dir::Up, Dir::North), None);
@@ -134,7 +132,7 @@ fn torches_signs_and_banners_go_on_the_wall_they_are_clicked_against() {
     assert_eq!(t.name((1, 1, 0)), "wall_torch[facing=east]");
     t.click("torch", (3, 0, 0), Dir::Up, Dir::Down);
     assert_eq!(t.name((3, 1, 0)), "torch");
-    // `StandingSignBlock`: the sign turns to face the player, sixteen steps round.
+    // `StandingSignBlock`: the sign turns to face the player, in sixteen steps.
     t.click("oak_sign", (5, 0, 0), Dir::Up, Dir::Down);
     assert_eq!(t.name((5, 1, 0)), "oak_sign[rotation=8,waterlogged=false]");
     t.put((7, 1, 0), "stone");
@@ -156,7 +154,7 @@ fn candles_snow_and_pickles_add_to_what_is_there() {
     t.click("snow", (2, 0, 0), Dir::Up, Dir::Down);
     t.click("snow", (2, 1, 0), Dir::Up, Dir::Down);
     assert_eq!(t.name((2, 1, 0)), "snow[layers=2]");
-    // `SnowLayerBlock.canBeReplaced`: the side of a snow layer does not take more snow.
+    // `SnowLayerBlock.canBeReplaced`: only the top of a snow layer takes more snow.
     assert_eq!(t.click("snow", (2, 1, 0), Dir::North, Dir::South), Some(p((2, 1, -1))));
 }
 
@@ -172,7 +170,6 @@ fn ladders_lanterns_and_vines_hang_from_what_holds_them() {
     t.put((5, 2, 0), "stone");
     t.click("vine", (5, 2, 0), Dir::South, Dir::North);
     assert_eq!(t.name((5, 2, 1)), "vine[east=false,north=true,south=false,up=false,west=false]");
-    // `LanternBlock`: on the floor when looking down.
     t.click("lantern", (7, 0, 0), Dir::Up, Dir::Down);
     assert_eq!(t.prop((7, 1, 0), "hanging"), "false");
 }
@@ -279,10 +276,9 @@ fn a_loaded_jukebox_plays_only_a_song_its_record_has_left() {
     }
 }
 
-/// A block powered from below holds a hopper beside it and a sticky piston above it. Once another
-/// piston pulls the block away, its neighbours hear in the order west, east, down, up, north, south:
-/// the hopper opens at once, and the piston above pulls back at its own block event. The jukebox
-/// under the hopper has song ticks but no record, as an upgraded schematic does, and gives no power.
+/// Neighbours are told in the order west, east, down, up, north, south: the hopper opens at once,
+/// and the piston above pulls back only at its block event. The jukebox has song ticks but no
+/// record, as in an upgraded schematic, and gives no power.
 #[test]
 fn a_hopper_opens_before_the_piston_above_a_pulled_block_retracts() {
     let mut t = T::new();
@@ -341,7 +337,7 @@ fn pots_berries_anchors_and_bookshelves_give_up_what_they_hold() {
                  slot_3_occupied=false,slot_4_occupied=false,slot_5_occupied=false]";
     t.put((6, 1, 0), shelf);
     t.sim.load_block_entity(p((6, 1, 0)), from_snbt("{Items:[{Slot:0b,id:\"minecraft:book\",count:1}]}").unwrap());
-    // Slot 0 is the top left seen from the front, the north face's high-x end.
+    // Slot 0 is the top left seen from the front, which is the north face's high-x end.
     assert!(t.sim.use_block_on(p((6, 1, 0)), Dir::North, [6.9, 1.75, 0.0], Dir::South));
     assert_eq!(t.prop((6, 1, 0), "slot_0_occupied"), "false");
 }
@@ -354,7 +350,7 @@ fn a_path_under_a_block_turns_to_dirt_and_plants_take_a_body() {
     assert_eq!(t.name((0, 1, 0)), "dirt");
     t.click("dirt_path", (2, 0, 0), Dir::Up, Dir::Down);
     assert_eq!(t.name((2, 1, 0)), "dirt_path");
-    // `GrowingPlantBlock`: a weeping vine hung under stone is a tip, of an age drawn by chance.
+    // `GrowingPlantBlock`: a weeping vine under stone is a tip of random age.
     t.put((4, 4, 0), "stone");
     t.click("weeping_vines", (4, 4, 0), Dir::Down, Dir::Up);
     assert!(t.name((4, 3, 0)).starts_with("weeping_vines[age="));
@@ -413,16 +409,16 @@ fn a_pale_moss_carpet_by_a_wall_sometimes_grows_a_top_layer() {
             grew += 1;
         }
     }
-    // One side to keep, kept on a coin flip.
+    // One side can grow, on a coin flip.
     assert!((10..=30).contains(&grew), "{grew} of 40");
 }
 
-/// `CommandBlock.setPlacedBy`: a placed one tracks its output if the game tells commands' results.
+/// `CommandBlock.setPlacedBy`.
 #[test]
 fn a_placed_command_block_tracks_output_by_the_game_rule() {
     for on in [true, false] {
         let mut t = T::new();
-        // It is on already; setting it so again is a failure.
+        // The rule is on already, and setting it to the same value fails.
         let set = t.sim.run_command(p((9, 9, 9)), &format!("gamerule send_command_feedback {on}"));
         assert_eq!(set.is_empty(), !on, "{set:?}");
         assert_eq!(t.click("command_block", (0, 0, 0), Dir::Up, Dir::Down), Some(p((0, 1, 0))));
@@ -431,8 +427,7 @@ fn a_placed_command_block_tracks_output_by_the_game_rule() {
     }
 }
 
-/// `RedStoneOreBlock.useItemOn`: a click lights the ore whatever the hand holds. A block goes on
-/// to be placed against it; anything else has been used up by the click.
+/// `RedStoneOreBlock.useItemOn`: the click is passed on only when the hand holds a block.
 #[test]
 fn a_click_with_an_item_lights_redstone_ore() {
     for (item, placed) in [("stone", "stone"), ("stick", "air")] {
@@ -447,10 +442,9 @@ fn a_click_with_an_item_lights_redstone_ore() {
     }
 }
 
-/// What `loadAdditional` leaves out. Without a known item there is no stack, nor with air. Another
-/// field that `ItemStackWithSlot.CODEC` cannot read counts as left out (`DataResult.partialValue`):
-/// a count beyond 1 to 99 is 1 and a slot that is no number 0. The last item in a slot stays; and
-/// with a table, only one that is an identifier, the items stay unread.
+/// `ItemStackWithSlot.CODEC` keeps what it can read (`DataResult.partialValue`): a count outside
+/// 1 to 99 becomes 1, and a slot that is no number becomes 0. The last item in a slot wins. Only
+/// a loot table with a valid identifier leaves the items unread.
 #[test]
 fn a_loaded_block_entity_drops_the_items_the_game_drops() {
     use rdk_core::nbt::Nbt;
@@ -499,8 +493,7 @@ fn a_loaded_block_entity_drops_the_items_the_game_drops() {
     }
 }
 
-/// `CrafterBlockEntity.loadAdditional` disables a slot by `slotCanBeDisabled`: only an empty one.
-/// Its comparator counts the slots that are taken or disabled.
+/// `CrafterBlockEntity.loadAdditional` asks `slotCanBeDisabled`.
 #[test]
 fn a_loaded_crafter_disables_only_empty_slots() {
     let mut t = T::new();
@@ -512,8 +505,7 @@ fn a_loaded_crafter_disables_only_empty_slots() {
     assert_eq!(m.get("disabled_slots"), rdk_core::nbt::path(&off, &["off"]));
 }
 
-/// `getInt` takes a number of any type. A book that is no item leaves the lectern without one, and
-/// one whose count is out of range is one book.
+/// `getInt` takes a number of any type.
 #[test]
 fn a_loaded_lectern_and_bookshelf_read_any_number() {
     use rdk_core::nbt::Nbt;
@@ -537,8 +529,7 @@ fn a_loaded_lectern_and_bookshelf_read_any_number() {
     assert_eq!(m.get("last_interacted_slot"), Some(&Nbt::Int(2)));
 }
 
-/// `JukeboxBlock.getTicker` gives none without a record in the block's state, so a song that was
-/// loaded into such a block plays on without end.
+/// `JukeboxBlock.getTicker` gives no ticker while the block's state shows no record.
 #[test]
 fn a_jukebox_whose_block_shows_no_record_never_ends_its_song() {
     for (has, lit) in [("true", "false"), ("false", "true")] {
@@ -552,7 +543,7 @@ fn a_jukebox_whose_block_shows_no_record_never_ends_its_song() {
     }
 }
 
-/// `BlockEntity.preRemoveSideEffects`: a shelf is a `Container`, so its items spill out.
+/// `BlockEntity.preRemoveSideEffects` spills any `Container`.
 #[test]
 fn a_broken_shelf_drops_what_stands_on_it() {
     let mut t = T::new();
@@ -570,8 +561,7 @@ fn a_broken_shelf_drops_what_stands_on_it() {
     assert_eq!((lying("minecraft:diamond"), lying("minecraft:brick")), (1, 5));
 }
 
-/// `JukeboxBlockEntity`: a record of an old version whose count reads as 0 is one record, and its
-/// song goes on. The comparator reads it, and a hopper takes it out, which ends the song.
+/// Old versions leave a count that reads as 0; `JukeboxBlockEntity` takes it as one record.
 #[test]
 fn a_loaded_record_without_a_count_plays_and_comes_out() {
     use rdk_core::nbt::Nbt;
@@ -600,8 +590,7 @@ fn a_loaded_record_without_a_count_plays_and_comes_out() {
     assert_eq!(items.len(), 1);
 }
 
-/// `BlockItem.canPlace`: a block does not go where its shape would meet an entity that blocks
-/// building, by any click; one with no collision shape does, and so does one beside the entity.
+/// `BlockItem.canPlace`: only a block with a collision shape is stopped by an entity.
 #[test]
 fn a_block_does_not_go_into_a_living_entity() {
     let want = |s: &str| StatePattern::parse(s).unwrap();
@@ -612,8 +601,8 @@ fn a_block_does_not_go_into_a_living_entity() {
     assert_eq!(t.name((0, 1, 0)), "air");
     assert!(t.sim.place_like_player(p((0, 1, 0)), &want("redstone_wire")).is_some());
     assert!(t.sim.place_like_player(p((1, 1, 0)), &want("stone")).is_some());
-    // An armour stand is just under two blocks high, so only a slab's upper half is free of one
-    // that stands half a block lower.
+    // An armour stand is just under two blocks high. Half a block lower, it leaves only the upper
+    // half of this block free.
     let mut t = T::new();
     t.put((0, 0, 0), "calcite_slab[type=bottom]");
     t.sim.summon_living("armor_stand", [0.5, 0.5, 0.5], &LivingOptions::default()).unwrap();

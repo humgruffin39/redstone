@@ -1,5 +1,4 @@
-//! `SpawnGroupData`: what one mob of a natural group hands to the next. Expected draws and
-//! outcomes are worked out from the game's Java (named in each test).
+//! Expected draws and outcomes follow the game's Java.
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
@@ -33,8 +32,8 @@ fn sim(seed: i64) -> Sim {
     sim
 }
 
-/// Makes `n` mobs of type `id` one after the other as `NaturalSpawner` does: created without
-/// draws from the level's generator, then finalized with the data of the one before.
+/// Makes `n` mobs one after the other as `NaturalSpawner` does: created without draws from the
+/// level's generator, then finalized with the data of the one before.
 fn group(sim: &mut Sim, id: &str, n: usize) -> (Vec<u64>, Option<GroupData>) {
     let mut data = None;
     let mut out = Vec::new();
@@ -56,7 +55,7 @@ fn babies(sim: &Sim, uids: &[u64]) -> Vec<bool> {
     uids.iter().map(|&u| sim.living_by_id(u).unwrap().is_baby()).collect()
 }
 
-/// `AgeableMob.finalizeSpawn`: the first draws nothing for a baby; each later one is a baby when
+/// `AgeableMob.finalizeSpawn`: the first draws nothing for a baby. Each later one is a baby when
 /// `nextFloat() <= 0.05`, before `Mob`'s draws. A squid makes `AgeableMobGroupData(0.05F)`.
 #[test]
 fn later_mobs_of_a_group_may_be_babies() {
@@ -79,7 +78,7 @@ fn later_mobs_of_a_group_may_be_babies() {
     assert_eq!(seen, [true, true]);
 }
 
-/// `PolarBear` and `Ocelot` make `AgeableMobGroupData(1.0F)`: all but the first are babies.
+/// `PolarBear` and `Ocelot` make `AgeableMobGroupData(1.0F)`.
 #[test]
 fn a_polar_bear_comes_with_cubs() {
     for id in ["polar_bear", "ocelot"] {
@@ -96,7 +95,7 @@ fn a_polar_bear_comes_with_cubs() {
     }
 }
 
-/// `Rabbit.finalizeSpawn`: every rabbit draws a variant, but the group's first decides, and
+/// `Rabbit.finalizeSpawn`: every rabbit draws a variant, but the first one's decides.
 /// `RabbitGroupData(1.0F)` makes the rest babies.
 #[test]
 fn rabbits_of_a_group_share_a_variant() {
@@ -130,15 +129,15 @@ fn horses_of_a_herd_share_a_colour() {
     assert_eq!(data.unwrap().baby_chance, Some(0.05));
 }
 
-/// `Axolotl.finalizeSpawn`: two variants for the group, one drawn between them for each axolotl;
-/// from the third on they are babies (`getGroupSize() >= 2`), with no draw for it.
+/// `Axolotl.finalizeSpawn`: two variants for the group, and one drawn between them for each
+/// axolotl. From the third on they are babies (`getGroupSize() >= 2`), with no draw for it.
 #[test]
 fn axolotls_past_the_second_are_babies() {
     let mut s = sim(9);
     let mut r = s.level_random();
     let (uids, _) = group(&mut s, "axolotl", 4);
     assert_eq!(babies(&s, &uids), [false, false, true, true]);
-    // `getCommonSpawnVariant`: four common variants.
+    // `getCommonSpawnVariant`: there are four common variants.
     r.next_int(4);
     r.next_int(4);
     for _ in 0..4 {
@@ -148,7 +147,7 @@ fn axolotls_past_the_second_are_babies() {
     assert_eq!(s.level_random().next_long(), r.next_long());
 }
 
-/// `Fox.finalizeSpawn`: `FoxGroupData(false)`: from the third on they are kits.
+/// `Fox.finalizeSpawn` with `FoxGroupData(false)`.
 #[test]
 fn foxes_past_the_second_are_kits() {
     let mut s = sim(2);
@@ -156,7 +155,7 @@ fn foxes_past_the_second_are_kits() {
     assert_eq!(babies(&s, &uids), [false, false, true]);
 }
 
-/// `Wolf.finalizeSpawn`: only the first of a pack selects a variant.
+/// `Wolf.finalizeSpawn`.
 #[test]
 fn a_wolf_pack_selects_its_variant_once() {
     let mut s = sim(4);
@@ -165,7 +164,7 @@ fn a_wolf_pack_selects_its_variant_once() {
     assert_eq!((data.kind, data.size, data.baby_chance), (GroupKind::Wolf("minecraft:pale"), 2, None));
 }
 
-/// `AbstractSchoolingFish.finalizeSpawn`: the first leads and the rest follow it.
+/// `AbstractSchoolingFish.finalizeSpawn`.
 #[test]
 fn a_school_follows_its_first_fish() {
     let mut s = sim(1);
@@ -178,8 +177,8 @@ fn a_school_follows_its_first_fish() {
     }
 }
 
-/// `TropicalFish.finalizeSpawn`: nine in ten first fish give the school their common variant,
-/// which the rest take without a draw.
+/// `TropicalFish.finalizeSpawn`: nine in ten first fish give the school their common variant, which
+/// the rest take without a draw.
 #[test]
 fn tropical_fish_of_a_school_look_alike() {
     let mut seen = [false; 2];
@@ -204,7 +203,7 @@ fn tropical_fish_of_a_school_look_alike() {
     assert_eq!(seen, [true, true]);
 }
 
-/// `Zombie.finalizeSpawn`: `ZombieGroupData` is drawn once, so a group is all babies or none.
+/// `Zombie.finalizeSpawn` draws `ZombieGroupData` once.
 #[test]
 fn zombies_of_a_group_are_all_babies_or_none() {
     let mut seen = [false; 2];
@@ -218,7 +217,7 @@ fn zombies_of_a_group_are_all_babies_or_none() {
     assert_eq!(seen, [true, true]);
 }
 
-/// Outside a group nothing is shared: each mob starts anew, as with a null `SpawnGroupData`.
+/// Each mob starts with a null `SpawnGroupData`.
 #[test]
 fn single_spawns_share_nothing() {
     let mut s = sim(5);

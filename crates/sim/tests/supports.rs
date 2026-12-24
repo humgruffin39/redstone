@@ -1,6 +1,4 @@
-//! What stands on, joins to and hangs from what in 26.4.1: honey, leaves, walls, mushrooms, snow,
-//! lily pads and the new building blocks. Expected values are worked out from the game's Java and
-//! its data, not recorded from a running game.
+//! Expected values follow the Java and data of 26.4.1, not a recorded run.
 
 use rdk_core::data::{GameData, StateId, flags};
 use rdk_core::{BlockState, Dir, Pos};
@@ -18,7 +16,6 @@ fn data() -> Arc<GameData> {
     DATA.get_or_init(|| Arc::new(load())).clone()
 }
 
-/// A sim with a stone floor at y 0.
 fn sim_with(data: Arc<GameData>, random_tick_speed: i32) -> Sim {
     let mut s = Sim::new(data.clone(), Rules { random_tick_speed, ..Rules::detect(&data) });
     s.seed(1);
@@ -100,15 +97,14 @@ fn a_wall_under_honey_is_tall() {
         put(&mut s, (0, 1, 1), "stone");
         assert!(click(&mut s, (0, 0, 0), Dir::Up, "cobblestone_wall"));
         assert_eq!((prop(&s, (0, 1, 0), "north"), prop(&s, (0, 1, 0), "south")), (side.into(), side.into()), "{above}");
-        // Set later, it reaches the wall by its shape update.
+        // A block set later reaches the wall by its shape update.
         set(&mut s, (0, 2, 0), "air");
         set(&mut s, (0, 2, 0), above);
         assert_eq!(prop(&s, (0, 1, 0), "north"), side, "{above}");
     }
 }
 
-/// `LeavesBlock.updateShape`: a tick only when the neighbour asks for another distance, however far
-/// from a log.
+/// `LeavesBlock.updateShape` schedules a tick only when the neighbour asks for another distance.
 #[test]
 fn leaves_tick_only_for_another_distance() {
     let mut s = sim();
@@ -125,7 +121,7 @@ fn leaves_tick_only_for_another_distance() {
     assert_eq!(prop(&s, (2, 1, 0), "distance"), "4");
 }
 
-/// `MushroomBlock.canSurvive`: a sturdy centre below, in any light.
+/// `MushroomBlock.canSurvive`.
 #[test]
 fn a_mushroom_stands_on_a_sturdy_centre_in_any_light() {
     for (below, stands) in
@@ -142,8 +138,7 @@ fn a_mushroom_stands_on_a_sturdy_centre_in_any_light() {
     }
 }
 
-/// `MushroomBlock.canSpreadTo`: not in light of 13 or more but on mycelium and the like, and in the
-/// dark on any sturdy centre.
+/// `MushroomBlock.canSpreadTo`: light of 13 or more stops it, but not on mycelium and the like.
 #[test]
 fn a_mushroom_spreads_in_the_dark_or_over_mycelium() {
     for (floor, lit, spreads) in [
@@ -173,7 +168,7 @@ fn a_mushroom_spreads_in_the_dark_or_over_mycelium() {
     }
 }
 
-/// `cannot_support_snow_layer` holds ice but no more packed ice, and `supports_lily_pad` brittle
+/// `cannot_support_snow_layer` holds ice but not packed ice, and `supports_lily_pad` holds brittle
 /// ice.
 #[test]
 fn snow_lies_on_packed_ice_and_lily_pads_on_brittle_ice() {
@@ -188,7 +183,7 @@ fn snow_lies_on_packed_ice_and_lily_pads_on_brittle_ice() {
     }
 }
 
-/// `SmallDripleafBlock.isValidBonemealTarget`: half of a plant takes no bone meal.
+/// `SmallDripleafBlock.isValidBonemealTarget`.
 #[test]
 fn half_a_small_dripleaf_takes_no_bone_meal() {
     for (other, grows) in [("small_dripleaf[facing=north,half=upper,waterlogged=false]", true), ("air", false)] {
@@ -216,7 +211,7 @@ fn a_creaking_heart_takes_logs_with_no_axis() {
         put(&mut s, (0, 3, 0), log);
         assert!(click(&mut s, (0, 1, 0), Dir::Up, "creaking_heart"));
         assert_eq!(prop(&s, (0, 2, 0), "creaking_heart_state") != "uprooted", wakes, "{log}");
-        // And found by its tick when the logs come later.
+        // The heart's tick finds logs that come later.
         put(&mut s, (0, 2, 0), "creaking_heart[axis=y,creaking_heart_state=uprooted]");
         set(&mut s, (0, 3, 0), "air");
         set(&mut s, (0, 3, 0), log);
@@ -225,8 +220,7 @@ fn a_creaking_heart_takes_logs_with_no_axis() {
     }
 }
 
-/// `WaterloggedTransparentBlock.getFluidState`: a waterlogged grate holds a plain source, as the
-/// other blocks that hold water do. It lets none out, being a full block.
+/// `WaterloggedTransparentBlock.getFluidState`. A grate lets no water out, being a full block.
 #[test]
 fn a_waterlogged_grate_holds_a_plain_source() {
     let mut s = sim();
@@ -241,7 +235,6 @@ fn a_waterlogged_grate_holds_a_plain_source() {
     assert_eq!(name(&s, (1, 1, 0)), "air");
 }
 
-/// Shelves of the Nether's wood do not catch fire from lava, and wall heads do not occlude.
 #[test]
 fn nether_shelves_do_not_burn_and_wall_heads_do_not_occlude() {
     let s = sim();
@@ -254,8 +247,6 @@ fn nether_shelves_do_not_burn_and_wall_heads_do_not_occlude() {
     }
 }
 
-/// The blocks of ice, snow and calcite bricks behave as their classes do: slabs double, stairs
-/// turn, walls join, pillars lie along the face, and packed ice chimes under a note block.
 #[test]
 fn the_new_building_blocks_behave_as_their_classes_do() {
     let mut s = sim();

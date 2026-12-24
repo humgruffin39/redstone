@@ -1,5 +1,5 @@
-//! Vehicles a player steers, against `ServerGamePacketListenerImpl.handleMoveVehicle` and
-//! `AbstractBoat.controlBoat`. The expected numbers follow the game's arithmetic.
+//! Expected numbers follow `ServerGamePacketListenerImpl.handleMoveVehicle` and
+//! `AbstractBoat.controlBoat`.
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
@@ -23,7 +23,6 @@ struct T {
 }
 
 impl T {
-    /// A stone floor under y 1.
     fn new() -> T {
         let data = data();
         let mut sim = Sim::new(data.clone(), Rules::detect(&data));
@@ -60,7 +59,7 @@ impl T {
         self.sim.entities().iter().find(|e| e.uid == uid && e.alive).unwrap().vel
     }
 
-    /// A boat at `at` facing south with a player in it, a tick after it sat down.
+    /// Seats a player in a boat that faces south, and runs the tick after which it may steer.
     fn steered_boat(&mut self, at: [f64; 3]) -> (u64, u64) {
         let b = self.sim.summon_boat("oak_boat", at, 0.0).unwrap();
         let p = self.player(at, None);
@@ -70,8 +69,7 @@ impl T {
     }
 }
 
-/// `AbstractBoat.tick` where a player's client has the say: the server neither drops nor moves
-/// the boat, and takes nobody else aboard.
+/// `AbstractBoat.tick`: the client of the player that steers has the say.
 #[test]
 fn the_server_leaves_a_steered_boat_alone() {
     let mut t = T::new();
@@ -83,7 +81,7 @@ fn the_server_leaves_a_steered_boat_alone() {
     t.sim.stop_riding(p);
     t.sim.run(10);
     assert!(t.pos(b)[1] < 4.0);
-    // Left alone beside it on the floor, a cow is taken aboard.
+    // With nobody steering, the cow is taken aboard.
     let mut t = T::new();
     let b = t.sim.summon_boat("oak_boat", [0.5, 1.0, 0.5], 0.0).unwrap();
     let cow = t.mob("cow", [1.0, 1.0, 0.5], true);
@@ -91,8 +89,8 @@ fn the_server_leaves_a_steered_boat_alone() {
     assert_eq!(t.sim.vehicle_of(cow), Some(b));
 }
 
-/// `controlBoat` in the air, where `floatBoat` keeps nine tenths of the speed: 0.04 a tick more
-/// forward, and one degree a tick more to the right at 0.005.
+/// `controlBoat` in the air, where `floatBoat` keeps nine tenths of the speed. Forward adds 0.04 a
+/// tick, and turning right adds one degree a tick and 0.005.
 #[test]
 fn a_player_paddles_and_turns_a_boat() {
     let near = |a: f64, b: f64| assert!((a - b).abs() < 1.0e-6, "{a} {b}");
@@ -125,8 +123,8 @@ fn a_player_paddles_and_turns_a_boat() {
     assert!((t.pos(b)[0] - x).abs() < 1.0e-5, "{} {x}", t.pos(b)[0]);
 }
 
-/// `handleMoveVehicle`: a vehicle not yet steered at the end of a tick, a leap of over ten blocks
-/// and a move into a block are refused, and the vehicle stays where it was.
+/// `handleMoveVehicle` refuses a vehicle not yet steered at the end of a tick, a leap of over ten
+/// blocks and a move into a block.
 #[test]
 fn the_server_refuses_moves_a_client_cannot_make() {
     let mut t = T::new();
@@ -148,7 +146,7 @@ fn the_server_refuses_moves_a_client_cannot_make() {
     assert_eq!((t.pos(b), t.sim.boat_by_id(b).unwrap().y_rot), ([1.5, 1.0, 0.5], 90.0));
 }
 
-/// `doCheckFallDamage` after a move the client says landed: ten blocks down cost a pig 7.
+/// `doCheckFallDamage` after a move the client says landed. Ten blocks down cost a pig 7.
 #[test]
 fn a_steered_pig_is_hurt_by_the_fall_its_client_reports() {
     let mut t = T::new();
@@ -165,8 +163,7 @@ fn a_steered_pig_is_hurt_by_the_fall_its_client_reports() {
     assert_eq!(t.sim.living_by_id(pig).unwrap().health, 3.0);
 }
 
-/// `LivingEntity.maxUpStep`: with a player steering it a pig steps over a whole block in one
-/// move, though not over two.
+/// `LivingEntity.maxUpStep` is 1 with a player steering.
 #[test]
 fn a_steered_pig_steps_over_a_whole_block() {
     for (high, crosses) in [(1, true), (2, false)] {
@@ -187,9 +184,9 @@ fn a_steered_pig_steps_over_a_whole_block() {
     }
 }
 
-/// `AbstractBoat.handleBubbleColumnEffect` acts where the boat is moved: 60 ticks over a rising
-/// column, the client of the player that steers it throws it up at 0.6. In `floatBoat` the water
-/// carries a resting boat's weight and leaves three quarters of its speed.
+/// `AbstractBoat.handleBubbleColumnEffect` acts where the boat is moved. After 60 ticks over a
+/// rising column the steering player's client throws the boat up at 0.6, of which `floatBoat`
+/// leaves three quarters.
 #[test]
 fn a_bubble_column_throws_up_a_steered_boat() {
     let mut t = T::new();
@@ -213,8 +210,8 @@ fn a_bubble_column_throws_up_a_steered_boat() {
 }
 
 /// `LivingEntity.aiStep`: a mob the server may not simulate (`canSimulateMovement`) keeps 0.98 of
-/// its speed. While it lives `travelRidden` then stops it; dying, it only slows. A horse's saddle
-/// still counts then (`Horse.canUseSlot`).
+/// its speed, and while it lives `travelRidden` then stops it. A dying horse's saddle still counts
+/// (`Horse.canUseSlot`).
 #[test]
 fn a_steered_horse_keeps_098_of_its_speed_while_it_dies() {
     let mut t = T::new();
@@ -248,8 +245,7 @@ fn a_bubble_column_leaves_a_steered_pig_to_its_client() {
     assert_eq!(t.vel(pig)[1], 0.0);
 }
 
-/// `PistonMovingBlockEntity.moveCollidedEntities`: slime throws what the server may simulate, and
-/// not a pig a player steers.
+/// `PistonMovingBlockEntity.moveCollidedEntities`: slime throws only what the server may simulate.
 #[test]
 fn slime_on_a_piston_does_not_throw_a_steered_pig() {
     for steered in [false, true] {
@@ -274,8 +270,8 @@ fn slime_on_a_piston_does_not_throw_a_steered_pig() {
     }
 }
 
-/// `AbstractBoat.getGroundFriction` asks `Shapes.joinIsNotEmpty`, which a stone floor 5e-8 under the
-/// boat's side is not enough for: only the ice counts.
+/// `AbstractBoat.getGroundFriction` asks `Shapes.joinIsNotEmpty`, which ignores a stone floor only
+/// 5e-8 under the boat's side.
 #[test]
 fn a_boat_a_hair_over_stone_slides_as_on_ice() {
     let mut t = T::new();
@@ -291,7 +287,7 @@ fn a_boat_a_hair_over_stone_slides_as_on_ice() {
 }
 
 /// `AbstractBoat.isUnderwater` adds the water's height to its block's in floats, here 5e-8 under the
-/// exact sum: a boat between the two still floats, and rises.
+/// exact sum. A boat between the two still floats, and rises.
 #[test]
 fn a_boat_finds_the_water_over_it_in_floats() {
     let mut t = T::new();

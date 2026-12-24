@@ -1,6 +1,5 @@
-//! The time of day: the overworld clock, the sky darkness, daylight detectors and creaking hearts,
-//! against values the game's own classes give (`Timelines.OVERWORLD_DAY` sampled through
-//! `Timeline.createTrackSampler`, and `DaylightDetectorBlock.updateSignalStrength`'s arithmetic).
+//! Expected values come from the game's own classes: `Timelines.OVERWORLD_DAY` sampled through
+//! `Timeline.createTrackSampler`, and `DaylightDetectorBlock.updateSignalStrength`'s arithmetic.
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Dir, Pos, StatePattern};
@@ -56,7 +55,7 @@ impl T {
     }
 }
 
-/// From the game: clock total ticks; `Level.getSkyDarken`; `EYEBLOSSOM_OPEN` as a boolean;
+/// The clock's total ticks; `Level.getSkyDarken`; `EYEBLOSSOM_OPEN` as a boolean;
 /// `CREAKING_ACTIVE`; a daylight detector's power under sky light 15 and 14; the same inverted;
 /// then the bits of `SUN_ANGLE`, `SKY_LIGHT_LEVEL` and `TURTLE_EGG_HATCH_CHANCE`.
 type Row = (i64, i32, bool, bool, [i32; 2], [i32; 2], u32, u32, u32);
@@ -210,7 +209,7 @@ fn a_daylight_detector_updates_only_when_the_game_time_is_a_multiple_of_twenty()
     t.sim.run(1);
     assert_eq!((t.sim.game_time(), t.power((0, 1, 0))), (20, 15));
     assert_eq!(t.prop((1, 1, 0), "lit"), "true", "the power reaches its neighbours");
-    // Night falls between two updates; the power follows only at the next one.
+    // Night falls between two updates, and the power follows only at the next one.
     t.sim.set_clock(18000);
     t.sim.run(19);
     assert_eq!(t.power((0, 1, 0)), 15);
@@ -230,8 +229,8 @@ fn using_a_daylight_detector_inverts_it_and_updates_its_power_at_once() {
     assert!(t.sim.notes().is_empty(), "{:?}", t.sim.notes());
 }
 
-/// The state an uprooted heart between two upright logs takes in its tick after the log above
-/// it is set upright with the clock at `clock` (the tick moves it to `clock + 1`).
+/// The state an uprooted heart takes in its tick once the log above it is set upright. That tick
+/// moves the clock on to `clock + 1`.
 fn heart_wakes(clock: i64) -> String {
     let mut t = T::new();
     t.put((0, 1, 0), "pale_oak_log[axis=y]");

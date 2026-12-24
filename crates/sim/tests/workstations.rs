@@ -1,5 +1,4 @@
-//! The menus of blocks that work on items: anvil, grindstone, smithing table, stonecutter,
-//! enchanting table, loom, cartography table and beacon. Expected values are worked out from the game's Java.
+//! Expected values follow the game's Java.
 
 use rdk_core::data::GameData;
 use rdk_core::recipes::{Recipe, RecipeKind};
@@ -21,15 +20,13 @@ fn data() -> &'static Arc<GameData> {
     DATA.get_or_init(|| Arc::new(read()))
 }
 
-/// The game data as it is dumped.
 fn dump() -> GameData {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
     let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
     GameData::from_json(&text).expect("game data")
 }
 
-/// The game data, with the few of the game's own recipes and patterns these tests need where it
-/// was dumped before they were.
+/// Adds the few recipes and patterns these tests need to game data dumped before they were.
 fn read() -> GameData {
     let mut d = dump();
     for r in [
@@ -54,7 +51,7 @@ fn read() -> GameData {
     d
 }
 
-/// The game data alone, or `None` where it was dumped before what the benches read was.
+/// The game data alone, or `None` where it was dumped before what the menus read was.
 fn real() -> Option<Arc<GameData>> {
     static DATA: OnceLock<Option<Arc<GameData>>> = OnceLock::new();
     DATA.get_or_init(|| Some(dump()).filter(|d| d.has_component_defaults("minecraft:dye")).map(Arc::new)).clone()
@@ -95,7 +92,7 @@ fn stack(sim: &Sim, item: &str, count: u32) -> Stack {
     Stack { count, ..sim.held(item) }
 }
 
-/// A player with `block`'s menu open and `hotbar` in its first slots.
+/// Opens `block`'s menu for a player with `hotbar` in its first slots.
 fn open(sim: &mut Sim, block: &str, creative: bool, hotbar: &[(&str, u32)]) -> u64 {
     put(sim, AT, block);
     let p = sim.add_player([1.5, 1.0, 1.5], &PlayerOptions { creative, ..Default::default() });
@@ -130,7 +127,7 @@ fn levels(sim: &mut Sim, p: u64, level: i32) {
     sim.player_by_id_mut(p).unwrap().experience.level = level;
 }
 
-/// Whether the player knows the recipe: only one it does not can be given.
+/// Whether the player knows the recipe: the command gives only one it does not know.
 fn knows(sim: &mut Sim, recipe: &str) -> bool {
     !sim.run_command(Pos::new(0, 1, 0), &format!("recipe give @p minecraft:{recipe}")).is_empty()
 }
@@ -143,8 +140,8 @@ fn damage(sim: &Sim, p: u64, n: usize) -> i32 {
     }
 }
 
-/// `AnvilMenu`: an ingot mends a quarter of the sword's 250 and costs a level, a name one more;
-/// too few levels leave the result where it is.
+/// `AnvilMenu`: an ingot mends a quarter of the sword's 250 and costs a level, and a name costs one
+/// more.
 #[test]
 fn an_anvil_repairs_and_renames_for_levels() {
     let mut sim = sim();
@@ -152,7 +149,7 @@ fn an_anvil_repairs_and_renames_for_levels() {
     give(&mut sim, p, 0, "iron_sword", 1, r#"{"minecraft:damage":200}"#);
     sim.player_click(p, 30, 0, Input::QuickMove);
     sim.player_click(p, 31, 0, Input::QuickMove);
-    // 200, 138, 76, 14, 0.
+    // The damage goes 200, 138, 76, 14, 0.
     assert_eq!((sim.player_anvil_cost(p), damage(&sim, p, 2)), (4, 0));
     assert!(components(&sim, p, 2).contains("repair_cost"));
     assert!(sim.player_rename_item(p, "Edge"));
@@ -170,8 +167,8 @@ fn an_anvil_repairs_and_renames_for_levels() {
     assert_eq!(sim.player_experience(p).unwrap().level, 2);
 }
 
-/// `createResult`: equal levels make the next one, at half a book's fee and at least one a level;
-/// smite does not go with sharpness, and a stack of enchanted things is too expensive.
+/// `createResult`: equal levels make the next one, at half a book's fee and at least one a level.
+/// Smite does not go with sharpness, and a stack of enchanted things is too expensive.
 #[test]
 fn an_anvil_joins_enchantments() {
     let mut sim = sim();
@@ -189,8 +186,8 @@ fn an_anvil_joins_enchantments() {
     assert_eq!((sim.player_anvil_cost(p), at(&sim, p, 2).1), (0, 0));
 }
 
-/// `GrindstoneMenu`: two swords join with a twentieth more, and sharpness III, worth 23, gives 12
-/// experience and up to 11 more.
+/// `GrindstoneMenu`: two swords join with a twentieth more. Sharpness III is worth 23, which gives
+/// 12 experience and up to 11 more.
 #[test]
 fn a_grindstone_joins_and_pays_out_experience() {
     let mut sim = sim();
@@ -213,8 +210,8 @@ fn a_grindstone_joins_and_pays_out_experience() {
     assert!((12..=23).contains(&experience), "{experience}");
 }
 
-/// `EnchantmentMenu`: seed 0 offers 2, 2 and 6 levels alone and 8, 13 and 30 among 15 bookshelves,
-/// worked out with Java's generator; the third offer takes three levels and three lapis.
+/// `EnchantmentMenu`: the levels that seed 0 offers were worked out with Java's generator. The
+/// third offer takes three levels and three lapis.
 #[test]
 fn an_enchanting_table_offers_and_enchants() {
     let mut sim = sim();
@@ -238,7 +235,7 @@ fn an_enchanting_table_offers_and_enchants() {
     let shown = sim.player_enchanting_offers(p)[2].1.clone().unwrap();
     let mut random = sim.level_random().clone();
     assert!(sim.player_menu_button(p, 2));
-    // The sound's pitch.
+    // This is the sound's pitch.
     random.next_float();
     assert_eq!(random.next_long(), sim.level_random().clone().next_long());
     assert_eq!((at(&sim, p, 0).0, at(&sim, p, 1).1), ("enchanted_book".into(), 2));
@@ -248,8 +245,7 @@ fn an_enchanting_table_offers_and_enchants() {
     assert_ne!(player.enchantment_seed, 0);
 }
 
-/// `StonecutterMenu` cuts one stone at a time by the recipe chosen, and `SmithingMenu` keeps the
-/// sword's enchantments.
+/// `StonecutterMenu` and `SmithingMenu`.
 #[test]
 fn a_stonecutter_cuts_and_a_smithing_table_upgrades() {
     let mut sim = sim();
@@ -262,7 +258,7 @@ fn a_stonecutter_cuts_and_a_smithing_table_upgrades() {
     assert_eq!(at(&sim, p, 1), ("stone_slab".into(), 2));
     sim.player_click(p, 1, 0, Input::Pickup);
     assert_eq!((held(&sim, p), at(&sim, p, 0).1, at(&sim, p, 1).1), (2, 2, 2));
-    // `awardUsedRecipes`: what was cut is learnt, and what was not is not.
+    // `awardUsedRecipes`: only the recipe that was cut is learnt.
     assert!(knows(&mut sim, "stone_slab_from_stone_stonecutting"));
     assert!(!knows(&mut sim, "stone_stairs_from_stone_stonecutting"));
     assert!(sim.player_menu_button(p, stairs));
@@ -286,9 +282,8 @@ fn a_stonecutter_cuts_and_a_smithing_table_upgrades() {
     assert!(knows(&mut sim, "netherite_sword_smithing"));
 }
 
-/// `CartographyTableMenu` and `MapItem.onCraftedPostProcess`: paper gives a map a scale larger with
-/// data of its own once it is taken, glass locks one, an empty map copies it, and a locked map or
-/// one of scale 4 goes no further.
+/// `CartographyTableMenu` and `MapItem.onCraftedPostProcess`: a map gets data of its own only once
+/// it is taken. A locked map or one of scale 4 goes no further.
 #[test]
 fn a_cartography_table_scales_locks_and_copies_maps() {
     for (with, input) in [
@@ -328,8 +323,7 @@ fn a_cartography_table_scales_locks_and_copies_maps() {
     }
 }
 
-/// `MapExtendingRecipe`: a map in eight papers, in a crafting table and in a crafter, unless it is
-/// of scale 4 already.
+/// `MapExtendingRecipe`.
 #[test]
 fn paper_around_a_map_makes_it_larger() {
     for scale in [0, 4] {
@@ -374,7 +368,7 @@ fn paper_around_a_map_makes_it_larger() {
     }
 }
 
-/// `LoomMenu`: several patterns wait for a choice, a pattern item's only one is chosen at once.
+/// `LoomMenu`: several patterns wait for a choice, and a pattern item's only one is chosen at once.
 #[test]
 fn a_loom_adds_a_pattern() {
     let mut sim = sim();
@@ -392,8 +386,8 @@ fn a_loom_adds_a_pattern() {
     assert_eq!([0, 1, 2].map(|n| at(&sim, p, n).1), [1, 1, 1]);
 }
 
-/// `BeaconBlockEntity`: one layer of iron is a level, which gives speed for 220 ticks every 80;
-/// its menu takes one ingot, and throws it if nothing is chosen.
+/// `BeaconBlockEntity`: one layer of iron is a level, which gives speed for 220 ticks every 80. The
+/// menu throws its ingot out if nothing is chosen.
 #[test]
 fn a_beacon_takes_an_ingot_and_gives_speed() {
     let mut sim = sim();
@@ -422,14 +416,13 @@ fn a_beacon_takes_an_ingot_and_gives_speed() {
     sim.player_close_container(p);
     let items = sim.entities().iter().filter(|e| matches!(e.kind, EntityKind::Item { .. })).count();
     assert_eq!(items, 1);
-    // A block that lets no light through over it ends the beam, and with it the effect.
+    // A block that lets no light through ends the beam, and with it the effect.
     put(&mut sim, AT.above(), "stone");
     sim.run(305);
     assert!(speed(&sim).is_none());
 }
 
-/// `MapItem.onCraftedPostProcess`: a map zooms out with paper and locks with glass only once it
-/// is taken, and a locked one does neither again.
+/// `MapItem.onCraftedPostProcess`.
 #[test]
 fn a_cartography_table_zooms_out_and_locks_maps() {
     let mut sim = sim();
@@ -448,7 +441,7 @@ fn a_cartography_table_zooms_out_and_locks_maps() {
     assert_eq!((scale(&sim, &map), scale(&sim, &zoomed)), (Some((0, false)), Some((1, false))));
     assert!(!zoomed.components.as_ref().unwrap().contains("post_processing"));
     assert_eq!((at(&sim, p, 0).1, at(&sim, p, 1).1, at(&sim, p, 2).1), (0, 1, 0));
-    // Lock it, shift-clicking the result out into the last slot of the hotbar.
+    // Shift-clicking the result puts it in the last slot of the hotbar.
     sim.player_click(p, 0, 0, Input::Pickup);
     sim.player_quick_move(p, 1);
     sim.player_quick_move(p, 32);
@@ -456,7 +449,7 @@ fn a_cartography_table_zooms_out_and_locks_maps() {
     let locked = sim.player_menu_slots(p)[38].clone().unwrap();
     assert_eq!(scale(&sim, &locked), Some((1, true)));
     assert_eq!(scale(&sim, &zoomed), Some((1, false)));
-    // Only a copy can be made of it.
+    // A locked map can only be copied.
     sim.player_quick_move(p, 38);
     assert_eq!((at(&sim, p, 1).0, at(&sim, p, 2).1), ("glass_pane".into(), 0));
     sim.player_quick_move(p, 1);
@@ -495,8 +488,7 @@ fn a_copied_map_result_is_a_new_map() {
     assert!(!copy.components.unwrap().contains("post_processing"));
 }
 
-/// Game data with these components and names of its items, as the bench mod dumps them, and with
-/// no others of what the benches read.
+/// The items have only these components and names, as the bench mod dumps them.
 fn dumped(own: &[(&str, &str, serde_json::Value)], names: &[(&str, &str)]) -> Arc<GameData> {
     let mut d = read();
     for it in &mut d.items {
@@ -512,8 +504,8 @@ fn dumped(own: &[(&str, &str, serde_json::Value)], names: &[(&str, &str)]) -> Ar
     Arc::new(d)
 }
 
-/// `AnvilMenu.createResult`: a name equal to `getHoverName` changes nothing and costs nothing;
-/// without the names in the game data that is only noted.
+/// `AnvilMenu.createResult`: a name equal to `getHoverName` changes nothing and costs nothing. Game
+/// data without the names only gets a note.
 #[test]
 fn an_items_own_name_is_no_new_name() {
     let noted = |sim: &Sim| sim.notes().iter().any(|n| n.what.contains("item's own"));
@@ -528,8 +520,7 @@ fn an_items_own_name_is_no_new_name() {
     }
 }
 
-/// `Item.getName` of potions, tipped arrows, shields, heads and compasses goes by a component,
-/// ahead of the item's `ITEM_NAME`.
+/// `Item.getName` of some items goes by a component, ahead of the item's `ITEM_NAME`.
 #[test]
 fn an_item_named_after_its_component_keeps_that_name() {
     let mut d = read();
@@ -565,8 +556,7 @@ fn an_item_named_after_its_component_keeps_that_name() {
     }
 }
 
-/// `REPAIRABLE`, `DYE` and `PROVIDES_BANNER_PATTERNS` of the items as dumped are taken as they
-/// are, and an item without one has none.
+/// `REPAIRABLE`, `DYE` and `PROVIDES_BANNER_PATTERNS`: an item dumped without one has none.
 #[test]
 fn dumped_components_say_what_repairs_dyes_and_patterns() {
     let own = [
@@ -611,8 +601,8 @@ fn missing_recipes_are_noted() {
     }
 }
 
-/// Without the items' own components the simulator's stand-ins are used, which is noted when the
-/// menu opens.
+/// Without the items' own components the simulator uses stand-ins, and notes it when the menu
+/// opens.
 #[test]
 fn missing_components_are_noted() {
     let own = [
@@ -633,14 +623,14 @@ fn missing_components_are_noted() {
     }
 }
 
-/// What no bench may say on the game data as it is dumped now.
+/// These notes are only for older game data.
 fn nothing_missing(sim: &Sim) {
     let missing = |n: &&rdk_sim::Note| n.what.contains("the game data") || n.what.contains("cannot tell");
     assert_eq!(sim.notes().iter().find(missing).map(|n| &n.what), None);
 }
 
-/// `BannerPatternTagsProvider`: the 32 patterns that need no item in the tag's order, and the one
-/// of each pattern item; `Items`: each dye is its color.
+/// `BannerPatternTagsProvider` and `Items`: the patterns that need no item, in the tag's order, and
+/// the one of each pattern item.
 #[test]
 fn the_games_patterns_and_dyes_are_the_looms() {
     let Some(d) = real() else { return };
@@ -693,8 +683,8 @@ fn the_games_patterns_and_dyes_are_the_looms() {
     }
 }
 
-/// `VanillaRecipeProvider`'s stonecutting recipes for stone, which `RecipeManager.prepare` sorts
-/// by id.
+/// `VanillaRecipeProvider`'s stonecutting recipes for stone, which `RecipeManager.prepare` sorts by
+/// id.
 #[test]
 fn a_stonecutter_offers_the_games_recipes_in_order() {
     let Some(d) = real() else { return };
@@ -716,9 +706,8 @@ fn a_stonecutter_offers_the_games_recipes_in_order() {
     nothing_missing(&sim);
 }
 
-/// `VanillaRecipeProvider.netheriteSmithing` for every piece of diamond, and `SmithingTrimRecipe`:
-/// the material of the addition (`PROVIDES_TRIM_MATERIAL`) and the template's pattern, unless the
-/// armor has that trim already.
+/// `VanillaRecipeProvider.netheriteSmithing` and `SmithingTrimRecipe`. A trim takes the addition's
+/// `PROVIDES_TRIM_MATERIAL` and the template's pattern, unless the armour has that trim already.
 #[test]
 fn a_smithing_table_makes_the_games_upgrades_and_trims() {
     let Some(d) = real() else { return };
@@ -755,7 +744,7 @@ fn a_smithing_table_makes_the_games_upgrades_and_trims() {
     }
 }
 
-/// `Items`' `REPAIRABLE` and names: what mends each thing, and that its own name is no new one.
+/// `Items`: the `REPAIRABLE` components and the names.
 #[test]
 fn the_games_items_say_what_mends_them_and_their_names() {
     let Some(d) = real() else { return };

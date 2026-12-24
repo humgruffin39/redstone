@@ -1,6 +1,4 @@
-//! Villagers: their brain (sensors, schedule), points of interest, professions, farming,
-//! breeding, golems, trades and gossip. Expected draws and outcomes are worked out from the
-//! game's Java (named in each test), not recorded from a running game.
+//! Expected draws and outcomes follow the game's Java, not a recorded run.
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Dir, Pos};
@@ -26,8 +24,7 @@ struct T {
 }
 
 impl T {
-    /// A sim with no random ticks and a stone floor with grass on top from -16 to 16 at y 0;
-    /// seeded with `seed`, or left with the generators `Sim::new` makes for `None`.
+    /// `None` leaves the generators as `Sim::new` makes them.
     fn new(seed: Option<u64>) -> T {
         let data = data();
         let mut rules = Rules::detect(&data);
@@ -62,7 +59,7 @@ impl T {
         format!("{}{age}", b.id)
     }
 
-    /// A bed whose head is at `at`, facing north (the foot one block south).
+    /// Places a bed that faces north with its head at `at`.
     fn bed(&mut self, at: (i32, i32, i32)) {
         self.put(at, "red_bed[facing=north,part=head,occupied=false]");
         self.put((at.0, at.1, at.2 + 1), "red_bed[facing=north,part=foot,occupied=false]");
@@ -96,10 +93,9 @@ impl T {
     }
 }
 
-/// `Villager.BRAIN_PROVIDER.makeBrain`: after `LivingEntity`'s constructor (two `nextLong`s
-/// of the entity's own setup, then the yaw), the `Brain` constructor makes the nine sensors in
-/// `SENSOR_TYPES` order, each drawing `nextInt(scanRate)` from the villager's generator. The
-/// `RunOne`s and gates draw nothing from it, and `registerBrainGoals` sets the adult schedule.
+/// `Villager.BRAIN_PROVIDER.makeBrain`: `LivingEntity`'s constructor draws two `nextLong`s and the
+/// yaw. The `Brain` constructor then makes the sensors in `SENSOR_TYPES` order, each drawing
+/// `nextInt(scanRate)`. Nothing else in the brain draws.
 #[test]
 fn a_villager_draws_its_sensor_delays_when_made() {
     let mut t = T::new(None);
@@ -125,7 +121,7 @@ fn a_villager_draws_its_sensor_delays_when_made() {
             "GolemSensor"
         ]
     );
-    // `Sensor.DEFAULT_SCAN_RATE` 20; `SecondaryPoiSensor` 40 and `GolemSensor` 200.
+    // `Sensor.DEFAULT_SCAN_RATE` is 20, `SecondaryPoiSensor`'s 40 and `GolemSensor`'s 200.
     assert_eq!(timers.iter().map(|s| s.1).collect::<Vec<_>>(), [20, 20, 20, 20, 20, 20, 20, 40, 200]);
     let delays: Vec<i64> = timers.iter().map(|s| r.next_int(s.1) as i64).collect();
     assert_eq!(timers.iter().map(|s| s.2).collect::<Vec<_>>(), delays);
@@ -134,10 +130,9 @@ fn a_villager_draws_its_sensor_delays_when_made() {
     assert_eq!(t.ext(uid).data.profession, Profession::None);
 }
 
-/// `Brain.updateActivityFromSchedule` with `VILLAGER_ACTIVITY` (`IDLE` from 10, `WORK` from
-/// 2000, `MEET` from 9000, `IDLE` from 11000, `REST` from 12000) and `BABY_VILLAGER_ACTIVITY`
-/// (`PLAY` from 3000 to 6000): an adult with no job site cannot `WORK` (it needs `JOB_SITE`)
-/// and stays idle; at night it rests; a baby plays in the morning.
+/// `Brain.updateActivityFromSchedule` with `VILLAGER_ACTIVITY` (`WORK` from 2000, `REST` from
+/// 12000) and `BABY_VILLAGER_ACTIVITY` (`PLAY` from 3000 to 6000). `WORK` needs a `JOB_SITE`, so an
+/// adult without one stays idle.
 #[test]
 fn a_villager_follows_its_schedule() {
     let mut t = T::new(Some(1));
@@ -155,11 +150,8 @@ fn a_villager_follows_its_schedule() {
     assert_eq!(t.brain(baby).active_non_core_activity(), Some(Activity::Rest));
 }
 
-/// `AcquirePoi` (core, priority 6) finds the free composter, takes its ticket and remembers
-/// it as `POTENTIAL_JOB_SITE`; `GoToPotentialJobSite` walks there and
-/// `AssignProfessionFromJobSite`, within 2 of its center, makes it `JOB_SITE` and, as the
-/// villager is unemployed, makes it a farmer (the profession whose `heldJobSite` is the
-/// farmer point of interest), rebuilding its brain.
+/// `AcquirePoi` takes the composter's ticket as `POTENTIAL_JOB_SITE`, `GoToPotentialJobSite` walks
+/// there, and `AssignProfessionFromJobSite` makes it the `JOB_SITE`.
 #[test]
 fn a_villager_claims_a_job_site_and_takes_its_profession() {
     let mut t = T::new(Some(3));
@@ -181,9 +173,7 @@ fn a_villager_claims_a_job_site_and_takes_its_profession() {
     assert_eq!(t.sim.poi_free_tickets(Pos::new(5, 1, 0)), 0);
 }
 
-/// `HarvestFarmland` (work, in the `RunOne`): a farmer standing by ripe wheat on farmland breaks
-/// it (`destroyBlock` with drops) and sows the empty farmland from its seeds
-/// (`villager_plantable_seeds`), a fresh wheat crop of age 0.
+/// `HarvestFarmland`, with seeds of `villager_plantable_seeds`.
 #[test]
 fn a_farmer_harvests_and_replants() {
     let mut t = T::new(Some(5));
@@ -223,11 +213,8 @@ fn a_farmer_harvests_and_replants() {
     assert!(young(&t) > 0, "nothing was replanted");
 }
 
-/// `VillagerMakeLove`: two adults that `canBreed` (12 food points: three bread each) meet
-/// (`InteractWith` with `BREED_TARGET` in the idle `RunOne`), walk together for 275 to 324
-/// ticks, then eat (`eatAndDigestFood`) and, with a free bed reachable within 48
-/// (`takeVacantBed`, after both have claimed one as `HOME`), have a child of age -24000 whose
-/// home is that bed; both parents are set to age 6000.
+/// `VillagerMakeLove`: both parents need 12 food points, three bread each, and a bed of their own.
+/// The child needs a free bed within 48 (`takeVacantBed`).
 #[test]
 fn villagers_breed_when_there_is_a_free_bed() {
     let mut t = T::new(Some(7));
@@ -259,28 +246,26 @@ fn villagers_breed_when_there_is_a_free_bed() {
     }
     let child = child.expect("no child was born");
     let ci = t.idx(child);
-    // Set to -24000 and 6000 during a brain tick; `AgeableMob.aiStep` (after
-    // `customServerAiStep`) then moves each one tick toward zero if it has not ticked yet.
+    // The ages are set to -24000 and 6000 during a brain tick. `AgeableMob.aiStep` then moves each
+    // by one toward zero if that mob has not ticked yet.
     assert!((-24000..=-23999).contains(&t.sim.mob(ci).age));
     assert!((5999..=6000).contains(&t.sim.mob(t.idx(a)).age));
     assert!((5999..=6000).contains(&t.sim.mob(t.idx(b)).age));
     let home = t.brain(child).get_pos(Memory::Home).expect("the child's bed");
     assert_eq!(t.sim.poi_type_at(home), Some(PoiType::Home));
     assert_eq!(t.ext(child).data.profession, Profession::None);
-    // `getBreedOffspring` then `setAge(-24000)`: the baby brain plays.
+    // The baby brain plays.
     assert_eq!(t.brain(child).schedule(), Some(rdk_sim::mob::brain::Schedule::BabyVillager));
 }
 
 /// `VillagerPanicTrigger.tick`: every 100 ticks of game time a panicking villager calls
-/// `spawnGolemIfNeeded(level, time, 3)`. Three villagers that slept within the day
-/// (`LAST_SLEPT`) and saw no golem want one, so `SpawnUtil.trySpawnMob` places an iron golem
-/// within 8 blocks, and every villager about remembers `GOLEM_DETECTED_RECENTLY`. (In a pen, so
-/// that fleeing the zombie does not take them more than 10 blocks apart.)
+/// `spawnGolemIfNeeded(level, time, 3)`, which needs three villagers that slept within the day
+/// (`LAST_SLEPT`) and saw no golem.
 #[test]
 fn panicking_villagers_summon_an_iron_golem() {
     let mut t = T::new(Some(9));
     t.sim.set_clock(13000);
-    // A pen two blocks high keeps them together as they flee.
+    // The pen keeps the villagers within 10 blocks of each other as they flee.
     for k in -5..=5 {
         for y in 1..=2 {
             for at in [(k, y, -5), (k, y, 5), (-5, y, k), (5, y, k)] {
@@ -306,10 +291,9 @@ fn panicking_villagers_summon_an_iron_golem() {
     assert!(vs.iter().any(|&v| t.brain(v).has_memory(Memory::GolemDetectedRecently)));
 }
 
-/// `AbstractVillager.addOffersFromTradeSet` for a farmer of level 1: the trade set
-/// `minecraft:farmer/level_1` offers its `amount` (2), drawing `nextInt(leftover.size())` from the
-/// random sequence `trade_set/farmer/level_1` and removing each pick
-/// (`addOffersFromItemListingsWithoutDuplicates`); none of its trades draws anything more.
+/// `AbstractVillager.addOffersFromTradeSet`: `addOffersFromItemListingsWithoutDuplicates` draws
+/// `nextInt(leftover.size())` from the set's own sequence for each of its two offers. None of the
+/// trades draws anything more.
 #[test]
 fn a_farmers_first_trades_follow_the_trade_sets_sequence() {
     let mut t = T::new(Some(11));
@@ -324,17 +308,15 @@ fn a_farmers_first_trades_follow_the_trade_sets_sequence() {
     });
     let offers = t.sim.villager_offers(i);
     assert_eq!(offers.iter().map(|o| o.trade.to_string()).collect::<Vec<_>>(), expected);
-    // `farmer/1/wheat_emerald`: 20 wheat for an emerald, 16 uses, 2 xp, a discount of 0.05.
+    // `farmer/1/wheat_emerald`.
     if let Some(o) = offers.iter().find(|o| o.trade == "minecraft:farmer/1/wheat_emerald") {
         assert_eq!((o.cost_a.item.as_str(), o.cost_a.count), ("minecraft:wheat", 20));
         assert_eq!((o.result.item.as_str(), o.result.count), ("minecraft:emerald", 1));
         assert_eq!((o.max_uses, o.xp, o.price_multiplier), (16, 2, 0.05));
     }
-    // Asking again makes nothing new.
     assert_eq!(t.sim.villager_offers(i), offers);
 }
 
-/// The stored enchantment of an enchanted book, as `(id, level)`.
 fn stored_enchantment(st: &Stack) -> Option<(String, i32)> {
     use rdk_core::nbt::{Nbt, from_snbt};
     let Ok(Nbt::Compound(m)) = from_snbt(st.components.as_deref()?) else { return None };
@@ -350,12 +332,9 @@ fn stored_enchantment(st: &Stack) -> Option<(String, i32)> {
     })
 }
 
-/// A librarian's first trades: `librarian/1/emerald_and_book_enchanted_book` runs
-/// `EnchantRandomlyFunction` on a book from the set's own sequence (`Util.getRandomSafe` over
-/// `#minecraft:tradeable`, `Mth.nextInt` for the level), which adds `ADDITIONAL_TRADE_COST`
-/// (`2 + nextInt(5 + level * 10) + 3 * level`) since the trade context allows it; `getOffer`
-/// takes it off, doubles it for `#minecraft:double_trade_price`, and asks that many emeralds
-/// (at most 64) and a book. The trades a structure offers find none in the simulator's world.
+/// `EnchantRandomlyFunction` draws the enchantment from `#minecraft:tradeable` and its level, and
+/// adds `ADDITIONAL_TRADE_COST`, `2 + nextInt(5 + level * 10) + 3 * level`. `getOffer` doubles that
+/// for `#minecraft:double_trade_price`. Map trades make no offer, as the world has no structures.
 #[test]
 fn a_librarians_enchanted_book_is_drawn_from_the_trade_sets_sequence() {
     let d = data();
@@ -409,8 +388,7 @@ fn a_librarians_enchanted_book_is_drawn_from_the_trade_sets_sequence() {
     assert!(books > 0, "no seed offered a book");
 }
 
-/// A leatherworker's dyed armor: `SetRandomDyesFunction` mixes 1 + binomial(2, 0.75) dyes onto a
-/// single piece, and the `filtered` check that follows keeps it since it is dyed.
+/// `SetRandomDyesFunction` mixes 1 + binomial(2, 0.75) dyes on to a single piece.
 #[test]
 fn a_leatherworkers_armor_comes_dyed() {
     let mut dyed = 0;
@@ -434,9 +412,8 @@ fn a_leatherworkers_armor_comes_dyed() {
     assert!(dyed > 0, "no seed offered dyed armor");
 }
 
-/// `Villager.maybeDecayGossip` from `tick`: once a day (24000 ticks after the last decay)
-/// `GossipContainer.decay` takes `decayPerDay` off each gossip: 20 from a minor negative one,
-/// so 25 becomes 5, and 5 is then below the next decay's... gone after the second.
+/// `Villager.maybeDecayGossip` runs 24000 ticks after the last decay, and `GossipContainer.decay`
+/// takes the `decayPerDay` of 20 off a minor negative gossip.
 #[test]
 fn gossip_decays_once_a_day() {
     let mut t = T::new(Some(13));
@@ -489,8 +466,7 @@ fn a_bench_bed_click_ignores_a_mismatched_foot() {
     assert!(t.sim.is_sleeping(i));
 }
 
-/// `Villager.thunderHit`: off peaceful, a struck villager becomes a witch that stays for good and
-/// may join raids, and its bed is free again (`releaseAllPois`).
+/// `Villager.thunderHit`. The witch is persistent, and `releaseAllPois` frees the bed.
 #[test]
 fn lightning_turns_a_villager_into_a_witch() {
     let mut t = T::new(Some(1));
@@ -511,8 +487,8 @@ fn lightning_turns_a_villager_into_a_witch() {
     assert!(t.sim.raider_by_id(w).unwrap().can_join_raid);
 }
 
-/// `VillagerGoalPackages.getCorePackage` puts `LookAtTargetSink` at priority 0, so it runs
-/// before `MoveToTargetSink` at 1.
+/// `VillagerGoalPackages.getCorePackage` has `LookAtTargetSink` at priority 0 and
+/// `MoveToTargetSink` at 1.
 #[test]
 fn a_villager_looks_before_it_walks() {
     let mut t = T::new(Some(3));
@@ -532,8 +508,8 @@ fn a_villager_looks_before_it_walks() {
     assert!(look < walk);
 }
 
-/// `Villager.resetNumberOfRestocks` on a new day: `catchUpDemand` fills the offers up and
-/// lowers their demand by `maxUses` for each of the two restocks the day before missed.
+/// `Villager.resetNumberOfRestocks`: `catchUpDemand` fills the offers up and lowers their demand by
+/// `maxUses` for each of the two restocks the day before missed.
 #[test]
 fn a_new_day_catches_up_a_villagers_demand() {
     let mut t = T::new(Some(11));
@@ -546,7 +522,7 @@ fn a_new_day_catches_up_a_villagers_demand() {
     e.last_restock_check_day = 1;
     e.restocks_today = 1;
     e.offers.as_mut().unwrap()[0].uses = 5;
-    // Full again, it needs no restock.
+    // The offers are full again, so the villager needs no restock.
     assert!(!t.sim.villager_should_restock(i));
     let e = t.ext(v);
     let o = &e.offers.as_ref().unwrap()[0];
@@ -554,11 +530,11 @@ fn a_new_day_catches_up_a_villagers_demand() {
 }
 
 /// `Villager.tellWitnessesThatIWasMurdered` asks `NearestVisibleLivingEntities.findAll`, which
-/// tests the line of sight: a villager behind a wall hears nothing.
+/// tests the line of sight.
 #[test]
 fn only_villagers_that_see_a_murder_remember_it() {
     let mut t = T::new(Some(5));
-    // Two pens, one block wide, with a wall between them.
+    // Two pens one block wide, with a wall between them.
     for x in -2..=2 {
         for z in -2..=4 {
             for y in 1..=3 {

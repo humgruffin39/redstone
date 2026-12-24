@@ -1,6 +1,3 @@
-//! Riding: getting into minecarts and boats, sitting on their seats, being picked up, thrown out
-//! by activator rails and sunk boats, and a boat riding a minecart.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{LivingOptions, Rules, Sim};
@@ -93,8 +90,7 @@ fn a_moving_minecart_picks_up_a_mannequin() {
     assert_eq!(t.sim.vehicle_of(m), Some(c));
 }
 
-/// `OldMinecartBehavior.pushAndPickupEntities`: a moving minecart never takes a player on; it
-/// pushes one instead.
+/// `OldMinecartBehavior.pushAndPickupEntities` pushes a player instead.
 #[test]
 fn a_moving_minecart_does_not_pick_up_a_player() {
     let mut t = T::new();
@@ -113,8 +109,8 @@ fn a_moving_minecart_picks_up_a_boat_which_then_rides_it() {
     t.floor(0, "stone");
     t.rails(1, -4, 24);
     // A boat is solid to the minecart, so the minecart has to end a tick within its 0.2 pickup
-    // margin before running into it: at tick 11 it is at x = 4.1176, and a boat at 5.4 has
-    // its side 0.6875 + 0.49 away from x = 4.2225. A boat at 5.5 would stop it short instead.
+    // margin before it runs into the boat. At tick 11 it is at x = 4.1176, and a boat at 5.4 has
+    // its side 0.6875 + 0.49 away from x = 4.2225. A boat at 5.5 would stop it short.
     let b = t.sim.summon_boat("oak_boat", [5.4, 1.0, 0.5], 0.0).unwrap();
     let c = t.sim.summon_minecart("minecraft:minecart", [0.5, 1.0, 0.5], [0.4, 0.0, 0.0]).unwrap();
     t.sim.run(20);
@@ -123,7 +119,7 @@ fn a_moving_minecart_picks_up_a_boat_which_then_rides_it() {
     t.sim.run(5);
     let (cp, bp) = (t.pos(c), t.pos(b));
     assert_eq!(bp[1], cp[1] + 0.1875);
-    // The minecart carries the boat along: it keeps 0.997 of its speed with a rider.
+    // The minecart keeps 0.997 of its speed with a rider.
     t.sim.run(20);
     let (cp, bp) = (t.pos(c), t.pos(b));
     assert_eq!((bp[0], bp[2]), (cp[0], cp[2]));
@@ -154,7 +150,7 @@ fn a_boat_takes_aboard_a_mannequin_it_touches() {
     let m = t.mannequin([1.6, 1.0, 0.5]);
     t.sim.run(2);
     assert_eq!(t.sim.vehicle_of(m), Some(b));
-    // A second fits too; it sits behind the first.
+    // The second sits behind the first.
     let n = t.mannequin([-0.6, 1.0, 0.5]);
     t.sim.run(2);
     assert_eq!(t.sim.passengers_of(b), vec![m, n]);
@@ -214,7 +210,7 @@ fn a_boat_held_under_water_throws_out_its_riders() {
 }
 
 /// `LivingEntity.dismountVehicle` with the vehicle gone: the free place nearest where the rider
-/// was, whose box is clear of the blocks around.
+/// was.
 #[test]
 fn a_rider_whose_vehicle_is_gone_goes_to_the_nearest_free_place() {
     let mut t = T::new();
@@ -230,12 +226,11 @@ fn a_rider_whose_vehicle_is_gone_goes_to_the_nearest_free_place() {
     }
     t.sim.run(1);
     assert_eq!(t.sim.vehicle_of(m), None);
-    // It sat 0.4125 lower than the minecart's floor, so it is lifted out of the ground; the
-    // maximum of both heights already is.
+    // The mannequin sat 0.4125 below the minecart, and is lifted out of the ground.
     assert!((t.pos(m)[1] - 1.0).abs() < 1.0e-6, "{:?}", t.pos(m));
 }
 
-/// `AgeableMob.ageBoundaryReached`: a mob as wide as its boat or wider gets off when it grows up.
+/// `AgeableMob.ageBoundaryReached`: a mob as wide as its boat or wider gets off.
 #[test]
 fn a_mob_grown_too_wide_for_its_boat_gets_off() {
     // A horse is 1.3965 wide, a cow 0.9 and a boat 1.375.
@@ -251,7 +246,7 @@ fn a_mob_grown_too_wide_for_its_boat_gets_off() {
     }
 }
 
-/// `Entity.fudgePositionAfterSizeChange`: a grown mob is moved out of the wall beside it.
+/// `Entity.fudgePositionAfterSizeChange`.
 #[test]
 fn a_mob_growing_up_beside_a_wall_is_moved_clear_of_it() {
     let mut t = T::new();
@@ -267,8 +262,8 @@ fn a_mob_growing_up_beside_a_wall_is_moved_clear_of_it() {
     assert!(t.pos(m)[0] <= 1.0 - 0.45 + 1.0e-6, "{:?}", t.pos(m));
 }
 
-/// `AbstractMinecart.getPassengerAttachmentPoint`: villagers and wandering traders sit at the
-/// minecart's floor, others 0.1875 up.
+/// `AbstractMinecart.getPassengerAttachmentPoint`: the seat is at the minecart's floor for
+/// villagers and wandering traders, and 0.1875 up for others.
 #[test]
 fn a_villager_sits_lower_in_a_minecart() {
     let seat = |id: &str| {
@@ -281,7 +276,7 @@ fn a_villager_sits_lower_in_a_minecart() {
         t.sim.run(1);
         t.pos(m)[1] - t.pos(c)[1]
     };
-    // Neither has a vehicle attachment, so both stand on the seat; a cow has none too.
+    // None of the three has a vehicle attachment, so all stand on the seat.
     assert_eq!((seat("villager"), seat("wandering_trader"), seat("cow")), (0.0, 0.0, 0.1875));
 }
 
@@ -289,8 +284,7 @@ fn pose(t: &mut T, player: u64) -> rdk_sim::PlayerPose {
     t.sim.player_by_id_mut(player).unwrap().pose
 }
 
-/// `Entity.canRide` and `Player.rideTick`: a player holding shift does not get on, and gets off;
-/// `Player.removeVehicle` leaves no cooldown, so it can get on again at once.
+/// `Entity.canRide` and `Player.rideTick`. `Player.removeVehicle` leaves no cooldown.
 #[test]
 fn a_sneaking_player_gets_off_and_does_not_get_on() {
     let mut t = T::new();
@@ -310,8 +304,7 @@ fn a_sneaking_player_gets_off_and_does_not_get_on() {
     assert!(t.sim.start_riding(p, c));
 }
 
-/// `Player.getDismountPoses`: where standing does not fit beside the minecart, a player crouches
-/// or lies down, and `updatePlayerPose` keeps it so; a mob ends on top of the minecart.
+/// `Player.getDismountPoses`, which `updatePlayerPose` keeps up. A mob ends on top of the minecart.
 #[test]
 fn a_player_gets_off_a_minecart_in_the_tallest_pose_that_fits() {
     use rdk_sim::PlayerPose::{Crouching, Standing, Swimming};
@@ -343,8 +336,8 @@ fn a_player_gets_off_a_minecart_in_the_tallest_pose_that_fits() {
     assert_eq!(t.pos(m), [0.5, 1.0 + 0.7f32 as f64, 0.5]);
 }
 
-/// `Animal.getDismountLocationForPassenger`: the middle of the block to the animal's right, else
-/// to its left; `AbstractHorse`'s is just clear of it, on the side of the main hand.
+/// `Animal.getDismountLocationForPassenger`: the middle of the block to the animal's right, else to
+/// its left. `AbstractHorse`'s is just clear of the horse, on the side of the main hand.
 #[test]
 fn riders_get_off_beside_a_pig_and_a_horse() {
     let mob = |t: &mut T, id: &str| {
@@ -361,7 +354,7 @@ fn riders_get_off_beside_a_pig_and_a_horse() {
     let mut t = T::new();
     t.floor(0, "stone");
     let pig = mob(&mut t, "pig");
-    // Facing south, its right is west.
+    // Facing south, the pig's right is west.
     assert_eq!(off(&mut t, pig), [-0.5, 1.0, 0.5]);
     t.put((-1, 1, 0), "stone");
     t.put((-1, 2, 0), "stone");
@@ -377,7 +370,7 @@ fn riders_get_off_beside_a_pig_and_a_horse() {
     assert!((at[0] - (0.5 + side)).abs() < 1.0e-6 && at[1] == 1.0, "{at:?}");
 }
 
-/// `couldAcceptPassenger` and `canSerialize`: nothing rides a marker or a player.
+/// `couldAcceptPassenger` and `canSerialize`.
 #[test]
 fn nothing_rides_a_marker_or_a_player() {
     let mut t = T::new();

@@ -1,5 +1,4 @@
-//! Mob pathfinding: the path types of blocks, and the node lists the game's A* gives walkers,
-//! swimmers and flyers in small worlds, worked out by following the game's code.
+//! Expected node lists were worked out by following the game's A*.
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
@@ -42,7 +41,6 @@ impl T {
         self.sim.put(Pos::new(at.0, at.1, at.2), s);
     }
 
-    /// Fills the box from `a` to `b` with a block.
     fn fill(&mut self, a: (i32, i32, i32), b: (i32, i32, i32), text: &str) {
         for x in a.0..=b.0 {
             for y in a.1..=b.1 {
@@ -53,7 +51,6 @@ impl T {
         }
     }
 
-    /// A stone floor at y = 0 over the given x and z, with nothing around it.
     fn island(&mut self, x: (i32, i32), z: (i32, i32)) {
         self.fill((x.0, 0, z.0), (x.1, 0, z.1), "minecraft:stone");
     }
@@ -71,7 +68,6 @@ impl T {
     }
 }
 
-/// A zombie-sized walker standing at the bottom centre of a block.
 fn walker(x: i32, y: i32, z: i32) -> PathMob {
     PathMob::new([x as f64 + 0.5, y as f64, z as f64 + 0.5], 0.6, 1.95)
 }
@@ -132,8 +128,7 @@ fn blocks_have_the_games_path_types() {
     }
 }
 
-/// `PathType.values()` in order, each asked for its tag (`isForState`): a block in several has the
-/// type that comes first, and a tag goes before the block's fluid, fire and shape.
+/// Tags are asked for in the order of `PathType.values()`, before the fluid, fire and shape.
 #[test]
 fn block_tags_give_the_path_types() {
     let mut d = read_data();
@@ -180,7 +175,6 @@ fn air_takes_its_type_from_the_ground_and_what_is_near() {
         assert_eq!(t.statik((x, 10, 0)), *want, "air over {block}");
         assert_eq!(t.statik((x, 9, 0)), t.state_type((x, 9, 0)), "{block} itself");
     }
-    // Ground next to danger, one block off in any direction but straight up or down.
     let near = [
         ("minecraft:lava", FireInNeighbor),
         ("minecraft:fire", FireInNeighbor),
@@ -194,7 +188,7 @@ fn air_takes_its_type_from_the_ground_and_what_is_near() {
         t.put((x + 1, 21, 1), block);
         assert_eq!(t.statik((x, 20, 0)), *want, "ground near {block}");
     }
-    // Something directly above does not count.
+    // A danger directly above does not count.
     t.put((60, 19, 0), "minecraft:stone");
     t.put((60, 21, 0), "minecraft:lava");
     assert_eq!(t.statik((60, 20, 0)), Walkable);
@@ -236,7 +230,6 @@ fn a_walker_cuts_diagonally_across_open_ground() {
 fn a_walker_steps_up_a_block_and_down_again() {
     let mut t = T::new();
     t.island((-6, 10), (-6, 6));
-    // A one-block step across the whole way at x = 2.
     t.fill((2, 1, -6), (2, 1, 6), "minecraft:stone");
     let mut mob = walker(0, 1, 0);
     let mut nav = Navigation::new(NavKind::Ground, &mob);
@@ -248,7 +241,6 @@ fn a_walker_steps_up_a_block_and_down_again() {
 fn a_walker_follows_a_winding_corridor() {
     let mut t = T::new();
     t.island((-3, 7), (-3, 5));
-    // Walls three high everywhere but the corridor.
     let corridor = [(0, 0), (1, 0), (2, 0), (2, 1), (2, 2), (3, 2), (4, 2)];
     for x in -1..=5 {
         for z in -1..=3 {
@@ -275,11 +267,10 @@ fn a_fence_stops_a_walker_that_cannot_jump_it() {
     assert!(!p.can_reach());
     assert_eq!(nodes(&p), vec![(0, 1, 0), (1, 1, 0)]);
     assert_eq!(p.dist_to_target(), 3.0);
-    // Allowed over fences, a mob still cannot jump the post's 1.5 blocks.
+    // The mob still cannot jump the post's 1.5 blocks.
     nav.set_can_walk_over_fences(true);
     let p = t.path(&mut nav, &mut mob, (4, 1, 0)).expect("the path nearest");
     assert!(!p.can_reach());
-    // The fence is a fence to the mob's whole box.
     let eval = &nav.finder.evaluator;
     assert_eq!(eval.path_type_of_mob(&t.sim, &mob, Pos::new(2, 1, 0)), PathType::Fence);
 }
@@ -296,12 +287,10 @@ fn rails_block_a_walker_not_on_a_rail() {
     let p = t.path(&mut nav, &mut mob, (4, 1, 0)).expect("the path nearest");
     assert!(!p.can_reach());
     assert_eq!(nodes(&p), vec![(0, 1, 0), (1, 1, 0)]);
-    // A mob standing on the rails may follow them.
     let on = walker(2, 1, 0);
     assert_eq!(eval.path_type_of_mob(&t.sim, &on, Pos::new(2, 1, 1)), PathType::Rail);
 }
 
-/// A wall three high across an island at x = 2, with a door in it at z = 0.
 fn walled(t: &mut T, door: &str) {
     t.island((-3, 6), (-3, 3));
     t.fill((2, 1, -3), (2, 3, 3), "minecraft:stone");
@@ -338,7 +327,7 @@ fn a_fish_swims_straight_through_water_and_not_onto_land() {
     let mut t = T::new();
     t.fill((-2, 0, -3), (8, 0, 3), "minecraft:stone");
     t.fill((-1, 1, -2), (7, 3, 2), "minecraft:water");
-    // A cod: 0.5 by 0.3, and free in water as `WaterAnimal` sets.
+    // A cod's size, and its malus as `WaterAnimal` sets it.
     let mut mob = PathMob::new([0.5, 1.5, 0.5], 0.5, 0.3);
     mob.in_water = true;
     mob.set_malus(PathType::Water, 0.0);
@@ -346,9 +335,8 @@ fn a_fish_swims_straight_through_water_and_not_onto_land() {
     let p = t.path(&mut nav, &mut mob, (5, 2, 0)).expect("a path");
     assert!(p.can_reach());
     assert_eq!(nodes(&p), vec![(0, 2, 0), (1, 2, 0), (2, 2, 0), (3, 2, 0), (4, 2, 0), (5, 2, 0)]);
-    // The swimmer's start node is never typed; the rest are water.
+    // The swimmer's start node is never typed.
     assert!(p.nodes[1..].iter().all(|n| n.path_type == PathType::Water));
-    // The top layer of water, under air, is a breach a cod does not take.
     let eval = &nav.finder.evaluator;
     assert_eq!(eval.path_type(&t.sim, &mob, Pos::new(0, 4, 0)), PathType::Breach);
     assert_eq!(eval.path_type(&t.sim, &mob, Pos::new(0, 3, 0)), PathType::Water);
@@ -375,7 +363,6 @@ fn a_flyer_crosses_a_gap_a_walker_cannot() {
     assert!(p.can_reach());
     assert_eq!(nodes(&p), (0..=6).map(|x| (x, 5, 0)).collect::<Vec<_>>());
     assert!(p.nodes.iter().all(|n| n.path_type == PathType::Open));
-    // To a flyer the air just over the ground is walkable, and just over the gap open.
     let eval = &nav.finder.evaluator;
     assert_eq!(eval.path_type(&t.sim, &bird, Pos::new(0, 1, 0)), PathType::Walkable);
     assert_eq!(eval.path_type(&t.sim, &bird, Pos::new(3, 1, 0)), PathType::Open);
@@ -414,23 +401,22 @@ fn following_a_path_aims_at_each_node_in_turn() {
     let mut nav = Navigation::new(NavKind::Ground, &mob);
     let p = t.path(&mut nav, &mut mob, (4, 1, 0));
     assert!(nav.move_to_path(&t.sim, &mob, p, 1.0));
-    // Standing on the first node, the mob moves on to the second at once.
+    // The mob stands on the first node, so it moves on to the second at once.
     let w = nav.tick(&t.sim, &mut mob, &mut t.random).expect("somewhere to go");
     assert_eq!((w.x, w.y, w.z, w.speed), (1.5, 1.0, 0.5, 1.0));
     assert_eq!(nav.path().unwrap().next_node_index(), 1);
-    // Still a third of a block short of the next node's centre, it keeps aiming at it.
+    // This is half a block short of the next node's centre; a node counts as reached within 0.45.
     mob.pos = [1.0, 1.0, 0.5];
     let w = nav.tick(&t.sim, &mut mob, &mut t.random).expect("somewhere to go");
     assert_eq!((w.x, w.z), (1.5, 0.5));
-    // Within 0.45 of it, it aims at the one after.
     mob.pos = [1.1, 1.0, 0.5];
     let w = nav.tick(&t.sim, &mut mob, &mut t.random).expect("somewhere to go");
     assert_eq!((w.x, w.z), (2.5, 0.5));
     assert!(nav.is_in_progress());
 }
 
-/// `PathNavigation.moveTo` restarts the stuck check only for another path: sent the same way again
-/// and again, a mob that stays put loses its path when 100 ticks have gone (`doStuckDetection`).
+/// `PathNavigation.moveTo` restarts the stuck check only for a different path, and
+/// `doStuckDetection` gives up after 100 ticks.
 #[test]
 fn a_mob_sent_the_same_way_again_is_still_found_stuck() {
     let mut t = T::new();
@@ -451,7 +437,7 @@ fn a_mob_sent_the_same_way_again_is_still_found_stuck() {
     assert!(nav.is_done() && nav.is_stuck());
 }
 
-/// `PathNavigation.advancePath` starts the stuck check over at each node.
+/// `PathNavigation.advancePath` restarts the stuck check at each node.
 #[test]
 fn a_mob_that_reaches_a_node_is_not_stuck() {
     let mut t = T::new();
@@ -479,8 +465,8 @@ fn evaluators_differ_only_in_their_kind() {
     assert!(e.can_pass_doors && !e.can_open_doors && !e.can_float && !e.can_walk_over_fences);
 }
 
-/// `PathNavigation.recomputePath` calls `createPath(targetPos, reachRange)`, which
-/// `GroundPathNavigation` overrides to head for the surface of the column.
+/// `recomputePath` calls `createPath(targetPos, reachRange)`, which `GroundPathNavigation`
+/// overrides to head for the surface of the column.
 #[test]
 fn a_recomputed_path_heads_for_the_ground_that_is_there_now() {
     let mut t = T::new();

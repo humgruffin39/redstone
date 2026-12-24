@@ -1,7 +1,5 @@
-//! What a player keeps and takes in: items it picks up (`Inventory.add`), experience orbs
-//! (`ExperienceOrb.playerTouch`, mending first), and its food (`FoodData.tick` and
-//! `causeFoodExhaustion`). Expected values are worked out from the game's Java, not recorded
-//! from a running game.
+//! Expected values follow the game's `Inventory.add`, `ExperienceOrb.playerTouch` and `FoodData`,
+//! not a recorded run.
 
 use rdk_core::BlockState;
 use rdk_core::Pos;
@@ -21,7 +19,7 @@ fn data() -> Arc<GameData> {
     .clone()
 }
 
-/// A sim on the instance's difficulty (easy) with a stone floor from -16 to 16 at y 0.
+/// The difficulty is the instance's, easy.
 fn sim() -> Sim {
     let data = data();
     let mut rules = Rules::detect(&data);
@@ -37,7 +35,6 @@ fn sim() -> Sim {
     sim
 }
 
-/// A survival player at the origin.
 fn player(sim: &mut Sim) -> u64 {
     sim.add_player([0.5, 1.0, 0.5], &PlayerOptions::default())
 }
@@ -60,8 +57,7 @@ fn run_until(sim: &mut Sim, max: u32, f: impl Fn(&Sim) -> bool) -> Option<u32> {
     None
 }
 
-/// `getFreeSlot` gives slot 0, the selected one, so the first 64 go to the main hand; the 6
-/// left over go round again into slot 1.
+/// `Inventory.getFreeSlot` gives slot 0, the selected one, first.
 #[test]
 fn picked_up_items_fill_the_main_hand_then_the_next_slot() {
     let mut sim = sim();
@@ -75,7 +71,6 @@ fn picked_up_items_fill_the_main_hand_then_the_next_slot() {
     assert!(sim.entities().iter().all(|e| !e.alive || !matches!(e.kind, rdk_sim::EntityKind::Item { .. })));
 }
 
-/// An item goes on top of a stack of the same item before any free slot.
 #[test]
 fn picked_up_items_top_up_a_stack_first() {
     let mut sim = sim();
@@ -89,7 +84,7 @@ fn picked_up_items_top_up_a_stack_first() {
     assert_eq!(slot(&sim, p, 0), Some(("minecraft:bread".into(), 6)));
 }
 
-/// `Player.addAdditionalSaveData`: what it carries, without what it wears.
+/// `Player.addAdditionalSaveData`.
 #[test]
 fn a_player_saves_what_it_carries() {
     let mut sim = sim();
@@ -103,7 +98,7 @@ fn a_player_saves_what_it_carries() {
     assert_eq!(rdk_core::nbt::path(&data, &["SelectedItemSlot"]), Some(&rdk_core::nbt::Nbt::Int(0)));
 }
 
-/// Level 0 needs 7 points (`7 + 0 * 2`): an orb of 7 makes level 1 with no progress.
+/// Level 0 needs `7 + 0 * 2` points.
 #[test]
 fn an_orb_of_seven_makes_level_one() {
     let mut sim = sim();
@@ -115,8 +110,7 @@ fn an_orb_of_seven_makes_level_one() {
     assert_eq!((x.level, x.progress, x.total), (1, 0.0, 7));
 }
 
-/// Mending's `repair_with_xp` doubles: an orb of 3 repairs 6 of the boots' 10 damage and
-/// leaves no experience (`3 - 6 * 3 / 6`).
+/// Mending's `repair_with_xp` doubles: an orb of 3 repairs 6 and leaves `3 - 6 * 3 / 6`.
 #[test]
 fn mending_takes_an_orb_before_the_player() {
     let mut sim = sim();
@@ -131,8 +125,8 @@ fn mending_takes_an_orb_before_the_player() {
     assert_eq!(sim.player_experience(p).unwrap().total, 0);
 }
 
-/// Full and hurt, a player heals every 10 ticks by its saturation (5) over 6, which costs as
-/// much exhaustion; the next tick that exhaustion takes a point of saturation.
+/// With full food a player heals every 10 ticks by its saturation (5) over 6, which costs as much
+/// exhaustion as saturation; the next tick turns 4 of that into a point of saturation.
 #[test]
 fn a_full_hurt_player_heals_from_saturation() {
     let mut sim = sim();
@@ -148,7 +142,7 @@ fn a_full_hurt_player_heals_from_saturation() {
     assert_eq!((f.saturation, f.exhaustion), (4.0, 1.0));
 }
 
-/// `mob_attack` has an exhaustion of 0.1, taken when the hit gets through.
+/// `mob_attack` has an exhaustion of 0.1.
 #[test]
 fn a_hit_tires_the_player() {
     let mut sim = sim();
@@ -160,7 +154,7 @@ fn a_hit_tires_the_player() {
     assert_eq!(sim.player_food(p).unwrap().exhaustion, 0.1);
 }
 
-/// On easy a starving player loses a heart every 80 ticks only above 10 health.
+/// Starvation takes 1 health every 80 ticks, on easy only above 10 health.
 #[test]
 fn a_starving_player_on_easy_stops_at_ten_health() {
     let mut sim = sim();
@@ -176,7 +170,6 @@ fn a_starving_player_on_easy_stops_at_ten_health() {
     assert_eq!(health(&sim, p), 10.0);
 }
 
-/// A creative player is not tired by anything.
 #[test]
 fn a_creative_player_is_not_tired() {
     let mut sim = sim();
@@ -187,8 +180,7 @@ fn a_creative_player_is_not_tired() {
     assert_eq!(sim.player_food(p).unwrap().exhaustion, 0.0);
 }
 
-/// `ServerPlayer.drop(all)` throws from the selected slot at eye height less 0.3, with a pick-up
-/// delay of 40, and `handleSetCarriedItem` changes which slot that is.
+/// `ServerPlayer.drop` throws from eye height less 0.3 with a pick-up delay of 40.
 #[test]
 fn the_drop_key_throws_from_the_selected_slot() {
     let mut sim = sim();
@@ -220,12 +212,12 @@ fn the_drop_key_throws_from_the_selected_slot() {
     assert_eq!(thrown.iter().map(|t| (t.0, t.1)).collect::<Vec<_>>(), [(1, 40), (64, 40)]);
     for (_, _, y, vel) in thrown {
         assert!((y - (1.0 + 1.62 - 0.3)).abs() < 1e-6, "{y}");
-        // Facing south: 0.3 forward and 0.1 up, give or take the draws of 0.02 and 0.1.
+        // Facing south: 0.3 forwards and 0.1 up, give or take the draws of 0.02 and 0.1.
         assert!((vel[2] - 0.3).abs() <= 0.02 && vel[0].abs() <= 0.02 && (vel[1] - 0.1).abs() < 0.1, "{vel:?}");
     }
 }
 
-/// `Player.dropEquipment`: a dead player's items lie about, except those cursed to vanish.
+/// `Player.dropEquipment`.
 #[test]
 fn a_dead_player_drops_its_inventory() {
     let mut sim = sim();
@@ -249,8 +241,8 @@ fn a_dead_player_drops_its_inventory() {
     assert!(sim.player_inventory(p).iter().all(Option::is_none));
 }
 
-/// `ItemEntity.playerTouch`: `Inventory.add` takes what fits out of the item's own stack, though it
-/// answers false for a part, so the rest is left lying.
+/// `ItemEntity.playerTouch`: `Inventory.add` answers false for a part, but still takes it out of
+/// the item's own stack.
 #[test]
 fn a_part_picked_up_leaves_only_the_rest() {
     let mut sim = sim();

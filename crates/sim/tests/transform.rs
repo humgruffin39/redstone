@@ -1,5 +1,5 @@
-//! Turned and mirrored builds against the game's `BlockState.rotate`, `BlockState.mirror` and
-//! `StructureTemplate`, over every state the game has.
+//! The transforms of `rdk_core` against the game's `BlockState.rotate`, `BlockState.mirror` and
+//! `StructureTemplate`.
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt, path, to_snbt};
@@ -178,8 +178,8 @@ const RULES: [(Rule, &[&str]); 9] = [
     (Rule::Rail, &["DetectorRailBlock", "PoweredRailBlock", "RailBlock"]),
 ];
 
-/// The direction called `d` after `mirror`, 0 for none, 1 for `FRONT_BACK` and 2 for
-/// `LEFT_RIGHT`, and then `quarters` clockwise.
+/// The direction called `d` after `mirror`, 0 for none, 1 for `FRONT_BACK` and 2 for `LEFT_RIGHT`,
+/// and then `quarters` clockwise.
 fn turned(d: &str, mirror: usize, quarters: usize) -> &str {
     const ROUND: [&str; 4] = ["north", "east", "south", "west"];
     let Some(i) = ROUND.iter().position(|r| *r == d) else { return d };
@@ -187,7 +187,6 @@ fn turned(d: &str, mirror: usize, quarters: usize) -> &str {
     ROUND[(i + quarters) % 4]
 }
 
-/// What the game's classes make of the properties of a state.
 fn by_class(rule: Rule, old: &[(String, String)], mirror: usize, quarters: usize) -> Vec<(String, String)> {
     let get = |k: &str| old.iter().find(|p| p.0 == k).map_or("", |p| p.1.as_str());
     let turn = |d: &str| turned(d, mirror, quarters).to_string();

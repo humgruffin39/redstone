@@ -1,6 +1,4 @@
-//! A player hitting mobs (`Player.attack`): the attack strength and its ticker, a sword's
-//! damage, sweep and wear, the reach, and the food it costs. Expected values are worked out
-//! from the game's Java, not recorded from a running game.
+//! Expected values follow the game's `Player.attack`, not a recorded run.
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
@@ -19,7 +17,6 @@ fn data() -> Arc<GameData> {
     .clone()
 }
 
-/// A sim with a stone floor from -16 to 16 at y 0.
 fn sim() -> Sim {
     let data = data();
     let mut rules = Rules::detect(&data);
@@ -48,9 +45,8 @@ fn sword() -> Stack {
     Stack { item: "minecraft:diamond_sword".to_string(), count: 1, max: 1, components: None }
 }
 
-/// A bare hand deals the player's attack damage of 1 at full strength, which an attack speed
-/// of 4 reaches in 5 ticks; the swing starts it again, so a second hit at once deals
-/// `1 * (0.2 + 0.1 * 0.1 * 0.8)`, its strength being `0.5 / 5`.
+/// An attack speed of 4 reaches full strength in 5 ticks. The first swing resets it, so the second
+/// hit has a strength of `0.5 / 5` and deals `1 * (0.2 + 0.1 * 0.1 * 0.8)`.
 #[test]
 fn a_fist_hits_by_its_attack_strength() {
     let mut sim = sim();
@@ -65,9 +61,8 @@ fn a_fist_hits_by_its_attack_strength() {
     assert_eq!(sim.player_food(p).unwrap().exhaustion, 0.2);
 }
 
-/// A diamond sword adds 6 and takes the attack speed to 1.6, 12.5 ticks to full strength; a
-/// full hit on the ground sweeps the cow beside the target for `1 + 0 * 7`, and the sword wears
-/// by one (`weapon`'s `item_damage_per_attack`).
+/// The hand's 1 and the sword's 6. The attack speed of 1.6 takes 12.5 ticks to full strength; the
+/// sweep deals `1 + 0 * 7`. The wear is `weapon`'s `item_damage_per_attack`.
 #[test]
 fn a_sword_hits_hard_and_sweeps() {
     let mut sim = sim();
@@ -83,8 +78,8 @@ fn a_sword_hits_hard_and_sweeps() {
     assert_eq!(damage_value(sim.living_by_id(p).unwrap().item(Slot::MainHand).unwrap()), 1);
 }
 
-/// `ItemStack.getMaxDamage` is the stack's own `MAX_DAMAGE` before its item's, and one with the
-/// component taken off does not wear at all.
+/// `ItemStack.getMaxDamage` prefers the stack's own `MAX_DAMAGE`; without the component a stack
+/// does not wear.
 #[test]
 fn a_sword_wears_out_at_its_own_most_damage() {
     for (components, after) in [
@@ -105,8 +100,7 @@ fn a_sword_wears_out_at_its_own_most_damage() {
     }
 }
 
-/// A hit at half strength is no sweep, and the sword's strength counts from when it came into
-/// the hand.
+/// The strength counts from when the sword came into the hand.
 #[test]
 fn a_weak_sword_hit_does_not_sweep() {
     let mut sim = sim();
@@ -121,8 +115,7 @@ fn a_weak_sword_hit_does_not_sweep() {
     assert_eq!(health(&sim, b), 10.0);
 }
 
-/// Out of reach (the entity interaction range of 3, plus 3, from the eyes) nothing is hit, but
-/// the swing still starts the strength again.
+/// The reach is the entity interaction range of 3, plus 3, from the eyes.
 #[test]
 fn a_cow_out_of_reach_is_not_hit() {
     let mut sim = sim();
@@ -133,7 +126,6 @@ fn a_cow_out_of_reach_is_not_hit() {
     assert_eq!(health(&sim, a), 10.0);
 }
 
-/// A creative player's sword does not wear, and its hit costs no food.
 #[test]
 fn a_creative_player_spares_its_sword() {
     let mut sim = sim();
@@ -160,9 +152,8 @@ fn items(sim: &Sim, id: &str) -> u32 {
         .sum()
 }
 
-/// `VehicleEntity.hurtServer`: each hit adds ten times its damage, which wears off a point a
-/// tick, and past 40 the minecart breaks into its item. A fist's 1 every 5 ticks, as soon as
-/// it is at full strength, gains 5 a hit: the eighth reaches 45.
+/// `VehicleEntity.hurtServer`: a hit adds ten times its damage, which wears off by 1 a tick, and
+/// past 40 the minecart breaks. A fist gains 5 a hit, so the eighth reaches 45.
 #[test]
 fn fists_break_a_minecart() {
     let mut sim = sim();
@@ -179,8 +170,6 @@ fn fists_break_a_minecart() {
     assert_eq!(items(&sim, "minecraft:minecart"), 1);
 }
 
-/// A creative player's hit discards a minecart at once, dropping nothing of its own; a chest
-/// minecart still spills what it holds.
 #[test]
 fn a_creative_hit_takes_a_chest_minecart_away() {
     let mut sim = sim();
@@ -196,7 +185,7 @@ fn a_creative_hit_takes_a_chest_minecart_away() {
     assert_eq!(items(&sim, "minecraft:diamond"), 5);
 }
 
-/// A sword's 7 breaks a chest minecart at once: the minecart item, then what it held.
+/// The sword's 7 damage passes the minecart's limit of 40 in one hit.
 #[test]
 fn a_sword_breaks_a_chest_minecart_and_spills_it() {
     let mut sim = sim();
@@ -210,12 +199,11 @@ fn a_sword_breaks_a_chest_minecart_and_spills_it() {
     assert!(!alive(&sim, c));
     assert_eq!(items(&sim, "minecraft:chest_minecart"), 1);
     assert_eq!(items(&sim, "minecraft:diamond"), 5);
-    // A minecart is not living: the sword is not worn.
+    // A minecart is not living, so the sword does not wear.
     assert_eq!(sim.living_by_id(p).unwrap().item(Slot::MainHand).map(damage_value), Some(0));
 }
 
-/// `BlockAttachedEntity.skipAttackInteraction`: a hit breaks an item frame by `hurtOrSimulate`
-/// of nothing, and the rest of the attack never happens.
+/// `BlockAttachedEntity.skipAttackInteraction`: `hurtOrSimulate` with no damage breaks the frame.
 #[test]
 fn a_hit_breaks_an_empty_item_frame() {
     let mut sim = sim();
@@ -229,8 +217,7 @@ fn a_hit_breaks_an_empty_item_frame() {
     assert_eq!(items(&sim, "minecraft:item_frame"), 1);
 }
 
-/// `ArmorStand.hurtServer`: a player's first hit only shakes it; a second within 5 ticks
-/// breaks it into its item. A creative player's hit takes it away at once with nothing.
+/// `ArmorStand.hurtServer`: the second hit must come within 5 ticks of the first.
 #[test]
 fn two_quick_hits_break_an_armor_stand() {
     let mut sim = sim();
@@ -255,7 +242,7 @@ fn two_quick_hits_break_an_armor_stand() {
     assert_eq!(items(&sim, "minecraft:armor_stand"), before);
 }
 
-/// `ContainerEntity.chestVehicleRemoved`: without `entity_drops` a chest minecart spills nothing.
+/// `ContainerEntity.chestVehicleRemoved`.
 #[test]
 fn a_chest_minecart_spills_nothing_without_entity_drops() {
     for (creative, sword) in [(false, Some(sword())), (true, None)] {
@@ -272,8 +259,7 @@ fn a_chest_minecart_spills_nothing_without_entity_drops() {
     }
 }
 
-/// `ContainerEntity.chestVehicleDestroyed`: a player that breaks a chest minecart angers the
-/// piglins that see it, even without `entity_drops`; another minecart is nothing to them.
+/// `ContainerEntity.chestVehicleDestroyed`.
 #[test]
 fn breaking_a_chest_minecart_angers_piglins() {
     for (cart, drops, angry) in [("chest_minecart", true, true), ("chest_minecart", false, true), ("minecart", true, false)] {
@@ -281,7 +267,7 @@ fn breaking_a_chest_minecart_angers_piglins() {
         if !drops {
             assert!(sim.run_command(Pos::new(0, 1, 0), "gamerule entity_drops false").is_empty());
         }
-        // In gold, so that only the minecart angers them.
+        // The player wears gold, so that only the minecart angers them.
         let boots = Stack { item: "minecraft:golden_boots".to_string(), count: 1, max: 1, components: None };
         let p = sim.add_player([0.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(sword()), ..Default::default() });
         sim.living_by_id_mut(p).unwrap().equipment[Slot::Feet as usize] = Some(boots);

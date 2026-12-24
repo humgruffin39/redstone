@@ -1,8 +1,4 @@
-//! Weather: the cycle (`ServerLevel.advanceWeatherCycle`), `/weather`, the rain and thunder levels,
-//! where it rains (`Level.isRainingAt`), the biome's temperature, `tickPrecipitation` (snow, ice,
-//! cauldrons), lightning (`tickThunder`, `findLightningTargetAround`, the skeleton horse trap) and
-//! what the rain does to fire, farmland, entities and mobs. Expected values and draws are worked
-//! out from the game's Java (named in each test); the noise values come from the game's own
+//! Expected values and draws follow the game's Java. The noise values come from the game's own
 //! classes.
 
 use rdk_core::data::{GameData, StateId};
@@ -25,7 +21,7 @@ fn data() -> Arc<GameData> {
     DATA.get_or_init(|| Arc::new(GameData::from_json(json()).expect("game data"))).clone()
 }
 
-/// The instance's data with the game rule `spawn_mobs` on, for the skeleton horse trap.
+/// The skeleton horse trap needs the game rule `spawn_mobs`.
 fn spawning_data() -> Arc<GameData> {
     static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
     DATA.get_or_init(|| {
@@ -36,7 +32,7 @@ fn spawning_data() -> Arc<GameData> {
     .clone()
 }
 
-/// Snowy plains' climate (`OverworldBiomes.plains(true, ...)`: temperature 0.0).
+/// Snowy plains: `OverworldBiomes.plains(true, ...)`.
 const SNOWY: Climate =
     Climate { has_precipitation: true, temperature: 0.0, temperature_modifier: TemperatureModifier::None };
 
@@ -45,8 +41,7 @@ struct T {
 }
 
 impl T {
-    /// The instance's rules (`advance_weather` is off there), no random ticks, and a stone floor
-    /// over the chunk at the origin at y 0.
+    /// The instance's rules have `advance_weather` off.
     fn new() -> T {
         let mut rules = Rules::detect(&data());
         rules.random_tick_speed = 0;
@@ -82,7 +77,7 @@ impl T {
         self.sim.data().get(self.sim.get(Pos::new(at.0, at.1, at.2)), key).unwrap_or("-").to_string()
     }
 
-    /// Steady rain (and thunder): `WeatherData` loaded with long times left, so the levels are 1.
+    /// The times left are long, so the levels are 1.
     fn rain(&mut self, thunder: bool) {
         self.sim.load_weather(0, 100000, 100000, true, thunder);
     }
@@ -104,15 +99,14 @@ fn uniform(r: &mut LegacyRandom, min: i32, max: i32) -> i32 {
     r.next_int(max - min + 1) + min
 }
 
-/// Whether two generators are at the same point: their next draws agree.
+/// Whether two generators are at the same point.
 fn same(a: &LegacyRandom, b: &LegacyRandom) -> bool {
     let (mut a, mut b) = (a.clone(), b.clone());
     (0..4).all(|_| a.next_long() == b.next_long())
 }
 
-/// `advanceWeatherCycle` on a new world's zeroed `WeatherData`: with nothing left on either
-/// time, it draws `THUNDER_DELAY` (12000 to 180000) and then `RAIN_DELAY` (12000 to 180000)
-/// from the level's generator; then the times run down a tick at a time with no draws.
+/// `advanceWeatherCycle` with nothing left on either time draws `THUNDER_DELAY` and then
+/// `RAIN_DELAY`, both 12000 to 180000, from the level's generator.
 #[test]
 fn a_new_world_draws_its_first_thunder_and_rain_delays() {
     let mut rules = Rules::detect(&data());
@@ -134,9 +128,8 @@ fn a_new_world_draws_its_first_thunder_and_rain_delays() {
     assert_eq!(w.rain_level, 0.0);
 }
 
-/// `advanceWeatherCycle`: a time that reaches 0 flips the weather; on the next tick, with no time
-/// left, the new state's duration is drawn (`RAIN_DURATION`, 12000 to 24000, while raining).
-/// The rain level rises by 0.01F a tick from the tick it starts.
+/// `advanceWeatherCycle`: a time that reaches 0 flips the weather, and the next tick draws how long
+/// the new state lasts (`RAIN_DURATION`, 12000 to 24000). The rain level rises by 0.01F a tick.
 #[test]
 fn rain_starts_when_its_time_runs_out_then_draws_how_long_it_lasts() {
     let mut rules = Rules::detect(&data());
@@ -152,26 +145,25 @@ fn rain_starts_when_its_time_runs_out_then_draws_how_long_it_lasts() {
     let w = t.sim.weather().clone();
     assert!(w.raining && w.rain_time == 0);
     assert_eq!((w.o_rain_level, w.rain_level), (0.0, 0.01));
-    // Tick 4: thunder still has a tick left; rain has none, so its duration is drawn.
+    // Thunder still has a tick left. Rain has none, so its duration is drawn.
     t.sim.tick();
     assert_eq!(t.sim.weather().rain_time, uniform(&mut r, 12000, 24000));
     assert_eq!(t.sim.weather().thunder_time, 1);
-    // Tick 5 flips thunder on.
+    // The fifth tick flips thunder on.
     t.sim.tick();
     assert!(t.sim.weather().thundering);
     assert!(same(&t.sim.level_random(), &r));
 }
 
-/// The levels move by 0.01F a tick toward `WeatherData` even with `advance_weather` off; it
-/// rains (`isRaining`) while the level is over 0.2, and thunders (`isThundering`) while the
-/// thunder level times the rain level is over 0.9.
+/// The levels move by 0.01F a tick even with `advance_weather` off. `isRaining` asks for a level
+/// over 0.2, and `isThundering` for a thunder level times the rain level over 0.9.
 #[test]
 fn the_levels_follow_the_weather_a_hundredth_a_tick() {
     let mut t = T::new();
     t.rain(true);
     assert!(t.sim.is_raining() && t.sim.is_thundering());
     t.sim.set_weather(Forecast::Clear, Some(1000));
-    // The game's float arithmetic, tick by tick.
+    // The game does this in floats, tick by tick.
     let (mut rain, mut thunder) = (1.0f32, 1.0f32);
     for _ in 0..120 {
         t.sim.tick();
@@ -183,12 +175,12 @@ fn the_levels_follow_the_weather_a_hundredth_a_tick() {
         assert_eq!(t.sim.is_thundering(), (thunder * rain) as f64 > 0.9);
     }
     assert!(!t.sim.is_raining());
-    // `advance_weather` is off: the clear time is not run down.
+    // With `advance_weather` off the clear time does not run down.
     assert_eq!(t.sim.weather().clear_weather_time, 1000);
 }
 
-/// `WeatherCommand`: with no duration one is drawn (`RAIN_DELAY`, `RAIN_DURATION`,
-/// `THUNDER_DURATION`), and `setWeatherParameters` sets the thunder time to the rain time.
+/// `WeatherCommand` draws from `RAIN_DELAY`, `RAIN_DURATION` or `THUNDER_DURATION`, and
+/// `setWeatherParameters` sets the thunder time to the rain time.
 #[test]
 fn the_weather_command_draws_a_duration_when_given_none() {
     let mut t = T::new();
@@ -213,9 +205,8 @@ fn the_weather_command_draws_a_duration_when_given_none() {
     assert_eq!((w.rain_time, w.thunder_time, w.raining, w.thundering), (0, 0, false, false));
 }
 
-/// `advanceWeatherCycle` under `/weather clear`: while clear time is left it runs down and holds
-/// the rain and thunder times at 1 (0 for what was on), so on the tick after it ends both run out
-/// and flip on.
+/// `advanceWeatherCycle` holds the rain and thunder times at 1 while clear time is left (0 for what
+/// was on), so on the tick after it ends both run out and flip on.
 #[test]
 fn clear_weather_holds_the_rain_and_thunder_times_at_one() {
     let mut rules = Rules::detect(&data());
@@ -226,14 +217,13 @@ fn clear_weather_holds_the_rain_and_thunder_times_at_one() {
     t.sim.run(3);
     let w = t.sim.weather().clone();
     assert_eq!((w.clear_weather_time, w.rain_time, w.thunder_time), (0, 1, 1));
-    // The fourth tick runs the times down to 0, which flips both on.
     t.sim.tick();
     let w = t.sim.weather().clone();
     assert_eq!((w.rain_time, w.thunder_time, w.raining, w.thundering), (0, 0, true, true));
 }
 
-/// `Level.isRainingAt`: raining, the sky in sight (`canSeeSky`: sky light 15), nothing that
-/// blocks motion above (`MOTION_BLOCKING`), and the biome's precipitation there is rain.
+/// `Level.isRainingAt` asks for rain, sky light 15 (`canSeeSky`), nothing above in the
+/// `MOTION_BLOCKING` heightmap, and rain as the biome's precipitation there.
 #[test]
 fn it_rains_under_the_open_sky_in_a_biome_where_it_rains() {
     let mut t = T::new();
@@ -242,15 +232,15 @@ fn it_rains_under_the_open_sky_in_a_biome_where_it_rains() {
     t.rain(false);
     assert!(t.sim.is_raining_at(open));
     assert_eq!(t.sim.precipitation_at(open), Precipitation::Rain);
-    // Under a stone roof: no sky, and the column's top is above.
+    // The stone roof hides the sky and is the column's top.
     t.put((4, 6, 4), "stone");
     assert!(!t.sim.is_raining_at(open));
     assert!(t.sim.is_raining_at(Pos::new(4, 7, 4)));
-    // Glass lets the sky light through but blocks motion: the heightmap stops the rain.
+    // Glass lets the sky light through but blocks motion, so the heightmap stops the rain.
     t.put((8, 6, 8), "glass");
     assert!(t.sim.can_see_sky(Pos::new(8, 1, 8)));
     assert!(!t.sim.is_raining_at(Pos::new(8, 1, 8)));
-    // A biome with no precipitation: none anywhere; a snowy one: snow, which is not rain.
+    // Snow is not rain.
     let mut rules = Rules::detect(&data());
     rules.biome.has_precipitation = false;
     let mut dry = T::with(data(), rules);
@@ -264,10 +254,9 @@ fn it_rains_under_the_open_sky_in_a_biome_where_it_rains() {
     assert!(!snowy.sim.is_raining_at(open));
 }
 
-/// From the game's classes (`Biome.TEMPERATURE_NOISE`, `FROZEN_TEMPERATURE_NOISE`,
-/// `BIOME_INFO_NOISE`) at (x, z): the bits of `TEMPERATURE_NOISE.get(x / 8.0F, z / 8.0F)`,
-/// `FROZEN_TEMPERATURE_NOISE.get(x * 0.05, z * 0.05)`, `BIOME_INFO_NOISE.get(x * 0.2, z * 0.2)`
-/// and `BIOME_INFO_NOISE.get(x * 0.09, z * 0.09)`.
+/// The bits of `TEMPERATURE_NOISE.get(x / 8.0F, z / 8.0F)`,
+/// `FROZEN_TEMPERATURE_NOISE.get(x * 0.05, z * 0.05)`, `BIOME_INFO_NOISE.get(x * 0.2, z * 0.2)` and
+/// `BIOME_INFO_NOISE.get(x * 0.09, z * 0.09)` in `Biome` at (x, z).
 #[rustfmt::skip]
 const NOISE: &[(i32, i32, u32, u32, u32, u32)] = &[
     (0, 7, 0xbe7e9b7f, 0x3d9a77ba, 0xbe815c0e, 0xbec15c11),
@@ -277,8 +266,8 @@ const NOISE: &[(i32, i32, u32, u32, u32, u32)] = &[
     (-12345, 6789, 0xbedbc560, 0xbe349962, 0xbf20e7c5, 0x3e7a26bd),
 ];
 
-/// `Biome.getHeightAdjustedTemperature`: above sea level + 17 (80) it falls by
-/// `(noise * 8 + y - 80) * 0.05F / 40.0F`; the `FROZEN` modifier gives 0.2 in ice patches.
+/// `Biome.getHeightAdjustedTemperature`: over sea level + 17, here 80, the temperature falls by
+/// `(noise * 8 + y - 80) * 0.05F / 40.0F`.
 #[test]
 fn the_temperature_falls_with_height_and_freezes_in_patches() {
     for &(x, z, t, f, i, i9) in NOISE {
@@ -296,8 +285,7 @@ fn the_temperature_falls_with_height_and_freezes_in_patches() {
     }
 }
 
-/// `tickPrecipitation` in a snowy biome: snow falls on the top of the column while it rains, and
-/// builds up to `max_snow_accumulation_height` layers (1 on the instance, so no more).
+/// `tickPrecipitation`. `max_snow_accumulation_height` is 1 on the instance.
 #[test]
 fn snow_falls_and_builds_up_to_the_game_rules_height() {
     let mut rules = Rules::detect(&data());
@@ -320,8 +308,7 @@ fn snow_falls_and_builds_up_to_the_game_rules_height() {
     }
 }
 
-/// `Biome.shouldFreeze`: still water at the top of a column in the cold turns to ice, in any
-/// weather, unless water surrounds it on all four sides; not in a warm biome.
+/// `Biome.shouldFreeze`: water freezes in any weather, unless it has water on all four sides.
 #[test]
 fn still_water_freezes_in_the_cold_unless_surrounded() {
     let mut rules = Rules::detect(&data());
@@ -343,10 +330,8 @@ fn still_water_freezes_in_the_cold_unless_surrounded() {
     assert_eq!(warm.name((4, 0, 4)), "minecraft:water[level=0]");
 }
 
-/// `CauldronBlock.handlePrecipitation`: each rainy `tickPrecipitation` over a cauldron draws
-/// `nextFloat() < 0.05F` (snow: `< 0.1F`) from the level's generator; an empty cauldron fills
-/// with a level of water, and `LayeredCauldronBlock` adds levels of its own kind up to 3, drawing
-/// each time.
+/// `CauldronBlock.handlePrecipitation` draws `nextFloat() < 0.05F`, or `< 0.1F` for snow, from the
+/// level's generator, also when `LayeredCauldronBlock` is full.
 #[test]
 fn cauldrons_catch_the_rain_by_the_levels_generator() {
     let mut t = T::new();
@@ -356,7 +341,6 @@ fn cauldrons_catch_the_rain_by_the_levels_generator() {
     let mut r = LegacyRandom::new(11);
     let mut levels = 0;
     for _ in 0..2000 {
-        // RANDOM: `level.getRandom().nextFloat() < 0.05F`.
         let catch = r.next_float() < 0.05;
         t.sim.tick_precipitation(Pos::new(2, 0, 2));
         if catch {
@@ -373,7 +357,6 @@ fn cauldrons_catch_the_rain_by_the_levels_generator() {
     }
     assert!(levels > 3, "the cauldron filled");
     assert!(same(&t.sim.level_random(), &r));
-    // Snow fills an empty cauldron with powder snow, by `nextFloat() < 0.1F`.
     let mut rules = Rules::detect(&data());
     rules.biome = SNOWY;
     let mut t = T::with(data(), rules);
@@ -392,7 +375,7 @@ fn cauldrons_catch_the_rain_by_the_levels_generator() {
     }
 }
 
-/// `FarmlandBlock.randomTick`: rain on it (`isRainingAt(pos.above())`) keeps it wet like water.
+/// `FarmlandBlock.randomTick` asks `isRainingAt(pos.above())`.
 #[test]
 fn rain_keeps_farmland_wet() {
     let run = |rain: bool| {
@@ -410,9 +393,8 @@ fn rain_keeps_farmland_wet() {
     assert_ne!(run(false), "7");
 }
 
-/// `FireBlock.tick` in the rain: after the next tick's delay (`nextInt(10)`), fire not on an
-/// infiniburn block, where it rains at it or beside it, goes out by
-/// `nextFloat() < 0.2F + age * 0.03F`; else it ages by `nextInt(3) / 2`.
+/// `FireBlock.tick` draws the next delay, `nextInt(10)`. Rain at the fire or beside it then puts it
+/// out by `nextFloat() < 0.2F + age * 0.03F`, but not on an infiniburn block.
 #[test]
 fn rain_puts_fire_out_by_a_draw() {
     for seed in 0..8 {
@@ -434,7 +416,7 @@ fn rain_puts_fire_out_by_a_draw() {
                 assert_eq!(t.name((6, 1, 6)), "minecraft:air", "seed {seed}");
                 break;
             }
-            // Not put out: with nothing to burn around, stone holds it only up to age 3.
+            // With nothing to burn around, stone holds the fire only up to age 3.
             if age > 3 {
                 assert_eq!(t.name((6, 1, 6)), "minecraft:air", "seed {seed}");
                 break;
@@ -442,7 +424,7 @@ fn rain_puts_fire_out_by_a_draw() {
             assert!(t.name((6, 1, 6)).starts_with("minecraft:fire"), "seed {seed}");
         }
     }
-    // On netherrack (infiniburn) the rain does not reach it.
+    // Netherrack is infiniburn.
     let mut t = T::new();
     t.rain(false);
     t.put((6, 0, 6), "netherrack");
@@ -452,8 +434,7 @@ fn rain_puts_fire_out_by_a_draw() {
     assert!(t.name((6, 1, 6)).starts_with("minecraft:fire"));
 }
 
-/// `Entity.applyEffectsFromBlocks`: an entity in the rain (`isInRain`) is put out
-/// (`clearFire`); under a roof it keeps burning.
+/// `Entity.applyEffectsFromBlocks` asks `isInRain`.
 #[test]
 fn rain_puts_out_burning_entities() {
     let mut t = T::new();
@@ -469,8 +450,7 @@ fn rain_puts_out_burning_entities() {
     assert!(t.sim.entity_fire(dry) > 0);
 }
 
-/// `LivingEntity.aiStep`: a mob sensitive to water (a blaze) is hurt by 1 (`drown`) each tick it
-/// is in the rain.
+/// `LivingEntity.aiStep`: a mob sensitive to water takes 1 (`drown`) each tick.
 #[test]
 fn rain_hurts_a_blaze() {
     let mut t = T::new();
@@ -484,8 +464,8 @@ fn rain_hurts_a_blaze() {
     assert!(t.sim.living_by_id(blaze).unwrap().health < before);
 }
 
-/// `Level.updateSkyBrightness` with the weather layer: at noon rain blends the sky light level
-/// toward 4 by 0.3125 (11.5625: darkness 3) and thunder by 0.52734375 (9.199...: darkness 5).
+/// `Level.updateSkyBrightness`: at noon rain blends the sky light level toward 4 by 0.3125, to
+/// 11.5625, and thunder by 0.52734375, to 9.199.
 #[test]
 fn rain_and_thunder_darken_the_sky() {
     let mut t = T::new();
@@ -499,8 +479,8 @@ fn rain_and_thunder_darken_the_sky() {
     assert_eq!(t.sim.sky_darken(), 5);
 }
 
-/// `Monster.isDarkEnoughToSpawn` in a thunderstorm reads `getMaxLocalRawBrightness(pos, 10)`:
-/// at noon under the open sky, 5 rather than 15 less the sky darkness.
+/// `Monster.isDarkEnoughToSpawn` in a thunderstorm reads `getMaxLocalRawBrightness(pos, 10)`, which
+/// is 5 at noon under the open sky.
 #[test]
 fn thunder_makes_it_dark_enough_for_monsters() {
     let mut t = T::new();
@@ -510,14 +490,14 @@ fn thunder_makes_it_dark_enough_for_monsters() {
     for seed in 0..64 {
         t.sim.seed_level_random(seed);
         let mut r = LegacyRandom::new(seed);
-        // RANDOM: `getBrightness(SKY, pos) > random.nextInt(32)`, then `UniformInt.of(0, 7)`.
+        // `getBrightness(SKY, pos) > random.nextInt(32)`, then `UniformInt.of(0, 7)`.
         let want = if 15 > r.next_int(32) { false } else { 5 <= uniform(&mut r, 0, 7) };
         assert_eq!(t.sim.monster_dark_enough_to_spawn(pos), want, "seed {seed}");
     }
 }
 
-/// `findLightningTargetAround`: the nearest lightning rod topping its column (`WORLD_SURFACE`)
-/// within 128 takes the strike above it; a rod under a block does not count.
+/// `findLightningTargetAround`: the nearest rod that tops its column (`WORLD_SURFACE`) within 128
+/// takes the strike above it.
 #[test]
 fn lightning_goes_to_a_rod_that_tops_its_column() {
     let mut t = T::new();
@@ -528,19 +508,19 @@ fn lightning_goes_to_a_rod_that_tops_its_column() {
     let mut t = T::new();
     t.put((1, 1, 1), "lightning_rod");
     t.put((1, 2, 1), "stone");
-    // No rod counts: the top of the column, where nothing living stands.
+    // No rod counts, so the strike goes to the top of the column.
     assert_eq!(t.sim.find_lightning_target_around(Pos::new(5, 0, 5)), Pos::new(5, 1, 5));
 }
 
-/// `findLightningTargetAround` with living entities under the sky in the column, by three
-/// blocks: one is drawn by `nextInt(size)` from the level's generator, in `getEntities` order.
+/// `findLightningTargetAround` looks three blocks around the column and draws `nextInt(size)` from
+/// the level's generator, in `getEntities` order.
 #[test]
 fn lightning_picks_a_living_entity_under_the_sky() {
     let mut t = T::new();
     let opts = MobOptions { reason: None, no_ai: true, ..MobOptions::default() };
     let a = t.sim.summon_mob("cow", [5.5, 1.0, 5.5], &opts).unwrap();
     let b = t.sim.summon_mob("cow", [7.5, 1.0, 6.5], &opts).unwrap();
-    // Out of reach: four blocks off the column.
+    // This cow is four blocks off the column, out of reach.
     t.sim.summon_mob("cow", [10.5, 1.0, 5.5], &opts).unwrap();
     for seed in 0..6 {
         t.sim.seed_level_random(seed);
@@ -551,9 +531,9 @@ fn lightning_picks_a_living_entity_under_the_sky() {
     }
 }
 
-/// `tickThunder` after its roll: lightning where it rains at the target; none where it does not.
-/// With `spawn_mobs` on and `nextDouble() < effectiveDifficulty * 0.01`, the strike is a trap:
-/// a skeleton horse at the block's corner and a bolt only for show.
+/// `tickThunder` after its roll. With `spawn_mobs` on and
+/// `nextDouble() < effectiveDifficulty * 0.01` the strike is a trap: a skeleton horse at the
+/// block's corner and a bolt only for show.
 #[test]
 fn a_thunderstorm_strike_may_bring_a_skeleton_horse_trap() {
     let mut t = T::new();
@@ -563,11 +543,11 @@ fn a_thunderstorm_strike_may_bring_a_skeleton_horse_trap() {
     let mut t = T::new();
     t.put((4, 5, 4), "stone");
     t.put((4, 1, 4), "stone");
-    // Under a roof the target is the top of the column, the roof, where it rains.
+    // The target is the top of the column, the roof, where it rains.
     t.rain(true);
     t.sim.thunder_strike(Pos::new(4, 0, 4)).unwrap();
     assert_eq!(t.bolts(), vec![([4.5, 6.0, 4.5], false)]);
-    // Clear weather: no strike.
+    // There is no strike in clear weather.
     let mut t = T::new();
     assert!(t.sim.thunder_strike(Pos::new(4, 0, 4)).is_none());
 
@@ -577,7 +557,7 @@ fn a_thunderstorm_strike_may_bring_a_skeleton_horse_trap() {
     t.rain(true);
     let target = Pos::new(4, 1, 4);
     let difficulty = t.sim.effective_difficulty(target);
-    // A seed whose first double makes the trap.
+    // The first double of this seed makes the trap.
     let seed = (0..100000i64).find(|&s| LegacyRandom::new(s).next_double() < difficulty as f64 * 0.01).unwrap();
     t.sim.seed_level_random(seed);
     t.sim.thunder_strike(Pos::new(4, 0, 4)).unwrap();
@@ -588,7 +568,7 @@ fn a_thunderstorm_strike_may_bring_a_skeleton_horse_trap() {
         .iter()
         .find(|e| matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:skeleton_horse"));
     assert_eq!(horse.expect("a skeleton horse").pos, [4.0, 1.0, 4.0]);
-    // Over a lightning rod there is no trap: the draw comes first, then the rod check.
+    // Over a lightning rod there is no trap. The draw comes first, then the rod check.
     let mut t = T::with(spawning_data(), Rules::detect(&spawning_data()));
     t.rain(true);
     t.put((4, 1, 4), "lightning_rod");
@@ -597,8 +577,8 @@ fn a_thunderstorm_strike_may_bring_a_skeleton_horse_trap() {
     assert_eq!(t.bolts(), vec![([4.5, 2.0, 4.5], false)]);
 }
 
-/// `ServerChunkCache.tickChunks` → `tickThunder`: in a thunderstorm the chunk's first draw of the
-/// tick is `nextInt(100000)`, and lightning comes when it is 0; here it goes to the rod.
+/// `ServerChunkCache.tickChunks` calls `tickThunder`: in a thunderstorm the chunk's first draw of
+/// the tick is `nextInt(100000)`, and lightning comes when it is 0.
 #[test]
 fn a_thunderstorm_strikes_one_tick_in_a_hundred_thousand() {
     let seed = (0..10_000_000i64).find(|&s| LegacyRandom::new(s).next_int(100000) == 0).unwrap();
@@ -611,7 +591,6 @@ fn a_thunderstorm_strikes_one_tick_in_a_hundred_thousand() {
     t.sim.tick();
     assert_eq!(t.bolts().len(), 1);
     assert_eq!(t.bolts()[0].0, [9.5, 2.0, 9.5]);
-    // The next seed draws no lightning.
     let mut t = T::with(data(), rules);
     t.put((9, 1, 9), "lightning_rod");
     t.rain(true);
@@ -628,15 +607,12 @@ fn a_thunderstorm_strikes_one_tick_in_a_hundred_thousand() {
     assert!(same(&t.sim.level_random(), &LegacyRandom::new(seed)));
 }
 
-// Mobs.
-
-/// A mob with no `finalizeSpawn`, kept at `at` by nothing but the floor.
+/// A mob with no `finalizeSpawn`.
 fn mob(t: &mut T, id: &str, at: [f64; 3]) -> u64 {
     t.sim.summon_mob(id, at, &MobOptions { reason: None, ..Default::default() }).unwrap()
 }
 
-/// `Dolphin.tick`: rain keeps a dolphin on land as wet as water does (`isInWaterOrRain`), and it
-/// does not flop about; under a clear sky it dries by one a tick.
+/// `Dolphin.tick` asks `isInWaterOrRain`. Under a clear sky a dolphin dries by one a tick.
 #[test]
 fn rain_keeps_a_dolphin_wet() {
     let mut t = T::new();
@@ -650,7 +626,7 @@ fn rain_keeps_a_dolphin_wet() {
     assert_eq!(t.sim.dolphin_ext(d).unwrap().moistness, 2400);
 }
 
-/// `Wolf.tick`: rain wets a wolf; it shakes itself dry only once out of it.
+/// `Wolf.tick`.
 #[test]
 fn rain_wets_a_wolf() {
     let mut t = T::new();
@@ -663,13 +639,12 @@ fn rain_wets_a_wolf() {
     assert!(e.is_wet && e.shake_anim <= 0.05, "{e:?}");
     t.sim.reset_weather_cycle();
     t.sim.set_rain_level(0.0);
-    // `shakeAnimO` reaches 2 after 41 ticks of 0.05F, once it stands still.
+    // `shakeAnimO` reaches 2 after 41 ticks of 0.05F, once the wolf stands still.
     t.sim.run(400);
     assert!(!rdk_sim::mob::kinds::wolf_ext(&t.sim, w).unwrap().is_wet);
 }
 
-/// `Panda.tick`: a worried panda sits a thunderstorm out, unless in water, and gets up after it;
-/// other pandas do not mind. `isScared` keeps it from eating what it holds.
+/// `Panda.tick`. `isScared` keeps the panda from eating what it holds.
 #[test]
 fn thunder_makes_a_worried_panda_sit() {
     use rdk_sim::mob::kinds::Gene;
@@ -697,16 +672,15 @@ fn thunder_makes_a_worried_panda_sit() {
     assert!(!t.sim.panda_state(worried).unwrap().sitting);
 }
 
-/// `Fox.tick` and `Fox.SeekShelterGoal`: thunder wakes a fox, and one under the sky heads for
-/// shade at once, in a village or not; by a clear day it waits its 100 ticks and, in a village
-/// (`ServerLevel.isVillage`), stays out.
+/// `Fox.tick` and `Fox.SeekShelterGoal`: in thunder a fox looks for shade at once. On a clear day
+/// it waits 100 ticks and, in a village (`ServerLevel.isVillage`), stays out.
 #[test]
 fn thunder_sends_a_fox_to_shelter() {
     let shelter = |t: &T, f: u64| {
         let i = t.sim.entity_index(f).unwrap();
         t.sim.mob(i).goals.goals.iter().any(|g| g.running && g.goal.name() == "SeekShelterGoal")
     };
-    // Whether it ever heads for the shade over the north rows within `ticks`.
+    // Whether the fox heads for the shade over the north rows within `ticks`.
     let seeks = |village: bool, thunder: bool, ticks: i32| {
         let mut t = T::new();
         t.sim.set_clock(6000);
@@ -730,7 +704,7 @@ fn thunder_sends_a_fox_to_shelter() {
             shelter(&t, f)
         })
     };
-    // Its random looks for shade are ten a try: a storm asks every other tick.
+    // A try looks at ten random places for shade, and a storm tries every other tick.
     assert!(seeks(false, true, 40), "no shelter from the storm");
     assert!(seeks(true, true, 40), "no shelter from the storm in a village");
     assert!(!seeks(false, false, 40), "no hurry on a clear day");
@@ -738,8 +712,7 @@ fn thunder_sends_a_fox_to_shelter() {
     assert!(!seeks(true, false, 1200), "a village is shade enough");
 }
 
-/// `BeePollinateGoal.canBeeUse`: no bee sets out for a flower in the rain, and one at it leaves
-/// (`canBeeContinueToUse`).
+/// `BeePollinateGoal.canBeeUse` and `canBeeContinueToUse`.
 #[test]
 fn rain_stops_bees_pollinating() {
     let mut t = T::new();
@@ -767,8 +740,7 @@ fn rain_stops_bees_pollinating() {
     }
 }
 
-/// `Level.canHaveWeather`: with the overworld in a thunderstorm it neither rains nor thunders in
-/// the Nether or the End, and `ServerLevel.advanceWeatherCycle` runs nothing down there.
+/// `Level.canHaveWeather`, which `ServerLevel.advanceWeatherCycle` asks too.
 #[test]
 fn only_the_overworld_has_weather() {
     for (dimension, has) in [(Dimension::Overworld, true), (Dimension::TheNether, false), (Dimension::TheEnd, false)] {

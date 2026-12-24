@@ -1,6 +1,5 @@
-//! A player entity using what it holds on blocks (`ServerPlayerGameMode.useItemOn`): the block's
-//! reaction, the item's own `useOn`, and what either takes from its hand or puts in it. Expected
-//! values are read from the game's Java, not recorded from a running game.
+//! Expected values follow the game's `ServerPlayerGameMode.useItemOn` and what it calls, not a
+//! recorded run.
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
@@ -20,7 +19,6 @@ fn data() -> Arc<GameData> {
     .clone()
 }
 
-/// A player at the middle of a stone floor, with a spot to click at (2, 1, 0).
 struct T {
     sim: Sim,
     player: u64,
@@ -69,7 +67,7 @@ impl T {
         Stack { count, ..self.sim.held(item) }
     }
 
-    /// Puts a stack in the selected slot (0) of the player.
+    /// Puts a stack in the player's selected slot, 0.
     fn hold(&mut self, item: &str, count: u32) {
         let st = self.stack(item, count);
         self.sim.set_player_inventory_slot(self.player, 0, Some(st));
@@ -82,7 +80,6 @@ impl T {
             .map(|s| (s.item.trim_start_matches("minecraft:").to_string(), s.count))
     }
 
-    /// Clicks the middle of a face with the main hand.
     fn click(&mut self, at: Pos, face: Dir) -> UseResult {
         self.click_with(Slot::MainHand, at, face)
     }
@@ -119,15 +116,13 @@ fn some(item: &str, count: u32) -> Option<(String, u32)> {
     Some((item.to_string(), count))
 }
 
-/// `BlockItem.place` uses one block up, but a creative player keeps its stack; a block faces the
-/// player where its placement says so.
 #[test]
 fn a_player_places_blocks_from_its_hand() {
     let mut t = T::new(false);
     t.hold("dispenser", 5);
     assert_eq!(t.click(FLOOR, Dir::Up), UseResult::Success);
     assert_eq!(t.name(AT), "dispenser");
-    // The player looks east (yaw -90), level: a dispenser faces back at it.
+    // The player looks east (yaw -90), and a dispenser faces back at it.
     assert_eq!(t.prop(AT, "facing"), "west");
     assert_eq!(t.slot(0), some("dispenser", 4));
 
@@ -137,7 +132,7 @@ fn a_player_places_blocks_from_its_hand() {
     assert_eq!(t.slot(0), some("stone", 5));
 }
 
-/// `Level.isUnobstructed` counts the player itself: no block goes where it stands.
+/// `Level.isUnobstructed`.
 #[test]
 fn a_block_does_not_go_where_a_player_stands() {
     let mut t = T::new(false);
@@ -147,8 +142,7 @@ fn a_block_does_not_go_where_a_player_stands() {
     assert_eq!(t.slot(0), some("stone", 5));
 }
 
-/// `handleUseItemOn` checks `isWithinBlockInteractionRange(pos, 1.0)`: 4.5 + 1 blocks from the
-/// eyes to the block's box.
+/// `isWithinBlockInteractionRange(pos, 1.0)`: 4.5 + 1 blocks from the eyes to the block's box.
 #[test]
 fn a_click_out_of_reach_does_nothing() {
     let mut t = T::new(false);
@@ -160,8 +154,7 @@ fn a_click_out_of_reach_does_nothing() {
     assert_eq!(t.prop(AT, "powered"), "true");
 }
 
-/// A crouching player holding something skips the block's reaction (`isSecondaryUseActive`), so
-/// its item is placed against the lever's block instead; with empty hands the lever still turns.
+/// `isSecondaryUseActive` needs something in a hand: with empty hands the block still reacts.
 #[test]
 fn a_crouching_player_holding_something_does_not_use_the_block() {
     let mut t = T::new(false);
@@ -177,7 +170,7 @@ fn a_crouching_player_holding_something_does_not_use_the_block() {
     assert_eq!(t.prop(AT, "note"), "1");
 }
 
-/// `ButtonBlock.useWithoutItem`: a pressed button gives `CONSUME`, which stops the item.
+/// `ButtonBlock.useWithoutItem`.
 #[test]
 fn a_pressed_button_consumes_the_click() {
     let mut t = T::new(false);
@@ -187,8 +180,7 @@ fn a_pressed_button_consumes_the_click() {
     assert_eq!(t.slot(0), some("stone", 3));
 }
 
-/// `FlintAndSteelItem.useOn`: fire on the face clicked and one point of wear; TNT and a campfire
-/// react to it themselves.
+/// `FlintAndSteelItem.useOn`.
 #[test]
 fn flint_and_steel_lights_fire_tnt_and_campfires() {
     let mut t = T::new(false);
@@ -210,7 +202,7 @@ fn flint_and_steel_lights_fire_tnt_and_campfires() {
     assert_eq!(worn(&t), Some(3));
 }
 
-/// `FireChargeItem.useOn` uses the charge up.
+/// `FireChargeItem.useOn`.
 #[test]
 fn a_fire_charge_is_used_up() {
     let mut t = T::new(false);
@@ -220,15 +212,15 @@ fn a_fire_charge_is_used_up() {
     assert_eq!(t.slot(0), some("fire_charge", 1));
 }
 
-/// The level's generator after some draws, for comparing with the sim's.
+/// Whether the level's generator, seeded with 5, stands where `before` leaves a fresh one.
 fn drawn(t: &T, before: impl Fn(&mut rdk_sim::LegacyRandom)) -> bool {
     let mut want = rdk_sim::LegacyRandom::new(5);
     before(&mut want);
     t.sim.level_random().next_long() == want.next_long()
 }
 
-/// `FlintAndSteelItem.useOn` places the fire, whose `onPlace` draws its first delay, and then plays
-/// its sound; `FireChargeItem.useOn` plays its own first.
+/// `FlintAndSteelItem.useOn` places the fire, whose `onPlace` draws its first delay, before its
+/// sound. `FireChargeItem.useOn` plays its sound first.
 #[test]
 fn flint_and_steel_sounds_after_the_fire_is_there() {
     for (item, sounds) in [("flint_and_steel", 0), ("fire_charge", 2)] {
@@ -248,8 +240,7 @@ fn flint_and_steel_sounds_after_the_fire_is_there() {
     }
 }
 
-/// `TntBlock.useItemOn`: once the TNT is lit, flint and steel draws one number for its sound and a
-/// fire charge two.
+/// `TntBlock.useItemOn`.
 #[test]
 fn lighting_tnt_draws_the_sound_of_the_item() {
     for (item, draws) in [("flint_and_steel", 1), ("fire_charge", 2)] {
@@ -260,7 +251,7 @@ fn lighting_tnt_draws_the_sound_of_the_item() {
         assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
         assert!(
             drawn(&t, |r| {
-                // `PrimedTnt`'s first motion.
+                // `PrimedTnt` draws its first motion.
                 r.next_double();
                 for _ in 0..draws {
                     r.next_float();
@@ -271,8 +262,7 @@ fn lighting_tnt_draws_the_sound_of_the_item() {
     }
 }
 
-/// `BaseFireBlock.canBePlacedAt` and `BucketItem.emptyContents`: nothing burns or boils away above
-/// the top of the world.
+/// `BaseFireBlock.canBePlacedAt` and `BucketItem.emptyContents`.
 #[test]
 fn nothing_is_put_above_the_world() {
     let mut t = T::new(false);
@@ -293,8 +283,8 @@ fn nothing_is_put_above_the_world() {
     assert_eq!(t.slot(0), some("water_bucket", 1));
 }
 
-/// `PotionItem.useOn`: the glass bottle is what the potion leaves (`USE_REMAINDER`), so a creative
-/// player keeps its water and gets none.
+/// `PotionItem.useOn`: the glass bottle is a `USE_REMAINDER`, which a creative player does not
+/// get.
 #[test]
 fn a_water_bottle_makes_mud_and_leaves_glass() {
     for creative in [false, true] {
@@ -312,8 +302,8 @@ fn a_water_bottle_makes_mud_and_leaves_glass() {
     }
 }
 
-/// `ItemStack.useOn` ends in `applyAfterUseComponentSideEffects`: a stack used on a block rests for
-/// its `use_cooldown`, the last of it too. A use that fails and a block's own reaction start no rest.
+/// `ItemStack.useOn` starts the `use_cooldown` in `applyAfterUseComponentSideEffects`, but not
+/// after a failed use or a block's own reaction.
 #[test]
 fn an_item_used_on_a_block_rests() {
     for creative in [false, true] {
@@ -321,7 +311,7 @@ fn an_item_used_on_a_block_rests() {
         let stone = Stack { components: Some("{\"minecraft:use_cooldown\":{seconds:0.29f}}".into()), ..t.stack("stone", 1) };
         let give = |t: &mut T| t.sim.set_player_inventory_slot(t.player, 0, Some(stone.clone()));
         give(&mut t);
-        // Where the player stands there is no room.
+        // The player stands there, so there is no room.
         assert_eq!(t.click(Pos::new(0, 0, 0), Dir::Up), UseResult::Fail);
         t.put(AT, "lever[face=floor]");
         assert!(t.click(AT, Dir::Up).consumes_action());
@@ -337,8 +327,7 @@ fn an_item_used_on_a_block_rests() {
     }
 }
 
-/// TNT a player lights is its own: `PrimedTnt.getOwner`, so what it blows up counts as the
-/// player's (`player_explosion` hurts a mob in the player's name).
+/// `PrimedTnt.getOwner` is the player, so the damage is `player_explosion`.
 #[test]
 fn tnt_a_player_lights_hurts_in_its_name() {
     let mut t = T::new(false);
@@ -354,8 +343,7 @@ fn tnt_a_player_lights_hurts_in_its_name() {
     assert_eq!(golem.last_hurt_by_mob, Some(t.player));
 }
 
-/// `BlockTransformers`: a shovel makes a path, a hoe farmland, and an axe strips a log and keeps
-/// its axis, each for one point of wear.
+/// `BlockTransformers`.
 #[test]
 fn tools_change_the_block_they_are_used_on() {
     for (tool, from, to) in [
@@ -378,8 +366,7 @@ fn tools_change_the_block_they_are_used_on() {
     }
 }
 
-/// A shovel does nothing from below nor under a block, and a hoe takes the roots out of rooted
-/// dirt even there.
+/// A hoe takes the roots out of rooted dirt even under a block.
 #[test]
 fn shovels_and_hoes_need_air_above() {
     let mut t = T::new(false);
@@ -395,8 +382,7 @@ fn shovels_and_hoes_need_air_above() {
     assert_eq!(t.items(), vec![("hanging_roots".to_string(), 1)]);
 }
 
-/// A shield in the off hand is raised instead of an axe stripping a log
-/// (`playerHasBlockingItemUseIntent`), unless the player crouches.
+/// `playerHasBlockingItemUseIntent`.
 #[test]
 fn a_shield_in_the_off_hand_keeps_an_axe_from_stripping() {
     let mut t = T::new(false);
@@ -410,8 +396,7 @@ fn a_shield_in_the_off_hand_keeps_an_axe_from_stripping() {
     assert_eq!(t.name(AT), "stripped_oak_log");
 }
 
-/// `CauldronInteractions`: a bucket fills and empties a cauldron and changes in the hand; a
-/// creative player keeps its bucket and only gets the first full one.
+/// `CauldronInteractions`. A creative player gets a filled bucket only if it has none.
 #[test]
 fn buckets_and_cauldrons_trade_their_contents() {
     let mut t = T::new(false);
@@ -420,7 +405,7 @@ fn buckets_and_cauldrons_trade_their_contents() {
     assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
     assert_eq!((t.name(AT).as_str(), t.prop(AT, "level").as_str()), ("water_cauldron", "3"));
     assert_eq!(t.slot(0), some("bucket", 1));
-    // With several buckets, the full one goes to another slot.
+    // The full bucket does not fit in the hand with the empty ones.
     t.hold("bucket", 3);
     assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
     assert_eq!(t.name(AT), "cauldron");
@@ -435,7 +420,7 @@ fn buckets_and_cauldrons_trade_their_contents() {
     assert_eq!((t.slot(0), t.slot(1), t.slot(2)), (some("bucket", 1), some("lava_bucket", 1), None));
 }
 
-/// `AbstractCauldronBlock` under water does not take lava: `CONSUME`.
+/// `AbstractCauldronBlock`.
 #[test]
 fn lava_does_not_go_in_a_cauldron_under_water() {
     let mut t = T::new(false);
@@ -446,8 +431,6 @@ fn lava_does_not_go_in_a_cauldron_under_water() {
     assert_eq!((t.name(AT).as_str(), t.slot(0)), ("cauldron", some("lava_bucket", 1)));
 }
 
-/// A jukebox, a lectern, a composter and a flower pot each take one of the held item, and a pot
-/// gives its plant back.
 #[test]
 fn blocks_take_one_of_the_held_item() {
     let mut t = T::new(false);
@@ -464,12 +447,11 @@ fn blocks_take_one_of_the_held_item() {
     t.sim.set_player_inventory_slot(t.player, 0, None);
     assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
     assert_eq!((t.name(AT).as_str(), t.slot(0)), ("flower_pot", some("poppy", 1)));
-    // An empty pot gives `CONSUME`.
     t.sim.set_player_inventory_slot(t.player, 0, None);
     assert_eq!(t.click(AT, Dir::Up), UseResult::Consume);
 }
 
-/// `CakeBlock.eat`: two food points and `2 * 0.1 * 2` saturation, only for a hungry player.
+/// `CakeBlock.eat`: 2 food and `2 * 0.1 * 2` saturation.
 #[test]
 fn a_hungry_player_eats_cake() {
     let mut t = T::new(false);
@@ -486,8 +468,7 @@ fn a_hungry_player_eats_cake() {
     assert!((food.saturation - 1.4).abs() < 1e-6, "{}", food.saturation);
 }
 
-/// `ShelfBlock.swapSingleItem` swaps the hand with the slot clicked; `swapHotbar` swaps a powered
-/// shelf's three slots with the hotbar's last three.
+/// `ShelfBlock.swapSingleItem`, and `ShelfBlock.swapHotbar` with the hotbar's last three slots.
 #[test]
 fn a_shelf_swaps_with_the_hand_or_the_hotbar() {
     let mut t = T::new(false);
@@ -510,8 +491,7 @@ fn a_shelf_swaps_with_the_hand_or_the_hotbar() {
     assert_eq!(t.slot(8), some("torch", 7));
 }
 
-/// `CampfireBlockEntity.placeFood`: one goes on and cooks for its recipe's 600 ticks; four fill
-/// it, and a fifth gives `CONSUME`.
+/// `CampfireBlockEntity.placeFood`. The recipe takes 600 ticks.
 #[test]
 fn food_cooks_on_a_campfire() {
     let mut t = T::new(false);
@@ -529,8 +509,6 @@ fn food_cooks_on_a_campfire() {
     assert!(t.items().iter().all(|i| i.0 == "cooked_beef"));
 }
 
-/// `BlockItem.place` gives the block its item's components: the block state it names, and what a
-/// container held.
 #[test]
 fn a_placed_block_keeps_its_items_components() {
     let mut t = T::new(false);
@@ -549,7 +527,7 @@ fn a_placed_block_keeps_its_items_components() {
     assert_eq!(t.prop(AT, "lit"), "true");
 }
 
-/// `ItemStackTemplate.create`: nothing is made of a worn-out tool that a box or a bundle held.
+/// `ItemStackTemplate.create` makes nothing of a worn-out tool. An iron axe lasts 250.
 #[test]
 fn a_worn_out_tool_is_lost_from_what_a_player_uses() {
     let axe = |damage: i32| format!("{{id:iron_axe,components:{{damage:{damage}}}}}");
@@ -574,7 +552,7 @@ fn a_worn_out_tool_is_lost_from_what_a_player_uses() {
     }
 }
 
-/// `EnderEyeItem.useOn`: the twelfth eye opens the portal.
+/// `EnderEyeItem.useOn`.
 #[test]
 fn the_last_eye_opens_the_end_portal() {
     let mut t = T::new(false);
@@ -596,8 +574,7 @@ fn the_last_eye_opens_the_end_portal() {
     }
 }
 
-/// `EndCrystalItem.useOn` and `ArmorStandItem.useOn` make their entity once and need its place
-/// free; `SpawnEggItem.useOn` makes a mob, or sets a spawner's type.
+/// `EndCrystalItem.useOn`, `ArmorStandItem.useOn` and `SpawnEggItem.useOn`.
 #[test]
 fn items_that_make_entities() {
     let mut t = T::new(false);
@@ -631,8 +608,8 @@ fn items_that_make_entities() {
     assert_eq!(id, Some(Nbt::String("minecraft:cow".to_string())));
 }
 
-/// `BaseSpawner.setEntityId` renames the spawn data in place, and what the spawner has drawn is an
-/// entry of its potentials; spawn data as loaded is not, even when it reads the same.
+/// `BaseSpawner.setEntityId` renames the spawn data in place. Drawn spawn data is the entry of the
+/// potentials itself; loaded spawn data is a copy, even when it reads the same.
 #[test]
 fn an_egg_renames_the_potential_a_spawner_drew() {
     let at = Pos::new(3, 1, 0);
@@ -656,7 +633,7 @@ fn an_egg_renames_the_potential_a_spawner_drew() {
     }
 }
 
-/// `HoneycombItem.useOn` and `BoneMealItem.useOn` use their item up only when they do something.
+/// `HoneycombItem.useOn` and `BoneMealItem.useOn`.
 #[test]
 fn honeycomb_and_bone_meal_are_used_up() {
     let mut t = T::new(false);
@@ -673,7 +650,7 @@ fn honeycomb_and_bone_meal_are_used_up() {
     assert_eq!(t.slot(0), some("bone_meal", 1));
 }
 
-/// `LodestoneTracker`: one compass turns in the hand; from a stack, a new one is given.
+/// `LodestoneTracker`: only a single compass changes in the hand.
 #[test]
 fn a_compass_remembers_a_lodestone() {
     let mut t = T::new(false);
@@ -687,7 +664,6 @@ fn a_compass_remembers_a_lodestone() {
     assert!(matches!(pos, Some(Nbt::IntArray(a)) if a.iter().copied().collect::<Vec<i32>>() == [2, 1, 0]));
 }
 
-/// `LodestoneTracker` keeps `level.dimension()` with the position.
 #[test]
 fn a_compass_remembers_the_dimension_of_a_lodestone() {
     for (dimension, id) in [
@@ -706,8 +682,8 @@ fn a_compass_remembers_the_dimension_of_a_lodestone() {
     }
 }
 
-/// `ServerPlayerGameMode`: stone (hardness 1.5) gives `6 / 1.5 / 30` a tick to an iron pickaxe,
-/// so the server takes the client's word from `0.7` on: 5 ticks after the start, not 4.
+/// Stone (hardness 1.5) loses `6 / 1.5 / 30` a tick to an iron pickaxe. The server accepts the
+/// client's word from 0.7 on, which is 5 ticks after the start.
 #[test]
 fn a_player_digs_as_fast_as_its_tool() {
     let mut t = T::new(false);
@@ -721,8 +697,8 @@ fn a_player_digs_as_fast_as_its_tool() {
     assert_eq!(t.items(), vec![("cobblestone".to_string(), 1)]);
     assert_eq!(t.sim.player_inventory(t.player)[0].as_ref().map(damage_value), Some(1));
 
-    // Four ticks are not enough. `tick` goes on with `gameTicks - delayedTickStart`, whenever the
-    // player started: the block breaks seven ticks after that, at `0.1333 * 8`.
+    // After a stop that came too early, `ServerPlayerGameMode.tick` goes on with
+    // `gameTicks - delayedTickStart`: the block breaks 7 ticks after the start, at `0.1333 * 8`.
     for start in [2, 7] {
         let mut t = T::new(false);
         t.put(AT, "stone");
@@ -740,7 +716,7 @@ fn a_player_digs_as_fast_as_its_tool() {
 }
 
 /// `JukeboxBlockEntity.onSongChanged` calls `setChanged`, which reaches a comparator behind a full
-/// block both when a record goes in and when it comes out.
+/// block.
 #[test]
 fn a_comparator_behind_a_block_sees_the_record_go() {
     let mut t = T::new(false);
@@ -757,8 +733,8 @@ fn a_comparator_behind_a_block_sees_the_record_go() {
     assert_eq!(t.prop(comparator, "powered"), "false");
 }
 
-/// `LeverBlock.useWithoutItem` calls `pull` with no player, so a shrieker that hears the sensor
-/// has nobody to shriek at. A button's event names the player.
+/// `LeverBlock.useWithoutItem` calls `pull` with no player, so the shrieker has nobody to shriek
+/// at. A button's event names the player.
 #[test]
 fn a_shrieker_answers_a_button_but_not_a_lever() {
     for (block, shrieks) in [("lever[face=floor]", false), ("stone_button[face=floor]", true)] {
@@ -780,8 +756,8 @@ fn a_shrieker_answers_a_button_but_not_a_lever() {
     }
 }
 
-/// `ServerPlayerGameMode.useItemOn`: a spectator opens the menu `getMenuProvider` gives, and a
-/// shulker box looks for room for its lid only in `useWithoutItem`.
+/// `ServerPlayerGameMode.useItemOn` opens `getMenuProvider` for a spectator. A shulker box checks
+/// the room for its lid only in `useWithoutItem`.
 #[test]
 fn a_spectator_looks_into_a_blocked_shulker_box() {
     let mut t = T::new(false);
@@ -793,8 +769,7 @@ fn a_spectator_looks_into_a_blocked_shulker_box() {
     assert!(t.sim.player_has_container_open(t.player, AT));
 }
 
-/// A hand breaks stone without its drop, and a block of no hardness breaks at once and wears no
-/// tool; `playerDestroy` costs 0.005 exhaustion.
+/// `playerDestroy` costs 0.005 exhaustion. A block of no hardness wears no tool.
 #[test]
 fn breaking_without_the_right_tool_drops_nothing() {
     let mut t = T::new(false);
@@ -810,8 +785,7 @@ fn breaking_without_the_right_tool_drops_nothing() {
     assert_eq!(t.sim.player_food(t.player).unwrap().exhaustion, 0.005);
 }
 
-/// In creative a sword breaks nothing, anything else breaks at once, and a full shulker box
-/// drops with its items.
+/// A full shulker box drops even in creative.
 #[test]
 fn a_creative_player_breaks_at_once() {
     let mut t = T::new(true);
@@ -836,8 +810,7 @@ fn a_creative_player_breaks_at_once() {
     assert!(dropped.expect("the box with its items").contains("minecraft:stone"));
 }
 
-/// `LivingEntity.drop`: thrown from the hand, an item cannot be picked up for 40 ticks and flies
-/// the way the player looks.
+/// `LivingEntity.drop`.
 #[test]
 fn a_player_drops_what_it_holds() {
     let mut t = T::new(false);
@@ -847,18 +820,18 @@ fn a_player_drops_what_it_holds() {
     assert_eq!(t.slot(0), some("stone", 4));
     let e = t.sim.entities().iter().find(|e| e.uid == one).unwrap();
     assert!(matches!(&e.kind, EntityKind::Item { stack, pickup_delay: 40, .. } if stack.count == 1));
-    // East at 0.3 with up to 0.02 to any side.
+    // East at 0.3, with up to 0.02 to any side.
     assert!((e.vel[0] - 0.3).abs() < 0.021 && e.vel[2].abs() < 0.021, "{:?}", e.vel);
     t.sim.player_drop_selected(t.player, true);
     assert_eq!(t.slot(0), None);
 }
 
-/// `Level.mayInteract`: a player neither uses nor digs a block beyond the world border.
+/// `Level.mayInteract`.
 #[test]
 fn a_player_leaves_blocks_beyond_the_border_alone() {
     let mut t = T::new(true);
     t.put(AT, "lever[face=floor,facing=north]");
-    // Two blocks to each side: x 2 lies just beyond.
+    // The border is 2 blocks from the centre, so the block at x 2 lies just beyond it.
     t.sim.world_border_mut().set_size(4.0);
     let hit = [2.5, 1.5, 0.5];
     assert_eq!(t.sim.player_use_item_on(t.player, Slot::MainHand, AT, Dir::Up, hit), UseResult::Pass);
@@ -870,7 +843,6 @@ fn a_player_leaves_blocks_beyond_the_border_alone() {
     assert_eq!(t.prop(AT, "powered"), "true");
 }
 
-/// A click on a redstone container opens its menu, and one on a lectern holding a book too.
 #[test]
 fn a_click_opens_the_menus_of_blocks() {
     for block in ["dropper", "hopper", "crafter", "crafting_table"] {
@@ -881,8 +853,7 @@ fn a_click_opens_the_menus_of_blocks() {
     }
 }
 
-/// `ShearsItem.useOn`: a growing plant's tip is set to its last age and wears the shears; one
-/// already there is left alone.
+/// `ShearsItem.useOn` sets a growing plant's tip to its last age.
 #[test]
 fn shears_stop_a_plant_from_growing() {
     let mut t = T::new(false);
@@ -894,7 +865,7 @@ fn shears_stop_a_plant_from_growing() {
     assert_eq!(t.click(AT, Dir::Up), UseResult::Pass);
 }
 
-/// `handleUseItemOn` swings the hand of a click that succeeds, which starts the attack over.
+/// `handleUseItemOn` swings the hand after a successful click, which resets the attack ticker.
 #[test]
 fn a_successful_click_starts_the_attack_over() {
     let mut t = T::new(false);
@@ -907,7 +878,7 @@ fn a_successful_click_starts_the_attack_over() {
     assert_eq!(ticker(&t), 0);
 }
 
-/// `FireworkRocketItem.useOn` passes for a gliding player, who keeps the rocket.
+/// `FireworkRocketItem.useOn`.
 #[test]
 fn a_gliding_player_sets_no_rocket_on_a_block() {
     let mut t = T::new(false);
@@ -920,8 +891,7 @@ fn a_gliding_player_sets_no_rocket_on_a_block() {
     assert_eq!(t.slot(0), some("firework_rocket", 2));
 }
 
-/// `BedBlock.destroyOnUse`: in the Nether a bed clicked at either end is removed and blows up; a
-/// straw bed is only gone.
+/// `BedBlock.destroyOnUse`.
 #[test]
 fn a_bed_blows_up_in_the_nether() {
     let foot = Pos::new(1, 1, 2);
@@ -939,8 +909,7 @@ fn a_bed_blows_up_in_the_nether() {
     }
 }
 
-/// `RespawnAnchorBlock.useWithoutItem`: in the Nether a charged anchor sets the spawn, and the
-/// same one again only takes the click.
+/// `RespawnAnchorBlock.useWithoutItem`: setting the same spawn again only takes the click.
 #[test]
 fn a_respawn_anchor_works_in_the_nether() {
     let mut t = T::in_dimension(false, Dimension::TheNether);
@@ -955,8 +924,7 @@ fn a_respawn_anchor_works_in_the_nether() {
     assert_ne!(t.name(AT), "respawn_anchor");
 }
 
-/// `BucketItem.emptyContents`: water evaporates in the Nether, though the bucket is emptied, and
-/// lava does not.
+/// `BucketItem.emptyContents`.
 #[test]
 fn water_evaporates_in_the_nether() {
     for (item, block) in [("water_bucket", "air"), ("lava_bucket", "lava")] {
@@ -971,8 +939,7 @@ fn water_evaporates_in_the_nether() {
     }
 }
 
-/// `DebugStickItem.canDestroyBlock`: hitting a block breaks nothing and chooses the next of its
-/// properties, in alphabetical order, for the next click to cycle.
+/// `DebugStickItem.canDestroyBlock`: a hit chooses the next property, in alphabetical order.
 #[test]
 fn a_debug_stick_chooses_a_property_and_cycles_it() {
     let mut t = T::new(true);
@@ -990,8 +957,8 @@ fn a_debug_stick_chooses_a_property_and_cycles_it() {
     assert_eq!(t.prop(AT, "facing"), "east");
 }
 
-/// `Sheep.mobInteract`: a dye colours a sheep and is used up, in creative too. One of that colour
-/// takes the click and no dye; a sheared one takes neither.
+/// `Sheep.mobInteract` uses the dye up in creative too, but not on a sheep of that colour or a
+/// sheared one.
 #[test]
 fn a_dye_colours_a_sheep() {
     let mut t = T::new(false);
@@ -1015,7 +982,7 @@ fn a_dye_colours_a_sheep() {
     assert_eq!(t.slot(0), some("red_dye", 2));
 }
 
-/// `KnowledgeBookItem.use`: the book is used up even when it teaches nothing, which fails.
+/// `KnowledgeBookItem.use` fails when the book teaches nothing, but still uses it up.
 #[test]
 fn a_knowledge_book_is_used_up() {
     let mut t = T::new(false);
@@ -1036,8 +1003,8 @@ fn a_creative_player_s_bottles_are_used_up_on_a_hive() {
     }
 }
 
-/// `harvest/sweet_berry_bush`: a berry when fully grown and one or two more, by the table's own
-/// sequence. A cave vine gives one and a pumpkin four seeds.
+/// `harvest/sweet_berry_bush`: 1 or 2 berries by the table's own sequence, and 1 more when fully
+/// grown.
 #[test]
 fn harvests_give_what_their_loot_tables_say() {
     let mut t = T::new(false);
@@ -1063,8 +1030,7 @@ fn harvests_give_what_their_loot_tables_say() {
     assert_eq!(given(&t), 4);
 }
 
-/// `Player.blockActionRestricted` and `ItemStack.useOn`: in adventure mode an item breaks and is
-/// used on only what its components name, and blocks a player sets by hand stay as they are.
+/// `Player.blockActionRestricted` and `ItemStack.useOn`.
 #[test]
 fn an_adventurer_touches_only_what_its_items_allow() {
     let mut t = T::new(false);
@@ -1080,7 +1046,6 @@ fn an_adventurer_touches_only_what_its_items_allow() {
     give(&mut t, "stone", "{\"minecraft:can_place_on\":[{blocks:\"minecraft:dirt\"},{blocks:\"#minecraft:base_stone_overworld\"}]}");
     assert_eq!(t.click(FLOOR, Dir::Up), UseResult::Success);
     assert_eq!(t.name(AT), "stone");
-    // Breaking: a bare hand and a plain tool cannot.
     assert!(!t.sim.player_destroy_block(t.player, AT));
     t.hold("diamond_pickaxe", 1);
     assert!(!t.sim.player_destroy_block(t.player, AT));
@@ -1094,7 +1059,7 @@ fn an_adventurer_touches_only_what_its_items_allow() {
     assert!(!t.sim.player_destroy_block(t.player, AT));
     t.put(AT, "oak_slab[type=top,waterlogged=false]");
     assert!(t.sim.player_destroy_block(t.player, AT));
-    // Redstone set by hand; a lever may still be pulled.
+    // These blocks need the right to build; a lever does not.
     t.sim.set_player_inventory_slot(t.player, 0, None);
     for (block, prop) in [
         ("repeater[delay=1,facing=north,locked=false,powered=false]", "delay"),
@@ -1113,14 +1078,14 @@ fn an_adventurer_touches_only_what_its_items_allow() {
     }
     t.put(AT, "lever[face=floor,facing=north,powered=false]");
     assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
-    // `TntBlock.prime`: the click is used, and nothing is lit.
+    // `TntBlock.prime` lights nothing, but the click is used.
     t.put(AT, "tnt[unstable=false]");
     t.hold("flint_and_steel", 1);
     assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
     assert_eq!((t.name(AT).as_str(), t.entities(|k| matches!(k, EntityKind::PrimedTnt { .. }))), ("tnt", 0));
 }
 
-/// `CushionItem.recalculateContextForSpecialCollisionShapes`: the eye is followed to the collision
+/// `CushionItem.recalculateContextForSpecialCollisionShapes`: the look goes on to the collision
 /// shape, so a click on the inside of a cauldron counts as one on its bottom.
 #[test]
 fn a_cushion_aimed_into_a_cauldron_lies_on_its_bottom() {
@@ -1134,8 +1099,7 @@ fn a_cushion_aimed_into_a_cauldron_lies_on_its_bottom() {
     assert_eq!((used, at), (UseResult::Success, vec![[2.5, y, 0.5]]));
 }
 
-/// `ITEM_USED` of blocks that take the item themselves: a composter only while it can be filled,
-/// a campfire put out by a shovel never, and water poured onto water counts what is left.
+/// `ITEM_USED`: water poured onto water counts what is left in the hand.
 #[test]
 fn blocks_count_the_items_they_use() {
     let used = |creative: bool, block: &str, item: &str, count: u32, of: &[&str]| {

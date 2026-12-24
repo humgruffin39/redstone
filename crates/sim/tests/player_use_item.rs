@@ -1,6 +1,5 @@
-//! A player entity using what it holds the way it looks (`ServerPlayerGameMode.useItem`): buckets,
-//! boats, thrown items, bows, crossbows, tridents, food and armour. Expected values are read from
-//! the game's Java, not recorded from a running game.
+//! Expected values follow the game's `ServerPlayerGameMode.useItem` and what it calls, not a
+//! recorded run.
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::from_snbt;
@@ -25,13 +24,12 @@ struct T {
     player: u64,
 }
 
-/// Where the player's look down at 45 degrees meets the stone floor, and the block over it.
 const FLOOR: Pos = Pos { x: 2, y: 0, z: 0 };
 const AT: Pos = Pos { x: 2, y: 1, z: 0 };
 
 impl T {
-    /// A player at (0.5, 1, 0.5) on a stone floor looking east and 45 degrees down: from its eyes
-    /// at 2.62 it meets the floor's top at x 2.12.
+    /// The player looks east and 45 degrees down: from its eyes at 2.62 the look meets the top of
+    /// [`FLOOR`] at x 2.12.
     fn new(creative: bool) -> T {
         let data = data();
         let mut rules = Rules::detect(&data);
@@ -105,8 +103,6 @@ fn some(item: &str, count: u32) -> Option<(String, u32)> {
     Some((item.to_string(), count))
 }
 
-// Buckets.
-
 #[test]
 fn a_water_bucket_empties_beside_the_face_and_fills_again() {
     let mut t = T::new(false);
@@ -114,11 +110,9 @@ fn a_water_bucket_empties_beside_the_face_and_fills_again() {
     assert_eq!(t.use_item(), UseResult::Success);
     assert_eq!(t.block(AT), "water[level=0]");
     assert_eq!(t.slot(0), some("bucket", 1));
-    // An empty bucket's ray stops at the source.
     assert_eq!(t.use_item(), UseResult::Success);
     assert_eq!(t.block(AT), "air");
     assert_eq!(t.slot(0), some("water_bucket", 1));
-    // Nothing there to take now.
     t.give(0, "bucket", 1);
     assert_eq!(t.use_item(), UseResult::Fail);
 }
@@ -132,8 +126,8 @@ fn a_creative_player_keeps_its_bucket() {
     assert_eq!(t.slot(0), some("lava_bucket", 1));
 }
 
-/// `BucketItem.emptyContents`: a bubble column is a liquid (`blockState.liquid()`), so what is
-/// poured over it destroys nothing: a sensor for `block_destroy` (frequency 12) hears none.
+/// `BucketItem.emptyContents` destroys no liquid, and a bubble column is one
+/// (`blockState.liquid()`). The sensor listens for `block_destroy`, frequency 12.
 #[test]
 fn a_bucket_breaks_no_bubble_column() {
     for (block, breaks) in [("bubble_column[drag=false]", false), ("short_grass", true)] {
@@ -153,7 +147,6 @@ fn a_bucket_breaks_no_bubble_column() {
     }
 }
 
-/// Water goes into the block looked at when that takes it, unless the player sneaks.
 #[test]
 fn water_waterlogs_the_block_looked_at_unless_sneaking() {
     for sneaks in [false, true] {
@@ -169,7 +162,7 @@ fn water_waterlogs_the_block_looked_at_unless_sneaking() {
     }
 }
 
-/// `CampfireBlock.placeLiquid` puts the fire out.
+/// `CampfireBlock.placeLiquid`.
 #[test]
 fn water_puts_out_a_campfire() {
     let mut t = T::new(false);
@@ -179,25 +172,21 @@ fn water_puts_out_a_campfire() {
     assert_eq!((t.prop(FLOOR, "lit"), t.prop(FLOOR, "waterlogged")), ("false".into(), "true".into()));
 }
 
-/// The outline of redstone wire, which has no collision, stops the look; the water washes it away.
 #[test]
 fn a_bucket_meets_blocks_without_collision() {
     let mut t = T::new(false);
     t.put(AT, "lever[face=floor,facing=north]");
     t.give(0, "water_bucket", 1);
-    // The look enters the block over the floor at x 2 and y 1.12, below the lever's top, and
-    // meets the floor before the lever, whose box starts at x 2.25.
+    // The look meets the floor at x 2.12, before the lever, whose box starts at x 2.25.
     assert_eq!(t.use_item(), UseResult::Success);
     assert_eq!(t.block(AT), "water[level=0]");
     let mut t = T::new(false);
-    // A flat rail fills the block's floor, and is met at its top, 2 sixteenths up.
+    // A flat rail fills the block's floor and is met at its top, 2 sixteenths up.
     t.put(AT, "rail[shape=north_south,waterlogged=false]");
     t.give(0, "water_bucket", 1);
     assert_eq!(t.use_item(), UseResult::Success);
     assert_eq!(t.prop(AT, "waterlogged"), "true");
 }
-
-// Thrown items.
 
 #[test]
 fn thrown_items_leave_the_hand_at_the_game_s_speeds() {
@@ -221,13 +210,12 @@ fn thrown_items_leave_the_hand_at_the_game_s_speeds() {
             .iter()
             .find(|e| matches!(e.kind, EntityKind::Thrown { .. } | EntityKind::WindCharge { .. }))
             .unwrap_or_else(|| panic!("no {item}"));
-        // `shootFromRotation` turns only the height by the offset, and `shoot` normalises first.
         assert!((speed(e.vel) - power).abs() < 0.05 * power + 0.1, "{item} {}", speed(e.vel));
         assert_eq!(t.sim.owner_of(e.uid), Some(t.player), "{item}");
     }
 }
 
-/// `UseCooldown`: a second for a pearl.
+/// A pearl's `UseCooldown` is 1 second.
 #[test]
 fn an_ender_pearl_rests_for_a_second() {
     let mut t = T::new(true);
@@ -240,8 +228,8 @@ fn an_ender_pearl_rests_for_a_second() {
     assert_eq!(t.use_item(), UseResult::Success);
 }
 
-/// `UseCooldown.ticks`: the seconds of the stack's own component, `(int)(seconds * 20.0F)`, or
-/// none once it is taken away. A bow let go rests too (`ItemStack.releaseUsing`).
+/// `UseCooldown.ticks` is `(int)(seconds * 20.0F)`. A bow starts its cooldown when it is released
+/// (`ItemStack.releaseUsing`).
 #[test]
 fn a_component_sets_the_cooldown() {
     let mut t = T::new(true);
@@ -266,17 +254,14 @@ fn a_component_sets_the_cooldown() {
     assert_eq!(t.use_item(), UseResult::Pass);
 }
 
-// Weapons.
-
 #[test]
 fn a_bow_shoots_by_how_long_it_is_drawn() {
     let mut t = T::new(false);
     t.give(0, "bow", 1);
-    // Nothing to shoot.
     assert_eq!(t.use_item(), UseResult::Fail);
     t.give(9, "arrow", 2);
     assert_eq!(t.use_item(), UseResult::Consume);
-    // `getPowerForTime(2)` is 0.07, under the tenth it takes.
+    // `getPowerForTime(2)` is 0.07, and a shot needs 0.1.
     t.ticks(2);
     assert!(t.sim.player_release_item(t.player));
     assert_eq!((t.arrow(), t.slot(9)), (None, some("arrow", 2)));
@@ -291,7 +276,6 @@ fn a_bow_shoots_by_how_long_it_is_drawn() {
     assert_eq!(damage_value(&bow), 1);
 }
 
-/// A creative player shoots without arrows, and only creative players pick those up.
 #[test]
 fn a_creative_bow_needs_no_arrows() {
     let mut t = T::new(true);
@@ -308,7 +292,7 @@ fn a_crossbow_loads_and_then_shoots() {
     t.give(0, "crossbow", 1);
     t.give(9, "arrow", 1);
     assert_eq!(t.use_item(), UseResult::Consume);
-    // 25 ticks to charge; the tick that sees all 25 used loads it.
+    // It takes 25 ticks to charge, and the tick that sees all 25 used loads it.
     t.ticks(25);
     assert_eq!(t.slot(9), some("arrow", 1));
     t.ticks(1);
@@ -337,13 +321,10 @@ fn a_trident_is_thrown_after_half_a_second() {
     assert_eq!((pickup, t.slot(0)), (Pickup::Allowed, None));
 }
 
-// Food.
-
 #[test]
 fn bread_takes_32_ticks_and_feeds_five() {
     let mut t = T::new(false);
     t.give(0, "bread", 2);
-    // A full player does not start.
     assert_eq!(t.use_item(), UseResult::Fail);
     t.hungry();
     assert_eq!(t.use_item(), UseResult::Consume);
@@ -351,7 +332,7 @@ fn bread_takes_32_ticks_and_feeds_five() {
     assert_eq!(t.slot(0), some("bread", 2));
     t.ticks(1);
     assert_eq!(t.slot(0), some("bread", 1));
-    // 5 food, and 5 * 0.6 * 2 saturation.
+    // Bread gives 5 food and 5 * 0.6 * 2 saturation.
     let food = t.sim.player_food(t.player).unwrap();
     assert_eq!((food.food_level, food.saturation), (15, 6.0));
 }
@@ -372,13 +353,11 @@ fn stew_leaves_a_bowl_and_milk_clears_effects() {
     assert!(t.sim.living_by_id(t.player).unwrap().effects.is_empty());
 }
 
-// The rest.
-
 #[test]
 fn a_boat_goes_on_the_water_looked_at() {
     let mut t = T::new(false);
     t.give(0, "oak_boat", 1);
-    // The boat does not fit in a pool one block wide, between stone higher than the water.
+    // A pool one block wide leaves no room for the boat.
     t.put(FLOOR, "water[level=0]");
     assert_eq!(t.use_item(), UseResult::Fail);
     for x in 1..=3 {
@@ -388,14 +367,14 @@ fn a_boat_goes_on_the_water_looked_at() {
     }
     assert_eq!(t.use_item(), UseResult::Success);
     let boat = t.sim.entities().iter().find(|e| matches!(e.kind, EntityKind::Boat(_))).expect("a boat");
-    // The source's top is 8 ninths up, met on the way down at x 0.5 + 2.62 - 8/9.
+    // The source's top is 8 ninths up.
     let top = 8.0f32 as f64 / 9.0;
     assert!((boat.pos[1] - top).abs() < 1.0e-6, "{:?}", boat.pos);
     assert_eq!(t.slot(0), None);
 }
 
-/// `BoatItem.getBoat` gives the boat its `ENTITY_DATA` before `noCollision` is asked, so a `Pos`
-/// there takes it out of a pool it does not fit in.
+/// `BoatItem.getBoat` applies the `ENTITY_DATA` before `noCollision` is asked, so a `Pos` there
+/// takes the boat out of a pool it does not fit in.
 #[test]
 fn a_boat_fits_where_its_data_puts_it() {
     let mut t = T::new(false);
@@ -420,13 +399,12 @@ fn a_helmet_is_put_on_and_swapped() {
     t.give(0, "diamond_helmet", 1);
     assert_eq!(t.use_item(), UseResult::Success);
     assert_eq!((t.slot(0), t.slot(39)), (some("iron_helmet", 1), some("diamond_helmet", 1)));
-    // A shield is not swapped into the off hand.
     t.give(0, "shield", 1);
     assert_eq!(t.use_item(), UseResult::Consume);
     assert_eq!(t.slot(0), some("shield", 1));
 }
 
-/// `INSTRUMENT_PLAY` reaches a sculk sensor.
+/// The horn's vibration is `INSTRUMENT_PLAY`.
 #[test]
 fn a_goat_horn_wakes_a_sculk_sensor() {
     let mut t = T::new(false);
@@ -439,10 +417,7 @@ fn a_goat_horn_wakes_a_sculk_sensor() {
     assert_eq!(t.use_item(), UseResult::Pass);
 }
 
-// The brush.
-
-/// The tenth brush, 10 ticks after each other, frees what the sand hides beside the face
-/// brushed, leaves sand and wears the brush by one.
+/// It takes ten brushes, 10 ticks apart.
 #[test]
 fn a_brush_digs_out_what_sand_hides() {
     let mut t = T::new(false);
@@ -457,7 +432,7 @@ fn a_brush_digs_out_what_sand_hides() {
         t.ticks(1);
         dusted.push(t.prop(FLOOR, "dusted"));
     }
-    // The fifth tick of every ten brushes; one, three and six brushes show.
+    // Every tenth tick brushes, starting with the fifth; one, three and six brushes show.
     assert_eq!([3, 4, 23, 24, 53, 54, 93].map(|k| dusted[k].clone()), ["0", "1", "1", "2", "2", "3", "3"]);
     t.ticks(1);
     assert_eq!(t.block(FLOOR), "sand");
@@ -470,8 +445,7 @@ fn a_brush_digs_out_what_sand_hides() {
     assert_eq!(damage_value(&brush), 1);
 }
 
-/// `BRUSH_COOLDOWN_TICKS`: a player who starts over brushes every five ticks, but only those at
-/// least ten apart count, so the third is not yet the one that shows.
+/// `BRUSH_COOLDOWN_TICKS`: of brushes 5 ticks apart, only those at least 10 apart count.
 #[test]
 fn brushing_faster_digs_no_faster() {
     let mut t = T::new(false);
@@ -489,7 +463,7 @@ fn brushing_faster_digs_no_faster() {
     assert_eq!(dusted, ["1", "1", "1", "1", "2"]);
 }
 
-/// `checkReset`: 40 ticks after the last brush the dust settles again.
+/// `checkReset` acts 40 ticks after the last brush.
 #[test]
 fn sand_left_alone_settles_again() {
     let mut t = T::new(false);
@@ -507,9 +481,7 @@ fn sand_left_alone_settles_again() {
     assert_eq!(t.prop(FLOOR, "dusted"), "0");
 }
 
-// Fishing.
-
-/// A pool of still water two deep under the player's look, wide enough to be open water.
+/// A pool two deep under the player's look, wide enough to count as open water.
 fn pool(t: &mut T) {
     for x in 0..=8 {
         for z in -4..=4 {
@@ -522,8 +494,8 @@ fn pool(t: &mut T) {
     }
 }
 
-/// The bobber leaves 0.3 before the player's eyes. A fish bites after 100 to 600 ticks and the
-/// 20 to 80 it swims; reeled in then it gives one thing and experience, and wears the rod by 1.
+/// The bobber starts 0.3 before the player's eyes. A fish bites after 100 to 600 ticks and the 20
+/// to 80 it swims.
 #[test]
 fn a_fish_bites_and_is_landed() {
     let mut t = T::new(false);
@@ -549,7 +521,7 @@ fn a_fish_bites_and_is_landed() {
     assert_eq!(damage_value(t.sim.player_inventory(t.player)[0].as_ref().unwrap()), 1);
 }
 
-/// A bobber hooks the mob it hits, and pulls it a tenth of the way to the player for 5 damage.
+/// The pull is a tenth of the way to the player.
 #[test]
 fn a_bobber_hooks_a_mob_and_pulls_it() {
     let mut t = T::new(false);
@@ -570,7 +542,7 @@ fn a_bobber_hooks_a_mob_and_pulls_it() {
     assert_eq!(damage_value(t.sim.player_inventory(t.player)[0].as_ref().unwrap()), 5);
 }
 
-/// `Player.getMoveSimulationType` is `AUTHORITATIVE_SIDE_AND_SERVER`, so `pullEntity` pulls a player.
+/// `pullEntity` needs a player's `getMoveSimulationType`, `AUTHORITATIVE_SIDE_AND_SERVER`.
 #[test]
 fn a_bobber_pulls_a_player() {
     let mut t = T::new(false);
@@ -588,7 +560,7 @@ fn a_bobber_pulls_a_player() {
     assert!((pulled - (0.5 - bobber[0]) * 0.1).abs() < 1.0e-9, "{pulled}");
 }
 
-/// `shouldStopFishing`: the bobber goes when no hand holds a rod.
+/// `shouldStopFishing`.
 #[test]
 fn a_bobber_goes_when_the_rod_is_put_away() {
     let mut t = T::new(false);
@@ -602,8 +574,8 @@ fn a_bobber_goes_when_the_rod_is_put_away() {
     assert!(t.sim.fishing_hook(t.player).is_none());
 }
 
-/// Riptide in rain flings the player 3 blocks a tick for level 3, lifts it off the ground by 1.2,
-/// and the first mob it touches takes the spin's 8 damage and turns it back.
+/// Riptide 3 gives 3 blocks a tick and lifts the player off the ground by 1.2. The first mob it
+/// touches takes the spin's 8 damage and turns the player back.
 #[test]
 fn a_riptide_trident_spins_the_player_into_a_mob() {
     let mut t = T::new(false);
@@ -623,14 +595,13 @@ fn a_riptide_trident_spins_the_player_into_a_mob() {
     let cow = t.sim.summon_mob("cow", [4.5, 2.0, 0.5], &opts).expect("a cow");
     t.sim.move_player(t.player, [4.2, 2.0, 0.5]);
     t.ticks(1);
-    // The attack strength counts from the last swing: 11 ticks of the trident's 18 or more.
+    // The attack strength counts from the last swing, so the 8 damage is reduced.
     let health = t.sim.living_by_id(cow).unwrap().health;
     assert!(health < 10.0, "{health}");
     assert!(me(&t).1[0] < 0.0);
 }
 
-/// `checkAutoSpinAttack`: a player whose speed takes it into a wall spins no more, and the next mob
-/// it touches is not hurt. The server's own move decides that: its client saying so is not enough.
+/// `checkAutoSpinAttack` goes by the server's own move; the client's claim is not enough.
 #[test]
 fn a_wall_ends_a_riptide_spin() {
     for (wall, claimed) in [(false, false), (false, true), (true, true)] {
@@ -675,7 +646,7 @@ fn a_bundle_is_emptied_stack_by_stack() {
     assert_eq!(counts, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 3]);
 }
 
-/// `playRemoveOneSound` and `playDropContentsSound` each draw a pitch from the level's generator.
+/// `playRemoveOneSound` and `playDropContentsSound`.
 #[test]
 fn a_bundle_emptied_by_use_draws_two_pitches() {
     let full = r#"{"minecraft:bundle_contents":[{id:"minecraft:stone",count:3}]}"#;
@@ -695,10 +666,6 @@ fn a_bundle_emptied_by_use_draws_two_pitches() {
     assert_eq!(draws[0].next_long(), draws[1].next_long());
 }
 
-// Entities.
-
-/// An empty frame takes one of the item held, then each click turns it an eighth, which a
-/// comparator behind it reads.
 #[test]
 fn an_item_frame_takes_an_item_and_turns() {
     let mut t = T::new(false);
@@ -722,8 +689,7 @@ fn an_item_frame_takes_an_item_and_turns() {
     assert_eq!(t.slot(0), some("diamond", 2));
 }
 
-/// `ItemFrame.setItem` and `setRotation` tell the comparator behind the frame's block, which
-/// reads `getAnalogOutput`: one for the item and one for each eighth turned.
+/// `getAnalogOutput` is 1 for the item and 1 for each eighth turned.
 #[test]
 fn a_comparator_reads_a_frame_a_player_fills_and_turns() {
     let mut t = T::new(true);
@@ -740,7 +706,7 @@ fn a_comparator_reads_a_frame_a_player_fills_and_turns() {
     assert_eq!(t.slot(0), some("diamond", 3));
 }
 
-/// `Cushion.interact`: one player sits on it, unless sneaking.
+/// `Cushion.interact`.
 #[test]
 fn a_player_sits_on_a_cushion() {
     let mut t = T::new(false);
@@ -752,7 +718,7 @@ fn a_player_sits_on_a_cushion() {
     assert_eq!(t.sim.vehicle_of(t.player), Some(cushion));
 }
 
-/// `MinecartFurnace.interact`: coal is burnt and pushes it away; anything else is only a click.
+/// `MinecartFurnace.interact` accepts a click with any item.
 #[test]
 fn a_furnace_minecart_is_fed() {
     let mut t = T::new(false);
@@ -765,8 +731,8 @@ fn a_furnace_minecart_is_fed() {
     assert_eq!(t.slot(0), some("stick", 1));
 }
 
-/// `ArmorStand.interact`: armour goes where it is worn, a sword needs arms, and an empty hand
-/// takes what is at the height clicked.
+/// `ArmorStand.interact`: a sword needs arms, and an empty hand takes what is at the height
+/// clicked.
 #[test]
 fn an_armor_stand_is_dressed_and_undressed() {
     let mut t = T::new(false);
@@ -789,7 +755,7 @@ fn an_armor_stand_is_dressed_and_undressed() {
     assert_eq!(worn(&t, Slot::Head), None);
 }
 
-/// `ArmorStand.swapItem`: a stand takes one of a stack, and no more while it wears that.
+/// `ArmorStand.swapItem`.
 #[test]
 fn an_armor_stand_takes_one_of_a_stack() {
     let mut t = T::new(false);
@@ -802,7 +768,7 @@ fn an_armor_stand_takes_one_of_a_stack() {
     assert_eq!(t.slot(0), some("carved_pumpkin", 2));
 }
 
-/// `BottleItem.use`: a bottle fills from the water source looked at, which stays.
+/// `BottleItem.use`.
 #[test]
 fn a_glass_bottle_fills_from_water() {
     let mut t = T::new(false);
@@ -815,8 +781,7 @@ fn a_glass_bottle_fills_from_water() {
     assert_eq!(t.block(AT), "water[level=0]");
 }
 
-/// `PlaceOnFluidBlockItem.use`: a lily pad and frogspawn go over the source looked at, which counts
-/// as a use, and nowhere when the look meets nothing.
+/// `PlaceOnFluidBlockItem.use`.
 #[test]
 fn a_lily_pad_goes_on_the_water_looked_at() {
     for item in ["lily_pad", "frogspawn"] {
@@ -829,7 +794,7 @@ fn a_lily_pad_goes_on_the_water_looked_at() {
         assert_eq!(t.slot(0), some(item, 1));
         assert_eq!(t.sim.player_stat(t.player, &format!("minecraft.used:minecraft.{item}")), 1);
 
-        // The look ends 4.5 blocks away at (5, 2, 0), and water lies under the block over that.
+        // The look ends 4.5 blocks away at (5, 2, 0), with water below that.
         t.sim.set_player_rotation(t.player, -90.0, 0.0);
         t.put(Pos::new(5, 2, 0), "water[level=1]");
         let still = Pos::new(4, 2, 0);
@@ -838,8 +803,7 @@ fn a_lily_pad_goes_on_the_water_looked_at() {
     }
 }
 
-/// `MobBucketItem.getFluidContext` is `NONE` even without a fluid: a sulfur cube goes into the
-/// water, not before it.
+/// `MobBucketItem.getFluidContext` is `NONE`, so the look goes through the water.
 #[test]
 fn a_sulfur_cube_is_let_out_through_water() {
     let mut t = T::new(false);
@@ -850,8 +814,7 @@ fn a_sulfur_cube_is_let_out_through_water() {
     assert_eq!(cube[0], 2.5, "{cube:?}");
 }
 
-/// `ItemStack.processDurabilityChange`: a throw wears neither a creative player's trident nor an
-/// unbreakable one.
+/// `ItemStack.processDurabilityChange`.
 #[test]
 fn a_trident_that_does_not_wear() {
     let wear = |creative: bool, components: Option<&str>| {
@@ -875,8 +838,7 @@ fn a_trident_that_does_not_wear() {
     assert_eq!(wear(false, Some("{\"minecraft:unbreakable\":{}}")), 0);
 }
 
-/// `Item.Properties.spear` gives `UseEffects` without `interactVibrations`: sculk hears a shield
-/// lowered, but no spear.
+/// `Item.Properties.spear` gives `UseEffects` without `interactVibrations`.
 #[test]
 fn a_spear_is_held_out_in_silence() {
     for (item, phase) in [("shield", "active"), ("iron_spear", "inactive")] {
@@ -886,14 +848,14 @@ fn a_spear_is_held_out_in_silence() {
         t.ticks(3);
         assert_eq!(t.use_item(), UseResult::Consume);
         t.ticks(3);
-        // `ITEM_INTERACT_FINISH`; starting makes no vibration.
+        // Only `ITEM_INTERACT_FINISH` can be heard; starting makes no vibration.
         t.sim.player_release_item(t.player);
         t.ticks(5);
         assert_eq!(t.prop(Pos::new(4, 1, 0), "sculk_sensor_phase"), phase, "{item}");
     }
 }
 
-/// `Entity.canInteractWithLevel`: a bobber lets go of a mob as it dies, before the body is gone.
+/// `Entity.canInteractWithLevel` is false for a dying mob, before its body is gone.
 #[test]
 fn a_bobber_lets_go_of_the_dead() {
     let mut t = T::new(false);
@@ -909,8 +871,8 @@ fn a_bobber_lets_go_of_the_dead() {
     assert_eq!(t.sim.fishing_hook(t.player).expect("a bobber").1.hooked(), None);
 }
 
-/// `ITEM_USED`: an item held up to block counts once it blocks, a spyglass as it is raised, and a
-/// crossbow that breaks as it shoots counts as air.
+/// `ITEM_USED`: a blocking item counts once it blocks and a spyglass when it is raised. A crossbow
+/// that breaks as it shoots counts as air.
 #[test]
 fn items_held_in_use_count_when_the_game_says() {
     let used = |t: &T, item: &str| t.sim.player_stat(t.player, &format!("minecraft.used:minecraft.{item}"));
@@ -946,7 +908,7 @@ fn an_item_cooling_down_clicks_no_entity() {
     assert!(t.sim.player_interact(t.player, cart, Slot::MainHand));
 }
 
-/// `Entity.spawnAtLocation` drops no broken item.
+/// `Entity.spawnAtLocation` drops no broken item. An iron sword lasts 250.
 #[test]
 fn a_mob_drops_no_broken_item() {
     for (damage, dropped) in [(249, true), (250, false)] {
@@ -968,8 +930,8 @@ fn a_mob_drops_no_broken_item() {
     }
 }
 
-/// `FishingHook.syncronizedRandom` keeps its first seed, 0, until a bite is reeled in, so every
-/// bobber's first bite pulls it down alike: `-0.4F * Mth.nextFloat(syncronizedRandom, 0.6F, 1.0F)`.
+/// `FishingHook.syncronizedRandom` keeps its first seed, 0, until a bite is reeled in. The pull is
+/// `-0.4F * Mth.nextFloat(syncronizedRandom, 0.6F, 1.0F)`.
 #[test]
 fn every_first_bite_pulls_as_hard() {
     let pull = |seed: u64| {
@@ -991,8 +953,8 @@ fn every_first_bite_pulls_as_hard() {
     assert!((2..6).all(|seed| (pull(seed) - first).abs() < 0.01), "{first}");
 }
 
-/// `ItemStack.applyAfterUseComponentSideEffects`: a stack's own `use_remainder` goes to the hand a
-/// use has emptied, else to the inventory, but not for a creative player.
+/// `ItemStack.applyAfterUseComponentSideEffects`: the remainder goes to a hand the use emptied,
+/// else to the inventory.
 #[test]
 fn a_component_sets_what_a_use_leaves() {
     const STICKS: &str = "{\"minecraft:use_remainder\":{id:\"minecraft:stick\",count:2}}";
@@ -1028,8 +990,7 @@ fn a_component_sets_what_a_use_leaves() {
     }
 }
 
-/// The same after a release (`ItemStack.releaseUsing`): a trident that is thrown leaves its
-/// remainder in the hand.
+/// `ItemStack.releaseUsing`.
 #[test]
 fn a_thrown_trident_leaves_its_remainder() {
     let mut t = T::new(false);
@@ -1042,7 +1003,6 @@ fn a_thrown_trident_leaves_its_remainder() {
     assert_eq!(t.slot(0), some("stick", 1));
 }
 
-/// Without the component of its type a honey bottle leaves nothing.
 #[test]
 fn a_removed_remainder_leaves_nothing() {
     for (components, left) in [(None, some("glass_bottle", 1)), (Some("{\"!minecraft:use_remainder\":{}}"), None)] {
@@ -1055,7 +1015,7 @@ fn a_removed_remainder_leaves_nothing() {
     }
 }
 
-/// `Mob.usePlayerItem` gives the remainder of what a mob is fed.
+/// `Mob.usePlayerItem`.
 #[test]
 fn feeding_a_mob_leaves_the_remainder() {
     for (components, left) in [(None, None), (Some("{\"minecraft:use_remainder\":{id:\"minecraft:bowl\"}}"), some("bowl", 1))] {

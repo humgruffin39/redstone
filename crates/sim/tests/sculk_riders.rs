@@ -1,5 +1,3 @@
-//! Which riders control pigs and happy ghasts and when a shrieker answers their steps.
-
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::kinds::{HappyGhastExt, PigExt};
@@ -47,7 +45,6 @@ fn player(sim: &mut Sim) -> u64 {
 }
 
 /// `SculkShriekerBlockEntity.tryGetPlayer` asks the grounded mount for its controlling passenger.
-/// Merely riding the pig or ghast does not count.
 #[test]
 fn only_the_rider_steering_the_mount_sets_off_a_shrieker() {
     for kind in ["pig", "happy_ghast"] {
@@ -158,8 +155,8 @@ fn a_player_takes_the_front_seat_immediately() {
     }
 }
 
-/// `HappyGhast.addPassenger` caps the pause while a player remains above the ghast, then
-/// clears it. `removePassenger` pauses it again and the final dismount clears its home.
+/// `HappyGhast.addPassenger` caps the pause while a player remains above the ghast, then clears it.
+/// `removePassenger` pauses it again, and the last dismount clears its home.
 #[test]
 fn boarding_and_leaving_change_who_can_steer_a_happy_ghast() {
     let mut sim = world();

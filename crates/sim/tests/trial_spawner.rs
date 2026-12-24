@@ -1,8 +1,6 @@
-//! Trial spawners and vaults with players about (`TrialSpawner.tickServer`,
-//! `TrialSpawnerState.tickAndGetNext`, `PlayerDetector`, `VaultBlockEntity.Server`). Expected
-//! values are worked out from the game's Java, not recorded from a running game: the spawner at
-//! (0, 1, 0) looks for players on the ticks where `pos.asLong() + gameTime` is a multiple of 20,
-//! that is game times 19, 39, 59 and so on; draws are only checked within their ranges.
+//! Expected values follow the game's Java, not a recorded run. The spawner at (0, 1, 0) looks for
+//! players when `pos.asLong() + gameTime` is a multiple of 20, that is at game times 19, 39, 59 and
+//! so on. Draws are only checked within their ranges.
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
@@ -18,8 +16,8 @@ fn json() -> &'static str {
     })
 }
 
-/// The instance's data with the game rule `spawn_mobs` on, as a world's defaults have it: a
-/// trial spawner spawns nothing without it (`TrialSpawner.canSpawnInLevel`).
+/// The game rule `spawn_mobs` is on, as in a new world; without it a trial spawner spawns nothing
+/// (`TrialSpawner.canSpawnInLevel`).
 fn data() -> Arc<GameData> {
     static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
     DATA.get_or_init(|| {
@@ -30,7 +28,7 @@ fn data() -> Arc<GameData> {
     .clone()
 }
 
-/// The instance's data as it is, with `spawn_mobs` off.
+/// The instance's own data has `spawn_mobs` off.
 fn instance_data() -> Arc<GameData> {
     static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
     DATA.get_or_init(|| Arc::new(GameData::from_json(json()).expect("game data"))).clone()
@@ -38,8 +36,7 @@ fn instance_data() -> Arc<GameData> {
 
 const AT: Pos = Pos { x: 0, y: 1, z: 0 };
 
-/// A dark room of stone from -8 to 8 with a floor at y 0 and a roof at y 6, and `block` with
-/// tag `tag` at (0, 1, 0).
+/// A closed, dark room of stone with `block` and its tag at (0, 1, 0).
 fn room(block: &str, tag: &str) -> Sim {
     room_in(data(), block, tag)
 }
@@ -111,7 +108,6 @@ fn kill_zombies(sim: &mut Sim) {
     }
 }
 
-/// The items on the ground whose ids are among `ids`.
 fn items(sim: &Sim, ids: &[&str]) -> Vec<(String, u32)> {
     sim.entities()
         .iter()
@@ -125,7 +121,7 @@ fn items(sim: &Sim, ids: &[&str]) -> Vec<(String, u32)> {
         .collect()
 }
 
-/// What the default `loot_tables_to_eject` (trial chamber consumables and key) can give.
+/// What the default `loot_tables_to_eject` can give.
 const REWARDS: &[&str] = &[
     "minecraft:cooked_chicken",
     "minecraft:bread",
@@ -134,8 +130,8 @@ const REWARDS: &[&str] = &[
     "minecraft:trial_key",
 ];
 
-/// It picks its mob at once, and wakes on the first look after a survival player within 14
-/// blocks that it can see comes; its first mob is due 40 ticks after the player is seen.
+/// The spawner looks for a survival player it can see within 14 blocks. Its first mob is due 40
+/// ticks after it sees one.
 #[test]
 fn a_trial_spawner_wakes_for_a_survival_player_and_spawns_its_mobs() {
     let mut sim = trial(ZOMBIES);
@@ -146,12 +142,12 @@ fn a_trial_spawner_wakes_for_a_survival_player_and_spawns_its_mobs() {
     assert_eq!(state(&sim), "active");
     assert_eq!(list_len(field(&sim, "registered_players")), 1);
     assert_eq!(field(&sim, "next_mob_spawns_at"), Some(Nbt::Long(59)));
-    // A creative player is never a zombie's target; the spawner keeps the player it saw.
+    // A creative player is never a zombie's target, and the spawner keeps the player it saw.
     sim.player_by_id_mut(player).unwrap().creative = true;
     sim.run(39);
     assert!(zombies(&sim).is_empty());
-    // `simultaneous_mobs` 3 for one player, at least `ticks_between_spawn` 20 apart, each
-    // within `spawn_range` 4 (and half a block) of the spawner, on its level or one up.
+    // `simultaneous_mobs` is 3 for one player, `ticks_between_spawn` 20 and `spawn_range` 4 (and
+    // half a block), on the spawner's level or one up.
     let mut seen: Vec<(u64, u64)> = Vec::new();
     for _ in 0..200 {
         sim.run(1);
@@ -174,7 +170,7 @@ fn a_trial_spawner_wakes_for_a_survival_player_and_spawns_its_mobs() {
     assert_eq!(state(&sim), "active");
 }
 
-/// `PlayerDetector.NO_CREATIVE_PLAYERS` leaves out creative players and spectators.
+/// `PlayerDetector.NO_CREATIVE_PLAYERS`.
 #[test]
 fn a_trial_spawner_ignores_creative_players_and_spectators() {
     for opts in [
@@ -189,7 +185,6 @@ fn a_trial_spawner_ignores_creative_players_and_spectators() {
     }
 }
 
-/// With `spawn_mobs` off it keeps waiting, its statistics reset, whoever comes.
 #[test]
 fn a_trial_spawner_waits_while_mobs_may_not_spawn() {
     let mut sim = room_in(instance_data(), "trial_spawner[ominous=false,trial_spawner_state=inactive]", ZOMBIES);
@@ -200,7 +195,6 @@ fn a_trial_spawner_waits_while_mobs_may_not_spawn() {
     assert_eq!(field(&sim, "next_mob_spawns_at"), None);
 }
 
-/// A player it cannot see, or one out of its range, does not wake it.
 #[test]
 fn a_trial_spawner_needs_to_see_a_player_in_range() {
     let mut sim = trial(ZOMBIES);
@@ -221,9 +215,9 @@ fn a_trial_spawner_needs_to_see_a_player_in_range() {
     assert_eq!(state(&sim), "waiting_for_players");
 }
 
-/// Its six mobs dead, it waits 40 ticks, opens, and ejects one reward for the one player it saw
-/// when 60 ticks have passed (the next multiple of 30), then cools down 30 ticks later. While it
-/// cools down a plain spawner takes no players; when the cooldown is over it waits for them again.
+/// Once its six mobs are dead the spawner waits 40 ticks and opens. It ejects a reward for each
+/// player at the next multiple of 30, here after 60 ticks, and cools down 30 ticks later. A plain
+/// spawner takes no players while it cools down.
 #[test]
 fn a_trial_spawner_rewards_its_player_once_its_mobs_are_dead_then_cools_down() {
     let mut sim = trial(r#"{normal_config:"minecraft:trial_chamber/melee/zombie/normal",target_cooldown_length:300}"#);
@@ -271,9 +265,8 @@ fn a_trial_spawner_rewards_its_player_once_its_mobs_are_dead_then_cools_down() {
     assert_eq!(state(&sim), "active");
 }
 
-/// A player with Bad Omen II makes it ominous on the first look: the Bad Omen becomes 2 x
-/// 18000 ticks of Trial Omen, and the ominous configuration starts over. 160 ticks on, once the
-/// draw falls to the player, an ominous item spawner appears above it.
+/// Bad Omen II becomes 2 x 18000 ticks of Trial Omen. From 160 ticks on, once the draw falls to the
+/// player, an ominous item spawner appears above it.
 #[test]
 fn bad_omen_makes_a_trial_spawner_ominous() {
     let mut sim = trial(
@@ -308,7 +301,7 @@ fn bad_omen_makes_a_trial_spawner_ominous() {
     let when = when.expect("an ominous item spawner");
     assert_eq!(field(&sim, "cooldown_ends_at"), Some(Nbt::Long(when + 160)));
     let e = sim.entities().iter().find(|e| matches!(e.kind, EntityKind::OminousItemSpawner { .. })).unwrap();
-    // Above the player, at most 1.8 + 2 + 3 up, or under the roof.
+    // Above the player it is at most 1.8 + 2 + 3 up, or under the roof.
     assert_eq!((e.pos[0], e.pos[2]), (4.5, 0.5));
     assert!(e.pos[1] > 3.0 && e.pos[1] <= 5.5, "{:?}", e.pos);
 }
@@ -332,8 +325,7 @@ fn key() -> Option<rdk_sim::world::Stack> {
     Some(rdk_sim::world::Stack { item: "minecraft:trial_key".into(), count: 1, max: 64, components: None })
 }
 
-/// A vault wakes for a player whose block is within 4 blocks, showing an item of its loot;
-/// it stays asleep for one farther off.
+/// The player's block has to be within 4 blocks.
 #[test]
 fn a_vault_wakes_for_a_player_near() {
     let mut sim = vault();
@@ -349,17 +341,14 @@ fn a_vault_wakes_for_a_player_near() {
     assert_eq!(sub(&sim, "server_data", "state_updating_resumes_at"), Some(Nbt::Long(21)));
 }
 
-/// A trial key from a player it has not rewarded is used up and unlocks it: 14 ticks later it
-/// starts ejecting, then throws out one item every 20 ticks, last first, and goes to sleep with
-/// only the rewarded player about. That player's next key is refused, while another player's is
-/// taken.
+/// The vault starts to eject 14 ticks after it is unlocked, and throws out one item every 20 ticks.
 #[test]
 fn a_vault_takes_one_key_from_each_player() {
     let mut sim = vault();
     let first = sim.add_player([3.5, 1.0, 0.5], &PlayerOptions { main_hand: key(), ..Default::default() });
     sim.run(1);
     assert_eq!(vault_state(&sim), "active");
-    // Only a key: anything else is refused, though the click is used.
+    // Anything but a key is refused, though the click is used.
     let dirt = rdk_sim::world::Stack { item: "minecraft:dirt".into(), count: 1, max: 64, components: None };
     let other = sim.add_player([-2.5, 1.0, 0.5], &PlayerOptions { off_hand: Some(dirt), ..Default::default() });
     assert!(sim.use_vault(AT, other, Slot::OffHand));
@@ -373,7 +362,7 @@ fn a_vault_takes_one_key_from_each_player() {
     assert_eq!(list_len(sub(&sim, "server_data", "rewarded_players")), 1);
     let n = list_len(sub(&sim, "server_data", "items_to_eject"));
     assert!(n >= 1);
-    // The rewarded player is no longer one it waits for; the other still is.
+    // The rewarded player is no longer one the vault waits for; the other still is.
     assert_eq!(list_len(sub(&sim, "shared_data", "connected_players")), 1);
     let start = sim.game_time();
     sim.run(13);
@@ -388,12 +377,11 @@ fn a_vault_takes_one_key_from_each_player() {
     sim.run(20 * (n as u64 - 1));
     assert_eq!(thrown(&sim), n);
     assert_eq!(sim.game_time(), start + 14 + 20 * n as u64);
-    // The other player keeps it awake.
+    // The other player keeps the vault awake.
     sim.run(20);
     assert_eq!(vault_state(&sim), "active");
 
-    // The rewarded player's second key is refused and kept; the slot it is selected on, 0,
-    // is its main hand.
+    // The selected slot, 0, is the player's main hand.
     let two = rdk_sim::world::Stack { item: "minecraft:trial_key".into(), count: 2, max: 64, components: None };
     assert!(sim.set_player_inventory_slot(first, 0, Some(two)));
     assert!(sim.use_vault(AT, first, Slot::MainHand));
@@ -401,7 +389,6 @@ fn a_vault_takes_one_key_from_each_player() {
     assert_eq!(sim.living_by_id(first).unwrap().item(Slot::MainHand).map(|s| s.count), Some(2));
     assert_eq!(list_len(sub(&sim, "server_data", "rewarded_players")), 1);
 
-    // The other player's key is taken.
     let k = key();
     assert!(sim.set_player_inventory_slot(other, 0, k));
     assert!(sim.use_vault(AT, other, Slot::MainHand));

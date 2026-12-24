@@ -1,6 +1,4 @@
-//! Monster spawners with a player near (`BaseSpawner.serverTick`): the delay, the mobs tried
-//! around the block, the crowd limit and custom spawn rules. Expected values are worked out from
-//! the game's Java, not recorded from a running game.
+//! `BaseSpawner.serverTick`. Expected values follow the game's Java, not a recorded run.
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
@@ -18,8 +16,7 @@ fn data() -> Arc<GameData> {
     .clone()
 }
 
-/// A room of stone from -8 to 8 with a floor at y 0 and a roof at y 6, dark inside, and a
-/// spawner at (0, 1, 0) with tag `tag`.
+/// A closed, dark room of stone with a spawner of tag `tag` at (0, 1, 0).
 fn room(tag: &str) -> Sim {
     let mut sim = empty_room();
     let spawner = sim.data().id_of(&BlockState::parse("spawner").unwrap()).unwrap();
@@ -28,7 +25,6 @@ fn room(tag: &str) -> Sim {
     sim
 }
 
-/// The room with no spawner in it.
 fn empty_room() -> Sim {
     let data = data();
     let mut rules = Rules::detect(&data);
@@ -70,9 +66,8 @@ fn delay(sim: &Sim) -> Option<i32> {
     }
 }
 
-/// The delay starts at 20 and counts down while a player is near; on the tick it is 0 the mobs
-/// are tried, each at most 4 blocks off (and half a block) sideways, and a new delay from 200 to
-/// 799 is drawn.
+/// The delay starts at 20. The mobs are tried on the tick it is 0, each at most 4 blocks and a half
+/// off sideways, and a new delay from 200 to 799 is drawn.
 #[test]
 fn a_spawner_spawns_after_its_delay_with_a_player_near() {
     let mut sim = room(ZOMBIES);
@@ -91,7 +86,6 @@ fn a_spawner_spawns_after_its_delay_with_a_player_near() {
     assert!((200..800).contains(&d), "{d}");
 }
 
-/// A spectator is not a player near.
 #[test]
 fn a_spectator_does_not_wake_a_spawner() {
     let mut sim = room(ZOMBIES);
@@ -101,8 +95,7 @@ fn a_spectator_does_not_wake_a_spawner() {
     assert!(zombies(&sim).is_empty());
 }
 
-/// `RequiredPlayerRange` is measured from the block's centre, and must be more than the
-/// distance.
+/// `RequiredPlayerRange` is measured from the block's centre, and must be more than the distance.
 #[test]
 fn a_player_out_of_range_does_not_wake_a_spawner() {
     let mut sim = room(r#"{SpawnData:{entity:{id:"minecraft:zombie"}},RequiredPlayerRange:3s}"#);
@@ -111,8 +104,7 @@ fn a_player_out_of_range_does_not_wake_a_spawner() {
     assert_eq!(delay(&sim), None);
 }
 
-/// With `MaxNearbyEntities` of its type already about, the first mob made is let go and the
-/// delay is drawn again.
+/// The first mob made is let go, and the delay is drawn again.
 #[test]
 fn a_crowded_spawner_spawns_nothing() {
     let mut sim = room(r#"{SpawnData:{entity:{id:"minecraft:zombie"}},MaxNearbyEntities:2s,Delay:0s}"#);
@@ -137,8 +129,7 @@ fn a_negative_crowd_limit_lets_nothing_spawn() {
     assert!((200..800).contains(&delay(&sim).expect("a delay")));
 }
 
-/// Custom spawn rules take the place of the type's: with no sky light allowed above 0, the
-/// open sky lets no zombie in, and with nothing spawned the delay stays at 0.
+/// Custom spawn rules take the place of the type's. With nothing spawned the delay stays at 0.
 #[test]
 fn custom_spawn_rules_keep_mobs_out_of_the_light() {
     let data = data();
@@ -158,12 +149,12 @@ fn custom_spawn_rules_keep_mobs_out_of_the_light() {
     sim.load_block_entity(Pos::new(0, 1, 0), from_snbt(tag).unwrap());
     sim.add_player([5.5, 1.0, 0.5], &PlayerOptions::default());
     sim.run(3);
-    // Open sky is 15, and the sky darkens by at most 11: never 0.
+    // Open sky is 15 and darkens by at most 11, so it is never 0.
     assert!(zombies(&sim).is_empty());
     assert_eq!(delay(&sim), Some(0));
 }
 
-/// A spawner minecart runs the same spawner at the block it is in, here (0, 1, 0).
+/// The minecart's spawner works at the block it is in, here (0, 1, 0).
 #[test]
 fn a_spawner_minecart_spawns_with_a_player_near() {
     let mut sim = empty_room();
@@ -177,8 +168,7 @@ fn a_spawner_minecart_spawns_with_a_player_near() {
     assert!((1..=4).contains(&z.len()), "{z:?}");
 }
 
-/// `EntityType.loadEntityRecursive`: what it spawns is loaded with all of its data and its
-/// riders, and gets no `finalizeSpawn`.
+/// `EntityType.loadEntityRecursive`: the mob gets no `finalizeSpawn`.
 #[test]
 fn a_spawner_loads_all_of_its_mobs_data() {
     let mut sim = room(
@@ -201,7 +191,7 @@ fn a_spawner_loads_all_of_its_mobs_data() {
     assert!(!sim.notes().iter().any(|n| n.what.contains("type alone")));
 }
 
-/// It spawns what is no mob too, and nothing when the level already has the UUID.
+/// Nothing spawns when the level already has the UUID.
 #[test]
 fn a_spawner_spawns_any_entity_once_for_a_uuid() {
     let count = |entity: &str| {
@@ -214,8 +204,8 @@ fn a_spawner_spawns_any_entity_once_for_a_uuid() {
     assert_eq!(count(r#"{id:"minecraft:tnt",Pos:[3.5d,1.0d,0.5d],fuse:50s,UUID:[I;1,2,3,4]}"#), 1);
 }
 
-/// A spawner placed without a tag has no potentials, so an egg used on it draws nothing: the
-/// zombies come where they do for one whose next mob is known already.
+/// A spawner placed without a tag has no potentials, so an egg draws nothing: the zombies come
+/// where they do for a spawner whose next mob is known already.
 #[test]
 fn an_egg_on_a_new_spawner_draws_nothing() {
     let spawned = |tag: Option<&str>| {

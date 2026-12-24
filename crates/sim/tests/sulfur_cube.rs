@@ -1,6 +1,4 @@
-//! Sulfur cubes with a swallowed block: what each archetype gives, lighting and exploding, hits,
-//! burning, floating, and players using them. Expected values are worked out from
-//! `SulfurCube.java` and `SulfurCubeArchetypes.java`.
+//! Expected values follow `SulfurCube.java` and `SulfurCubeArchetypes.java`.
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
@@ -35,7 +33,6 @@ impl T {
         T::with(data())
     }
 
-    /// A stone floor from -16 to 16 at y 0.
     fn with(data: Arc<GameData>) -> T {
         let mut rules = Rules::detect(&data);
         rules.random_tick_speed = 0;
@@ -55,7 +52,7 @@ impl T {
         self.sim.put(Pos::new(at.0, at.1, at.2), s);
     }
 
-    /// A grown cube holding `block`, still with its AI, after the tick that notices the block.
+    /// Makes a grown cube holding `block`, and runs the tick in which it notices the block.
     fn cube(&mut self, at: [f64; 3], block: &str) -> u64 {
         let opts = MobOptions { reason: None, ..Default::default() };
         let uid = self.sim.summon_mob("minecraft:sulfur_cube", at, &opts).unwrap();
@@ -91,14 +88,14 @@ impl T {
     }
 }
 
-/// `SulfurCubeArchetypes`: wool is `light`, `archetype(1.0F, 1.0F, 0.3F, 1.8F)`: each `add` as
-/// is, each `multiply` a factor on the attribute's 1.
+/// `SulfurCubeArchetypes`: wool is `light`, `archetype(1.0F, 1.0F, 0.3F, 1.8F)`. Each `add` counts
+/// as it is, and each `multiply` is a factor on the attribute's 1.
 #[test]
 fn a_swallowed_block_gives_its_archetypes_attributes_and_takes_the_goals_away() {
     let mut t = T::new();
     let c = t.cube([0.5, 1.0, 0.5], "minecraft:white_wool");
     assert_eq!(t.attr(c, "minecraft:knockback_resistance"), -1.0);
-    // This one's range starts at 0.
+    // This attribute's range starts at 0.
     assert_eq!(t.attr(c, "minecraft:explosion_knockback_resistance"), 0.0);
     assert_eq!(t.attr(c, "minecraft:bounciness"), 1.0);
     assert!((t.attr(c, "minecraft:friction_modifier") - 0.3f32 as f64).abs() < 1e-12);
@@ -107,7 +104,7 @@ fn a_swallowed_block_gives_its_archetypes_attributes_and_takes_the_goals_away() 
     assert_eq!(t.state(c).knockback, (0.4125, 0.18));
     let goals = |t: &T| t.sim.mob_by_id(c).unwrap().goals.goals.len();
     assert_eq!(goals(&t), 0);
-    // Another block in its place, then none: the old modifiers come off and the goals return.
+    // With another block and then none, the old modifiers come off and the goals return.
     let i = t.idx(c);
     t.sim.mob_set_item_slot(i, Slot::Body, Some(stack("minecraft:soul_sand")));
     t.sim.tick();
@@ -122,7 +119,6 @@ fn a_swallowed_block_gives_its_archetypes_attributes_and_takes_the_goals_away() 
     assert_eq!(goals(&t), 5);
 }
 
-/// Every block a cube can swallow belongs to exactly one archetype.
 #[test]
 fn every_swallowable_block_has_one_archetype() {
     let d = data();
@@ -135,7 +131,6 @@ fn every_swallowable_block_has_one_archetype() {
     assert!(n > 300);
 }
 
-/// Without the archetypes and their tags the block's effects are not known, which is noted.
 #[test]
 fn game_data_without_the_archetype_tags_is_noted() {
     let mut d = GameData::from_json(json()).unwrap();
@@ -151,8 +146,8 @@ fn game_data_without_the_archetype_tags_is_noted() {
     assert!(!t.sim.notes().iter().any(|n| n.what.contains("sulfur_cube_archetype")));
 }
 
-/// `primeWhenOnPoweredPosition` lights a TNT cube, whose fuse of 120 burns one a tick from the
-/// next; `tickFuse` blows it up at 0, and lit it splits into nothing.
+/// `primeWhenOnPoweredPosition` sets a fuse of 120, which burns from the next tick on. `tickFuse`
+/// blows the cube up at 0, and a lit cube splits into nothing.
 #[test]
 fn a_cube_with_tnt_on_a_powered_place_explodes_after_its_fuse() {
     let mut t = T::new();
@@ -176,8 +171,7 @@ fn a_cube_with_tnt_on_a_powered_place_explodes_after_its_fuse() {
     assert_eq!(t.sim.data().block_of(t.sim.get(hole)).id, "minecraft:air");
 }
 
-/// `hurtServer`: fire lights it with the whole fuse, an explosion with
-/// `nextInt(120 / 4) + 120 / 8`, 15 to 44; neither hurts it.
+/// `hurtServer`: fire lights the whole fuse, and an explosion one of `nextInt(120 / 4) + 120 / 8`.
 #[test]
 fn fire_and_explosions_light_a_cube_with_tnt() {
     let mut t = T::new();
@@ -195,13 +189,13 @@ fn fire_and_explosions_light_a_cube_with_tnt() {
     let e = t.cube([-6.5, 1.0, 0.5], "minecraft:stone");
     t.sim.damage_entity(e, "minecraft:explosion", 5.0);
     assert_eq!(t.state(e).fuse, -1);
-    // What is not in `#sulfur_cube_with_block_immune_to` still hurts.
+    // Damage outside `#sulfur_cube_with_block_immune_to` still hurts.
     let health = t.sim.living_by_id(e).unwrap().health;
     t.sim.damage_entity(e, "minecraft:magic", 1.0);
     assert_eq!(t.sim.living_by_id(e).unwrap().health, health - 1.0);
 }
 
-/// `applyContactDamage`: a magma block burns what the cube pushes, by `sulfur_cube_hot`.
+/// `applyContactDamage`.
 #[test]
 fn a_hot_cube_burns_what_it_touches() {
     let mut t = T::new();
@@ -216,8 +210,8 @@ fn a_hot_cube_burns_what_it_touches() {
     assert_eq!(l.last_damage_by, None);
 }
 
-/// `knockback`: a mob level with the cube, looking at its middle, throws it straight away. The
-/// two vertical turns are worked out here from the method step by step.
+/// `knockback` from a mob level with the cube. The two vertical turns are worked out here step by
+/// step, as the method does.
 #[test]
 fn a_hit_throws_a_cube_by_its_archetype() {
     let mut t = T::new();
@@ -232,7 +226,7 @@ fn a_hit_throws_a_cube_by_its_archetype() {
     for _ in 0..10 {
         t.sim.tick();
     }
-    // Facing +Z, level.
+    // The player faces +Z, level.
     t.sim.set_player_rotation(p, 0.0, 0.0);
     let before = t.vel(c);
     t.sim.player_attack(p, c);
@@ -242,7 +236,7 @@ fn a_hit_throws_a_cube_by_its_archetype() {
     let mid = target[1] + height as f64 / 2.0;
     let slope = |y: f64| (y - eye) / ((y - eye).powi(2) + 4.0).sqrt();
     let (top, bottom) = (slope(mid + height as f64 / 2.0), slope(mid - height as f64 / 2.0));
-    // Looking level, over its top: the factor is at its least.
+    // The player looks over the cube's top, so the factor is at its least.
     assert!(0.0 > top && top > bottom);
     let across = 0.4125f32 * 1.5;
     let up = 0.24f32 * 0.5;
@@ -250,7 +244,7 @@ fn a_hit_throws_a_cube_by_its_archetype() {
     // more than the archetype's powers.
     let max = (across / 0.4125).max(up / 0.24);
     let (across, up) = (across / max, up / max);
-    // The root of the damage is 1; the archetype's resistance is 0.4.
+    // The root of the damage is 1, and the archetype's resistance is 0.4.
     let taken = 1.0 - 0.4f32;
     let want = [0.0, (up * taken) as f64 * 1.2, (across * taken * 0.4) as f64];
     let got = [v[0] - before[0], v[1] - before[1], v[2] - before[2]];
@@ -259,10 +253,9 @@ fn a_hit_throws_a_cube_by_its_archetype() {
     }
 }
 
-/// `AbstractArrow.onHitEntity` names an arrow without an owner its own cause, so `knockback` turns
-/// the hit by how the arrow faces: `shoot` sets its yaw to `atan2(x, z)`, whose look points back
-/// along x. An arrow flying along x at the middle of the cube is half a turn off its aim, which
-/// `applyHorizontalHitAngleScale` makes 1.6 times that, 288 degrees.
+/// `AbstractArrow.onHitEntity` names an ownerless arrow its own cause, so `knockback` goes by its
+/// yaw, which `shoot` sets to `atan2(x, z)`. Flying along x it is half a turn off its aim, and
+/// `applyHorizontalHitAngleScale` makes that 1.6 times as much, 288 degrees.
 #[test]
 fn an_ownerless_arrow_throws_a_cube_aside() {
     let mut t = T::new();
@@ -278,11 +271,11 @@ fn an_ownerless_arrow_throws_a_cube_aside() {
     t.sim.tick();
     let v = t.vel(c);
     let (x, z) = (v[0] - before[0], v[2] - before[2]);
-    // cos 288 and sin 288, in either sense of the half turn.
+    // These are cos 288 and sin 288, in either sense of the half turn.
     assert!((z.abs() / x - 72f64.to_radians().tan()).abs() < 0.05, "{x} {z}");
 }
 
-/// `travelInFluid`: wool floats, stone sinks; and a block keeps it from drowning.
+/// `travelInFluid`. A swallowed block also keeps the cube from drowning.
 #[test]
 fn a_buoyant_block_floats() {
     let mut t = T::new();
@@ -305,8 +298,7 @@ fn a_buoyant_block_floats() {
     assert_eq!(t.sim.living_by_id(stone).unwrap().air, 300);
 }
 
-/// `mobInteract`: a block goes in, another takes its place and the first drops, shears take it
-/// out, and flint and steel lights TNT.
+/// `mobInteract`.
 #[test]
 fn a_player_feeds_shears_and_lights_a_cube() {
     let mut t = T::new();
@@ -321,7 +313,7 @@ fn a_player_feeds_shears_and_lights_a_cube() {
     t.sim.living_by_id_mut(p).unwrap().equipment[0] = Some(stack("minecraft:tnt"));
     assert!(t.sim.interact_mob(c, p, Slot::MainHand));
     assert_eq!(body(&t).as_deref(), Some("minecraft:tnt"));
-    // `collectEquipmentChanges` runs at once for a block in place of another.
+    // `collectEquipmentChanges` runs at once when a block takes another's place.
     assert!(t.state(c).explosion.is_some());
     t.sim.living_by_id_mut(p).unwrap().equipment[0] = Some(stack("minecraft:shears"));
     assert!(t.sim.interact_mob(c, p, Slot::MainHand));
@@ -335,12 +327,12 @@ fn a_player_feeds_shears_and_lights_a_cube() {
     assert!(t.sim.interact_mob(c, p, Slot::MainHand));
     assert_eq!(t.state(c).fuse, 120);
     assert_eq!(t.sim.player_stat(p, "minecraft.used:minecraft.flint_and_steel"), 1);
-    // Lit, it does nothing more.
+    // A lit cube takes no more clicks.
     t.sim.living_by_id_mut(p).unwrap().equipment[0] = Some(stack("minecraft:bucket"));
     assert!(!t.sim.interact_mob(c, p, Slot::MainHand));
 }
 
-/// `ITEM_USED` asks the stack once a fire charge is used up: the last one counts as air.
+/// `ITEM_USED` asks the stack once the fire charge is used up, so the last one counts as air.
 #[test]
 fn a_fire_charge_that_lights_a_cube_counts() {
     for (count, used) in [(2, [1, 0]), (1, [0, 1])] {
@@ -354,7 +346,7 @@ fn a_fire_charge_that_lights_a_cube_counts() {
     }
 }
 
-/// `bucketMobPickup`: the bucket keeps the block and the age.
+/// `bucketMobPickup`.
 #[test]
 fn a_bucket_keeps_the_cubes_block() {
     let mut t = T::new();
@@ -369,7 +361,7 @@ fn a_bucket_keeps_the_cubes_block() {
     assert!(comps.contains("age_locked"), "{comps}");
 }
 
-/// `playerPush`: a player standing still gives no push, but a hot cube burns it.
+/// `playerPush`.
 #[test]
 fn a_player_standing_still_does_not_push_a_cube() {
     let mut t = T::new();
@@ -387,8 +379,8 @@ fn a_player_standing_still_does_not_push_a_cube() {
     assert_eq!(l.last_damage_by, Some(c));
 }
 
-/// `playerPush` on a vehicle nobody steers: the push is the vehicle's last movement, doubled,
-/// times 0.16, at most 0.5, along the way from the vehicle to the cube.
+/// `playerPush` on a vehicle nobody steers: the vehicle's last movement, doubled, times 0.16, at
+/// most 0.5, along the way from the vehicle to the cube.
 #[test]
 fn a_player_carried_along_pushes_a_cube() {
     let push = |speed: f64| {
@@ -418,8 +410,8 @@ fn a_player_carried_along_pushes_a_cube() {
     }
 }
 
-/// `matchingArchetypes` over the registry of the game data: every archetype whose items hold the
-/// block gives its own, the later ones' powers winning; the vanilla table is not looked at.
+/// `matchingArchetypes`: every archetype whose items hold the block gives its own, and the powers
+/// of the last one win. The simulator's own table is not looked at.
 #[test]
 fn dumped_archetypes_are_used_as_they_are() {
     let one = |items: serde_json::Value, id: &str, more: serde_json::Value| {
@@ -461,11 +453,11 @@ fn dumped_archetypes_are_used_as_they_are() {
     assert_eq!((s.contact.len(), s.contact[0].attribute_to_source), (1, true));
     assert_eq!((s.knockback, s.push_sound), ((0.0, 1.0), (0.75, 1.5)));
     assert!(!t.sim.notes().iter().any(|n| n.what.contains("sulfur cube archetypes")));
-    // In none of them.
+    // Dirt is in none of them.
     let c = t.cube([8.5, 1.0, 0.5], "minecraft:dirt");
     assert_eq!((t.attr(c, "minecraft:bounciness"), t.state(c).explosion.is_none()), (0.0, true));
 
-    // Without them the vanilla table is used, with a note.
+    // Without them the simulator's own table is used, with a note.
     let mut old = GameData::from_json(json()).unwrap();
     old.sulfur_cube_archetypes.clear();
     let mut t = T::with(Arc::new(old));
@@ -474,9 +466,8 @@ fn dumped_archetypes_are_used_as_they_are() {
     assert!(t.sim.notes().iter().any(|n| n.what.contains("sulfur cube archetypes")));
 }
 
-/// The registry as the game dumps it (`SulfurCubeArchetypes.bootstrap` through its codec) gives a
-/// block of each archetype just what the simulator's own table does. Data dumped before the
-/// registry was has nothing to compare.
+/// The registry comes from `SulfurCubeArchetypes.bootstrap` through its codec. Game data dumped
+/// before the registry was has nothing to compare.
 #[test]
 fn the_games_archetypes_are_the_vanilla_ones() {
     let d = data();
@@ -512,9 +503,8 @@ fn the_games_archetypes_are_the_vanilla_ones() {
     }
 }
 
-/// The location effect of `cold`: a cube with blue ice on the ground turns the still water within
-/// 3 blocks to frosted ice when it takes the ice, and again at each block it comes to. The game's
-/// own archetypes and the simulator's do the same.
+/// The location effect of `cold` acts when the cube takes the ice and at each block it comes to, on
+/// still water within 3 blocks.
 #[test]
 fn a_cold_cube_freezes_the_water_round_it() {
     let mut old = GameData::from_json(json()).unwrap();
@@ -536,7 +526,7 @@ fn a_cold_cube_freezes_the_water_round_it() {
             };
             (-8..=8).flat_map(|x| (-8..=8).map(move |z| (x, z))).filter(frosted).collect::<Vec<_>>()
         };
-        // Those whose middle is less than 3 from the cube's, but for the stone.
+        // The blocks whose middle is less than 3 from the cube's, but for the stone.
         let round = |x: i32| {
             let near = move |&(a, b): &(i32, i32)| (a - x).pow(2) + b * b < 9 && !(b == 0 && (0..=6).contains(&a));
             (-8..=8).flat_map(|a| (-8..=8).map(move |b| (a, b))).filter(near).collect::<Vec<_>>()
@@ -552,7 +542,6 @@ fn a_cold_cube_freezes_the_water_round_it() {
         t.sim.entities_mut_for_tests()[i].pos = [5.5, 1.0, 0.5];
         t.sim.run(2);
         assert!(round(5).iter().all(|p| ice(&t).contains(p)));
-        // Another block turns it off.
         let i = t.idx(c);
         t.sim.mob_set_item_slot(i, Slot::Body, Some(stack("minecraft:white_wool")));
         t.sim.tick();
@@ -560,8 +549,7 @@ fn a_cold_cube_freezes_the_water_round_it() {
     }
 }
 
-/// `equipItem` and `readyForShearing`: a primed cube swallows nothing from a dispenser and gives
-/// shears nothing.
+/// `equipItem` and `readyForShearing`.
 #[test]
 fn a_primed_cube_keeps_its_block() {
     for primed in [false, true] {

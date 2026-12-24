@@ -1,5 +1,3 @@
-//! Direct steps on sculk blocks and the player a shrieker attributes them to.
-
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::world::Stack;
@@ -37,7 +35,6 @@ fn thrower(sim: &mut Sim) -> u64 {
 }
 
 /// `SculkShriekerBlock.stepOn` calls `tryGetPlayer` on each contact, even for a stationary item.
-/// Only a player thrower gets a warning, on the tick of contact.
 #[test]
 fn a_shrieker_warns_the_player_who_threw_the_item() {
     let mut sim = world("sculk_shrieker[can_summon=true]");
@@ -55,7 +52,7 @@ fn a_shrieker_warns_the_player_who_threw_the_item() {
     assert_eq!(sim.warden_warnings(None).unwrap().1, 0);
 }
 
-/// `BehaviorUtils.throwItem` sets the thrower on the new item, not just its velocity.
+/// `BehaviorUtils.throwItem`.
 #[test]
 fn a_thrown_item_keeps_its_thrower() {
     let mut sim = world("sculk_shrieker");
@@ -91,7 +88,7 @@ fn a_sensor_passes_on_the_item_as_the_source_of_its_click() {
     }
 }
 
-/// `SculkShriekerBlockEntity.preRemoveSideEffects` responds before the block entity is removed.
+/// `SculkShriekerBlockEntity.preRemoveSideEffects`.
 #[test]
 fn breaking_an_active_shrieker_applies_darkness_without_waiting() {
     let mut sim = world("sculk_shrieker[can_summon=true]");
@@ -107,8 +104,8 @@ fn breaking_an_active_shrieker_applies_darkness_without_waiting() {
     assert!(sim.living_by_id(player).unwrap().has_effect("minecraft:darkness"));
 }
 
-/// `CalibratedSculkSensorBlockEntity.VibrationUser.canReceiveVibration` checks the rear signal
-/// even on contact. Sneaking does not suppress a direct step, whose frequency is one.
+/// `CalibratedSculkSensorBlockEntity.VibrationUser.canReceiveVibration` checks the rear signal even
+/// on contact. Sneaking does not suppress a direct step, whose frequency is 1.
 #[test]
 fn a_crouching_player_still_has_to_match_the_calibration() {
     for (signal, expected) in [(0, "15"), (1, "15"), (10, "0")] {
@@ -143,8 +140,7 @@ fn a_removed_item_still_passes_its_thrower_to_the_shrieker() {
     }
 }
 
-/// `SculkShriekerBlockEntity.tryGetPlayer` finds the player who broke an item frame, creative or
-/// not, through `getLastDamagingEntity`, when a sensor passes the frame on with its click.
+/// `SculkShriekerBlockEntity.tryGetPlayer` finds the player through `getLastDamagingEntity`.
 #[test]
 fn a_shrieker_blames_the_player_who_broke_a_frame() {
     for (creative, by_player, expected) in [(false, true, "true"), (true, true, "true"), (false, false, "false")] {

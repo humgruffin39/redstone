@@ -1,7 +1,5 @@
-//! Natural spawning (`NaturalSpawner`, `LocalMobCapCalculator`, `PotentialCalculator` and
-//! `ServerChunkCache.tickChunks`). Expected draws and outcomes are worked out from the game's
-//! Java, not recorded from a running game. The floors lie at the bottom of the world, where half
-//! the spots drawn in a chunk are on them.
+//! Expected draws and outcomes follow the game's Java, not a recorded run. The floors lie at the
+//! bottom of the world, where half the spots drawn in a chunk are on them.
 
 use rdk_core::data::GameData;
 use rdk_core::{Area, BlockState, Pos};
@@ -12,12 +10,9 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// Just past midnight of a day with a new moon, in ticks of the clock: at 18000 itself
-/// `VillageSiege` draws.
+/// The day has a new moon. At 18000 itself `VillageSiege` draws.
 const MIDNIGHT: i64 = 4 * 24000 + 18001;
-/// Noon.
 const NOON: i64 = 6000;
-/// The floors' height, and that of what stands on them.
 const FLOOR: i32 = -64;
 const ON: i32 = FLOOR + 1;
 
@@ -27,7 +22,6 @@ fn load() -> GameData {
     GameData::from_json(&text).expect("game data")
 }
 
-/// [`made_data`], kept between tests.
 fn data(spawns: Value, costs: Value, on: &[&str]) -> Arc<GameData> {
     static MADE: Mutex<BTreeMap<String, Arc<GameData>>> = Mutex::new(BTreeMap::new());
     let key = format!("{spawns} {costs} {on:?}");
@@ -37,8 +31,7 @@ fn data(spawns: Value, costs: Value, on: &[&str]) -> Arc<GameData> {
         .clone()
 }
 
-/// Game data with one biome, `minecraft:test`, whose `natural_mob_spawns` are `spawns` and
-/// `costs`, and with the game rules `on` true and the other spawning rules false.
+/// Game data with one biome, `minecraft:test`; the spawning game rules not in `on` are false.
 fn made_data(spawns: Value, costs: Value, on: &[&str]) -> GameData {
     let mut d = load();
     let settings = json!({ "spawns_by_category": spawns, "spawn_costs": costs });
@@ -59,8 +52,6 @@ fn made_data(spawns: Value, costs: Value, on: &[&str]) -> GameData {
     d
 }
 
-/// A world on [`data`] with natural spawning on, `tweak` changing its rules, and the clock at
-/// `clock`.
 fn world_with(d: Arc<GameData>, clock: i64, seed: u64, tweak: impl FnOnce(&mut Rules)) -> Sim {
     let mut rules = Rules::detect(&d);
     assert!(!rules.natural_spawning, "it is asked for, never detected");
@@ -101,7 +92,7 @@ fn player(sim: &mut Sim, x: f64, z: f64) -> u64 {
     sim.add_player([x, ON as f64, z], &PlayerOptions { creative: true, ..Default::default() })
 }
 
-/// The living mobs: id, type and where.
+/// The id, type and position of each living mob.
 fn mobs(sim: &Sim) -> Vec<(u64, String, [f64; 3])> {
     let alive = sim.entities().iter().filter(|e| e.alive);
     alive
@@ -113,16 +104,15 @@ fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 
-/// The chunks `ChunkMap.collectSpawningChunks` finds for a player at x, z.
+/// `ChunkMap.collectSpawningChunks`: chunks whose centre is within 128 blocks.
 fn spawning_chunks(x: f64, z: f64) -> i32 {
     let near = |c: i32, p: f64| ((c * 16 + 8) as f64 - p).powi(2);
     (-20..20).flat_map(|cx| (-20..20).map(move |cz| (cx, cz))).filter(|&(cx, cz)| near(cx, x) + near(cz, z) < 16384.0).count()
         as i32
 }
 
-/// In the void: `Util.shuffle` over the chunks within 128 blocks, then for each chunk and each
-/// category under its cap `nextInt(16)` twice and `nextInt(1)` for the height, `minY`, too low to
-/// go on. Creatures wait for a game time divisible by 400.
+/// `Util.shuffle` over the chunks, then a spot for each chunk and category. The height drawn is
+/// `minY`, too low to go on. Creatures wait for a game time divisible by 400.
 #[test]
 fn the_void_draws_a_spot_per_chunk_and_category() {
     for (time, categories) in [(1, 6), (399, 7)] {
@@ -140,7 +130,7 @@ fn the_void_draws_a_spot_per_chunk_and_category() {
             r.next_int(16);
             r.next_int(1);
         }
-        // `CatSpawner`: its first tick is due at once: `getRandomPlayer`, then both offsets.
+        // `CatSpawner` is due on its first tick: `getRandomPlayer`, then both offsets.
         r.next_int(1);
         for _ in 0..2 {
             r.next_int(24);
@@ -151,7 +141,6 @@ fn the_void_draws_a_spot_per_chunk_and_category() {
     }
 }
 
-/// `Rules::natural_spawning` off: nothing spawns and nothing more is drawn, whatever the rules.
 #[test]
 fn it_is_off_unless_asked_for() {
     let spawns = json!({ "monster": one("minecraft:zombie", 4) });
@@ -166,8 +155,7 @@ fn it_is_off_unless_asked_for() {
     assert_eq!(s.level_random().next_long(), before.next_long());
 }
 
-/// `isRightDistanceToPlayerAndSpawnPoint` and `isValidSpawnPostitionForType`: over 24 blocks from
-/// the nearest player and from the spawn point, and no further than a monster's 128.
+/// `isRightDistanceToPlayerAndSpawnPoint` and `isValidSpawnPostitionForType`.
 #[test]
 fn monsters_spawn_between_24_and_128_blocks_away() {
     let spawns = json!({ "monster": one("minecraft:creeper", 4) });
@@ -183,7 +171,7 @@ fn monsters_spawn_between_24_and_128_blocks_away() {
         for (uid, id, at) in mobs(&s) {
             assert_eq!(id, "minecraft:creeper");
             if seen.insert(uid) {
-                // It has had one tick of its own since.
+                // The mob has already ticked once, so the bounds leave half a block.
                 let from = s.entities().iter().find(|e| e.uid == p).unwrap().pos;
                 assert!((23.5..128.5).contains(&dist(at, from)), "{at:?}");
                 assert!(dist(at, [64.5, ON as f64 + 0.5, 0.5]) > 23.5, "{at:?}");
@@ -195,8 +183,7 @@ fn monsters_spawn_between_24_and_128_blocks_away() {
     assert!(all.iter().any(|x| *x < 40.0) && all.iter().any(|x| *x > 90.0));
 }
 
-/// `canSpawnForCategoryGlobal`: with 289 chunks about a lone player, 70 monsters stop more from
-/// coming; persistent ones do not count (`Mob.isPersistenceRequired`).
+/// `canSpawnForCategoryGlobal`: the 289 chunks about a lone player allow 70 monsters.
 #[test]
 fn the_monster_cap_counts_what_may_despawn() {
     let spawned = |persistent: bool, n: usize| {
@@ -216,13 +203,12 @@ fn the_monster_cap_counts_what_may_despawn() {
     };
     assert_eq!(spawned(false, 70), 0);
     assert!(spawned(true, 70) > 0);
-    // The cap is asked once a tick, so the tick that reaches it may go a little over.
+    // The cap is checked once a tick, so the tick that reaches it may go a little over.
     let n = spawned(false, 60);
     assert!((10..=22).contains(&n), "{n}");
 }
 
-/// `isPersistent` categories spawn only when `getGameTime() % 400 == 0`; `spawn_monsters` off
-/// keeps the unfriendly category out (`getFilteredSpawningCategories`).
+/// `getFilteredSpawningCategories`: persistent categories need `getGameTime() % 400 == 0`.
 #[test]
 fn creatures_come_every_400th_tick() {
     let spawns = json!({ "monster": one("minecraft:zombie", 4), "creature": one("minecraft:sheep", 4) });
@@ -244,8 +230,7 @@ fn creatures_come_every_400th_tick() {
     assert!(born.iter().all(|t| t % 400 == 0), "{born:?}");
 }
 
-/// A spectator loads chunks but nothing spawns for it. Beside another player far away, whom any
-/// such mob would be too far from to stay, its chunks draw nothing either.
+/// The other player is so far away that a mob spawned for the spectator could not stay.
 #[test]
 fn nothing_spawns_for_a_spectator() {
     let run = |spectator: bool, other: bool| {
@@ -268,8 +253,7 @@ fn nothing_spawns_for_a_spectator() {
     assert_eq!(run(true, true), run(false, true));
 }
 
-/// The chunks about a spectator raise the global cap (`getNaturalSpawnChunkCount`), unless
-/// `spectators_generate_chunks` is off: 70 zombies fill the cap of 289 chunks, not that of 578.
+/// `getNaturalSpawnChunkCount`: 70 zombies fill the cap of 289 chunks, but not that of 578.
 #[test]
 fn a_spectator_s_chunks_raise_the_cap() {
     let spawned = |rule: &str| {
@@ -287,8 +271,8 @@ fn a_spectator_s_chunks_raise_the_cap() {
             fill(&mut s, (30, FLOOR, -16), (61, FLOOR, 15), "stone");
             player(&mut s, 0.5, 0.5);
             s.add_player([2000.5, ON as f64, 0.5], &PlayerOptions { spectator: true, ..Default::default() });
-            // Far from the other player, whose own cap they leave alone; they despawn after the
-            // chunks of the first tick have counted them.
+            // Far enough from the other player to leave its own cap alone. They despawn only
+            // after the first tick has counted them.
             for k in 0..70 {
                 let opts = MobOptions { no_ai: true, reason: None, ..Default::default() };
                 s.summon_mob("minecraft:zombie", [1000.5 + k as f64, ON as f64, 0.5], &opts).unwrap();
@@ -302,9 +286,8 @@ fn a_spectator_s_chunks_raise_the_cap() {
     assert!(spawned("true") > 0);
 }
 
-/// `PotentialCalculator`: with a charge of 0.7 and a budget of 0.15, as skeletons in a soul sand
-/// valley, one more fits only where 0.7 * sum(0.7 / distance) <= 0.15, over 3.27 blocks from any
-/// other.
+/// `PotentialCalculator`, with the numbers of skeletons in a soul sand valley: one more fits only
+/// where 0.7 * sum(0.7 / distance) <= 0.15, over 3.27 blocks from any other.
 #[test]
 fn spawn_costs_keep_mobs_apart() {
     let closest = |costs: Value| {
@@ -330,19 +313,18 @@ fn spawn_costs_keep_mobs_apart() {
         closest
     };
     assert!(closest(json!({})) < 2.5);
-    // The distance is between blocks; each has moved for a tick since.
+    // The distance rule is between blocks, and each mob has moved for a tick since.
     assert!(closest(json!({ "minecraft:creeper": { "energy_budget": 0.15, "charge": 0.7 } })) > 2.3);
 }
 
-/// `mobsAt`: on nether bricks anywhere in a fortress's box its own monsters come
-/// (`FORTRESS_ENEMIES`); on other floors only in its pieces; the biome's elsewhere.
+/// `mobsAt`: nether bricks count anywhere in the fortress's box, other floors only in its pieces.
 #[test]
 fn a_fortress_has_its_own_monsters() {
     let spawns = json!({ "monster": one("minecraft:creeper", 4) });
     let mut s = world(spawns, json!({}), MONSTERS, MIDNIGHT, 2);
     fill(&mut s, (32, FLOOR, -16), (47, FLOOR, 15), "nether_bricks");
     fill(&mut s, (48, FLOOR, -16), (63, FLOOR, 15), "stone");
-    // Two pieces at the ends: the box spans both floors, but no piece is over the stone.
+    // The box of these two pieces spans both floors, but no piece is over the stone.
     let piece = |x: i32, z: i32| Area::new(Pos::new(x, FLOOR, z), Pos::new(x + 1, FLOOR + 10, z + 1));
     assert!(s.add_generated_structure("fortress", vec![piece(32, -16), piece(62, 14)]));
     player(&mut s, 0.5, 0.5);
@@ -365,8 +347,7 @@ fn a_fortress_has_its_own_monsters() {
     assert_eq!(stone.into_iter().collect::<Vec<_>>(), ["minecraft:creeper"]);
 }
 
-/// `Structures.bootstrap`: a pillager outpost's box, its pieces grown by 12
-/// (`adjustBoundingBox`), spawns pillagers; an ancient city's nothing.
+/// `Structures.bootstrap`; `adjustBoundingBox` grows the outpost's box by 12.
 #[test]
 fn outposts_and_ancient_cities_override_the_biome() {
     let kinds = |structure: &str| {
@@ -385,8 +366,7 @@ fn outposts_and_ancient_cities_override_the_biome() {
     assert_eq!(kinds("minecraft:igloo"), ["minecraft:creeper"]);
 }
 
-/// The structures of the game data, once dumped, say what they override and whether their box is
-/// grown, in place of the simulator's own table.
+/// Dumped structures take the place of the simulator's own table.
 #[test]
 fn dumped_structures_say_what_spawns_in_them() {
     let kinds = |structure: Value| {
@@ -403,12 +383,11 @@ fn dumped_structures_say_what_spawns_in_them() {
     };
     let monster = json!({ "monster": { "bounding_box": "full", "spawns": one("minecraft:skeleton", 1) } });
     assert_eq!(kinds(json!({ "spawn_overrides": monster, "terrain_adaptation": "beard_thin" })), ["minecraft:skeleton"]);
-    // Not grown, its box is the one block of its piece.
+    // Without a terrain adaptation the box is not grown: it is the one block of its piece.
     assert!(kinds(json!({ "spawn_overrides": monster })).contains(&"minecraft:creeper".to_string()));
     assert_eq!(kinds(json!({ "spawn_overrides": {}, "terrain_adaptation": "bury" })), ["minecraft:creeper"]);
 }
 
-/// A structure keeps its own namespace, and one the game data does not have is noted.
 #[test]
 fn a_structure_is_found_by_its_whole_id() {
     let mut d = made_data(json!({ "monster": one("minecraft:creeper", 4) }), json!({}), MONSTERS);
@@ -423,8 +402,7 @@ fn a_structure_is_found_by_its_whole_id() {
     assert_eq!((s.generated_structures()[1].id.as_str(), noted(&s)), ("minecraft:fortress", true));
 }
 
-/// Without the biome in the game data nothing spawns, and a note says why; each note is made
-/// once, however many spots are tried.
+/// Each note is made once, however many spots are tried.
 #[test]
 fn missing_data_is_noted() {
     let mut d = load();
@@ -446,9 +424,7 @@ fn missing_data_is_noted() {
     assert!(mobs(&s).is_empty());
 }
 
-/// `Mob.checkDespawn` with each type's `removeWhenFarAway`: over 128 blocks from the player (64
-/// for a fish) what may go is gone at once; golems, villagers, allays and most animals stay, and
-/// so does what is persistent.
+/// `Mob.checkDespawn` with each type's `removeWhenFarAway`: 128 blocks, or 64 for a fish.
 #[test]
 fn what_is_far_away_despawns() {
     let left = |id: &str, x: f64, persistent: bool| {
@@ -472,7 +448,6 @@ fn what_is_far_away_despawns() {
     assert!(left("cod", 60.0, false));
 }
 
-/// `MobCategory`: the caps and flags the enum is built with.
 #[test]
 fn categories_are_the_games() {
     let caps: Vec<_> = MobCategory::SPAWNING.iter().map(|c| (c.name(), c.max_per_chunk(), c.friendly(), c.persistent(), c.despawn_distance())).collect();
@@ -490,7 +465,7 @@ fn categories_are_the_games() {
     );
 }
 
-/// `EntityType.getCategory`, as `EntityTypes` registers a few of each.
+/// `EntityType.getCategory`, as `EntityTypes` registers them.
 #[test]
 fn types_are_in_the_game_s_categories() {
     for (category, types) in [
@@ -509,8 +484,7 @@ fn types_are_in_the_game_s_categories() {
     }
 }
 
-/// The Nether's floor is at y 0 (`level.getMinY()`), from which `getRandomPosWithin` draws, and
-/// its custom spawners are none (`MinecraftServer.createLevels`).
+/// `getRandomPosWithin` draws from `level.getMinY()`, which is 0 in the Nether.
 #[test]
 fn the_nether_spawns_from_its_own_floor() {
     let spawns = json!({ "monster": one("minecraft:magma_cube", 4) });
@@ -526,14 +500,13 @@ fn the_nether_spawns_from_its_own_floor() {
     assert!(all.iter().all(|m| m.1 == "minecraft:magma_cube"));
 }
 
-/// Lit by lava or fire, the Nether still spawns monsters: a block light up to 7 passes, with no
-/// sky light to refuse some of them.
+/// The Nether's monsters allow a block light up to 7, and no sky light refuses some of them.
 #[test]
 fn the_nether_spawns_monsters_in_dim_light() {
     let spawns = json!({ "monster": one("minecraft:wither_skeleton", 4) });
     let mut s = world_with(data(spawns, json!({}), MONSTERS), NOON, 6, |r| r.dimension = rdk_sim::Dimension::TheNether);
     fill(&mut s, (30, 0, -16), (61, 0, 15), "netherrack");
-    // Magma blocks light the blocks above them to 2 and those next to that to 1.
+    // Magma blocks light the blocks above them to 2, and those next to them to 1.
     for x in (30..=61).step_by(2) {
         fill(&mut s, (x, 0, -16), (x, 0, 15), "magma_block");
     }
@@ -547,7 +520,6 @@ fn the_nether_spawns_monsters_in_dim_light() {
     assert!(n > 15, "{n}");
 }
 
-/// The End's open islands spawn endermen at any time of the overworld's day.
 #[test]
 fn the_end_spawns_endermen_under_its_sky() {
     for clock in [NOON, MIDNIGHT] {
@@ -563,10 +535,7 @@ fn the_end_spawns_endermen_under_its_sky() {
     }
 }
 
-// The instance's own biomes and structures.
-
-/// The game data alone with the spawning rules on, or `None` where it was dumped before the
-/// biomes were.
+/// The game data with the spawning rules on, or `None` if its dump has no biomes.
 fn real() -> Option<Arc<GameData>> {
     static DATA: OnceLock<Option<Arc<GameData>>> = OnceLock::new();
     DATA.get_or_init(|| {
@@ -580,13 +549,11 @@ fn real() -> Option<Arc<GameData>> {
     .clone()
 }
 
-/// A world of the instance's biome `biome` with a player at its bottom, two ticks before creatures
-/// may come.
+/// The player is at the bottom of the world, and creatures may come in two ticks.
 fn real_world(d: &Arc<GameData>, dimension: Dimension, biome: &str, clock: i64, seed: u64) -> Sim {
     real_world_at(d, dimension, biome, clock, seed, dimension.kind().min_y + 1)
 }
 
-/// The same with the player at height `y`.
 fn real_world_at(d: &Arc<GameData>, dimension: Dimension, biome: &str, clock: i64, seed: u64, y: i32) -> Sim {
     let mut rules = Rules::detect(d);
     rules.random_tick_speed = 0;
@@ -602,7 +569,7 @@ fn real_world_at(d: &Arc<GameData>, dimension: Dimension, biome: &str, clock: i6
     s
 }
 
-/// Runs `ticks` and gives each mob that came, by where it was first seen.
+/// The mobs that came, by where they were first seen.
 fn arrivals(s: &mut Sim, ticks: usize) -> Vec<(String, [f64; 3])> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
@@ -616,22 +583,19 @@ fn arrivals(s: &mut Sim, ticks: usize) -> Vec<(String, [f64; 3])> {
     out
 }
 
-/// The kinds that come to worlds made by `make`, one for each seed.
 fn kinds_in(seeds: u64, ticks: usize, mut make: impl FnMut(u64) -> Sim) -> BTreeSet<String> {
     (0..seeds).flat_map(|seed| arrivals(&mut make(seed), ticks)).map(|m| m.0).collect()
 }
 
-/// All of `must` came, and nothing that is in neither list.
+/// Checks that all of `must` came, and nothing outside `must` and `may`.
 fn only(got: &BTreeSet<String>, must: &[&str], may: &[&str], what: &str) {
     let missing: Vec<_> = must.iter().filter(|m| !got.contains(**m)).collect();
     let strange: Vec<_> = got.iter().filter(|m| !must.contains(&m.as_str()) && !may.contains(&m.as_str())).collect();
     assert!(missing.is_empty() && strange.is_empty(), "{what}: missing {missing:?}, strange {strange:?}");
 }
 
-/// `BiomeDefaultFeatures.plainsSpawns`, `desertSpawns`, `farmAnimals` and `swampSpawns`: by night
-/// the monsters, by day the animals. A zombie rides each zombie horse
-/// (`ZombieHorse.finalizeSpawn`), and a husk may ride a camel husk with a parched
-/// (`Husk.finalizeSpawn`). Animals on grass come by night too, as only the light the sky could
+/// `BiomeDefaultFeatures`. Zombies ride zombie horses (`ZombieHorse.finalizeSpawn`) and husks
+/// camel husks (`Husk.finalizeSpawn`). Animals come by night too, as only the light the sky could
 /// give counts (`Animal.isBrightEnoughToSpawn`).
 #[test]
 fn the_games_overworld_biomes_spawn_their_own() {
@@ -648,7 +612,7 @@ fn the_games_overworld_biomes_spawn_their_own() {
     let farm = ["sheep", "pig", "chicken", "cow"];
 
     only(&come("plains", grass, MIDNIGHT), &[&common[..], &["zombie_horse"]].concat(), &[&farm[..], &["slime", "horse", "donkey"]].concat(), "plains by night");
-    // Slimes in their chunks mind no light.
+    // Slimes ignore light in slime chunks.
     only(&come("plains", grass, NOON), &[&farm[..], &["horse"]].concat(), &["donkey", "slime"], "plains by day");
     only(&come("desert", "sand", MIDNIGHT), &["spider", "zombie", "skeleton", "creeper", "enderman", "witch", "husk", "parched", "camel_husk"], &["zombie_villager", "slime", "chicken"], "desert by night");
     only(&come("desert", "sand", NOON), &["rabbit", "camel"], &["slime"], "desert by day");
@@ -656,7 +620,7 @@ fn the_games_overworld_biomes_spawn_their_own() {
     only(&come("swamp", grass, NOON), &[&farm[..], &["frog"]].concat(), &["slime"], "swamp by day");
 }
 
-/// `#allows_surface_slime_spawns`: swamps have slimes between y 50 and 70 under a full moon.
+/// `#allows_surface_slime_spawns`: between y 50 and 70, most often under a full moon.
 #[test]
 fn slimes_come_to_the_surface_of_the_games_swamps() {
     let Some(d) = real() else { return };
@@ -669,8 +633,8 @@ fn slimes_come_to_the_surface_of_the_games_swamps() {
     assert_eq!((allowed("plains"), allowed("desert")), (0, 0));
 }
 
-/// `NetherBiomes`: each biome's own on its floor, and striders in lava. A zombified piglin may
-/// ride a strider, and a baby one a chicken (`Zombie.finalizeSpawn`).
+/// `NetherBiomes`. A zombified piglin may ride a strider, and a baby one a chicken
+/// (`Zombie.finalizeSpawn`).
 #[test]
 fn the_games_nether_biomes_spawn_their_own() {
     let Some(d) = real() else { return };
@@ -692,8 +656,7 @@ fn the_games_nether_biomes_spawn_their_own() {
     }
 }
 
-/// `Structures.FORTRESS` as the instance has it: its list on nether bricks anywhere in its box
-/// and on other floors in its pieces, the biome's elsewhere.
+/// `Structures.FORTRESS`.
 #[test]
 fn the_games_fortress_spawns_its_own() {
     let Some(d) = real() else { return };
@@ -716,8 +679,7 @@ fn the_games_fortress_spawns_its_own() {
     only(&wastes, &["ghast", "zombified_piglin", "piglin"], &["magma_cube", "enderman", "chicken"], "wastes");
 }
 
-/// `Structures.OCEAN_MONUMENT` as the instance has it: guardians in place of the ocean's monsters,
-/// neither glow squid nor axolotl, and the ocean's other swimmers as before.
+/// `Structures.OCEAN_MONUMENT`.
 #[test]
 fn the_games_monument_spawns_guardians() {
     let Some(d) = real() else { return };
@@ -732,7 +694,7 @@ fn the_games_monument_spawns_guardians() {
                 fill(&mut s, (32, top + 1, -16), (63, top + 1, 15), "stone");
             }
             if monument {
-                // One piece in a corner and one in the other: its whole box counts.
+                // Two pieces in opposite corners: the monument's whole box counts.
                 let corner = |x, y, z| Area::new(Pos::new(x, y, z), Pos::new(x, y, z));
                 assert!(s.add_generated_structure("monument", vec![corner(32, bottom - 1, -16), corner(63, top + 2, 15)]));
             }
@@ -740,7 +702,7 @@ fn the_games_monument_spawns_guardians() {
         })
     };
     let swimmers = ["squid", "dolphin", "nautilus", "cod"];
-    // What stands on the pool's rim and lid is the overworld's.
+    // These stand on the pool's rim and lid.
     let ashore = ["spider", "zombie", "zombie_villager", "skeleton", "creeper", "slime", "enderman", "witch", "drowned"];
     only(&come(false, false), &swimmers, &ashore, "ocean");
     only(&come(true, false), &[&swimmers[..], &["guardian"]].concat(), &[], "monument");
@@ -748,9 +710,8 @@ fn the_games_monument_spawns_guardians() {
     only(&come(true, true), &["guardian"], &[], "deep in a monument");
 }
 
-/// The structures packs add or change, as their `spawn_overrides` have them: a keep on nether
-/// bricks is no fortress, so only its pieces count, an outpost's box is grown by 12, an empty list lets nothing come, and
-/// cats in a hut of `#cats_spawn_as_black` are black.
+/// Structures of the instance's datapacks, by their `spawn_overrides`. A keep is no fortress, so
+/// nether bricks count only in its pieces.
 #[test]
 fn the_packs_structures_spawn_their_own() {
     let Some(d) = real() else { return };
@@ -771,7 +732,7 @@ fn the_packs_structures_spawn_their_own() {
             kinds_in(16, 8, |n| here(nether, "nether_wastes", "nova_structures:nether_keep", "nether_bricks", pieces, n))
         };
         only(&keep(whole), &["blaze", "wither_skeleton", "skeleton", "magma_cube"], &["zombified_piglin", "ghast", "chicken"], "nether keep");
-        // Two pieces past the corners: the bricks between are in its box, but in no piece.
+        // The bricks between these two pieces are in the box, but in no piece.
         let corners = keep(&[((34, -14), (34, -14)), ((61, 13), (61, 13))]);
         only(&corners, &["zombified_piglin", "piglin"], &["ghast", "magma_cube", "enderman", "chicken"], "around a nether keep");
     }
@@ -780,8 +741,8 @@ fn the_packs_structures_spawn_their_own() {
         only(&got, &[], &[], "piglin donjon");
     }
     if has("nova_structures:end_castle") {
-        // `PathfinderMob.checkSpawnRules`: the End's sky is bright, so an endermite comes only
-        // under a roof; to an enderman any place is as good (`EnderMan.getWalkTargetValue`).
+        // `PathfinderMob.checkSpawnRules`: the End's sky is bright, so an endermite needs a roof.
+        // An enderman does not care (`EnderMan.getWalkTargetValue`).
         let castle = |roof: bool| {
             kinds_in(8, 8, |n| {
                 let mut s = here(Dimension::TheEnd, "the_end", "nova_structures:end_castle", "end_stone", whole, n);
@@ -817,8 +778,6 @@ fn the_packs_structures_spawn_their_own() {
     }
 }
 
-/// Every structure of the instance is found by its id, and every mob a biome or structure lists
-/// is one the simulator makes.
 #[test]
 fn everything_the_game_data_spawns_is_known() {
     let Some(d) = real() else { return };

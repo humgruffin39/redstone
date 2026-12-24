@@ -1,6 +1,4 @@
-//! Blocks a player steps on (`Block.stepOn`), and how crouching (`isSteppingCarefully`) keeps
-//! magma, redstone ore and turtle eggs from noticing. Expected values are worked out from the
-//! game's Java, not recorded from a running game.
+//! Expected values follow the game's Java, not a recorded run.
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
@@ -17,12 +15,11 @@ fn data() -> Arc<GameData> {
     .clone()
 }
 
-/// A sim with a stone floor at y 0 and `block` at the origin of it, and a player standing on it.
+/// Puts `block` at the origin of a stone floor at y 0, and a player on top of it.
 fn on(block: &str, crouching: bool) -> (Sim, u64) {
     on_with(data(), block, crouching)
 }
 
-/// [`on`] with game data of its own.
 fn on_with(data: Arc<GameData>, block: &str, crouching: bool) -> (Sim, u64) {
     let mut rules = Rules::detect(&data);
     rules.random_tick_speed = 0;
@@ -53,7 +50,7 @@ fn name(sim: &Sim) -> String {
     sim.data().name(sim.get(Pos::new(0, 0, 0))).to_string()
 }
 
-/// `MagmaBlock.stepOn` burns a player standing on it, 1 a hit, but not one crouching.
+/// `MagmaBlock.stepOn`.
 #[test]
 fn magma_burns_a_player_unless_crouching() {
     let (mut sim, p) = on("magma_block", false);
@@ -64,7 +61,7 @@ fn magma_burns_a_player_unless_crouching() {
     assert_eq!(health(&sim, p), 20.0);
 }
 
-/// `RedStoneOreBlock.stepOn` lights the ore under a walking player only.
+/// `RedStoneOreBlock.stepOn`.
 #[test]
 fn redstone_ore_lights_under_a_player_unless_crouching() {
     let (mut sim, _) = on("redstone_ore[lit=false]", false);
@@ -75,8 +72,8 @@ fn redstone_ore_lights_under_a_player_unless_crouching() {
     assert_eq!(name(&sim), "redstone_ore[lit=false]");
 }
 
-/// `TurtleEggBlock.stepOn` draws 1 in 100 to crack an egg, but not for a crouching player: no
-/// draw is made.
+/// `TurtleEggBlock.stepOn` draws 1 in 100 to crack an egg, and draws nothing for a crouching
+/// player.
 #[test]
 fn a_crouching_player_leaves_turtle_eggs_alone() {
     let (mut sim, _) = on("turtle_egg[eggs=4,hatch=0]", true);
@@ -88,7 +85,7 @@ fn a_crouching_player_leaves_turtle_eggs_alone() {
     assert!(sim.notes().iter().any(|n| n.what.contains("cracks one")));
 }
 
-/// `SculkShriekerBlock.stepOn` shrieks for a player standing on it, crouching or not.
+/// `SculkShriekerBlock.stepOn` does not ask about crouching.
 #[test]
 fn a_shrieker_shrieks_under_a_player() {
     for crouching in [false, true] {
@@ -99,8 +96,7 @@ fn a_shrieker_shrieks_under_a_player() {
     }
 }
 
-/// `EyeblossomBlock.entityInside`: an open eyeblossom poisons a bee in it for 25 ticks; a
-/// closed one, which bees are not drawn to, does not.
+/// `EyeblossomBlock.entityInside`.
 #[test]
 fn an_open_eyeblossom_poisons_a_bee() {
     for (block, poisoned) in [("open_eyeblossom", true), ("closed_eyeblossom", false)] {
@@ -115,8 +111,7 @@ fn an_open_eyeblossom_poisons_a_bee() {
     }
 }
 
-/// `WebBlock.entityInside`: a cobweb holds a player to a quarter sideways and a twentieth up
-/// and down; with weaving, to a half and a quarter.
+/// `WebBlock.entityInside`.
 #[test]
 fn weaving_loosens_a_cobweb() {
     for (weaving, want) in [(false, [0.25, 0.05f32 as f64, 0.25]), (true, [0.5, 0.25, 0.5])] {
@@ -132,7 +127,7 @@ fn weaving_loosens_a_cobweb() {
     }
 }
 
-/// `TurtleEggBlock.canDestroyEgg`: a player may crack turtle eggs even when mobs may not grief.
+/// `TurtleEggBlock.canDestroyEgg`.
 #[test]
 fn a_player_cracks_turtle_eggs_without_mob_griefing() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
@@ -143,9 +138,8 @@ fn a_player_cracks_turtle_eggs_without_mob_griefing() {
     assert!(sim.notes().iter().any(|n| n.what.contains("cracks one")));
 }
 
-/// `Player.tick` sets `noPhysics` for a spectator, so it presses no plate
-/// (`isAffectedByBlocks`), and a plate's count leaves spectators out (`NO_SPECTATORS`); a
-/// survival player presses it.
+/// `Player.tick` sets `noPhysics` for a spectator (`isAffectedByBlocks`), and a plate's count
+/// leaves spectators out (`NO_SPECTATORS`).
 #[test]
 fn a_spectator_presses_no_plate() {
     for (spectator, pressed) in [(true, "false"), (false, "true")] {
@@ -160,8 +154,8 @@ fn a_spectator_presses_no_plate() {
     }
 }
 
-/// `Entity.handleOnAboveBubbleColumn`: the server simulates a player's speed too, sunk by 0.005
-/// in the water and then lifted by 0.1; `Player.onAboveBubbleColumn` spares one that flies.
+/// `Entity.handleOnAboveBubbleColumn`: the player sinks by 0.005 in the water and is then lifted by
+/// 0.1. `Player.onAboveBubbleColumn` spares one that flies.
 #[test]
 fn a_bubble_column_lifts_a_player_that_does_not_fly() {
     let (mut sim, _) = on("stone", false);
@@ -178,7 +172,7 @@ fn a_bubble_column_lifts_a_player_that_does_not_fly() {
 }
 
 /// `NetherPortalBlock.getPortalTransitionTime`: a survival player waits the 80 ticks of
-/// `players_nether_portal_default_delay` before it goes; a creative one goes at once.
+/// `players_nether_portal_default_delay`.
 #[test]
 fn a_player_waits_in_a_nether_portal() {
     for (creative, gone_by) in [(false, 82), (true, 2)] {
@@ -196,8 +190,7 @@ fn a_player_waits_in_a_nether_portal() {
     }
 }
 
-/// `SlimeBlock.fallOn`: a fall onto slime never hurts; with the bounce held back by crouching,
-/// it does nothing at all.
+/// `SlimeBlock.fallOn`: crouching holds the bounce back, but the fall still does not hurt.
 #[test]
 fn a_crouching_player_is_not_hurt_landing_on_slime() {
     for (block, hurt) in [("slime_block", false), ("stone", true)] {
@@ -208,8 +201,8 @@ fn a_crouching_player_is_not_hurt_landing_on_slime() {
     }
 }
 
-/// `TurtleEggBlock.fallOn` spares the eggs only from the `Zombie` classes, so a zombie horse, in
-/// `#zombies` but no `Zombie`, cracks one of three times it lands on them.
+/// `TurtleEggBlock.fallOn` spares the eggs only from the `Zombie` classes. A zombie horse is in
+/// `#zombies` but is no `Zombie`, and cracks an egg one of three times it lands.
 #[test]
 fn a_zombie_horse_landing_on_turtle_eggs_cracks_them() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");

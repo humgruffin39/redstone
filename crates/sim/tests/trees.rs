@@ -1,5 +1,3 @@
-//! Saplings growing into trees at random ticks, by the configured features of the game data.
-
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{NoteKind, Rules, Sim};
@@ -28,7 +26,6 @@ fn name(s: &Sim, at: (i32, i32, i32)) -> String {
     s.data().name(s.get(p(at))).to_string()
 }
 
-/// A field of dirt 21 across at y 0, with the given saplings on it.
 fn field(seed: u64, saplings: &[((i32, i32, i32), &str)]) -> Sim {
     let mut s = Sim::new(data(), Rules::detect(&data()));
     s.seed(seed);
@@ -43,7 +40,6 @@ fn field(seed: u64, saplings: &[((i32, i32, i32), &str)]) -> Sim {
     s
 }
 
-/// Runs until the block at `at` is no longer `was`, at most `limit` ticks.
 fn run_until_changed(s: &mut Sim, at: (i32, i32, i32), was: &str, limit: u64) -> bool {
     for _ in 0..limit / 100 {
         s.run(100);
@@ -54,7 +50,6 @@ fn run_until_changed(s: &mut Sim, at: (i32, i32, i32), was: &str, limit: u64) ->
     false
 }
 
-/// Every block of the box around the origin, by name.
 fn blocks(s: &Sim) -> Vec<((i32, i32, i32), String)> {
     let mut out = Vec::new();
     for x in -10..=10 {

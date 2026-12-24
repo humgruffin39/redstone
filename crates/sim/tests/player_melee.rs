@@ -1,6 +1,5 @@
-//! A player's mace smash, spear thrust and spear charge, and the fireballs it turns back
-//! (`MaceItem`, `PiercingWeapon`, `KineticWeapon`, `Player.deflectProjectile`). Expected values
-//! are worked out from the game's Java, not recorded from a running game.
+//! Expected values follow the game's `MaceItem`, `PiercingWeapon`, `KineticWeapon` and
+//! `Player.deflectProjectile`, not a recorded run.
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
@@ -19,7 +18,6 @@ fn data() -> Arc<GameData> {
     .clone()
 }
 
-/// A sim with a stone floor from -16 to 16 at y 0.
 fn sim() -> Sim {
     let data = data();
     let mut rules = Rules::detect(&data);
@@ -53,8 +51,8 @@ fn entity(sim: &Sim, uid: u64) -> &rdk_sim::Entity {
     sim.entities().iter().find(|e| e.uid == uid).expect("the entity")
 }
 
-/// The client of `p` falls until `done`, each tick faster (`travel`: 0.08 down, then 0.98), and
-/// lands on y `floor`. Returns the last step.
+/// Moves `p` down as its client would (`travel`: 0.08 down, then 0.98) until `done`, landing on
+/// y `floor`. Returns the last step.
 fn fall(sim: &mut Sim, p: u64, floor: f64, done: impl Fn(&Sim) -> bool) -> f64 {
     let mut v = 0.0f64;
     let mut last = 0.0;
@@ -79,9 +77,8 @@ fn block(sim: &mut Sim, at: Pos, name: &str) {
     sim.put(at, s);
 }
 
-/// A smash adds 4 a block for 3 blocks and 2 for 5 more, all half as much again for the critical
-/// hit; it ends the fall, and throws what is within 3.5 blocks of the target, twice as hard
-/// after a fall of more than 5.
+/// A smash adds 4 a block for 3 blocks and 2 for 5 more, all times 1.5 for the critical hit. It
+/// throws what is within 3.5 blocks of the target, twice as hard after a fall of more than 5.
 #[test]
 fn a_mace_smashes_by_the_fall() {
     let mut sim = sim();
@@ -96,23 +93,23 @@ fn a_mace_smashes_by_the_fall() {
     let fallen = entity(&sim, p).fall_distance;
     assert!(fallen < 8.0);
     assert!(sim.player_attack(p, golem));
-    // The hand's 1 and the mace's 5.
+    // The hand's 1 and the mace's 5 make 6.
     let expected = (6.0f32 + (12.0 + 2.0 * (fallen - 3.0)) as f32) * 1.5;
     assert_eq!(health(&sim, golem), 100.0 - expected);
     let e = entity(&sim, p);
     assert_eq!((e.fall_distance, e.vel[1]), (0.0, 0.01f32 as f64));
-    // 2 blocks away: (3.5 - 2) * 0.7 * 2.
+    // The cow is 2 blocks away: (3.5 - 2) * 0.7 * 2.
     let v = entity(&sim, near).vel;
     assert!((v[0] - 1.5 * 0.7f32 as f64 * 2.0).abs() < 1.0e-9, "{v:?}");
     assert_eq!(v[1], 0.7f32 as f64);
     assert_eq!(entity(&sim, far).vel, [0.0; 3]);
     assert_eq!(wear(&sim, p), 1);
-    // The rest of the fall is less than 3 blocks from where it hit.
+    // The smash ended the fall, and the rest of it is less than 3 blocks.
     fall(&mut sim, p, 1.0, |sim| entity(sim, p).pos[1] == 1.0);
     assert_eq!(health(&sim, p), 20.0);
 }
 
-/// `MaceItem.canSmashAttack` asks for more than 1.5 blocks.
+/// `MaceItem.canSmashAttack` asks for a fall of more than 1.5 blocks.
 #[test]
 fn a_mace_on_the_ground_does_not_smash() {
     let mut sim = sim();
@@ -125,7 +122,7 @@ fn a_mace_on_the_ground_does_not_smash() {
     assert_eq!(entity(&sim, near).vel, [0.0; 3]);
 }
 
-/// `MaceItem.canSmashAttack` leaves out a glider, whose fall still makes the hit a critical one.
+/// `MaceItem.canSmashAttack` leaves out a glider, whose hit is still a critical one.
 #[test]
 fn a_gliding_player_does_not_smash() {
     let mut sim = sim();
@@ -145,8 +142,7 @@ fn a_gliding_player_does_not_smash() {
     assert_eq!(health(&sim, golem), 100.0 - 6.0 * 1.5);
 }
 
-/// A thrust hits everything from 2 to 4.5 blocks along the look, wears the spear for each, and
-/// waits for a full charge (less 5 ticks of patience).
+/// A thrust reaches from 2 to 4.5 blocks and needs a full charge, less 5 ticks of patience.
 #[test]
 fn a_spear_thrusts_through_a_row() {
     let mut sim = sim();
@@ -172,9 +168,7 @@ fn a_spear_thrusts_through_a_row() {
     assert!(!sim.player_stab(p));
 }
 
-/// `PiercingWeapon.canHitEntity`: a thrust passes by what is invulnerable, for good or for a time
-/// (`Entity.isInvulnerable`), without moving it or wearing the spear, and an interaction entity
-/// takes it as an attack.
+/// `PiercingWeapon.canHitEntity` and `Entity.isInvulnerable`.
 #[test]
 fn a_spear_passes_by_the_invulnerable() {
     let mut sim = sim();
@@ -196,8 +190,8 @@ fn a_spear_passes_by_the_invulnerable() {
     assert!(tag.contains_key("attack"));
 }
 
-/// A spear held out hits by the speed the two close in at: the hand's 1 and 0.95 for each block
-/// a second, rounded down, and the same target not again within 10 ticks.
+/// The damage is the hand's 1 and 0.95 for each block a second, rounded down. The same target is
+/// not hit again within 10 ticks.
 #[test]
 fn a_held_spear_hits_by_its_speed() {
     let mut sim = sim();
@@ -216,7 +210,7 @@ fn a_held_spear_hits_by_its_speed() {
     assert_eq!(health(&sim, golem), 100.0 - expected);
 }
 
-/// `ProjectileDeflection.AIM_DEFLECT`: along the look at speed 1, with a new owner.
+/// `ProjectileDeflection.AIM_DEFLECT`: along the look at speed 1.
 #[test]
 fn a_fist_turns_a_fireball_back() {
     let mut sim = sim();

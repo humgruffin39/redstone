@@ -1,6 +1,5 @@
-//! The block entities that tick with mobs about them, with no player near: bees leaving their
-//! hive, spawners waiting for a player, and trial spawners moving between the states that need
-//! none. Trial spawners with players are in `trial_spawner.rs`.
+//! Block entities that tick with mobs about them, with no player near. Trial spawners with players
+//! are in `trial_spawner.rs`.
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
@@ -54,7 +53,6 @@ impl T {
         }
     }
 
-    /// The positions of the bees out in the world.
     fn bees_out(&self) -> Vec<[f64; 3]> {
         let bee = |e: &&rdk_sim::Entity| matches!(&e.kind, rdk_sim::EntityKind::Living(l) if l.id == "minecraft:bee");
         self.sim.entities().iter().filter(bee).map(|e| e.pos).collect()
@@ -81,15 +79,15 @@ fn a_bee_with_nectar_leaves_by_day_and_fills_the_hive() {
     assert_eq!(bees(&t, (0, 0, 0)), 0);
     let honey = t.name((0, 0, 0));
     assert!(honey.contains("honey_level=1") || honey.contains("honey_level=2"), "{honey}");
-    // It comes out in front of the hive's south face: 0.55 and half its width beyond the centre,
-    // its feet half its height under the centre.
+    // The bee comes out in front of the hive's south face: 0.55 and half its width beyond the
+    // centre.
     let out = t.bees_out();
     assert_eq!(out.len(), 1);
     assert_eq!(out[0][0], 0.5);
     assert!((out[0][2] - (0.5 + 0.55 + 0.35)).abs() < 1e-6, "{:?}", out[0]);
 }
 
-/// `BeeEnterHiveGoal`: a bee beside its hive goes back in once night falls (`addOccupant`).
+/// `BeeEnterHiveGoal` and `addOccupant`.
 #[test]
 fn a_bee_out_of_its_hive_goes_back_in_at_night() {
     let mut t = T::new();
@@ -120,7 +118,7 @@ fn a_bee_stays_in_at_night_and_before_a_blocked_entrance() {
     assert!(t.name((0, 0, 0)).contains("honey_level=0"));
 }
 
-/// `BaseSpawner.serverTick` does nothing, its delay included, with no player near.
+/// `BaseSpawner.serverTick` does nothing with no player near, not even count its delay down.
 #[test]
 fn a_spawner_waits_for_a_player() {
     let mut t = T::new();
@@ -144,7 +142,7 @@ fn a_trial_spawner_picks_its_mob_and_waits_for_players() {
     let Some(Nbt::Compound(e)) = d.get("entity") else { panic!("{d:?}") };
     assert_eq!(e.get("id"), Some(&Nbt::String("minecraft:breeze".to_string())));
 
-    // With nothing to spawn it stays inactive.
+    // With nothing to spawn the spawner stays inactive.
     t.put((2, 0, 0), "trial_spawner[ominous=false,trial_spawner_state=inactive]", "{}");
     t.sim.run(2);
     assert_eq!(t.name((2, 0, 0)), "trial_spawner[ominous=false,trial_spawner_state=inactive]");
@@ -164,8 +162,7 @@ fn an_ominous_trial_spawner_cools_down_to_a_plain_one() {
     assert_eq!(t.name((0, 0, 0)), "trial_spawner[ominous=false,trial_spawner_state=waiting_for_players]");
 }
 
-/// `OminousItemSpawner.spawnProjectile`: every `ProjectileItem` is shot straight down, a trident
-/// among them, with one item of the stack; it has no owner left once it flies.
+/// `OminousItemSpawner.spawnProjectile` shoots every `ProjectileItem`, with one item of the stack.
 #[test]
 fn an_ominous_item_spawner_shoots_its_projectile_down() {
     for item in ["trident", "arrow", "wind_charge", "firework_rocket"] {
@@ -187,8 +184,8 @@ fn an_ominous_item_spawner_shoots_its_projectile_down() {
     }
 }
 
-/// `BeehiveBlockEntity.serverTick` marks itself changed past its own `setChanged`: with fire near
-/// but not beside it, one bee's leaving does not send the other out.
+/// `BeehiveBlockEntity.serverTick` marks itself changed without its own `setChanged`, which would
+/// send the bees out for a fire that is near.
 #[test]
 fn a_bee_leaving_near_fire_leaves_the_others() {
     let mut t = T::new();

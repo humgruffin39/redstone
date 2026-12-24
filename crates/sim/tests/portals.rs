@@ -1,5 +1,5 @@
-//! Portals between the levels of one server. Expected places are worked out from
-//! `NetherPortalBlock`, `EndPortalBlock`, `PortalForcer`, `PortalShape` and `Entity.teleport`.
+//! Expected places follow the game's `NetherPortalBlock`, `EndPortalBlock`, `PortalForcer`,
+//! `PortalShape` and `Entity.teleport`.
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::from_snbt;
@@ -20,7 +20,6 @@ fn data() -> Arc<GameData> {
     .clone()
 }
 
-/// Three levels where nothing happens by chance.
 fn levels() -> Levels {
     let mut rules = Rules::detect(&data());
     rules.random_tick_speed = 0;
@@ -46,7 +45,7 @@ fn name(sim: &Sim, at: (i32, i32, i32)) -> String {
     sim.data().name(sim.get(Pos::new(at.0, at.1, at.2))).to_string()
 }
 
-/// A whole portal whose lowest, first inner block is `at`, `w` by `h` inside.
+/// A portal in its frame. `at` is the lowest, first inner block, and `w` by `h` the size inside.
 fn portal(sim: &mut Sim, at: (i32, i32, i32), axis: &str, w: i32, h: i32) {
     for a in -1..=w {
         for y in -1..=h {
@@ -82,9 +81,8 @@ fn y_rot(sim: &Sim, uid: u64) -> f32 {
     }
 }
 
-/// The Nether holds a portal at an eighth of the place: the mob comes out in it as far across as it
-/// stood in its own (`getRelativePosition`), turned by 90 degrees as the axes differ, and keeps its
-/// UUID, its cooldown of 300 and its health.
+/// `getRelativePosition` keeps how far across the mob stands. The axes differ, so it turns by 90
+/// degrees. The cooldown is 300.
 #[test]
 fn a_mob_comes_out_of_the_linked_portal() {
     let mut l = levels();
@@ -93,7 +91,7 @@ fn a_mob_comes_out_of_the_linked_portal() {
     let sim = l.level(Overworld);
     floor(sim, 0, 3);
     portal(sim, (80, 1, 24), "x", 4, 5);
-    // `width` is 4 - 0.9: 0.775 of the way across.
+    // The free width is 4 - 0.9, and the pig stands 0.775 of the way across it.
     let pig = still(sim, "minecraft:pig", [80.0 + 0.45 + 3.1 * 0.775, 1.0, 24.5]);
     sim.run_command(Pos::new(0, 1, 0), "data merge entity @e[type=pig,limit=1] {Health:4f,Tags:[\"gone\"],Rotation:[30f,10f]}");
     go(&mut l);
@@ -107,17 +105,16 @@ fn a_mob_comes_out_of_the_linked_portal() {
     let saved = nether.entity_data(pig).unwrap();
     let get = |k: &str| rdk_core::nbt::to_snbt(rdk_core::nbt::path(&saved, &[k]).unwrap());
     assert_eq!(get("Health"), "4f");
-    // The Nether ticks after the overworld, and the portal it stands in holds the cooldown up.
+    // The Nether ticks after the overworld, and the portal the pig stands in renews the cooldown.
     assert_eq!(get("PortalCooldown"), "300");
-    // It stays there while it stands in the portal.
     for _ in 0..400 {
         l.tick();
     }
     assert!(at(l.level(TheNether), pig).is_some());
 }
 
-/// `findClosestPortalPosition`: 128 blocks to the overworld and 16 to the Nether, across only; the
-/// nearest wins.
+/// `findClosestPortalPosition` looks 128 blocks to the overworld and 16 to the Nether, measured
+/// across only.
 #[test]
 fn the_nearest_portal_in_reach_is_taken() {
     let mut l = levels();
@@ -129,18 +126,19 @@ fn the_nearest_portal_in_reach_is_taken() {
     portal(sim, (10, 50, 0), "x", 2, 3);
     let pig = still(sim, "minecraft:pig", [11.0, 50.0, 0.5]);
     go(&mut l);
-    // 11 * 8 = 88: 120 away from the first; 150 up from the second; the third is past 128.
+    // 11 * 8 = 88 is 120 away from the first portal and past 128 from the third. The second is
+    // 150 up.
     near(at(l.level(Overworld), pig).unwrap(), [209.0, 1.0, 0.5]);
 }
 
-/// `createPortal`: the nearest place with room for the frame, one block thicker on each side, on
-/// solid ground; the portal has the axis of the one entered.
+/// `createPortal` takes the nearest place on solid ground with room for the frame and one block
+/// more on each side.
 #[test]
 fn a_portal_is_made_where_there_is_room() {
     let mut l = levels();
     let nether = l.level(TheNether);
     floor(nether, 40, 24);
-    // A wall over the middle leaves room from x = 3 on.
+    // The wall leaves room from x = 3 on.
     for x in -24..=1 {
         for z in -24..=24 {
             for y in 41..46 {
@@ -154,7 +152,7 @@ fn a_portal_is_made_where_there_is_room() {
     let pig = still(sim, "minecraft:pig", [1.0, 41.0, 0.5]);
     go(&mut l);
     let nether = l.level(TheNether);
-    // The frame's left post stands one before its origin, so the origin is 3 east of the middle.
+    // The frame's left post stands one before its origin, so the origin is at x = 3.
     assert_eq!(name(nether, (3, 41, 0)), "nether_portal[axis=x]");
     assert_eq!(name(nether, (4, 43, 0)), "nether_portal[axis=x]");
     for p in [(2, 41, 0), (5, 43, 0), (3, 40, 0), (4, 44, 0)] {
@@ -164,8 +162,7 @@ fn a_portal_is_made_where_there_is_room() {
     near(at(nether, pig).unwrap(), [4.0, 41.0, 0.5]);
 }
 
-/// Without ground a portal floats between y 70 and nine below the top, on six obsidian with air
-/// around, one before the place across.
+/// Without ground the portal floats between y 70 and nine below the top, on six obsidian.
 #[test]
 fn a_portal_over_nothing_brings_its_platform() {
     let mut l = levels();
@@ -174,7 +171,7 @@ fn a_portal_over_nothing_brings_its_platform() {
     let pig = still(sim, "minecraft:pig", [80.5, 1.0, 1.0]);
     go(&mut l);
     let nether = l.level(TheNether);
-    // 80.5 / 8 is in block 10, 1 / 8 in block 0; the origin is one north of it.
+    // 80.5 / 8 is in block 10 and 1 / 8 in block 0; the origin is one north of it.
     for (x, z) in [(9, -1), (9, 0), (10, -1), (10, 0), (11, -1), (11, 0), (10, -2), (10, 1)] {
         assert_eq!(name(nether, (x, 69, z)), "obsidian", "{x} {z}");
     }
@@ -197,8 +194,6 @@ fn a_portal_is_made_though_the_nether_is_closed() {
     assert_eq!(name(l.level(TheNether), (-1, 70, 0)), "nether_portal[axis=x]");
 }
 
-/// A minecart takes its rider along, who sits in it again there. The cart waits 10 ticks, its rider
-/// none.
 #[test]
 fn a_vehicle_takes_its_passengers() {
     let mut l = levels();
@@ -217,8 +212,8 @@ fn a_vehicle_takes_its_passengers() {
     assert!(at(nether, pig).is_some());
 }
 
-/// `removeAfterChangingDimensions` takes the leash off without a lead, and the holder left behind is
-/// not found on the other side: after 100 ticks the lead drops there.
+/// `removeAfterChangingDimensions` takes the leash off without a lead. The holder is not found on
+/// the other side, so the lead drops there after 100 ticks.
 #[test]
 fn a_lead_is_lost_on_the_way() {
     let mut l = levels();
@@ -247,8 +242,7 @@ fn a_lead_is_lost_on_the_way() {
     assert_eq!(leads(l.level(Overworld)) + leads(l.level(TheNether)), 1);
 }
 
-/// A survival player waits 80 ticks and then goes on in the Nether as the same entity; its later
-/// ticks run there.
+/// A survival player waits 80 ticks in the portal.
 #[test]
 fn a_player_goes_through() {
     let mut l = levels();
@@ -272,8 +266,8 @@ fn a_player_goes_through() {
     assert_eq!(y_rot(nether, player), 45.0);
 }
 
-/// `EndPortalBlock.getPortalDestination`: the platform is made whole, what stood in the way drops,
-/// and the entity faces west with its movement turned.
+/// `EndPortalBlock.getPortalDestination`: what stands in the platform's way drops, and the entity
+/// faces west.
 #[test]
 fn the_end_portal_leads_to_the_platform() {
     let mut l = levels();
@@ -295,8 +289,7 @@ fn the_end_portal_leads_to_the_platform() {
     assert_eq!(end.take_dropped().len(), 1);
 }
 
-/// A player that turns spectator once it has touched the portal goes there too, but makes no
-/// platform.
+/// The player turns spectator only after it has touched the portal.
 #[test]
 fn a_spectator_makes_no_platform_in_the_end() {
     for spectator in [false, true] {
@@ -316,8 +309,7 @@ fn a_spectator_makes_no_platform_in_the_end() {
     }
 }
 
-/// From the End to the world's spawn point: over the highest block that is not leaves
-/// (`adjustSpawnLocation`), facing as `/setworldspawn` said on top of its own rotation.
+/// `adjustSpawnLocation` skips leaves. The yaw of `/setworldspawn` adds to the entity's own.
 #[test]
 fn the_end_s_portal_leads_to_the_world_s_spawn() {
     let mut l = levels();
@@ -334,10 +326,8 @@ fn the_end_s_portal_leads_to_the_world_s_spawn() {
     assert_eq!(y_rot(l.level(Overworld), pig), before + 30.0);
 }
 
-/// A player who has seen the credits goes from the End to where it comes back
-/// (`ServerPlayer.findRespawnAndUseSpawnBlock`): beside its bed or its anchor, turned to it, or at
-/// the very place `/spawnpoint` gave. An anchor keeps its charge. With its bed gone it goes to the
-/// world's spawn.
+/// `ServerPlayer.findRespawnAndUseSpawnBlock`: beside the bed or anchor and facing it, or at the
+/// very place of a forced spawn. An anchor keeps its charge here.
 #[test]
 fn a_player_goes_from_the_end_to_where_it_comes_back() {
     let from_end = |forced: bool, build: &dyn Fn(&mut Levels), command: &str| {
@@ -378,7 +368,7 @@ fn a_player_goes_from_the_end_to_where_it_comes_back() {
     let nether = l.level(TheNether);
     assert_eq!(nether.data().get(nether.get(Pos::new(3, 41, 3)), "charges"), Some("2"));
 
-    // The last chance is over the world's spawn point.
+    // Without a usable spawn block the player goes to the world's spawn point.
     let world = (Overworld, [9.5, 1.0, 9.5], 0.0);
     assert_eq!(from_end(false, &anchor(0), to_anchor).1, world);
     assert_eq!(from_end(false, &|_| (), to_bed).1, world);
@@ -391,7 +381,7 @@ fn a_player_goes_from_the_end_to_where_it_comes_back() {
     assert_eq!(from_end(true, &blocked, to_place).1, world);
 }
 
-/// `forceTickAfterTeleportToDuplicate`: a block that lands in an End portal is both here and there.
+/// `forceTickAfterTeleportToDuplicate`.
 #[test]
 fn a_falling_block_is_doubled() {
     let mut l = levels();
@@ -400,7 +390,7 @@ fn a_falling_block_is_doubled() {
     put(sim, (0, 1, 0), "end_portal");
     put(sim, (0, 6, 0), "sand");
     let sand = sim.data().id_of(&BlockState::parse("air").unwrap()).unwrap();
-    // The block under it goes, and it falls.
+    // The block under the sand goes, and it falls.
     put(sim, (0, 5, 0), "stone");
     sim.set(Pos::new(0, 5, 0), sand);
     let mut sands = 0;
@@ -412,7 +402,7 @@ fn a_falling_block_is_doubled() {
     assert_eq!(name(l.level(TheEnd), (100, 49, 0)), "sand");
 }
 
-/// `ThrownEnderpearl.onHit` finds its owner in any level and takes it to the pearl's.
+/// `ThrownEnderpearl.onHit` finds its owner in any level.
 #[test]
 fn a_pearl_fetches_its_owner_from_another_level() {
     let mut l = levels();
@@ -441,7 +431,6 @@ fn a_pearl_fetches_its_owner_from_another_level() {
     assert_eq!(state.health, 15.0);
 }
 
-/// An item keeps its stack, its age and its thrower.
 #[test]
 fn an_item_goes_through_as_it_is() {
     let mut l = levels();
@@ -459,8 +448,7 @@ fn an_item_goes_through_as_it_is() {
     let _: &Stack = stack;
 }
 
-/// `Entity.placePortalTicket`: with chunks that load by their tickets, who comes through loads the
-/// chunks it comes out in, and they go again 300 ticks after it left the portal alone.
+/// `Entity.placePortalTicket` lasts 300 ticks after the entity left the portal alone.
 #[test]
 fn a_portal_loads_the_other_side() {
     let mut rules = Rules::detect(&data());
@@ -513,7 +501,6 @@ fn uuid_of(sim: &Sim, uid: u64) -> String {
     rdk_core::nbt::to_snbt(rdk_core::nbt::path(&sim.entity_data(uid).unwrap(), &["UUID"]).unwrap())
 }
 
-/// A player with its feet on a block of its own in the Nether.
 fn player_in_the_nether(l: &mut Levels) -> u64 {
     let nether = l.level(TheNether);
     floor(nether, 40, 3);
@@ -524,8 +511,7 @@ fn health(sim: &Sim, uid: u64) -> f32 {
     sim.living_by_id(uid).expect("a living entity").health
 }
 
-/// `LivingEntity.resolvePlayerResponsibleForDamage` finds the player by its UUID in any level: what
-/// it kills from the Nether drops what only a player's kill drops, and counts for it.
+/// `LivingEntity.resolvePlayerResponsibleForDamage` finds the player by its UUID in any level.
 #[test]
 fn a_player_in_another_level_is_credited_with_a_kill() {
     let mut l = levels();
@@ -545,7 +531,7 @@ fn a_player_in_another_level_is_credited_with_a_kill() {
     assert_eq!(name(l.level(Overworld), (0, 9, 0)), "stone");
 }
 
-/// `Entity.hurtServer` of who thorns hit back takes the player's own level, whichever that is.
+/// `Entity.hurtServer` uses the player's own level.
 #[test]
 fn thorns_reach_a_player_in_another_level() {
     let mut l = levels();
@@ -564,8 +550,8 @@ fn thorns_reach_a_player_in_another_level() {
     assert!(health(l.level(TheNether), player) < 20.0);
 }
 
-/// `Mob.getTarget` keeps a player that went to another level, whom the mob does not see there
-/// (`LivingEntity.hasLineOfSight`), until it has not seen it for 60 ticks (`TargetGoal`).
+/// `Mob.getTarget` keeps the player, but `LivingEntity.hasLineOfSight` is false across levels, and
+/// `TargetGoal` gives up after 60 ticks unseen.
 #[test]
 fn a_mob_loses_a_player_in_another_level_after_a_while() {
     let mut l = levels();
@@ -619,7 +605,7 @@ fn a_sleeper_does_not_go_through() {
     assert!(!gone(true));
 }
 
-/// `ThrownEnderpearl.tick`: a pearl goes with the death of its owner, whichever level that is in.
+/// `ThrownEnderpearl.tick`.
 #[test]
 fn a_pearl_vanishes_with_an_owner_dead_in_another_level() {
     let left = |dies: bool| {
@@ -641,8 +627,7 @@ fn a_pearl_vanishes_with_an_owner_dead_in_another_level() {
     assert!(!left(true));
 }
 
-/// `ServerPlayer.registerAndUpdateEnderPearlTicket`: a pearl keeps its chunks though its owner is
-/// in another level.
+/// `ServerPlayer.registerAndUpdateEnderPearlTicket`.
 #[test]
 fn a_pearl_loads_chunks_with_its_owner_in_another_level() {
     let mut l = with_chunks(vec![(20, 20)]);
@@ -662,8 +647,8 @@ fn a_pearl_loads_chunks_with_its_owner_in_another_level() {
     assert!(at(sim, pearl).is_some());
 }
 
-/// `EndPortalBlock.getPortalDestination` gives a player from the End the transition of a respawn,
-/// which places no portal ticket.
+/// `EndPortalBlock.getPortalDestination` gives such a player the transition of a respawn, which
+/// places no portal ticket.
 #[test]
 fn a_player_from_the_end_leaves_no_ticket() {
     let mut l = with_chunks(vec![]);
@@ -687,8 +672,7 @@ fn a_player_from_the_end_leaves_no_ticket() {
     assert_eq!(l.level(Overworld).chunk_status(0, 0), FullStatus::Inaccessible);
 }
 
-/// An item that goes round through two portals keeps both ends loaded with nobody there, as a chunk
-/// loader does, and stops with it.
+/// This is how a portal chunk loader works: only the item's trips keep the chunks loaded.
 #[test]
 fn an_item_in_a_portal_loads_the_chunks_beyond_it() {
     let mut l = with_chunks(vec![(0, 0)]);
@@ -697,7 +681,7 @@ fn an_item_in_a_portal_loads_the_chunks_beyond_it() {
     let sim = l.level(Overworld);
     portal(sim, (1, 1, 0), "x", 2, 3);
     sim.load_chunks();
-    // Nothing is linked within 16 blocks of the Nether's 0 0: one is made there.
+    // No portal is within 16 blocks of the Nether's 0 0, so one is made there.
     let tag = "{id:\"minecraft:item\",Pos:[2.0d,1.0d,0.5d],Item:{id:\"minecraft:stone\",count:1}}";
     let item = l.level(Overworld).load_entity(&from_snbt(tag).unwrap(), None).unwrap();
     go(&mut l);
@@ -713,8 +697,8 @@ fn an_item_in_a_portal_loads_the_chunks_beyond_it() {
     assert_eq!(l.level(TheNether).unloaded_entities(), 1);
 }
 
-/// `AbstractMinecart.tick` goes on with the minecart that `handlePortal` left behind: it still
-/// moves, and pushes the one it runs into.
+/// `AbstractMinecart.tick` goes on with the minecart that `handlePortal` left behind, which still
+/// moves and pushes.
 #[test]
 fn a_minecart_pushes_another_as_it_goes() {
     let mut l = levels();
