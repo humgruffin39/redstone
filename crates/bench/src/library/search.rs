@@ -37,7 +37,15 @@ pub fn search<'a>(entries: &'a [Entry], q: &Query, offset: usize, limit: usize) 
         .filter(|e| e.broken.is_none() && is_machine(e) && has_blocks(e, &q.blocks) && is_within(e, q.size))
         .map(|e| {
             let name = e.path.rsplit_once('.').map_or(e.path.as_str(), |(p, _)| p);
-            (e, Texts { title: plain(&e.title), path: plain(name), category: plain(&e.category), about: plain(&e.about) })
+            (
+                e,
+                Texts {
+                    title: plain(&e.title),
+                    path: plain(name),
+                    category: plain(&e.category),
+                    about: plain(&e.about),
+                },
+            )
         })
         .collect();
     // How well each design answers each term, and how rare such answers are.
@@ -74,7 +82,13 @@ pub fn search<'a>(entries: &'a [Entry], q: &Query, offset: usize, limit: usize) 
         })
         .collect();
     let shown: Vec<&Entry> = hits.iter().skip(offset).take(limit).copied().collect();
-    let best = |i: usize| fits.iter().zip(&marks).filter(|((e, _), _)| shown.iter().any(|s| s.id == e.id)).map(|(_, m)| m[i]).fold(0.0, f64::max);
+    let best = |i: usize| {
+        fits.iter()
+            .zip(&marks)
+            .filter(|((e, _), _)| shown.iter().any(|s| s.id == e.id))
+            .map(|(_, m)| m[i])
+            .fold(0.0, f64::max)
+    };
     let missing = (0..asked.len()).filter(|i| best(*i) < 0.4).map(|i| asked[i].name()).collect();
     Found { missing, more: scored.len().saturating_sub(offset + shown.len()), hits: shown }
 }
@@ -82,8 +96,25 @@ pub fn search<'a>(entries: &'a [Entry], q: &Query, offset: usize, limit: usize) 
 /// Whether there is a machine in it; a house with a lamp does not count.
 fn is_machine(e: &Entry) -> bool {
     let parts: usize = e.parts.iter().map(|(_, n)| n).sum();
-    let plain = ["redstone_lamp", "furnace", "smoker", "blast_furnace", "composter", "cauldron", "bell", "lectern", "lightning_rod", "tnt", "jukebox"];
-    let working = e.parts.iter().filter(|(k, _)| !plain.contains(&k.as_str()) && !k.ends_with("_button")).map(|(_, n)| n).sum::<usize>();
+    let plain = [
+        "redstone_lamp",
+        "furnace",
+        "smoker",
+        "blast_furnace",
+        "composter",
+        "cauldron",
+        "bell",
+        "lectern",
+        "lightning_rod",
+        "tnt",
+        "jukebox",
+    ];
+    let working = e
+        .parts
+        .iter()
+        .filter(|(k, _)| !plain.contains(&k.as_str()) && !k.ends_with("_button"))
+        .map(|(_, n)| n)
+        .sum::<usize>();
     working >= 2 && parts * 200 >= e.blocks
 }
 
@@ -191,7 +222,13 @@ fn worth(e: &Entry) -> f64 {
             let lost: usize = r.lost.iter().chain(r.inputs.iter().flat_map(|i| &i.lost)).map(|(_, n)| n).sum();
             let mut w = if works(r) { 1.0 } else { 0.75 };
             // A few parts may break off by design; many mean a bad copy or another game version.
-            w *= if lost > 8 { 0.5 } else if lost > 0 { 0.8 } else { 1.0 };
+            w *= if lost > 8 {
+                0.5
+            } else if lost > 0 {
+                0.8
+            } else {
+                1.0
+            };
             w * if r.uncertain.is_empty() { 1.0 } else { 0.9 }
         }
     };
@@ -251,7 +288,13 @@ pub fn behaviour(e: &Entry, most: usize) -> Vec<String> {
     let mut out = Vec::new();
     let mut inputs: Vec<&Input> = r.inputs.iter().collect();
     // What opens a passage comes first, then what does the most.
-    inputs.sort_by_key(|i| std::cmp::Reverse((i.opens.as_ref().map_or(0, |o| o.cells()), i.items, i.moves.iter().map(|(_, n)| n).sum::<usize>())));
+    inputs.sort_by_key(|i| {
+        std::cmp::Reverse((
+            i.opens.as_ref().map_or(0, |o| o.cells()),
+            i.items,
+            i.moves.iter().map(|(_, n)| n).sum::<usize>(),
+        ))
+    });
     out.extend(inputs.iter().take(most).map(|i| told(i)));
     if r.all_inputs > most.min(inputs.len()) {
         out.push(format!("{} inputs in all", r.all_inputs));
@@ -320,7 +363,18 @@ fn told(i: &Input) -> String {
     let lost: usize = i.lost.iter().map(|(_, n)| n).sum();
     let lost = if lost > 0 { format!(", LOSES {lost} parts") } else { String::new() };
     let block = if i.block == "power" { "a redstone block put at" } else { &i.block };
-    format!("{block} {}: {} ({time}{}{lost})", xyz(i.at), does.join("; "), if i.returns { "" } else if i.toggles { ", a second press undoes it" } else { ", ends up otherwise" })
+    format!(
+        "{block} {}: {} ({time}{}{lost})",
+        xyz(i.at),
+        does.join("; "),
+        if i.returns {
+            ""
+        } else if i.toggles {
+            ", a second press undoes it"
+        } else {
+            ", ends up otherwise"
+        }
+    )
 }
 
 #[cfg(test)]
@@ -330,8 +384,21 @@ mod tests {
     use rdk_core::{Axis, Pos};
 
     fn design(id: &str, title: &str, opens: Option<(u32, u32)>) -> Entry {
-        let opens = opens.map(|(width, height)| Opening { at: Pos::ZERO, width, height, axis: Axis::X, shuts: false, back: true });
-        let input = Input { block: "lever".into(), opens, moves: vec![("sticky_piston".into(), 4)], returns: true, ..Input::default() };
+        let opens = opens.map(|(width, height)| Opening {
+            at: Pos::ZERO,
+            width,
+            height,
+            axis: Axis::X,
+            shuts: false,
+            back: true,
+        });
+        let input = Input {
+            block: "lever".into(),
+            opens,
+            moves: vec![("sticky_piston".into(), 4)],
+            returns: true,
+            ..Input::default()
+        };
         Entry {
             id: id.into(),
             path: format!("{id}.schem"),
@@ -372,7 +439,11 @@ mod tests {
     #[test]
     fn blocks_and_size_narrow_it() {
         let all = [design("a", "door", None), design("bb", "door", None)];
-        let q = |blocks: &[&str], size| Query { text: "door".into(), blocks: blocks.iter().map(|b| b.to_string()).collect(), size };
+        let q = |blocks: &[&str], size| Query {
+            text: "door".into(),
+            blocks: blocks.iter().map(|b| b.to_string()).collect(),
+            size,
+        };
         assert_eq!(search(&all, &q(&["sticky_piston"], None), 0, 9).hits.len(), 2);
         assert_eq!(search(&all, &q(&["observer"], None), 0, 9).hits.len(), 0);
         // Turned, 5 x 5 x 1 fits as well.

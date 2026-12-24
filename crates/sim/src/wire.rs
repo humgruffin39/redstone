@@ -157,14 +157,11 @@ impl Sim {
         if can_up {
             let placeable_above = self.p.info(rs).is_a("TrapDoorBlock") || self.wire_can_survive_on(rel);
             if placeable_above && self.wire_connects(self.get(rel.above()), None) {
-                return if self.sturdy_at(rel, d.opposite()) {
-                    Side::Up
-                } else {
-                    Side::Side
-                };
+                return if self.sturdy_at(rel, d.opposite()) { Side::Up } else { Side::Side };
             }
         }
-        if !self.wire_connects(rs, Some(d)) && (self.conductor_at(rel) || !self.wire_connects(self.get(rel.below()), None))
+        if !self.wire_connects(rs, Some(d))
+            && (self.conductor_at(rel) || !self.wire_connects(self.get(rel.below()), None))
         {
             Side::None
         } else {
@@ -335,13 +332,7 @@ impl Sim {
         }
     }
 
-    pub(crate) fn wire_neighbor_changed(
-        &mut self,
-        s: StateId,
-        pos: Pos,
-        block: u32,
-        orientation: Option<Orientation>,
-    ) {
+    pub(crate) fn wire_neighbor_changed(&mut self, s: StateId, pos: Pos, block: u32, orientation: Option<Orientation>) {
         if self.rules.wires == Wires::AlternateCurrent && self.ac_wire_updated(pos, s) {
             return;
         }

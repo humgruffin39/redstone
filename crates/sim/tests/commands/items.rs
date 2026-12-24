@@ -213,13 +213,14 @@ fn item_replace_fill_and_override_spread_items_over_slots() {
     let mut s = sim();
     put(&mut s, (2, 1, 0), "barrel");
     put(&mut s, (3, 1, 0), "dropper");
-    let held = |s: &mut Sim, x: i32, item: &str| match run(s, &format!("execute if items block {x} 1 0 container.* {item}")) {
-        None => result(s, &format!("execute if items block {x} 1 0 container.* {item}")),
-        Some(e) => {
-            assert_eq!(Some(e), failed("commands.execute.conditional.fail"));
-            0
-        }
-    };
+    let held =
+        |s: &mut Sim, x: i32, item: &str| match run(s, &format!("execute if items block {x} 1 0 container.* {item}")) {
+            None => result(s, &format!("execute if items block {x} 1 0 container.* {item}")),
+            Some(e) => {
+                assert_eq!(Some(e), failed("commands.execute.conditional.fail"));
+                0
+            }
+        };
     assert_eq!(result(&mut s, "item replace block 2 1 0 container.* with stone 3"), 1);
     assert_eq!(held(&mut s, 2, "stone"), 3);
     assert_eq!(result(&mut s, "item fill block 2 1 0 container.* with stone 2"), 27);
@@ -385,7 +386,10 @@ fn a_half_of_a_double_chest_has_its_own_slots() {
     put(&mut s, (2, 1, 1), "comparator[facing=north]");
     assert_eq!(result(&mut s, "execute if slots block 2 1 0 container.*"), 27);
     ok(&mut s, "item fill block 2 1 0 container.* with stone 64");
-    assert_eq!(run(&mut s, "execute if items block 3 1 0 container.* stone"), failed("commands.execute.conditional.fail"));
+    assert_eq!(
+        run(&mut s, "execute if items block 3 1 0 container.* stone"),
+        failed("commands.execute.conditional.fail")
+    );
     s.run(4);
     assert!(state(&s, (2, 1, 1)).contains("powered=true"));
 }
@@ -410,7 +414,10 @@ fn entities_take_items_where_they_belong() {
     assert_eq!(result(&mut s, "execute if items entity @e[type=zombie] armor.* *"), 2);
 
     // The chest slot of a donkey takes only a chest, which adds the other slots.
-    assert_eq!(run(&mut s, "execute if slots entity @e[type=donkey] horse.*"), failed("commands.execute.conditional.fail"));
+    assert_eq!(
+        run(&mut s, "execute if slots entity @e[type=donkey] horse.*"),
+        failed("commands.execute.conditional.fail")
+    );
     assert_eq!(run(&mut s, "item replace entity @e[type=donkey] horse.chest with stone"), refused);
     ok(&mut s, "item replace entity @e[type=donkey] horse.chest with chest");
     assert_eq!(slots(&mut s, "donkey", "horse.*"), 15);
@@ -455,7 +462,10 @@ fn item_frames_and_displays_have_one_slot() {
         assert_eq!(result(&mut s, &format!("execute if slots {slot}")), 1, "{who}");
         ok(&mut s, &format!("item replace {slot} with stone"));
         assert_eq!(result(&mut s, &format!("execute if items {slot} stone")), 1, "{who}");
-        assert_eq!(run(&mut s, &format!("execute if slots entity @e[type={who}] container.1")), failed("commands.execute.conditional.fail"));
+        assert_eq!(
+            run(&mut s, &format!("execute if slots entity @e[type={who}] container.1")),
+            failed("commands.execute.conditional.fail")
+        );
     }
 }
 

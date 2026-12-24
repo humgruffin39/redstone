@@ -4,7 +4,8 @@ use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::brain::Activity;
 use rdk_sim::{
-    Dimension, EntityKind, LegacyRandom, LivingOptions, MobOptions, PlayerOptions, PoiType, RaidStatus, Rules, Sim, SpawnReason,
+    Dimension, EntityKind, LegacyRandom, LivingOptions, MobOptions, PlayerOptions, PoiType, RaidStatus, Rules, Sim,
+    SpawnReason,
 };
 use std::sync::Arc;
 
@@ -294,7 +295,8 @@ fn a_higher_omen_brings_a_bonus_wave_and_riders() {
             assert_eq!((t.count("minecraft:evoker"), t.count("minecraft:ravager")), (1, 1));
             assert!((5..=6).contains(&t.count("minecraft:pillager")));
             assert!(t.count("minecraft:witch") <= 1);
-            let ravager = t.raid().raiders().into_iter().find(|&u| t.sim.living_by_id(u).unwrap().id == "minecraft:ravager");
+            let ravager =
+                t.raid().raiders().into_iter().find(|&u| t.sim.living_by_id(u).unwrap().id == "minecraft:ravager");
             let riders = t.sim.passengers_of(ravager.unwrap());
             assert_eq!(riders.len(), 1);
             assert_eq!(t.sim.living_by_id(riders[0]).unwrap().id, "minecraft:pillager");
@@ -423,9 +425,7 @@ fn a_raider_takes_up_the_fallen_banner() {
 #[test]
 fn a_captain_drops_an_ominous_bottle_outside_a_raid() {
     let bottles = |sim: &Sim| {
-        let ominous = |e: &&rdk_sim::Entity| {
-            matches!(&e.kind, EntityKind::Item { stack, .. } if stack.item == "minecraft:ominous_bottle")
-        };
+        let ominous = |e: &&rdk_sim::Entity| matches!(&e.kind, EntityKind::Item { stack, .. } if stack.item == "minecraft:ominous_bottle");
         sim.entities().iter().filter(ominous).count()
     };
     let mut t = T::new("easy");
@@ -562,7 +562,8 @@ fn a_silent_villager_draws_its_cheers_too() {
     let randoms = |silent: bool| {
         let mut t = T::new("easy");
         let living = LivingOptions { silent, ..Default::default() };
-        let v = t.sim.summon_mob("villager", [-10.5, 1.0, -10.5], &MobOptions { living, ..Default::default() }).unwrap();
+        let v =
+            t.sim.summon_mob("villager", [-10.5, 1.0, -10.5], &MobOptions { living, ..Default::default() }).unwrap();
         t.start(0);
         for n in 1..=3 {
             t.wave(n);

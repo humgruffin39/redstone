@@ -123,8 +123,7 @@ impl Sim {
 
     /// Any living player, spectators too.
     fn random_player(&mut self) -> Option<usize> {
-        let living: Vec<usize> =
-            self.player_indices().into_iter().filter(|&p| self.living(p).health > 0.0).collect();
+        let living: Vec<usize> = self.player_indices().into_iter().filter(|&p| self.living(p).health > 0.0).collect();
         if living.is_empty() {
             return None;
         }
@@ -429,8 +428,7 @@ impl Sim {
             return false;
         }
         let at = self.entities[p].block_pos();
-        let reference =
-            self.poi_find(|t| t == PoiType::Meeting, |_, _| true, at, 48, Occupancy::Any).unwrap_or(at);
+        let reference = self.poi_find(|t| t == PoiType::Meeting, |_, _| true, at, 48, Occupancy::Any).unwrap_or(at);
         let Some(pos) = self.trader_spawn_position_near(reference, 48) else { return false };
         if !self.trader_has_enough_space(pos)
             || self.biome_is(pos, "minecraft:without_wandering_trader_spawns", "whether a wandering trader comes")

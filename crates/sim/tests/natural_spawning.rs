@@ -20,9 +20,7 @@ fn data(spawns: Value, costs: Value, on: &[&str]) -> Arc<GameData> {
     static MADE: Mutex<BTreeMap<String, Arc<GameData>>> = Mutex::new(BTreeMap::new());
     let key = format!("{spawns} {costs} {on:?}");
     let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
-    made.entry(key)
-        .or_insert_with(|| Arc::new(made_data(spawns, costs, on)))
-        .clone()
+    made.entry(key).or_insert_with(|| Arc::new(made_data(spawns, costs, on))).clone()
 }
 
 /// Game data with one biome, `minecraft:test`; the spawning game rules not in `on` are false.
@@ -90,7 +88,9 @@ fn player(sim: &mut Sim, x: f64, z: f64) -> u64 {
 fn mobs(sim: &Sim) -> Vec<(u64, String, [f64; 3])> {
     let alive = sim.entities().iter().filter(|e| e.alive);
     alive
-        .filter_map(|e| sim.mob_by_id(e.uid).map(|_| (e.uid, sim.living_by_id(e.uid).unwrap().type_id().to_string(), e.pos)))
+        .filter_map(|e| {
+            sim.mob_by_id(e.uid).map(|_| (e.uid, sim.living_by_id(e.uid).unwrap().type_id().to_string(), e.pos))
+        })
         .collect()
 }
 
@@ -101,8 +101,10 @@ fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {
 /// `ChunkMap.collectSpawningChunks`: chunks whose centre is within 128 blocks.
 fn spawning_chunks(x: f64, z: f64) -> i32 {
     let near = |c: i32, p: f64| ((c * 16 + 8) as f64 - p).powi(2);
-    (-20..20).flat_map(|cx| (-20..20).map(move |cz| (cx, cz))).filter(|&(cx, cz)| near(cx, x) + near(cz, z) < 16384.0).count()
-        as i32
+    (-20..20)
+        .flat_map(|cx| (-20..20).map(move |cz| (cx, cz)))
+        .filter(|&(cx, cz)| near(cx, x) + near(cz, z) < 16384.0)
+        .count() as i32
 }
 
 /// `Util.shuffle` over the chunks, then a spot for each chunk and category. The height drawn is
@@ -254,11 +256,17 @@ fn a_spectator_s_chunks_raise_the_cap() {
         let mut n = 0;
         for seed in 0..10 {
             let mut d = rdk_core::standard::fresh();
-            let settings = json!({ "spawns_by_category": { "monster": one("minecraft:creeper", 4) }, "spawn_costs": {} });
-            let attributes = json!({ "minecraft:gameplay/natural_mob_spawns": { "modifier": "overlay", "argument": settings } });
-            d.biomes.insert("minecraft:test".into(), json!({ "has_precipitation": false, "temperature": 0.8, "attributes": attributes }));
+            let settings =
+                json!({ "spawns_by_category": { "monster": one("minecraft:creeper", 4) }, "spawn_costs": {} });
+            let attributes =
+                json!({ "minecraft:gameplay/natural_mob_spawns": { "modifier": "overlay", "argument": settings } });
+            d.biomes.insert(
+                "minecraft:test".into(),
+                json!({ "has_precipitation": false, "temperature": 0.8, "attributes": attributes }),
+            );
             d.registry_tags.insert("minecraft:worldgen/biome".into(), Default::default());
-            for (rule, on) in [("spawn_mobs", "true"), ("spawn_monsters", "true"), ("spectators_generate_chunks", rule)] {
+            for (rule, on) in [("spawn_mobs", "true"), ("spawn_monsters", "true"), ("spectators_generate_chunks", rule)]
+            {
                 d.settings.game_rules.insert(rule.into(), on.into());
             }
             let mut s = world_with(Arc::new(d), MIDNIGHT, seed, |_| {});
@@ -297,7 +305,8 @@ fn spawn_costs_keep_mobs_apart() {
                 let all = mobs(&s);
                 for (uid, _, at) in &all {
                     if seen.insert(*uid) {
-                        let near = all.iter().filter(|o| o.0 != *uid).map(|o| dist(o.2, *at)).fold(f64::INFINITY, f64::min);
+                        let near =
+                            all.iter().filter(|o| o.0 != *uid).map(|o| dist(o.2, *at)).fold(f64::INFINITY, f64::min);
                         closest = closest.min(near);
                     }
                 }
@@ -336,7 +345,8 @@ fn a_fortress_has_its_own_monsters() {
             }
         }
     }
-    let fortress = ["blaze", "zombified_piglin", "wither_skeleton", "skeleton", "magma_cube"].map(|m| format!("minecraft:{m}"));
+    let fortress =
+        ["blaze", "zombified_piglin", "wither_skeleton", "skeleton", "magma_cube"].map(|m| format!("minecraft:{m}"));
     assert!(bricks.len() > 1 && bricks.iter().all(|m| fortress.contains(m)), "{bricks:?}");
     assert_eq!(stone.into_iter().collect::<Vec<_>>(), ["minecraft:creeper"]);
 }
@@ -376,7 +386,10 @@ fn dumped_structures_say_what_spawns_in_them() {
         mobs(&s).into_iter().map(|m| m.1).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>()
     };
     let monster = json!({ "monster": { "bounding_box": "full", "spawns": one("minecraft:skeleton", 1) } });
-    assert_eq!(kinds(json!({ "spawn_overrides": monster, "terrain_adaptation": "beard_thin" })), ["minecraft:skeleton"]);
+    assert_eq!(
+        kinds(json!({ "spawn_overrides": monster, "terrain_adaptation": "beard_thin" })),
+        ["minecraft:skeleton"]
+    );
     // Without a terrain adaptation the box is not grown: it is the one block of its piece.
     assert!(kinds(json!({ "spawn_overrides": monster })).contains(&"minecraft:creeper".to_string()));
     assert_eq!(kinds(json!({ "spawn_overrides": {}, "terrain_adaptation": "bury" })), ["minecraft:creeper"]);
@@ -434,7 +447,8 @@ fn what_is_far_away_despawns() {
         assert!(!left(id, 140.0, false), "{id}");
         assert!(left(id, 120.0, false), "{id}");
     }
-    for id in ["copper_golem", "snow_golem", "iron_golem", "shulker", "villager", "allay", "sheep", "warden", "chicken"] {
+    for id in ["copper_golem", "snow_golem", "iron_golem", "shulker", "villager", "allay", "sheep", "warden", "chicken"]
+    {
         assert!(left(id, 140.0, false), "{id}");
     }
     assert!(left("zombie", 140.0, true));
@@ -444,7 +458,10 @@ fn what_is_far_away_despawns() {
 
 #[test]
 fn categories_are_the_games() {
-    let caps: Vec<_> = MobCategory::SPAWNING.iter().map(|c| (c.name(), c.max_per_chunk(), c.friendly(), c.persistent(), c.despawn_distance())).collect();
+    let caps: Vec<_> = MobCategory::SPAWNING
+        .iter()
+        .map(|c| (c.name(), c.max_per_chunk(), c.friendly(), c.persistent(), c.despawn_distance()))
+        .collect();
     assert_eq!(
         caps,
         [
@@ -463,7 +480,10 @@ fn categories_are_the_games() {
 #[test]
 fn types_are_in_the_game_s_categories() {
     for (category, types) in [
-        (MobCategory::Monster, &["zombie", "slime", "phantom", "shulker", "zombified_piglin", "zombie_horse", "camel_husk"][..]),
+        (
+            MobCategory::Monster,
+            &["zombie", "slime", "phantom", "shulker", "zombified_piglin", "zombie_horse", "camel_husk"][..],
+        ),
         (MobCategory::Creature, &["sheep", "strider", "skeleton_horse", "tadpole", "wandering_trader", "happy_ghast"]),
         (MobCategory::Ambient, &["bat"]),
         (MobCategory::Axolotls, &["axolotl"]),
@@ -518,7 +538,8 @@ fn the_nether_spawns_monsters_in_dim_light() {
 fn the_end_spawns_endermen_under_its_sky() {
     for clock in [NOON, MIDNIGHT] {
         let spawns = json!({ "monster": one("minecraft:enderman", 4) });
-        let mut s = world_with(data(spawns, json!({}), MONSTERS), clock, 6, |r| r.dimension = rdk_sim::Dimension::TheEnd);
+        let mut s =
+            world_with(data(spawns, json!({}), MONSTERS), clock, 6, |r| r.dimension = rdk_sim::Dimension::TheEnd);
         fill(&mut s, (30, 0, -16), (61, 0, 15), "end_stone");
         s.add_player([0.5, 1.0, 0.5], &PlayerOptions { creative: true, ..Default::default() });
         for _ in 0..40 {
@@ -569,7 +590,12 @@ fn arrivals(s: &mut Sim, ticks: usize) -> Vec<(String, [f64; 3])> {
     let mut out = Vec::new();
     for _ in 0..ticks {
         s.tick();
-        out.extend(mobs(s).into_iter().filter(|m| seen.insert(m.0)).map(|(_, id, at)| (id.trim_start_matches("minecraft:").to_string(), at)));
+        out.extend(
+            mobs(s)
+                .into_iter()
+                .filter(|m| seen.insert(m.0))
+                .map(|(_, id, at)| (id.trim_start_matches("minecraft:").to_string(), at)),
+        );
     }
     for what in ["the game data does not", "which the simulator does not", "is not copied"] {
         assert!(s.notes().iter().all(|n| !n.what.contains(what)), "{:?}", s.notes());
@@ -605,12 +631,27 @@ fn the_games_overworld_biomes_spawn_their_own() {
     let common = ["spider", "zombie", "zombie_villager", "skeleton", "creeper", "enderman", "witch"];
     let farm = ["sheep", "pig", "chicken", "cow"];
 
-    only(&come("plains", grass, MIDNIGHT), &[&common[..], &["zombie_horse"]].concat(), &[&farm[..], &["slime", "horse", "donkey"]].concat(), "plains by night");
+    only(
+        &come("plains", grass, MIDNIGHT),
+        &[&common[..], &["zombie_horse"]].concat(),
+        &[&farm[..], &["slime", "horse", "donkey"]].concat(),
+        "plains by night",
+    );
     // Slimes ignore light in slime chunks.
     only(&come("plains", grass, NOON), &[&farm[..], &["horse"]].concat(), &["donkey", "slime"], "plains by day");
-    only(&come("desert", "sand", MIDNIGHT), &["spider", "zombie", "skeleton", "creeper", "enderman", "witch", "husk", "parched", "camel_husk"], &["zombie_villager", "slime", "chicken"], "desert by night");
+    only(
+        &come("desert", "sand", MIDNIGHT),
+        &["spider", "zombie", "skeleton", "creeper", "enderman", "witch", "husk", "parched", "camel_husk"],
+        &["zombie_villager", "slime", "chicken"],
+        "desert by night",
+    );
     only(&come("desert", "sand", NOON), &["rabbit", "camel"], &["slime"], "desert by day");
-    only(&come("swamp", grass, MIDNIGHT), &[&common[..], &["bogged"]].concat(), &[&farm[..], &["slime", "frog"]].concat(), "swamp by night");
+    only(
+        &come("swamp", grass, MIDNIGHT),
+        &[&common[..], &["bogged"]].concat(),
+        &[&farm[..], &["slime", "frog"]].concat(),
+        "swamp by night",
+    );
     only(&come("swamp", grass, NOON), &[&farm[..], &["frog"]].concat(), &["slime"], "swamp by day");
 }
 
@@ -633,8 +674,18 @@ fn slimes_come_to_the_surface_of_the_games_swamps() {
 fn the_games_nether_biomes_spawn_their_own() {
     let Some(d) = real() else { return };
     for (biome, floor, must, may) in [
-        ("nether_wastes", "netherrack", &["ghast", "zombified_piglin", "piglin", "strider"][..], &["magma_cube", "enderman", "chicken"][..]),
-        ("soul_sand_valley", "soul_sand", &["skeleton", "ghast", "strider"], &["enderman", "zombified_piglin", "chicken"]),
+        (
+            "nether_wastes",
+            "netherrack",
+            &["ghast", "zombified_piglin", "piglin", "strider"][..],
+            &["magma_cube", "enderman", "chicken"][..],
+        ),
+        (
+            "soul_sand_valley",
+            "soul_sand",
+            &["skeleton", "ghast", "strider"],
+            &["enderman", "zombified_piglin", "chicken"],
+        ),
         ("crimson_forest", "crimson_nylium", &["zombified_piglin", "hoglin", "piglin", "strider"], &["chicken"]),
         ("warped_forest", "warped_nylium", &["enderman", "strider"], &["zombified_piglin", "chicken"]),
         ("basalt_deltas", "basalt[axis=y]", &["ghast", "magma_cube", "strider"], &["zombified_piglin", "chicken"]),
@@ -669,7 +720,12 @@ fn the_games_fortress_spawns_its_own() {
             }
         }
     }
-    only(&fortress, &["blaze", "zombified_piglin", "wither_skeleton", "skeleton", "magma_cube"], &["chicken"], "fortress");
+    only(
+        &fortress,
+        &["blaze", "zombified_piglin", "wither_skeleton", "skeleton", "magma_cube"],
+        &["chicken"],
+        "fortress",
+    );
     only(&wastes, &["ghast", "zombified_piglin", "piglin"], &["magma_cube", "enderman", "chicken"], "wastes");
 }
 
@@ -690,14 +746,17 @@ fn the_games_monument_spawns_guardians() {
             if monument {
                 // Two pieces in opposite corners: the monument's whole box counts.
                 let corner = |x, y, z| Area::new(Pos::new(x, y, z), Pos::new(x, y, z));
-                assert!(s.add_generated_structure("monument", vec![corner(32, bottom - 1, -16), corner(63, top + 2, 15)]));
+                assert!(
+                    s.add_generated_structure("monument", vec![corner(32, bottom - 1, -16), corner(63, top + 2, 15)])
+                );
             }
             s
         })
     };
     let swimmers = ["squid", "dolphin", "nautilus", "cod"];
     // These stand on the pool's rim and lid.
-    let ashore = ["spider", "zombie", "zombie_villager", "skeleton", "creeper", "slime", "enderman", "witch", "drowned"];
+    let ashore =
+        ["spider", "zombie", "zombie_villager", "skeleton", "creeper", "slime", "enderman", "witch", "drowned"];
     only(&come(false, false), &swimmers, &ashore, "ocean");
     only(&come(true, false), &[&swimmers[..], &["guardian"]].concat(), &[], "monument");
     only(&come(false, true), &["glow_squid"], &ashore, "deep water");
@@ -710,28 +769,44 @@ fn the_games_monument_spawns_guardians() {
 fn the_packs_structures_spawn_their_own() {
     let Some(d) = real() else { return };
     let has = |id: &str| d.structures.iter().any(|s| s.0 == id);
-    let here = |dimension: Dimension, biome: &str, id: &str, floor: &str, pieces: &[((i32, i32), (i32, i32))], seed: u64| {
-        let mut s = real_world(&d, dimension, biome, MIDNIGHT, seed);
-        let y = s.dimension_type().min_y;
-        fill(&mut s, (36, y, -12), (59, y, 11), floor);
-        let area = |&((ax, az), (bx, bz)): &((i32, i32), (i32, i32))| Area::new(Pos::new(ax, y, az), Pos::new(bx, y + 20, bz));
-        assert!(s.add_generated_structure(id, pieces.iter().map(area).collect()));
-        assert_eq!(s.generated_structures()[0].id, id);
-        s
-    };
+    let here =
+        |dimension: Dimension, biome: &str, id: &str, floor: &str, pieces: &[((i32, i32), (i32, i32))], seed: u64| {
+            let mut s = real_world(&d, dimension, biome, MIDNIGHT, seed);
+            let y = s.dimension_type().min_y;
+            fill(&mut s, (36, y, -12), (59, y, 11), floor);
+            let area = |&((ax, az), (bx, bz)): &((i32, i32), (i32, i32))| {
+                Area::new(Pos::new(ax, y, az), Pos::new(bx, y + 20, bz))
+            };
+            assert!(s.add_generated_structure(id, pieces.iter().map(area).collect()));
+            assert_eq!(s.generated_structures()[0].id, id);
+            s
+        };
     let whole = &[((36, -12), (59, 11))][..];
     let nether = Dimension::TheNether;
     if has("nova_structures:nether_keep") {
         let keep = |pieces: &[((i32, i32), (i32, i32))]| {
-            kinds_in(16, 8, |n| here(nether, "nether_wastes", "nova_structures:nether_keep", "nether_bricks", pieces, n))
+            kinds_in(16, 8, |n| {
+                here(nether, "nether_wastes", "nova_structures:nether_keep", "nether_bricks", pieces, n)
+            })
         };
-        only(&keep(whole), &["blaze", "wither_skeleton", "skeleton", "magma_cube"], &["zombified_piglin", "ghast", "chicken"], "nether keep");
+        only(
+            &keep(whole),
+            &["blaze", "wither_skeleton", "skeleton", "magma_cube"],
+            &["zombified_piglin", "ghast", "chicken"],
+            "nether keep",
+        );
         // The bricks between these two pieces are in the box, but in no piece.
         let corners = keep(&[((34, -14), (34, -14)), ((61, 13), (61, 13))]);
-        only(&corners, &["zombified_piglin", "piglin"], &["ghast", "magma_cube", "enderman", "chicken"], "around a nether keep");
+        only(
+            &corners,
+            &["zombified_piglin", "piglin"],
+            &["ghast", "magma_cube", "enderman", "chicken"],
+            "around a nether keep",
+        );
     }
     if has("nova_structures:piglin_donjon") {
-        let got = kinds_in(4, 20, |n| here(nether, "nether_wastes", "nova_structures:piglin_donjon", "netherrack", whole, n));
+        let got =
+            kinds_in(4, 20, |n| here(nether, "nether_wastes", "nova_structures:piglin_donjon", "netherrack", whole, n));
         only(&got, &[], &[], "piglin donjon");
     }
     if has("nova_structures:end_castle") {
@@ -751,7 +826,9 @@ fn the_packs_structures_spawn_their_own() {
     }
     if has("ctov:pillager_outpost_desert") {
         let middle = &[((48, 0), (48, 0))][..];
-        let got = kinds_in(4, 20, |n| here(Dimension::Overworld, "desert", "ctov:pillager_outpost_desert", "sand", middle, n));
+        let got = kinds_in(4, 20, |n| {
+            here(Dimension::Overworld, "desert", "ctov:pillager_outpost_desert", "sand", middle, n)
+        });
         only(&got, &["pillager"], &[], "desert outpost");
     }
     if has("nova_structures:dappled_witch_hut") {
@@ -778,7 +855,12 @@ fn everything_the_game_data_spawns_is_known() {
     let mut types = BTreeSet::new();
     let mut lists: Vec<&Value> = Vec::new();
     for b in d.biomes.values() {
-        lists.extend(b["attributes"]["minecraft:gameplay/natural_mob_spawns"]["argument"]["spawns_by_category"].as_object().unwrap().values());
+        lists.extend(
+            b["attributes"]["minecraft:gameplay/natural_mob_spawns"]["argument"]["spawns_by_category"]
+                .as_object()
+                .unwrap()
+                .values(),
+        );
     }
     for (_, s) in &d.structures {
         lists.extend(s["spawn_overrides"].as_object().unwrap().values().map(|o| &o["spawns"]));

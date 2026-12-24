@@ -194,8 +194,10 @@ impl Sim {
             "minecraft:hoglin" | "minecraft:zoglin" => self.hoglin_blocked_by_item(ua, ud),
             _ => {
                 if !fully {
-                    let (xd, zd) =
-                        (self.entities[d].pos[0] - self.entities[a].pos[0], self.entities[d].pos[2] - self.entities[a].pos[2]);
+                    let (xd, zd) = (
+                        self.entities[d].pos[0] - self.entities[a].pos[0],
+                        self.entities[d].pos[2] - self.entities[a].pos[2],
+                    );
                     self.living_knockback(d, 0.5, xd, zd, src, damage, false);
                 }
             }

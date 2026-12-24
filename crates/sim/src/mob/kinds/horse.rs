@@ -1,13 +1,13 @@
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::{DamageSource, Slot};
-use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::goal::{Flags, Goal, Selector};
 use crate::mob::goals::{
     BreedGoal, FloatGoal, FollowParentGoal, HurtByTargetGoal, LlamaFollowCaravanGoal, LookAtPlayerGoal,
     NearestAttackableTargetGoal, PanicGoal, RandomLookAroundGoal, RandomStandGoal, RandomStrollGoal, RangedAttackGoal,
     RunAroundLikeCrazyGoal, TargetGoal, TemptGoal, item_in_tag,
 };
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::sensing::{EntityFilter, Targeting, inflate};
 use crate::mob::util::reduced_tick_delay;
 use crate::mob::{MobExt, MobKind, MobOptions, SpawnReason};
@@ -867,7 +867,8 @@ fn trader_llama_maybe_despawn(sim: &mut Sim, i: usize) {
     if !can_despawn {
         return;
     }
-    let traders = if to_trader { m.leash_holder.and_then(|h| sim.trader_by_id(h)).map(|t| t.despawn_delay) } else { None };
+    let traders =
+        if to_trader { m.leash_holder.and_then(|h| sim.trader_by_id(h)).map(|t| t.despawn_delay) } else { None };
     let e = ext_mut(sim, i);
     e.despawn_delay = traders.unwrap_or(e.despawn_delay) - 1;
     if e.despawn_delay <= 0 {
@@ -923,7 +924,13 @@ impl SkeletonTrapGoal {
             if let Some(st) = sim.living_mut(s).equipment[slot as usize].as_mut() {
                 crate::enchant::clear_enchantments(st);
             }
-            sim.mob_enchant_from_provider(s, slot, "minecraft:mob_spawn_equipment", special, crate::enchant::Rng::Entity(s));
+            sim.mob_enchant_from_provider(
+                s,
+                slot,
+                "minecraft:mob_spawn_equipment",
+                special,
+                crate::enchant::Rng::Entity(s),
+            );
         }
         Some(s)
     }
@@ -1459,7 +1466,8 @@ impl MobKind for Equine {
         if !self.0.is_camel() {
             return base;
         }
-        let sitting = m.ext.as_ref().and_then(|e| e.as_any().downcast_ref::<HorseExt>()).is_some_and(|h| h.camel_pose_tick < 0);
+        let sitting =
+            m.ext.as_ref().and_then(|e| e.as_any().downcast_ref::<HorseExt>()).is_some_and(|h| h.camel_pose_tick < 0);
         if !sitting {
             return base;
         }

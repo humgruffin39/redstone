@@ -139,9 +139,7 @@ fn mobs_that_mobs_become_or_make_join_their_team() {
 #[test]
 fn allies_depend_on_teams() {
     let mut s = world(&["summon vindicator 5.5 1 5.5 {NoAI:1b}", "summon pillager 7.5 1 5.5 {NoAI:1b}"]);
-    let index = |s: &Sim, id: &str| {
-        s.entity_index(uid(s, id)).unwrap()
-    };
+    let index = |s: &Sim, id: &str| s.entity_index(uid(s, id)).unwrap();
     let (a, b) = (index(&s, "vindicator"), index(&s, "pillager"));
     assert!(s.is_allied_to(a, b));
     ok(&mut s, "team join a @e[type=pillager]");
@@ -188,7 +186,10 @@ fn players_arrows_spears_and_wolves_spare_whom_they_may_not_harm() {
             ok(&mut s, "team join a @a");
         }
         ok(&mut s, "summon arrow 2.5 2 5.5 {Motion:[2.0d,0d,0d]}");
-        ok(&mut s, "data modify entity @e[type=arrow,limit=1] Owner set from entity @a[limit=1,x=0,y=1,z=9,sort=nearest] UUID");
+        ok(
+            &mut s,
+            "data modify entity @e[type=arrow,limit=1] Owner set from entity @a[limit=1,x=0,y=1,z=9,sort=nearest] UUID",
+        );
         s.run(4);
         assert_eq!(is(&mut s, "entity @e[type=arrow,x=7,y=0,z=0,dx=50,dy=9,dz=9]"), teamed);
 
@@ -207,9 +208,15 @@ fn players_arrows_spears_and_wolves_spare_whom_they_may_not_harm() {
         let mut s = world(&["summon wolf 5.5 1 5.5"]);
         player(&mut s, [2.5, 1.0, 5.5]);
         player(&mut s, [9.5, 1.0, 5.5]);
-        ok(&mut s, "data modify entity @e[type=wolf,limit=1] Owner set from entity @a[limit=1,x=2,y=1,z=5,sort=nearest] UUID");
+        ok(
+            &mut s,
+            "data modify entity @e[type=wolf,limit=1] Owner set from entity @a[limit=1,x=2,y=1,z=5,sort=nearest] UUID",
+        );
         s.run(2);
-        ok(&mut s, "damage @a[limit=1,x=2,y=1,z=5,sort=nearest] 1 player_attack by @a[limit=1,x=9,y=1,z=5,sort=nearest]");
+        ok(
+            &mut s,
+            "damage @a[limit=1,x=2,y=1,z=5,sort=nearest] 1 player_attack by @a[limit=1,x=9,y=1,z=5,sort=nearest]",
+        );
         if teamed {
             ok(&mut s, "gamerule pvp false");
         }

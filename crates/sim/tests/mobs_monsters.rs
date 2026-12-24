@@ -479,7 +479,11 @@ fn a_happy_ghast_floats_around() {
 #[test]
 fn a_happy_ghast_holds_still_under_a_player() {
     let mut t = T::new();
-    let ghast = t.summon("happy_ghast", [0.5, 6.0, 0.5], MobOptions { living: LivingOptions { y_rot: Some(30.0), ..Default::default() }, ..no_spawn() });
+    let ghast = t.summon(
+        "happy_ghast",
+        [0.5, 6.0, 0.5],
+        MobOptions { living: LivingOptions { y_rot: Some(30.0), ..Default::default() }, ..no_spawn() },
+    );
     // The top of the ghast is at 10, and the box reaches 2 above it.
     t.sim.add_player([0.5, 11.0, 0.5], &PlayerOptions::default());
     t.sim.run(1);

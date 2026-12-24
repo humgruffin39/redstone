@@ -315,11 +315,7 @@ pub struct Props {
 impl Props {
     pub fn new(data: Arc<GameData>) -> Props {
         let t = Table::new(&data);
-        let fluids = data
-            .states
-            .iter()
-            .map(|st| crate::fluids::Fluid::parse(&st.fluid))
-            .collect();
+        let fluids = data.states.iter().map(|st| crate::fluids::Fluid::parse(&st.fluid)).collect();
         let mut by_item: std::collections::HashMap<&str, Vec<u32>> = std::collections::HashMap::new();
         for (i, b) in data.blocks.iter().enumerate().filter(|(_, b)| b.item != "minecraft:air") {
             by_item.entry(&b.item).or_default().push(i as u32);

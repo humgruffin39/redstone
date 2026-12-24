@@ -5,8 +5,8 @@ mod bench_server;
 use bench_server::{PROFILE, server};
 use rdk_conform::circuits::case_from_volume;
 use rdk_conform::fuzz::{filled_case, novel_case};
-use rdk_conform::{Case, encode_nbt, game_data};
 use rdk_conform::spread::{Runs, Seen};
+use rdk_conform::{Case, encode_nbt, game_data};
 use rdk_core::nbt::from_snbt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -72,8 +72,7 @@ fn compare_spreads() {
 
 /// The machine of `rdk`'s live test `the_real_game_agrees_about_the_machine`.
 fn thrown_at_the_edge() -> Case {
-    let mut setup: Vec<_> =
-        (0..5).flat_map(|x| (0..2).map(move |z| (x, 0, z, "stone".to_string()))).collect();
+    let mut setup: Vec<_> = (0..5).flat_map(|x| (0..2).map(move |z| (x, 0, z, "stone".to_string()))).collect();
     let wire = |x| (x, 1, 0, "redstone_wire[east=side,north=none,power=0,south=none,west=side]".to_string());
     setup.extend([
         (0, 1, 0, "stone_button[face=floor,facing=north,powered=false]".into()),
@@ -138,13 +137,14 @@ fn left_to_chance() -> Vec<Case> {
         blocks.push((-3, 2, 0, "lever[face=floor,facing=east,powered=false]".into()));
         (blocks, vec![(-3, 1, 0, encode_nbt(&from_snbt(&held).expect("the items")).expect("the items"))])
     };
-    let case = |name: &str, setup: Vec<Block>, held: Vec<(i32, i32, i32, String)>, random: i32, steps: serde_json::Value| {
-        serde_json::from_value::<Case>(serde_json::json!({
-            "name": name, "profile": PROFILE, "setup": setup, "block_entities": held,
-            "random_tick_speed": random, "steps": steps,
-        }))
-        .unwrap_or_else(|e| panic!("{name}: {e}"))
-    };
+    let case =
+        |name: &str, setup: Vec<Block>, held: Vec<(i32, i32, i32, String)>, random: i32, steps: serde_json::Value| {
+            serde_json::from_value::<Case>(serde_json::json!({
+                "name": name, "profile": PROFILE, "setup": setup, "block_entities": held,
+                "random_tick_speed": random, "steps": steps,
+            }))
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+        };
     let wait = |n: u32| serde_json::json!([{ "do": "wait", "ticks": n }]);
     let pull = |n: u32| serde_json::json!([{ "do": "use", "at": [-3, 2, 0] }, { "do": "wait", "ticks": n }]);
     let mut out = Vec::new();
@@ -175,7 +175,9 @@ fn left_to_chance() -> Vec<Case> {
             b.push((x, 1, z, "glass".into()));
         }
     }
-    for (x, what) in [(-1, "redstone_wire"), (0, "repeater[facing=east]"), (1, "redstone_torch"), (2, "ice_crystal[facing=up]")] {
+    for (x, what) in
+        [(-1, "redstone_wire"), (0, "repeater[facing=east]"), (1, "redstone_torch"), (2, "ice_crystal[facing=up]")]
+    {
         b.push((x, 1, 0, what.into()));
     }
     b.push((3, 1, 0, "icicle[attached=true,vertical_direction=up]".into()));
@@ -207,9 +209,7 @@ fn left_to_chance() -> Vec<Case> {
         b.extend((1..=2).map(|y| (0, y, 0, inside.to_string())));
         b
     };
-    let summon = |mob: &str, n: u32| {
-        serde_json::json!([{ "do": "summon_mob", "at": [0, 1, 0], "mob": mob }, { "do": "wait", "ticks": n }])
-    };
+    let summon = |mob: &str, n: u32| serde_json::json!([{ "do": "summon_mob", "at": [0, 1, 0], "mob": mob }, { "do": "wait", "ticks": n }]);
     for mob in ["zombie", "husk", "drowned", "skeleton", "cow"] {
         out.push(case(&format!("a {mob} in powder snow"), cell("powder_snow"), vec![], 0, summon(mob, 520)));
     }
@@ -242,7 +242,13 @@ fn left_to_chance() -> Vec<Case> {
         b.push((x, 1, 0, format!("oak_leaves[distance={d},persistent=false]")));
     }
     b.push((-4, 2, 0, "oak_log".into()));
-    out.push(case("leaves decay", b, vec![], 200, serde_json::json!([{ "do": "mine", "at": [-4, 2, 0] }, { "do": "wait", "ticks": 200 }])));
+    out.push(case(
+        "leaves decay",
+        b,
+        vec![],
+        200,
+        serde_json::json!([{ "do": "mine", "at": [-4, 2, 0] }, { "do": "wait", "ticks": 200 }]),
+    ));
     out
 }
 
@@ -280,7 +286,8 @@ fn what_is_left_to_chance_runs_on_the_simulator() {
     let data = game_data(PROFILE).expect("game data");
     for case in left_to_chance() {
         let run = Runs::on_simulator(&case, &data, 1).expect("a run");
-        let moves = run.looks.iter().any(|l| (&l.entities, &l.places) != (&run.looks[0].entities, &run.looks[0].places));
+        let moves =
+            run.looks.iter().any(|l| (&l.entities, &l.places) != (&run.looks[0].entities, &run.looks[0].places));
         assert!(!run.events.is_empty() || moves, "{}: nothing happens", case.name);
     }
 }

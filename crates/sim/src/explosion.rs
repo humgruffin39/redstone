@@ -5,9 +5,9 @@ use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::entity::{Aabb, ClipBlock, ClipFluid, CollCtx, EntityKind};
 use crate::fluids::FluidKind;
+use crate::jhash::PosSet;
 use crate::level::flag;
 use crate::loot::{Collected, LootParams, add_or_append};
-use crate::jhash::PosSet;
 use crate::random::LegacyRandom;
 use crate::ticks::priority;
 use crate::vibration::{Context, GameEvent, Source};
@@ -80,11 +80,7 @@ fn normalize(v: [f64; 3]) -> [f64; 3] {
 }
 
 fn in_world_bounds(p: Pos, heights: std::ops::RangeInclusive<i32>) -> bool {
-    heights.contains(&p.y)
-        && p.x >= -30_000_000
-        && p.z >= -30_000_000
-        && p.x < 30_000_000
-        && p.z < 30_000_000
+    heights.contains(&p.y) && p.x >= -30_000_000 && p.z >= -30_000_000 && p.x < 30_000_000 && p.z < 30_000_000
 }
 
 /// `Util.shuffle`, which draws once for each element but the first.
@@ -264,7 +260,8 @@ impl Sim {
         let primed = matches!(&self.entities[i].kind,
             EntityKind::Minecart(c) if c.kind == crate::minecart::CartKind::Tnt && c.fuse > -1);
         primed
-            && (self.p.info(s).has_tag("minecraft:rails") || self.p.info(self.get(pos.above())).has_tag("minecraft:rails"))
+            && (self.p.info(s).has_tag("minecraft:rails")
+                || self.p.info(self.get(pos.above())).has_tag("minecraft:rails"))
     }
 
     fn should_block_explode(&self, b: &Boom, pos: Pos, s: StateId) -> bool {
@@ -428,7 +425,9 @@ impl Sim {
             }
             // After a wind charge's burst, falls count from here.
             if self.is_player(i) {
-                let wind = b.source.is_some_and(|j| matches!(self.entities[j].kind, EntityKind::WindCharge { breeze: false, .. }));
+                let wind = b
+                    .source
+                    .is_some_and(|j| matches!(self.entities[j].kind, EntityKind::WindCharge { breeze: false, .. }));
                 let at = self.entities[i].pos;
                 self.set_impulse(i, wind.then_some(at));
             }
@@ -585,7 +584,11 @@ impl Sim {
                     self.set_block(pos, n, flag::ALL);
                     self.attached_notify(n, pos);
                     let on = self.p.flag(n, P::Powered);
-                    self.game_event_at(if on { GameEvent::BlockActivate } else { GameEvent::BlockDeactivate }, pos, Context::default());
+                    self.game_event_at(
+                        if on { GameEvent::BlockActivate } else { GameEvent::BlockDeactivate },
+                        pos,
+                        Context::default(),
+                    );
                 }
             }
             "TrapDoorBlock" if trigger && by_wind && !self.p.flag(s, P::Powered) => {

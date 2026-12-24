@@ -37,7 +37,10 @@ pub(crate) enum Arguments {
 enum Entry {
     Plain(Line),
     /// The text around the parameters, and the parameters by their index.
-    Macro { segments: Vec<String>, parameters: Vec<usize> },
+    Macro {
+        segments: Vec<String>,
+        parameters: Vec<usize>,
+    },
 }
 
 enum Function {
@@ -135,7 +138,12 @@ impl Functions {
     }
 
     /// Takes each function once. Returns false where one, or a tag, is missing.
-    fn build_tag<'a>(&'a self, tag: &'a str, within: &mut Vec<&'a str>, found: &mut Vec<(String, Arc<Function>)>) -> bool {
+    fn build_tag<'a>(
+        &'a self,
+        tag: &'a str,
+        within: &mut Vec<&'a str>,
+        found: &mut Vec<(String, Arc<Function>)>,
+    ) -> bool {
         let Some(ids) = self.tags.get(tag).filter(|_| !within.contains(&tag)) else { return false };
         within.push(tag);
         for id in ids {
@@ -156,7 +164,13 @@ impl Functions {
 }
 
 impl Function {
-    fn instantiate(&self, sim: &Sim, id: &str, arguments: Option<&Nbt>, source: &Source) -> Result<Arc<Vec<Line>>, String> {
+    fn instantiate(
+        &self,
+        sim: &Sim,
+        id: &str,
+        arguments: Option<&Nbt>,
+        source: &Source,
+    ) -> Result<Arc<Vec<Line>>, String> {
         let (parameters, entries) = match self {
             Function::Plain(lines) => return Ok(lines.clone()),
             Function::Macro { parameters, entries } => (parameters, entries),
@@ -166,7 +180,8 @@ impl Function {
         };
         let mut values = Vec::new();
         for name in parameters {
-            let value = given.get(name).ok_or_else(|| format!("commands.function.error.missing_argument: {id} {name}"))?;
+            let value =
+                given.get(name).ok_or_else(|| format!("commands.function.error.missing_argument: {id} {name}"))?;
             values.push(stringify(value));
         }
         let mut lines = Vec::new();
@@ -348,7 +363,11 @@ impl Sim {
         let id = c.text(name);
         let unknown = |what| Err(CommandError::unsupported(format!("the simulator does not hold the {what} `{id}`")));
         if let Some(tag) = id.strip_prefix('#') {
-            return if self.functions.tags.contains_key(tag) { Ok(self.functions.tagged(tag)) } else { unknown("function tag") };
+            return if self.functions.tags.contains_key(tag) {
+                Ok(self.functions.tagged(tag))
+            } else {
+                unknown("function tag")
+            };
         }
         match self.functions.by_id.get(id) {
             Some(f) => Ok(vec![(id.to_string(), f.clone())]),

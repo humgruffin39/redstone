@@ -432,11 +432,7 @@ impl State {
         for c in self.viewing.run(&self.players) {
             let far = VIEW_DISTANCE + 2;
             let level = self.viewing.levels.get(c).copied().unwrap_or(far);
-            let old = if level >= far {
-                self.queue_levels.remove(&c)
-            } else {
-                self.queue_levels.insert(c, level)
-            };
+            let old = if level >= far { self.queue_levels.remove(&c) } else { self.queue_levels.insert(c, level) };
             let sees = level <= reach;
             if (old.unwrap_or(far) <= reach) != sees {
                 self.requests.push((level, c, sees));
@@ -795,7 +791,11 @@ impl State {
     }
 
     pub(super) fn entities_loaded(&self, c: Chunk) -> bool {
-        if self.moonrise.is_some() { self.registered(c) } else { self.entity_loads.get(&c) == Some(&EntityLoad::Loaded) }
+        if self.moonrise.is_some() {
+            self.registered(c)
+        } else {
+            self.entity_loads.get(&c) == Some(&EntityLoad::Loaded)
+        }
     }
 
     pub(super) fn runs_scheduled_ticks(&self, c: Chunk) -> bool {

@@ -147,9 +147,13 @@ impl Sim {
                 ]
             }
             // The collision shape of a fence differs only in being taller.
-            Some("CrossCollisionBlock") => {
-                self.p.data.boxes(s).iter().map(|b| [b[0], b[1], b[2], b[3], b[4].min(1.0), b[5]].map(|v| v * 16.0)).collect()
-            }
+            Some("CrossCollisionBlock") => self
+                .p
+                .data
+                .boxes(s)
+                .iter()
+                .map(|b| [b[0], b[1], b[2], b[3], b[4].min(1.0), b[5]].map(|v| v * 16.0))
+                .collect(),
             Some("EndPortalBlock") => vec![column(16.0, 6.0, 12.0)],
             Some("FenceGateBlock") => {
                 let along = if matches!(facing, Dir::North | Dir::South) { Dir::North } else { Dir::East };
@@ -287,11 +291,7 @@ impl Sim {
             }
             _ => [0.0; 3],
         };
-        boxes
-            .into_iter()
-            .filter(|b| b[4] > b[1])
-            .map(|b| std::array::from_fn(|k| b[k] / 16.0 + by[k % 3]))
-            .collect()
+        boxes.into_iter().filter(|b| b[4] > b[1]).map(|b| std::array::from_fn(|k| b[k] / 16.0 + by[k % 3])).collect()
     }
 
     pub(crate) fn player_pov_hit(&self, i: usize, fluid: PickFluid) -> BlockHit {

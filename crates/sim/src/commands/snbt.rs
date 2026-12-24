@@ -262,7 +262,8 @@ impl Parser {
             Suffix::Int => 32,
             Suffix::Long => 64,
         };
-        let limits = if signed { (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1) } else { (0, (1i128 << bits) - 1) };
+        let limits =
+            if signed { (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1) } else { (0, (1i128 << bits) - 1) };
         match i128::from_str_radix(&text, n.radix).ok().filter(|v| (limits.0..=limits.1).contains(v)) {
             Some(v) => Some(match kind {
                 Suffix::Byte => Nbt::Byte(v as i8),

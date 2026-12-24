@@ -437,7 +437,11 @@ impl Sim {
             }
             "set_name" => {
                 if let Some(name) = f.get("name") {
-                    let key = if str_of("target") == Some("item_name") { "minecraft:item_name" } else { "minecraft:custom_name" };
+                    let key = if str_of("target") == Some("item_name") {
+                        "minecraft:item_name"
+                    } else {
+                        "minecraft:custom_name"
+                    };
                     let name = self.resolve_text(f, name, cx);
                     set_component(st, key, name);
                 }
@@ -851,7 +855,8 @@ mod tests {
         let st = modify(&mut sim, json!({ "type": "set_damage", "damage": 0.25 }), "minecraft:iron_sword", 1);
         assert_eq!(damage(&st), Some(Nbt::Int(187)));
         // 1 - 187 / 250 = 0.252 is left, so floor((1 - 0.502) * 250).
-        let twice = json!([{ "type": "set_damage", "damage": 0.25 }, { "type": "set_damage", "damage": 0.25, "add": true }]);
+        let twice =
+            json!([{ "type": "set_damage", "damage": 0.25 }, { "type": "set_damage", "damage": 0.25, "add": true }]);
         let st = modify(&mut sim, twice, "minecraft:iron_sword", 1);
         assert_eq!(damage(&st), Some(Nbt::Int(124)));
         let st = modify(&mut sim, json!({ "type": "set_damage", "damage": 0.25 }), "minecraft:stone", 1);

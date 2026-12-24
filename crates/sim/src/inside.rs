@@ -84,7 +84,8 @@ fn clip_point(
     let s = (point - from_a) / da;
     let pb = from_b + s * db;
     let pc = from_c + s * dc;
-    if 0.0 < s && s < *scale && min_b - 1.0e-7 < pb && pb < max_b + 1.0e-7 && min_c - 1.0e-7 < pc && pc < max_c + 1.0e-7 {
+    if 0.0 < s && s < *scale && min_b - 1.0e-7 < pb && pb < max_b + 1.0e-7 && min_c - 1.0e-7 < pc && pc < max_c + 1.0e-7
+    {
         *scale = s;
         *hit = true;
     }
@@ -169,9 +170,8 @@ pub(crate) fn blocks_between(from: [f64; 3], to: [f64; 3], target: &Aabb) -> Vec
     let mut at = from_corner.map(cell);
     let sg = travel.map(sign);
     let t_delta = [0, 1, 2].map(|k| if sg[k] == 0 { f64::MAX } else { sg[k] as f64 / travel[k] });
-    let mut t = [0, 1, 2].map(|k| {
-        t_delta[k] * if sg[k] > 0 { 1.0 - frac(from_corner[k]) } else { frac(from_corner[k]) }
-    });
+    let mut t =
+        [0, 1, 2].map(|k| t_delta[k] * if sg[k] > 0 { 1.0 - frac(from_corner[k]) } else { frac(from_corner[k]) });
     let mut iterations = 0;
     while t[0] <= 1.0 || t[1] <= 1.0 || t[2] <= 1.0 {
         let k = if t[0] < t[1] {
@@ -183,14 +183,8 @@ pub(crate) fn blocks_between(from: [f64; 3], to: [f64; 3], target: &Aabb) -> Vec
         };
         at[k] += sg[k];
         t[k] += t_delta[k];
-        let unit = [
-            at[0] as f64,
-            at[1] as f64,
-            at[2] as f64,
-            at[0] as f64 + 1.0,
-            at[1] as f64 + 1.0,
-            at[2] as f64 + 1.0,
-        ];
+        let unit =
+            [at[0] as f64, at[1] as f64, at[2] as f64, at[0] as f64 + 1.0, at[1] as f64 + 1.0, at[2] as f64 + 1.0];
         let Some(hit) = clip(&unit, from_corner, to_corner) else { continue };
         iterations += 1;
         let e = 1.0e-5f32 as f64;
@@ -378,7 +372,9 @@ impl Sim {
     pub(crate) fn extinguish_sound(&mut self, i: usize) {
         use crate::entity::EntityKind;
         let e = &mut self.entities[i];
-        if matches!(e.kind, EntityKind::SmallFireball { .. } | EntityKind::LargeFireball { .. }) || e.extinguish_cooldown > 0 {
+        if matches!(e.kind, EntityKind::SmallFireball { .. } | EntityKind::LargeFireball { .. })
+            || e.extinguish_cooldown > 0
+        {
             return;
         }
         e.extinguish_cooldown = 20;
@@ -504,7 +500,10 @@ impl Sim {
                 }
             }
             _ => {
-                self.note(p, "an entity meets a block that narrows where it feels entities, which the simulator does not copy");
+                self.note(
+                    p,
+                    "an entity meets a block that narrows where it feels entities, which the simulator does not copy",
+                );
                 None
             }
         }
@@ -637,7 +636,10 @@ impl Sim {
                                 self.random.next_float();
                                 self.random.next_float();
                             }
-                            self.chance(p, "whether an entity moving in powder snow throws a snowflake is drawn by chance");
+                            self.chance(
+                                p,
+                                "whether an entity moving in powder snow throws a snowflake is drawn by chance",
+                            );
                         }
                     }
                     fx.run_before(Effect::Extinguish, Act::Melt(p));
@@ -662,7 +664,9 @@ impl Sim {
                     }
                 } else if info.is_a("EndGatewayBlock") {
                     self.gateway_entity_inside(i, p);
-                } else if info.is_a("LilyPadBlock") && matches!(self.entities[i].kind, crate::entity::EntityKind::Boat(_)) {
+                } else if info.is_a("LilyPadBlock")
+                    && matches!(self.entities[i].kind, crate::entity::EntityKind::Boat(_))
+                {
                     let by = Some(crate::vibration::Source::Entity(self.entities[i].uid));
                     self.destroy_block_by(p, true, by, crate::level::UPDATE_LIMIT);
                 } else if info.is_a("CampfireBlock") {

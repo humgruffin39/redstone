@@ -2,7 +2,6 @@ use super::tamable::TamableAnimalPanicGoal;
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::{DamageSource, Slot};
-use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{
     AvoidEntityGoal, BegGoal, BreedGoal, FloatGoal, FollowOwnerGoal, HurtByTargetGoal, LeapAtTargetGoal,
@@ -10,6 +9,7 @@ use crate::mob::goals::{
     OwnerHurtTargetGoal, RandomLookAroundGoal, RandomStrollGoal, ResetUniversalAngerTargetGoal, SitWhenOrderedToGoal,
     item_in_tag,
 };
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::util::sin;
 use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, SpawnReason};
 use crate::path::PathType;

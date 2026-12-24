@@ -3,11 +3,11 @@
 use crate::Sim;
 use crate::actor::UseResult;
 use crate::blocks::{Kind, P};
+use crate::held::ItemUse;
 use crate::level::flag;
 use crate::load::Map;
 use crate::ticks::priority;
 use crate::vibration::{Context, GameEvent, Source};
-use crate::held::ItemUse;
 use crate::world::{Data, Stack};
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
@@ -144,7 +144,9 @@ impl Sim {
                     lit_total: int(get("lit_total_time")).unwrap_or(0) as i32,
                     speed: inv.brew.speed,
                     used: match get("RecipesUsed") {
-                        Some(Nbt::Compound(m)) => m.iter().filter_map(|(k, v)| int(Some(v)).map(|n| (k.clone(), n as i32))).collect(),
+                        Some(Nbt::Compound(m)) => {
+                            m.iter().filter_map(|(k, v)| int(Some(v)).map(|n| (k.clone(), n as i32))).collect()
+                        }
                         _ => Vec::new(),
                     },
                 };
@@ -268,7 +270,13 @@ impl Sim {
     }
 
     /// `BlockItem.place` from the point where the state `s` is chosen.
-    pub(crate) fn place_state(&mut self, item_block: u32, pos: Pos, s: StateId, held: Option<&Stack>) -> Option<StateId> {
+    pub(crate) fn place_state(
+        &mut self,
+        item_block: u32,
+        pos: Pos,
+        s: StateId,
+        held: Option<&Stack>,
+    ) -> Option<StateId> {
         self.place_state_by(item_block, pos, s, held, Some(self.actor_source()))
     }
 
@@ -282,7 +290,14 @@ impl Sim {
     }
 
     /// `by` is `None` when no player places it.
-    pub(crate) fn place_state_by(&mut self, item_block: u32, pos: Pos, s: StateId, held: Option<&Stack>, by: Option<Source>) -> Option<StateId> {
+    pub(crate) fn place_state_by(
+        &mut self,
+        item_block: u32,
+        pos: Pos,
+        s: StateId,
+        held: Option<&Stack>,
+        by: Option<Source>,
+    ) -> Option<StateId> {
         // `DoubleHighBlockItem.placeBlock`.
         if self.double_high_item(item_block) {
             let above = pos.above();
@@ -310,7 +325,9 @@ impl Sim {
                 }
                 _ if self.is_hook(placed) => self.hook_calculate(pos, placed, false, false, -1, None),
                 // `WitherSkullBlock.setPlacedBy`.
-                _ if self.p.info(placed).is_a("WitherSkullBlock") || self.p.info(placed).is_a("WitherWallSkullBlock") => {
+                _ if self.p.info(placed).is_a("WitherSkullBlock")
+                    || self.p.info(placed).is_a("WitherWallSkullBlock") =>
+                {
                     self.try_spawn_wither(pos)
                 }
                 _ => self.set_placed_by(pos, placed, held),

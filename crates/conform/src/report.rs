@@ -159,7 +159,14 @@ pub fn differences(names: [&str; 2], a: &[Event], b: &[Event]) -> String {
         (i, j) = (to_a, to_b);
     }
     let (n, m) = (a.len(), b.len());
-    format!("{}  {} of {n} changes only in {}, {} of {m} only in {}", lines.concat(), only[0], names[0], only[1], names[1])
+    format!(
+        "{}  {} of {n} changes only in {}, {} of {m} only in {}",
+        lines.concat(),
+        only[0],
+        names[0],
+        only[1],
+        names[1]
+    )
 }
 
 fn mean(v: &[f64]) -> f64 {
@@ -269,7 +276,10 @@ mod tests {
         ];
         assert_eq!(said.lines().collect::<Vec<_>>(), want);
         let other: Vec<Event> = (0..900).map(|x| e(9, x)).collect();
-        assert!(differences(["game", "sim"], &game, &other).ends_with("8 of 8 changes only in game, 900 of 900 only in sim"));
+        assert!(
+            differences(["game", "sim"], &game, &other)
+                .ends_with("8 of 8 changes only in game, 900 of 900 only in sim")
+        );
     }
 
     #[test]

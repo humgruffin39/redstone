@@ -1,5 +1,6 @@
 use crate::{
-    DATA_VERSION, Schematic, compound, entity_parts, fits, float, get, int, list, state_from_compound, state_to_compound, text, triple,
+    DATA_VERSION, Schematic, compound, entity_parts, fits, float, get, int, list, state_from_compound,
+    state_to_compound, text, triple,
 };
 use anyhow::{Context, Result, bail};
 use fastnbt::LongArray;
@@ -268,8 +269,11 @@ mod tests {
         )]);
         let v = read(&root).unwrap().volume;
         let rails: Vec<Pos> = v.solid().map(|(p, _)| p).collect();
-        let mut carts: Vec<Pos> =
-            v.entities.iter().map(|e| Pos::new(e.pos[0].floor() as i32, e.pos[1].floor() as i32, e.pos[2].floor() as i32)).collect();
+        let mut carts: Vec<Pos> = v
+            .entities
+            .iter()
+            .map(|e| Pos::new(e.pos[0].floor() as i32, e.pos[1].floor() as i32, e.pos[2].floor() as i32))
+            .collect();
         carts.sort_by_key(|p| p.x);
         let mut at: Vec<Pos> = rails.clone();
         at.sort_by_key(|p| p.x);

@@ -85,8 +85,10 @@ impl NormalNoise {
         let base_octave = v.get("base_octave")?.as_i64()? as i32;
         let base_amplitude = v.get("base_amplitude").and_then(Value::as_f64).unwrap_or(1.0);
         let count = v.get("octave_count").and_then(Value::as_i64).unwrap_or(1) as usize;
-        let modifiers: Vec<f64> =
-            v.get("amplitude_modifiers").and_then(Value::as_array).map_or(Vec::new(), |a| a.iter().filter_map(Value::as_f64).collect());
+        let modifiers: Vec<f64> = v
+            .get("amplitude_modifiers")
+            .and_then(Value::as_array)
+            .map_or(Vec::new(), |a| a.iter().filter_map(Value::as_f64).collect());
         let modifier = |i: usize| if modifiers.is_empty() { 1.0 } else { modifiers.get(i).copied().unwrap_or(1.0) };
         let normalize = v.get("normalize");
         let disabled = normalize == Some(&Value::Bool(false));

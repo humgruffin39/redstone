@@ -168,11 +168,8 @@ impl Sim {
         let owner = c.owner;
         let mut radius = c.radius;
         let area = self.entities[i].aabb();
-        let found: Vec<u64> = self
-            .living_in(&area, crate::mob::EntityFilter::Living)
-            .into_iter()
-            .map(|j| self.entities[j].uid)
-            .collect();
+        let found: Vec<u64> =
+            self.living_in(&area, crate::mob::EntityFilter::Living).into_iter().map(|j| self.entities[j].uid).collect();
         for u in found {
             let (Some(i), Some(j)) = (self.index_of(uid), self.index_of(u)) else { continue };
             let EntityKind::AreaEffectCloud(c) = &self.entities[i].kind else { return };
@@ -220,7 +217,11 @@ impl Sim {
     }
 
     pub fn summon_end_crystal(&mut self, at: [f64; 3]) -> u64 {
-        let i = self.add_entity(EntityKind::EndCrystal { time: 0, show_bottom: true, beam_target: None, invulnerable: false }, at, [0.0; 3]);
+        let i = self.add_entity(
+            EntityKind::EndCrystal { time: 0, show_bottom: true, beam_target: None, invulnerable: false },
+            at,
+            [0.0; 3],
+        );
         // The draw only sets the beam's spin.
         let t = self.entities[i].random.next_int(100000);
         if let EntityKind::EndCrystal { time, .. } = &mut self.entities[i].kind {
@@ -331,7 +332,12 @@ impl Sim {
                     return;
                 }
                 let (me, by) = (self.entities[i].uid, self.entities[o].uid);
-                let src = crate::DamageSource { kind: "minecraft:indirect_magic", direct: Some(me), causing: Some(by), at: None };
+                let src = crate::DamageSource {
+                    kind: "minecraft:indirect_magic",
+                    direct: Some(me),
+                    causing: Some(by),
+                    at: None,
+                };
                 if self.hurt_with(j, &src, 6.0) {
                     self.ench_post_attack_effects(j, &src);
                 }
@@ -406,7 +412,11 @@ impl Sim {
     }
 
     pub fn summon_interaction(&mut self, at: [f64; 3], width: f32, height: f32, response: bool) -> u64 {
-        let i = self.add_entity(EntityKind::Interaction { width, height, response, attack: None, interaction: None }, at, [0.0; 3]);
+        let i = self.add_entity(
+            EntityKind::Interaction { width, height, response, attack: None, interaction: None },
+            at,
+            [0.0; 3],
+        );
         self.entities[i].no_physics = true;
         self.entities[i].uid
     }

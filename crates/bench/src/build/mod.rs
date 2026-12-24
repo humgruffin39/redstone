@@ -182,7 +182,8 @@ impl Plan {
             out.push_str("the order matters for:\n");
         }
         for c in &self.cares {
-            writeln!(out, "  {} at {}: only after {} at {} ({})", c.block, c.at, c.after_block, c.after, c.why).unwrap();
+            writeln!(out, "  {} at {}: only after {} at {} ({})", c.block, c.at, c.after_block, c.after, c.why)
+                .unwrap();
         }
         let mut i = 0;
         while i < self.steps.len() {

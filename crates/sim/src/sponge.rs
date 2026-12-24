@@ -80,7 +80,9 @@ impl Sim {
             self.set_block(at, self.air(), flag::ALL);
         } else {
             let id = info.id.as_str();
-            if !["minecraft:kelp", "minecraft:kelp_plant", "minecraft:seagrass", "minecraft:tall_seagrass"].contains(&id) {
+            if !["minecraft:kelp", "minecraft:kelp_plant", "minecraft:seagrass", "minecraft:tall_seagrass"]
+                .contains(&id)
+            {
                 return Node::Skip;
             }
             self.drop_at(at, s);

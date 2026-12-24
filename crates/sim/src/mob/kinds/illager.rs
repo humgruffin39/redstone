@@ -1,8 +1,7 @@
 use super::raider::{
     HoldGroundAttackGoal, RaiderOpenDoorGoal, VindicatorBreakDoorGoal, illager_can_attack,
-    populate_default_equipment_enchantments, raider_finalize_spawn, raider_hurt,
-    raider_ai_step, raider_loot_data, raider_pick_up_item, raider_removes_when_far_away,
-    raider_requires_custom_persistence, register_raider_goals,
+    populate_default_equipment_enchantments, raider_ai_step, raider_finalize_spawn, raider_hurt, raider_loot_data,
+    raider_pick_up_item, raider_removes_when_far_away, raider_requires_custom_persistence, register_raider_goals,
 };
 use crate::Sim;
 use crate::goal_basics;
@@ -24,7 +23,8 @@ pub struct Vindicator;
 pub(super) fn illager_ally(sim: &Sim, i: usize, other: usize) -> bool {
     sim.team_of(i).is_none()
         && sim.team_of(other).is_none()
-        && sim.is_living(other) && crate::living::type_in_tag(&sim.living(other).id, "minecraft:illager_friends")
+        && sim.is_living(other)
+        && crate::living::type_in_tag(&sim.living(other).id, "minecraft:illager_friends")
 }
 
 fn illager_start_goals(sim: &mut Sim, i: usize, avoid_walk: f64, avoid_sprint: f64) {

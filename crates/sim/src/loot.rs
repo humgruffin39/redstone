@@ -381,7 +381,10 @@ impl Sim {
     fn loot_table_from(&mut self, id: &str, params: &LootParams, src: Option<Src>) -> Vec<Stack> {
         let p = self.p.clone();
         let Some(table) = p.data.loot_tables.get(id) else {
-            self.note(params.origin, format!("drops by the loot table {id}, which the game data does not have; dump it again"));
+            self.note(
+                params.origin,
+                format!("drops by the loot table {id}, which the game data does not have; dump it again"),
+            );
             return Vec::new();
         };
         self.loot_table_run(table, id, params, src)
@@ -531,7 +534,9 @@ impl Sim {
                 let ids: Vec<String> =
                     self.p.data.items.iter().filter(|i| i.has_tag(&t[1..])).map(|i| i.id.clone()).collect();
                 if ids.len() > 1 {
-                    cx.unknown.push(format!("the order of the item tag {t}, which the game data does not have; dump it again"));
+                    cx.unknown.push(format!(
+                        "the order of the item tag {t}, which the game data does not have; dump it again"
+                    ));
                 }
                 ids
             }
@@ -551,7 +556,8 @@ impl Sim {
                 match known {
                     Some(ids) => ids.iter().cloned().map(Nested::Named).collect(),
                     None => {
-                        cx.unknown.push(format!("the loot table tag {t}, which the game data does not have; dump it again"));
+                        cx.unknown
+                            .push(format!("the loot table tag {t}, which the game data does not have; dump it again"));
                         Vec::new()
                     }
                 }
@@ -598,7 +604,8 @@ impl Sim {
                     match (table, t) {
                         (Some(table), _) => self.loot_table_raw(table, cx, &picked.mods, out),
                         (None, Nested::Named(id)) => {
-                            cx.unknown.push(format!("the loot table {id}, which the game data does not have; dump it again"));
+                            cx.unknown
+                                .push(format!("the loot table {id}, which the game data does not have; dump it again"));
                         }
                         (None, Nested::Inline(_)) => {}
                     }
@@ -624,7 +631,8 @@ impl Sim {
         if let Some(tag) = options.as_str().and_then(|s| s.strip_prefix('#'))
             && !self.p.data.registry_tags.get(registry).is_some_and(|m| m.contains_key(tag))
         {
-            cx.unknown.push(format!("the {} tag #{tag}, which the game data does not have; dump it again", short(registry)));
+            cx.unknown
+                .push(format!("the {} tag #{tag}, which the game data does not have; dump it again", short(registry)));
         }
         self.holder_list(Some(options), registry)
     }
@@ -786,7 +794,8 @@ impl Sim {
                 };
                 let include: Option<Vec<String>> =
                     f.get("include").and_then(Value::as_array).map(|l| l.iter().map(text).collect());
-                let exclude: Vec<String> = f.get("exclude").and_then(Value::as_array).map_or(Vec::new(), |l| l.iter().map(text).collect());
+                let exclude: Vec<String> =
+                    f.get("exclude").and_then(Value::as_array).map_or(Vec::new(), |l| l.iter().map(text).collect());
                 let kept = have.into_iter().filter(|(k, _)| {
                     let named = |l: &[String]| l.iter().any(|i| short(i) == short(k));
                     include.as_deref().is_none_or(named) && !named(&exclude)
@@ -800,7 +809,8 @@ impl Sim {
                     Some(o) => self.loot_options(o, "minecraft:enchantment", cx),
                     None => self.p.data.enchantments.list.iter().map(|e| e.id.clone()).collect(),
                 };
-                let fits: Vec<String> = options.into_iter().filter(|id| !check || self.ench_supported_item(id, &st.item)).collect();
+                let fits: Vec<String> =
+                    options.into_iter().filter(|id| !check || self.ench_supported_item(id, &st.item)).collect();
                 if fits.is_empty() {
                     return;
                 }
@@ -814,7 +824,9 @@ impl Sim {
                     *count = 1;
                 }
                 crate::enchant::upgrade_enchantments(st, &[(id, level)]);
-                if f.get("include_additional_cost_component").and_then(Value::as_bool) == Some(true) && cx.params.additional_cost {
+                if f.get("include_additional_cost_component").and_then(Value::as_bool) == Some(true)
+                    && cx.params.additional_cost
+                {
                     let extra = 2 + self.rng_int_pub(r, 5 + level * 10) + 3 * level;
                     set_component(st, "minecraft:additional_trade_cost", Nbt::Int(extra));
                 }
@@ -885,8 +897,10 @@ impl Sim {
                     let e = &effects[self.loot_int(cx, effects.len() as i32) as usize];
                     let id = e.get("type").and_then(Value::as_str).unwrap_or("").to_string();
                     let mut duration = e.get("duration").map_or(0, |d| self.loot_number(d, cx));
-                    let instant =
-                        crate::living::tables::EFFECTS.iter().find(|x| short(x.id) == short(&id)).is_some_and(|x| x.instantaneous);
+                    let instant = crate::living::tables::EFFECTS
+                        .iter()
+                        .find(|x| short(x.id) == short(&id))
+                        .is_some_and(|x| x.instantaneous);
                     if !instant {
                         duration = duration.wrapping_mul(20);
                     }
@@ -922,7 +936,8 @@ impl Sim {
             // The simulator's world has no structures, so the stack stays as it is.
             "exploration_map" => {
                 if *count > 0 && st.item != "minecraft:air" {
-                    cx.unknown.push("an exploration map, which finds no structure in the simulator's world".to_string());
+                    cx.unknown
+                        .push("an exploration map, which finds no structure in the simulator's world".to_string());
                 }
             }
             "set_enchantments" => {
@@ -999,14 +1014,23 @@ impl Sim {
                     .items
                     .iter()
                     .enumerate()
-                    .filter_map(|(i, s)| s.as_ref().filter(|s| s.count > 0).map(|s| (i as i32, crate::held::template_to_nbt(s))))
+                    .filter_map(|(i, s)| {
+                        s.as_ref().filter(|s| s.count > 0).map(|s| (i as i32, crate::held::template_to_nbt(s)))
+                    })
                     .collect();
                 out.push(("minecraft:container".to_string(), contents(items)));
             }
             _ if class.as_deref() == Some("DecoratedPotBlock") => {
-                let item: Vec<(i32, Nbt)> = tag("item").and_then(|i| self.stack_from_nbt(&i)).iter().map(|s| (0, crate::held::template_to_nbt(s))).collect();
+                let item: Vec<(i32, Nbt)> = tag("item")
+                    .and_then(|i| self.stack_from_nbt(&i))
+                    .iter()
+                    .map(|s| (0, crate::held::template_to_nbt(s)))
+                    .collect();
                 out.push(("minecraft:container".to_string(), contents(item)));
-                out.push(("minecraft:pot_decorations".to_string(), tag("sherds").unwrap_or(Nbt::Compound(HashMap::new()))));
+                out.push((
+                    "minecraft:pot_decorations".to_string(),
+                    tag("sherds").unwrap_or(Nbt::Compound(HashMap::new())),
+                ));
             }
             _ => {}
         }
@@ -1045,7 +1069,9 @@ impl Sim {
             .and_then(Value::as_array)
             .map(|a| {
                 a.iter()
-                    .filter_map(|e| Some((e.get("data")?.clone(), e.get("weight").and_then(Value::as_i64).unwrap_or(1) as i32)))
+                    .filter_map(|e| {
+                        Some((e.get("data")?.clone(), e.get("weight").and_then(Value::as_i64).unwrap_or(1) as i32))
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -1292,8 +1318,12 @@ impl Sim {
                     "mul" => vals.iter().fold(1.0f32, |a, b| a * b),
                     "avg" => vals.iter().fold(0.0f32, |a, b| a + b) / vals.len() as f32,
                     // `Math.max` and `Math.min` keep a NaN.
-                    "max" => vals.iter().fold(-f32::MAX, |a, b| if a.is_nan() || b.is_nan() { f32::NAN } else { a.max(*b) }),
-                    "min" => vals.iter().fold(f32::MAX, |a, b| if a.is_nan() || b.is_nan() { f32::NAN } else { a.min(*b) }),
+                    "max" => {
+                        vals.iter().fold(-f32::MAX, |a, b| if a.is_nan() || b.is_nan() { f32::NAN } else { a.max(*b) })
+                    }
+                    "min" => {
+                        vals.iter().fold(f32::MAX, |a, b| if a.is_nan() || b.is_nan() { f32::NAN } else { a.min(*b) })
+                    }
                     _ => (vals.iter().fold(0.0f32, |a, b| a + b * b) as f64).sqrt() as f32,
                 })
             }
@@ -1374,8 +1404,17 @@ impl Sim {
             "table_bonus" => {
                 let ench = c.get("enchantment").and_then(Value::as_str).unwrap_or("");
                 let level = enchantment_level(params.tool.as_ref(), ench);
-                let chances: Vec<f32> = c.get("chances").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_f64).map(|f| f as f32).collect();
-                let Some(&chance) = chances.get((level as usize).min(chances.len().saturating_sub(1))) else { return false };
+                let chances: Vec<f32> = c
+                    .get("chances")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_f64)
+                    .map(|f| f as f32)
+                    .collect();
+                let Some(&chance) = chances.get((level as usize).min(chances.len().saturating_sub(1))) else {
+                    return false;
+                };
                 self.loot_float(cx) < chance
             }
             "random_chance" => {
@@ -1384,7 +1423,8 @@ impl Sim {
             }
             "match_block" => {
                 let Some(s) = params.state else { return false };
-                self.loot_block_matches(c, s) && self.block_entity_matches(c, params.be.as_ref(), s, params.origin, &mut cx.unknown)
+                self.loot_block_matches(c, s)
+                    && self.block_entity_matches(c, params.be.as_ref(), s, params.origin, &mut cx.unknown)
             }
             "match_tool" if params.tool.is_none() && !params.empty_tool => false,
             "match_tool" => match c.get("predicate") {
@@ -1395,7 +1435,8 @@ impl Sim {
                 let off = |k: &str| c.get(k).and_then(Value::as_i64).unwrap_or(0) as f64;
                 let o = params.origin_exact();
                 match c.get("predicate") {
-                    Some(p) => self.location_predicate(p, [o[0] + off("offsetX"), o[1] + off("offsetY"), o[2] + off("offsetZ")]),
+                    Some(p) => self
+                        .location_predicate(p, [o[0] + off("offsetX"), o[1] + off("offsetY"), o[2] + off("offsetZ")]),
                     None => true,
                 }
             }
@@ -1486,7 +1527,8 @@ impl Sim {
             }
             "random_chance_with_enchanted_bonus" => {
                 let ench = c.get("enchantment").and_then(Value::as_str).unwrap_or("");
-                let level = cx.params.attacker.filter(|&a| self.is_living(a)).map_or(0, |a| self.ench_level_on(a, ench));
+                let level =
+                    cx.params.attacker.filter(|&a| self.is_living(a)).map_or(0, |a| self.ench_level_on(a, ench));
                 let p = if level > 0 {
                     c.get("enchanted_chance").map_or(0.0, |v| crate::enchant::level_value(v, level))
                 } else {
@@ -1561,7 +1603,10 @@ impl Sim {
         if let Some(c) = p.get("count") {
             let ok = match c {
                 Value::Number(n) => n.as_i64() == Some(count),
-                v => v.get("min").and_then(Value::as_i64).is_none_or(|m| count >= m) && v.get("max").and_then(Value::as_i64).is_none_or(|m| count <= m),
+                v => {
+                    v.get("min").and_then(Value::as_i64).is_none_or(|m| count >= m)
+                        && v.get("max").and_then(Value::as_i64).is_none_or(|m| count <= m)
+                }
             };
             if !ok {
                 return false;
@@ -1675,7 +1720,14 @@ impl Sim {
                     let items = inv
                         .items
                         .iter()
-                        .map(|s| s.clone().unwrap_or(Stack { item: "minecraft:air".to_string(), count: 0, max: 64, components: None }))
+                        .map(|s| {
+                            s.clone().unwrap_or(Stack {
+                                item: "minecraft:air".to_string(),
+                                count: 0,
+                                max: 64,
+                                components: None,
+                            })
+                        })
                         .collect();
                     params.dynamic.push(("minecraft:contents", items));
                 }
@@ -1695,8 +1747,16 @@ impl Sim {
     }
 
     /// For a block whose block entity was taken before it broke.
-    pub(crate) fn drop_resources_from(&mut self, pos: Pos, s: StateId, be: Option<crate::world::BlockEntity>, tool: Option<&Stack>, entity: bool) {
-        let params = LootParams { tool: tool.filter(|t| t.count > 0).cloned(), entity, be, ..LootParams::block(pos, s) };
+    pub(crate) fn drop_resources_from(
+        &mut self,
+        pos: Pos,
+        s: StateId,
+        be: Option<crate::world::BlockEntity>,
+        tool: Option<&Stack>,
+        entity: bool,
+    ) {
+        let params =
+            LootParams { tool: tool.filter(|t| t.count > 0).cloned(), entity, be, ..LootParams::block(pos, s) };
         let stacks = self.block_drops(s, params);
         self.record_drop(pos, s, &stacks);
         for st in stacks {
@@ -1772,8 +1832,14 @@ mod tests {
             (json!({"type": "minecraft:from_float", "input": 2.9}), 2),
             (json!({"type": "minecraft:from_float", "input": {"type": "minecraft:div", "left": 0, "right": 0}}), 0),
             (json!({"type": "minecraft:constant", "value": 7}), 7),
-            (json!({"type": "minecraft:conditional", "condition": {"type": "minecraft:all_of", "terms": []}, "on_true": 7}), 7),
-            (json!({"type": "minecraft:conditional", "condition": {"type": "minecraft:any_of", "terms": []}, "on_true": 7}), 0),
+            (
+                json!({"type": "minecraft:conditional", "condition": {"type": "minecraft:all_of", "terms": []}, "on_true": 7}),
+                7,
+            ),
+            (
+                json!({"type": "minecraft:conditional", "condition": {"type": "minecraft:any_of", "terms": []}, "on_true": 7}),
+                0,
+            ),
             (
                 json!({"type": "minecraft:number_dispatcher", "cases": [
                     {"condition": {"type": "minecraft:any_of", "terms": []}, "value": 1},
@@ -1804,7 +1870,10 @@ mod tests {
             (json!({"type": "minecraft:max", "inputs": []}), -f32::MAX),
             (json!({"type": "minecraft:pow", "base": 2, "exponent": 0.5}), std::f32::consts::SQRT_2),
             (json!({"type": "minecraft:from_int", "input": {"type": "minecraft:sub", "left": 1, "right": 4}}), -3.0),
-            (json!({"type": "minecraft:sin", "input": std::f64::consts::FRAC_PI_2}), crate::placing::sin(std::f64::consts::FRAC_PI_2)),
+            (
+                json!({"type": "minecraft:sin", "input": std::f64::consts::FRAC_PI_2}),
+                crate::placing::sin(std::f64::consts::FRAC_PI_2),
+            ),
         ];
         for (v, want) in cases {
             assert_eq!(float(&mut sim, v.clone()), want, "{v}");
@@ -1840,9 +1909,7 @@ mod tests {
         let mut sim = new_sim();
         let never = json!({ "type": "minecraft:item", "name": "minecraft:egg", "condition": { "type": "minecraft:any_of", "terms": [] } });
         let stone = json!({ "type": "minecraft:item", "name": "minecraft:stone" });
-        let of = |group: Value| {
-            json!([{ "type": "minecraft:alternatives", "children": [{ "type": "minecraft:group", "children": group }, stone] }])
-        };
+        let of = |group: Value| json!([{ "type": "minecraft:alternatives", "children": [{ "type": "minecraft:group", "children": group }, stone] }]);
         assert_eq!(entries(&mut sim, of(json!([never]))), (Vec::new(), Vec::new()));
         assert_eq!(entries(&mut sim, of(json!([never, never]))), (Vec::new(), Vec::new()));
     }
@@ -1858,11 +1925,15 @@ mod tests {
             if r.next_float() < 0.5 {
                 want.push(("minecraft:egg".to_string(), 1));
             }
-            let count = json!({ "type": "minecraft:set_count", "count": { "type": "minecraft:uniform", "min": 1, "max": 16 } });
-            let got = entries(&mut sim, json!([{ "type": "minecraft:group", "children": [
+            let count =
+                json!({ "type": "minecraft:set_count", "count": { "type": "minecraft:uniform", "min": 1, "max": 16 } });
+            let got = entries(
+                &mut sim,
+                json!([{ "type": "minecraft:group", "children": [
                 { "type": "minecraft:item", "name": "minecraft:stone", "modifier": count },
                 { "type": "minecraft:item", "name": "minecraft:egg", "condition": { "type": "minecraft:random_chance", "chance": 0.5 } }
-            ] }]));
+            ] }]),
+            );
             assert_eq!(got, (want, Vec::new()), "seed {seed}");
         }
     }
@@ -1872,7 +1943,10 @@ mod tests {
         let mut data = rdk_core::standard::fresh();
         // The item registry has these two in the opposite order.
         let order = ["minecraft:azalea", "minecraft:mangrove_propagule"].map(str::to_string).to_vec();
-        data.registry_tags.entry("minecraft:item".into()).or_default().insert("minecraft:saplings".into(), order.clone());
+        data.registry_tags
+            .entry("minecraft:item".into())
+            .or_default()
+            .insert("minecraft:saplings".into(), order.clone());
         data.registry_tags.get_mut("minecraft:item").unwrap().remove("minecraft:mushrooms");
         let data = std::sync::Arc::new(data);
         let mut sim = Sim::new(data.clone(), crate::Rules::detect(&data));
@@ -1880,7 +1954,10 @@ mod tests {
         let (got, unknown) = entries(&mut sim, tag("#minecraft:saplings"));
         assert_eq!((got.into_iter().map(|g| g.0).collect::<Vec<_>>(), unknown), (order, Vec::new()));
         let (got, unknown) = entries(&mut sim, tag("#minecraft:mushrooms"));
-        assert!(got.len() > 1 && unknown.iter().all(|u| u.contains("#minecraft:mushrooms")) && !unknown.is_empty(), "{got:?} {unknown:?}");
+        assert!(
+            got.len() > 1 && unknown.iter().all(|u| u.contains("#minecraft:mushrooms")) && !unknown.is_empty(),
+            "{got:?} {unknown:?}"
+        );
     }
 
     fn modify(sim: &mut Sim, f: Value, item: &str, n: i32) -> (Stack, Vec<String>) {

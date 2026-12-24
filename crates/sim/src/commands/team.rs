@@ -90,9 +90,7 @@ impl Sim {
 
     /// Anything but two players is allowed.
     pub(crate) fn player_may_harm(&self, i: usize, other: usize) -> bool {
-        !self.is_player(i)
-            || !self.is_player(other)
-            || self.rule_on("pvp", true) && self.teams_allow_damage(i, other)
+        !self.is_player(i) || !self.is_player(other) || self.rule_on("pvp", true) && self.teams_allow_damage(i, other)
     }
 
     /// What `EntitySelector.pushableBy` asks of the two teams.
@@ -224,11 +222,9 @@ pub(super) fn register(t: &mut Tree) {
             Ok(0)
         });
     }
-    for (option, values) in [
-        ("nametagVisibility", VISIBILITIES),
-        ("deathMessageVisibility", VISIBILITIES),
-        ("collisionRule", COLLISIONS),
-    ] {
+    for (option, values) in
+        [("nametagVisibility", VISIBILITIES), ("deathMessageVisibility", VISIBILITIES), ("collisionRule", COLLISIONS)]
+    {
         let node = t.literal(team, option);
         for value in values {
             let node = t.literal(node, value);

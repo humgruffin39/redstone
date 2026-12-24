@@ -136,19 +136,27 @@ impl Sim {
             || self.entities[i].passengers.first().and_then(|&u| self.index_of(u)).is_some_and(|j| self.is_mob(j));
         let aggravated = || {
             use crate::mob::brain::Memory;
-            self.mob(i).brain.as_ref().is_some_and(|b| b.has_memory(Memory::AngryAt) || b.has_memory(Memory::AttackTarget))
+            self.mob(i)
+                .brain
+                .as_ref()
+                .is_some_and(|b| b.has_memory(Memory::AngryAt) || b.has_memory(Memory::AttackTarget))
         };
         match self.living(i).id.as_str() {
             "minecraft:wolf" => !self.neutral_is_angry(i),
             "minecraft:nautilus" => !aggravated(),
             "minecraft:zombie_nautilus" => !aggravated() && !mob_steers(),
             "minecraft:camel_husk" => !mob_steers(),
-            "minecraft:zombie_horse" => self.mob_ext::<crate::mob::kinds::HorseExt>(i).is_some_and(|e| e.tamed) || !mob_steers(),
+            "minecraft:zombie_horse" => {
+                self.mob_ext::<crate::mob::kinds::HorseExt>(i).is_some_and(|e| e.tamed) || !mob_steers()
+            }
             "minecraft:sulfur_cube" => self.living(i).item(Slot::Body).is_some(),
             "minecraft:turtle" | "minecraft:panda" => false,
             "minecraft:dolphin" | "minecraft:axolotl" | "minecraft:zoglin" | "minecraft:hoglin" => true,
             _ if class("Squid") || class("TamableAnimal") => true,
-            _ if ["AbstractVillager", "WaterAnimal", "AgeableWaterCreature", "AmbientCreature"].iter().any(|c| class(c)) => {
+            _ if ["AbstractVillager", "WaterAnimal", "AgeableWaterCreature", "AmbientCreature"]
+                .iter()
+                .any(|c| class(c)) =>
+            {
                 false
             }
             _ => !crate::mob::kinds::is_enemy(self, i),
@@ -433,7 +441,11 @@ impl Sim {
             Some(p) if self.is_alive(i) => own(p),
             _ if matches!(self.entities[i].kind, EntityKind::Minecart(_)) && !self.rules.minecart_improvements => {
                 let v = self.entities[i].vel;
-                if v.iter().any(|c| c.is_nan()) { [0.0; 3] } else { [v[0].clamp(-0.4, 0.4), v[1], v[2].clamp(-0.4, 0.4)] }
+                if v.iter().any(|c| c.is_nan()) {
+                    [0.0; 3]
+                } else {
+                    [v[0].clamp(-0.4, 0.4), v[1], v[2].clamp(-0.4, 0.4)]
+                }
             }
             _ => self.entities[i].vel,
         }

@@ -1,11 +1,11 @@
 pub mod build;
-pub mod cost;
 pub mod causes;
+pub mod cost;
 pub mod diff;
 mod expect;
 pub mod format;
-pub mod lint;
 pub mod library;
+pub mod lint;
 mod ops;
 mod replay;
 pub mod robust;

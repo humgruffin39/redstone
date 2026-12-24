@@ -46,14 +46,24 @@ fn is_public(ip: IpAddr) -> bool {
         }
         IpAddr::V6(a) => {
             let first = a.segments()[0];
-            !(a.is_loopback() || a.is_unspecified() || a.is_multicast() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80)
+            !(a.is_loopback()
+                || a.is_unspecified()
+                || a.is_multicast()
+                || first & 0xfe00 == 0xfc00
+                || first & 0xffc0 == 0xfe80)
         }
     }
 }
 
 /// Downloads a schematic from its direct URL and indexes it. A file the library already has is only
 /// looked up.
-pub fn fetch(data: &Arc<GameData>, library: &mut Library, url: &str, title: Option<&str>, run: Duration) -> Result<Entry> {
+pub fn fetch(
+    data: &Arc<GameData>,
+    library: &mut Library,
+    url: &str,
+    title: Option<&str>,
+    run: Duration,
+) -> Result<Entry> {
     if !["http://", "https://"].iter().any(|s| url.starts_with(s)) {
         bail!("`{url}`: give an http or https URL");
     }
@@ -70,7 +80,9 @@ pub fn fetch(data: &Arc<GameData>, library: &mut Library, url: &str, title: Opti
 fn download(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>> {
     let mut reply = agent.get(url).call().with_context(|| format!("cannot download {url}"))?;
     match reply.body_mut().with_config().limit(MOST).read_to_vec() {
-        Err(ureq::Error::BodyExceedsLimit(_)) => bail!("{url} is larger than {} MB, the most that is taken", MOST >> 20),
+        Err(ureq::Error::BodyExceedsLimit(_)) => {
+            bail!("{url} is larger than {} MB, the most that is taken", MOST >> 20)
+        }
         done => done.with_context(|| format!("cannot download {url}")),
     }
 }
@@ -94,10 +106,8 @@ fn keep(
         bail!("{url} is a zip archive; only a schematic file itself is taken");
     }
     if bytes.starts_with(&[0x1f, 0x8b]) {
-        let unpacked = std::io::copy(
-            &mut flate2::read::GzDecoder::new(bytes).take(MOST_UNPACKED + 1),
-            &mut std::io::sink(),
-        );
+        let unpacked =
+            std::io::copy(&mut flate2::read::GzDecoder::new(bytes).take(MOST_UNPACKED + 1), &mut std::io::sink());
         if unpacked.with_context(|| format!("{url} is damaged"))? > MOST_UNPACKED {
             bail!("{url} unpacks to more than {} MB, the most that is taken", MOST_UNPACKED >> 20);
         }
@@ -107,7 +117,8 @@ fn keep(
     let place = url.split(['?', '#']).next().unwrap_or(url).trim_end_matches('/');
     let last = place.rsplit('/').next().unwrap_or_default();
     let stem = last.rsplit_once('.').map_or(last, |(s, _)| s);
-    let clean: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).take(60).collect();
+    let clean: String =
+        stem.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).take(60).collect();
     // The id comes first, so a name from the web cannot collide with another file.
     let path = format!("{FOLDER}/{id}-{clean}.{}", format.extension());
     let to = library.folder.join(&path);
@@ -134,7 +145,18 @@ mod tests {
 
     #[test]
     fn only_the_public_internet_is_asked() {
-        for ip in ["127.0.0.1", "10.1.2.3", "192.168.1.1", "169.254.169.254", "100.100.1.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1"] {
+        for ip in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "192.168.1.1",
+            "169.254.169.254",
+            "100.100.1.1",
+            "0.0.0.0",
+            "::1",
+            "fd00::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+        ] {
             assert!(!is_public(ip.parse().unwrap()), "{ip}");
         }
         for ip in ["1.1.1.1", "2606:4700::1111"] {
@@ -143,7 +165,11 @@ mod tests {
         let data = rdk_core::standard::data();
         let mut l = Library { folder: std::env::temp_dir().join("rdk no such library"), entries: Vec::new() };
         let mut why = |url: &str| format!("{:#}", fetch(&data, &mut l, url, None, Duration::ZERO).unwrap_err());
-        assert!(why("http://localhost:9/a.schem").contains("inside this computer"), "{}", why("http://localhost:9/a.schem"));
+        assert!(
+            why("http://localhost:9/a.schem").contains("inside this computer"),
+            "{}",
+            why("http://localhost:9/a.schem")
+        );
         assert!(why("file:///etc/passwd").contains("http or https"));
         assert!(!l.folder.exists());
     }
@@ -186,7 +212,12 @@ mod tests {
         v.set(Pos::new(1, 0, 0), BlockState::parse("redstone_lamp").unwrap());
         v.set(Pos::new(0, 1, 0), BlockState::parse("lever[face=floor]").unwrap());
         let made = folder.join("made.litematic");
-        let s = rdk_schematic::Schematic { volume: v, name: "x".into(), author: "y".into(), data_version: rdk_schematic::DATA_VERSION };
+        let s = rdk_schematic::Schematic {
+            volume: v,
+            name: "x".into(),
+            author: "y".into(),
+            data_version: rdk_schematic::DATA_VERSION,
+        };
         rdk_schematic::write(&made, &s).unwrap();
         let url = serve(std::fs::read(&made).unwrap());
         let bytes = download(&agent, &url).unwrap();
@@ -194,7 +225,10 @@ mod tests {
         // The extension comes from the contents, not from the URL.
         assert_eq!(e.path, format!("downloads/{}-My_20Door.litematic", e.id));
         let used = &e.run.as_ref().unwrap().inputs[0];
-        assert_eq!((used.at, &used.moves[..], used.returns), (Pos::new(0, 1, 0), &[("redstone_lamp".to_string(), 1)][..], true));
+        assert_eq!(
+            (used.at, &used.moves[..], used.returns),
+            (Pos::new(0, 1, 0), &[("redstone_lamp".to_string(), 1)][..], true)
+        );
         let again = Library::open(&folder).unwrap();
         assert_eq!(again.load(&data, &format!("lib:{}", e.id)).unwrap().volume.count_solid(), 3);
         assert_eq!(keep(&data, &mut l, &bytes, &url, None, Duration::ZERO).unwrap().path, e.path);

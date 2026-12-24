@@ -16,10 +16,31 @@ pub fn role(state: &BlockState, key: &str) -> Role {
     let id = state.short_name();
     let ends = |tails: &[&str]| tails.iter().any(|t| id.ends_with(t));
     match key {
-        "power" | "powered" | "triggered" | "enabled" | "locked" | "extended" | "crafting" | "sculk_sensor_phase"
-        | "shrieking" | "short" | "occupied" | "trial_spawner_state" | "vault_state" | "creaking_heart_state"
-        | "moisture" | "tilt" | "potent_sulfur_state" | "age" | "stage" | "hatch" | "bloom" | "hydration" | "leaves"
-        | "honey_level" | "drag" => Role::Passing,
+        "power"
+        | "powered"
+        | "triggered"
+        | "enabled"
+        | "locked"
+        | "extended"
+        | "crafting"
+        | "sculk_sensor_phase"
+        | "shrieking"
+        | "short"
+        | "occupied"
+        | "trial_spawner_state"
+        | "vault_state"
+        | "creaking_heart_state"
+        | "moisture"
+        | "tilt"
+        | "potent_sulfur_state"
+        | "age"
+        | "stage"
+        | "hatch"
+        | "bloom"
+        | "hydration"
+        | "leaves"
+        | "honey_level"
+        | "drag" => Role::Passing,
         "lit" if ends(&["candle", "candle_cake", "campfire"]) => Role::Set,
         "lit" => Role::Passing,
         "attached" | "disarmed" if id.starts_with("tripwire") => Role::Passing,
@@ -38,8 +59,8 @@ pub fn role(state: &BlockState, key: &str) -> Role {
         }
         "shape" if ends(&["_stairs"]) => Role::Shaped,
         "type" if ends(&["_slab"]) => Role::Turned,
-        "facing" | "axis" | "rotation" | "orientation" | "half" | "face" | "hinge" | "vertical_direction" | "hanging"
-        | "attachment" | "part" | "shape" => Role::Turned,
+        "facing" | "axis" | "rotation" | "orientation" | "half" | "face" | "hinge" | "vertical_direction"
+        | "hanging" | "attachment" | "part" | "shape" => Role::Turned,
         _ => Role::Set,
     }
 }

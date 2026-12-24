@@ -28,7 +28,9 @@ pub(crate) fn nbt_f64(v: &Nbt) -> Option<f64> {
 /// as 0 to 15.
 pub(crate) fn light_range(v: Option<&Nbt>) -> (i32, i32) {
     let ends = match v {
-        Some(Nbt::Compound(m)) => m.get("min_inclusive").and_then(nbt_int).zip(m.get("max_inclusive").and_then(nbt_int)),
+        Some(Nbt::Compound(m)) => {
+            m.get("min_inclusive").and_then(nbt_int).zip(m.get("max_inclusive").and_then(nbt_int))
+        }
         Some(Nbt::List(l)) if l.len() == 2 => nbt_int(&l[0]).zip(nbt_int(&l[1])),
         Some(Nbt::IntArray(a)) if a.len() == 2 => Some((a[0], a[1])),
         Some(n) => nbt_int(n).map(|n| (n, n)),
@@ -106,7 +108,8 @@ impl Sim {
                 .filter(|(_, _, w)| *w > 0)
                 .collect(),
             _ => {
-                let empty = || Nbt::Compound([("entity".to_string(), Nbt::Compound(Default::default()))].into_iter().collect());
+                let empty =
+                    || Nbt::Compound([("entity".to_string(), Nbt::Compound(Default::default()))].into_iter().collect());
                 vec![(None, self.spawner_field(host, "SpawnData").unwrap_or_else(empty), 1)]
             }
         }
@@ -260,7 +263,9 @@ impl Sim {
             _ => Default::default(),
         };
         let custom = match data.get("custom_spawn_rules") {
-            Some(Nbt::Compound(r)) => Some((light_range(r.get("block_light_limit")), light_range(r.get("sky_light_limit")))),
+            Some(Nbt::Compound(r)) => {
+                Some((light_range(r.get("block_light_limit")), light_range(r.get("sky_light_limit"))))
+            }
             _ => None,
         };
         let count = self.spawner_int(host, "SpawnCount", 4);
@@ -307,7 +312,14 @@ impl Sim {
             let Some(i) = self.index_of(uid) else { return self.spawner_delay(host, pos) };
             let new = self.self_and_passengers(uid);
             let r = spawn_range;
-            let area = [pos.x as f64 - r, pos.y as f64 - r, pos.z as f64 - r, pos.x as f64 + 1.0 + r, pos.y as f64 + 1.0 + r, pos.z as f64 + 1.0 + r];
+            let area = [
+                pos.x as f64 - r,
+                pos.y as f64 - r,
+                pos.z as f64 - r,
+                pos.x as f64 + 1.0 + r,
+                pos.y as f64 + 1.0 + r,
+                pos.z as f64 + 1.0 + r,
+            ];
             let near = self
                 .entities_in(&area, |e| !new.contains(&e.uid))
                 .into_iter()
@@ -389,7 +401,9 @@ impl Sim {
     pub(crate) fn new_uuid_taken(&self, new: &[u64]) -> bool {
         let uuid = |u: &u64| self.index_of(*u).and_then(|i| self.entities[i].rest.get("UUID"));
         new.iter().filter_map(uuid).any(|k| {
-            let same = |e: &crate::Entity| e.rest.get("UUID").map_or(crate::trial_spawner::uuid_uid(k) == Some(e.uid), |o| o == k);
+            let same = |e: &crate::Entity| {
+                e.rest.get("UUID").map_or(crate::trial_spawner::uuid_uid(k) == Some(e.uid), |o| o == k)
+            };
             self.entities.iter().any(|e| e.alive && !new.contains(&e.uid) && same(e))
         })
     }

@@ -1,10 +1,10 @@
 //! The queue a command and what it starts run through.
 
+use super::Callback;
 use super::functions::{self, Line, Special};
 use super::reader::{CommandError, ErrorKind};
 use super::source::Source;
 use super::tree::Context;
-use super::Callback;
 use crate::Sim;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -39,7 +39,14 @@ pub(super) enum Action {
     /// `IsolatedCall` of `ExecuteCommand.scheduleFunctionConditionsAndTest`.
     Isolated { functions: Arc<Vec<Arc<Vec<Line>>>>, source: Source, returns: Arc<Vec<Callback>> },
     /// Goes on with the sources in `kept`, each once for every result that passes the test.
-    Kept { stages: Arc<Vec<Context>>, at: usize, original: Source, kept: Vec<(Source, Results)>, expected: bool, modifiers: Modifiers },
+    Kept {
+        stages: Arc<Vec<Context>>,
+        at: usize,
+        original: Source,
+        kept: Vec<(Source, Results)>,
+        expected: bool,
+        modifiers: Modifiers,
+    },
     /// Tells the sum if anything returned.
     Sum { sum: Total, callbacks: Vec<Callback> },
 }

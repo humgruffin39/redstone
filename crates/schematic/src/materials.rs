@@ -25,10 +25,29 @@ pub struct Recipe {
 
 /// Blocks that survival has no way of getting or moving.
 const UNOBTAINABLE: &[&str] = &[
-    "bedrock", "barrier", "light", "command_block", "chain_command_block", "repeating_command_block", "structure_block",
-    "structure_void", "jigsaw", "test_block", "test_instance_block", "end_portal_frame", "end_portal", "end_gateway",
-    "spawner", "trial_spawner", "vault", "reinforced_deepslate", "budding_amethyst", "frosted_ice", "petrified_oak_slab",
-    "suspicious_sand", "suspicious_gravel",
+    "bedrock",
+    "barrier",
+    "light",
+    "command_block",
+    "chain_command_block",
+    "repeating_command_block",
+    "structure_block",
+    "structure_void",
+    "jigsaw",
+    "test_block",
+    "test_instance_block",
+    "end_portal_frame",
+    "end_portal",
+    "end_gateway",
+    "spawner",
+    "trial_spawner",
+    "vault",
+    "reinforced_deepslate",
+    "budding_amethyst",
+    "frosted_ice",
+    "petrified_oak_slab",
+    "suspicious_sand",
+    "suspicious_gravel",
 ];
 
 /// `(result, placed, item)`: the item is used on the placed block.
@@ -67,9 +86,25 @@ pub fn is_tool(item: &str) -> bool {
 pub fn in_flight(entity: &str) -> bool {
     let id = entity.trim_start_matches("minecraft:");
     const PASSING: &[&str] = &[
-        "item", "experience_orb", "falling_block", "tnt", "snowball", "egg", "ender_pearl", "trident", "potion",
-        "splash_potion", "lingering_potion", "experience_bottle", "eye_of_ender", "firework_rocket", "wind_charge",
-        "breeze_wind_charge", "fishing_bobber", "lightning_bolt", "area_effect_cloud",
+        "item",
+        "experience_orb",
+        "falling_block",
+        "tnt",
+        "snowball",
+        "egg",
+        "ender_pearl",
+        "trident",
+        "potion",
+        "splash_potion",
+        "lingering_potion",
+        "experience_bottle",
+        "eye_of_ender",
+        "firework_rocket",
+        "wind_charge",
+        "breeze_wind_charge",
+        "fishing_bobber",
+        "lightning_bolt",
+        "area_effect_cloud",
     ];
     PASSING.contains(&id) || id.ends_with("arrow") || id.ends_with("fireball")
 }
@@ -89,7 +124,9 @@ pub fn recipe(data: &GameData, s: &BlockState) -> Recipe {
     }
     match id {
         "water" => return Recipe { water: true, ..r },
-        "bubble_column" => return Recipe { water: true, note: Some("a water source over the block that bubbles".into()), ..r },
+        "bubble_column" => {
+            return Recipe { water: true, note: Some("a water source over the block that bubbles".into()), ..r };
+        }
         "lava" => return Recipe { item: Some((full_name("lava_bucket"), 1)), ..r },
         "fire" | "soul_fire" => {
             r.then.push((full_name("flint_and_steel"), 1));
@@ -315,7 +352,8 @@ fn count(h: &Held, into: &mut BTreeMap<String, (u64, String)>) {
 
 /// What an armour stand wears and holds, in the form of any version.
 fn worn(tag: &Nbt) -> Vec<Held> {
-    let mut out: Vec<Held> = ["ArmorItems", "HandItems"].iter().flat_map(|k| list(get(tag, k))).filter_map(held).collect();
+    let mut out: Vec<Held> =
+        ["ArmorItems", "HandItems"].iter().flat_map(|k| list(get(tag, k))).filter_map(held).collect();
     if let Some(Nbt::Compound(m)) = get(tag, "equipment") {
         out.extend(m.values().filter_map(held));
     }
@@ -329,11 +367,8 @@ fn filter(at: Pos, inside: &[Held]) -> Option<Filter> {
     }
     let same = |h: &Held| inside.iter().filter(|o| label(o) == label(h) && o.count == h.count).count();
     let filler = inside.iter().max_by_key(|h| same(h)).filter(|h| same(h) >= 2 && same(h) < 5)?;
-    let sorted: Vec<String> = inside
-        .iter()
-        .filter(|h| label(h) != label(filler))
-        .map(|h| format!("{} {}", h.count, label(h)))
-        .collect();
+    let sorted: Vec<String> =
+        inside.iter().filter(|h| label(h) != label(filler)).map(|h| format!("{} {}", h.count, label(h))).collect();
     (!sorted.is_empty()).then(|| Filter { at, items: sorted, filler: format!("{} {}", filler.count, label(filler)) })
 }
 
@@ -409,13 +444,12 @@ pub fn materials(v: &Volume, data: &GameData) -> Materials {
     out
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rdk_core::standard::data;
     use rdk_core::Area;
     use rdk_core::nbt::from_snbt;
+    use rdk_core::standard::data;
 
     fn row(blocks: &[&str]) -> Volume {
         let mut v = Volume::new(Area::new(Pos::ZERO, Pos::new(blocks.len() as i32 - 1, 0, 0)));

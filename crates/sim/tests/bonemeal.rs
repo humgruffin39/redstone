@@ -210,7 +210,8 @@ fn bone_meal_in_water_grows_seagrass() {
 fn a_dispenser_uses_bone_meal_on_the_crop_in_front() {
     let mut t = T::new("farmland", 7);
     t.put((0, 1, 0), "dispenser[facing=east,triggered=false]");
-    t.sim.load_block_entity(p((0, 1, 0)), from_snbt(r#"{Items:[{Slot:0b,id:"minecraft:bone_meal",count:3}]}"#).unwrap());
+    t.sim
+        .load_block_entity(p((0, 1, 0)), from_snbt(r#"{Items:[{Slot:0b,id:"minecraft:bone_meal",count:3}]}"#).unwrap());
     t.put((1, 1, 0), "wheat[age=0]");
     t.put((0, 1, -1), "lever[face=floor,facing=east,powered=false]");
     assert!(t.sim.use_block(p((0, 1, -1)), Dir::North));

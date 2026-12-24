@@ -315,7 +315,15 @@ pub(crate) fn check_neighbour_blocks(ctx: &Ctx, x: i32, y: i32, z: i32, t: PathT
 }
 
 pub(crate) fn mob_ctx(mob: &PathMob) -> CollCtx {
-    CollCtx { bottom: mob.pos[1], falling_block: false, fall_distance: mob.fall_distance, who: None, walks_on_snow: false, stands_on_lava: mob.stands_on_lava, ignored: [None; 2] }
+    CollCtx {
+        bottom: mob.pos[1],
+        falling_block: false,
+        fall_distance: mob.fall_distance,
+        who: None,
+        walks_on_snow: false,
+        stands_on_lava: mob.stands_on_lava,
+        ignored: [None; 2],
+    }
 }
 
 /// The boxes are relative to the block.

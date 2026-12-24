@@ -1,5 +1,6 @@
 use crate::{
-    DATA_VERSION, Schematic, compound, entity_parts, fits, float, get, int, list, state_from_compound, state_to_compound, text, triple,
+    DATA_VERSION, Schematic, compound, entity_parts, fits, float, get, int, list, state_from_compound,
+    state_to_compound, text, triple,
 };
 use anyhow::{Context, Result, bail};
 use rdk_core::nbt::Nbt;

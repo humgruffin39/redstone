@@ -26,7 +26,9 @@ impl Sim {
             usize::try_from(slot - first).ok().and_then(|k| items.get(k).cloned())
         };
         let l = match &self.entities[j].kind {
-            EntityKind::Item { stack, .. } | EntityKind::Arrow { stack, .. } | EntityKind::SmallFireball { stack, .. } => {
+            EntityKind::Item { stack, .. }
+            | EntityKind::Arrow { stack, .. }
+            | EntityKind::SmallFireball { stack, .. } => {
                 return single(Some(stack.clone()));
             }
             EntityKind::LargeFireball { .. } if slot == 0 => return Err(()),
@@ -85,7 +87,9 @@ impl Sim {
         let st = full(st);
         let k = slot as usize;
         match &mut self.entities[j].kind {
-            EntityKind::Item { stack, .. } | EntityKind::Arrow { stack, .. } | EntityKind::SmallFireball { stack, .. } => {
+            EntityKind::Item { stack, .. }
+            | EntityKind::Arrow { stack, .. }
+            | EntityKind::SmallFireball { stack, .. } => {
                 *stack = st.unwrap_or_else(empty);
                 return true;
             }

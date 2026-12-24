@@ -447,7 +447,8 @@ fn boxes(s: &BlockState) -> Vec<Box3> {
     if matches!(id, "water" | "lava") {
         return vec![px([0, 0, 0, 16, 14, 16])];
     }
-    if ends(&["sapling", "flower_pot", "mushroom", "_grass", "kelp", "sugar_cane", "vine"]) || id.starts_with("potted_") {
+    if ends(&["sapling", "flower_pot", "mushroom", "_grass", "kelp", "sugar_cane", "vine"]) || id.starts_with("potted_")
+    {
         return vec![px([4, 0, 4, 12, 12, 12])];
     }
     vec![px([0, 0, 0, 16, 16, 16])]
@@ -485,9 +486,8 @@ pub fn oblique(v: &Volume, from: Rotation) -> Picture {
     // Far blocks first, each hiding what it stands before.
     let mut blocks: Vec<(Pos, &BlockState)> = v.solid().collect();
     blocks.sort_by_key(|(p, _)| (p.x + p.y + p.z, p.y));
-    let whole = |p: Pos| {
-        v.try_get(p).is_some_and(|s| !s.is_air() && !clear(s) && boxes(s) == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]])
-    };
+    let whole =
+        |p: Pos| v.try_get(p).is_some_and(|s| !s.is_air() && !clear(s) && boxes(s) == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]);
     for (p, s) in blocks {
         let hidden = [Dir::Up, Dir::South, Dir::East].map(|d| whole(p.offset(d)));
         if hidden == [true; 3] {

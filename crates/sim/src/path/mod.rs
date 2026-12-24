@@ -16,8 +16,8 @@ pub use blocks::{PathTypeCache, is_pathfindable, path_type_from_state, path_type
 pub use eval::{EvaluatorKind, NodeEvaluator};
 pub use finder::PathFinder;
 pub use nav::{NavKind, Navigation, Wanted};
-pub use node::{Node, Path};
 pub(crate) use node::BinaryHeap;
+pub use node::{Node, Path};
 pub use random_pos::{
     air_and_water_pos, air_pos_towards, default_pos, default_pos_away, default_pos_towards, hover_pos, land_pos,
     land_pos_away, land_pos_away_between, land_pos_towards,

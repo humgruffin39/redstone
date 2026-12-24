@@ -160,7 +160,16 @@ impl Sim {
                     let boxes = self.p.data.boxes(b.state);
                     !dynamic_shape(&self.p.info(b.state).id) && boxes == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
                 };
-                (if b.nbt.is_some() { 2 } else if full() { 0 } else { 1 }, b)
+                (
+                    if b.nbt.is_some() {
+                        2
+                    } else if full() {
+                        0
+                    } else {
+                        1
+                    },
+                    b,
+                )
             })
             .collect();
         out.sort_by_key(|(list, b)| (*list, b.pos.y, b.pos.x, b.pos.z));
@@ -284,14 +293,7 @@ impl Sim {
         if !entities {
             return;
         }
-        let area = [
-            at.x as f64,
-            at.y as f64,
-            at.z as f64,
-            max.x as f64 + 1.0,
-            max.y as f64 + 1.0,
-            max.z as f64 + 1.0,
-        ];
+        let area = [at.x as f64, at.y as f64, at.z as f64, max.x as f64 + 1.0, max.y as f64 + 1.0, max.z as f64 + 1.0];
         for i in self.entities_in(&area, |_| true) {
             if self.is_player(i) {
                 continue;
@@ -319,7 +321,14 @@ impl Sim {
         }
     }
 
-    fn place_template(&mut self, t: &Template, at: Pos, mut set: Settings, mut random: LegacyRandom, mode: u32) -> bool {
+    fn place_template(
+        &mut self,
+        t: &Template,
+        at: Pos,
+        mut set: Settings,
+        mut random: LegacyRandom,
+        mode: u32,
+    ) -> bool {
         if t.palettes.is_empty() {
             return false;
         }
@@ -544,9 +553,17 @@ impl Sim {
 
     pub(crate) fn randomizable_container(&self, s: StateId) -> bool {
         let info = self.p.info(s);
-        ["ChestBlock", "BarrelBlock", "ShulkerBoxBlock", "DispenserBlock", "HopperBlock", "CrafterBlock", "DecoratedPotBlock"]
-            .iter()
-            .any(|c| info.is_a(c))
+        [
+            "ChestBlock",
+            "BarrelBlock",
+            "ShulkerBoxBlock",
+            "DispenserBlock",
+            "HopperBlock",
+            "CrafterBlock",
+            "DecoratedPotBlock",
+        ]
+        .iter()
+        .any(|c| info.is_a(c))
     }
 
     pub(crate) fn load_block_entity_placed(&mut self, pos: Pos, mut tag: Map) {
@@ -632,7 +649,10 @@ impl Sim {
         let id = self.structure_area(pos).0?;
         let t = self.structure_template(&id);
         if t.is_none() {
-            self.note(pos, format!("a structure block loads `{id}`, which this world has not saved; the game may have it"));
+            self.note(
+                pos,
+                format!("a structure block loads `{id}`, which this world has not saved; the game may have it"),
+            );
         }
         t
     }
@@ -684,7 +704,8 @@ impl Sim {
             known_shape: strict,
             rot: (integrity < 1.0).then(|| (integrity.clamp(0.0, 1.0), LegacyRandom::new(seed))),
         };
-        let quiet = flag::SKIP_ON_PLACE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS | flag::SUPPRESS_DROPS | flag::KNOWN_SHAPE;
+        let quiet =
+            flag::SKIP_ON_PLACE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS | flag::SUPPRESS_DROPS | flag::KNOWN_SHAPE;
         let mode = flag::CLIENTS | if strict { quiet } else { 0 };
         self.place_template(t, at, settings, LegacyRandom::new(seed), mode);
     }
@@ -707,7 +728,8 @@ impl Sim {
             self.chance(at, "which blocks of a structure are left out is drawn by chance");
         }
         let settings = Settings { mirror, rotation, ignore_entities: false, known_shape: strict, rot };
-        let quiet = flag::SKIP_ON_PLACE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS | flag::SUPPRESS_DROPS | flag::KNOWN_SHAPE;
+        let quiet =
+            flag::SKIP_ON_PLACE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS | flag::SUPPRESS_DROPS | flag::KNOWN_SHAPE;
         Some(self.place_template(&t, at, settings, random, flag::CLIENTS | if strict { quiet } else { 0 }))
     }
 
@@ -715,7 +737,8 @@ impl Sim {
     /// `player` must be an operator in creative mode. Returns whether it was done; the first load
     /// of a structure of another size only takes over its size.
     pub fn set_structure_block(&mut self, player: u64, pos: Pos, data: &Nbt, update: StructureUpdate) -> bool {
-        let allowed = self.index_of(player).and_then(|i| self.player_state(i)).is_some_and(|p| p.creative && p.operator);
+        let allowed =
+            self.index_of(player).and_then(|i| self.player_state(i)).is_some_and(|p| p.creative && p.operator);
         let Nbt::Compound(data) = data else { return false };
         let s = self.get(pos);
         if !allowed || !self.p.info(s).is_a("StructureBlock") || self.bes.get(pos).is_none() {

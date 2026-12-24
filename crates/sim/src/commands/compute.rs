@@ -67,7 +67,11 @@ pub(super) fn number_tag(sim: &mut Sim, c: &Context, looks: Looks, float: bool) 
     let params = params(sim, c, looks)?;
     let v = element(c, "provider").unwrap_or_default();
     let mut cx = Sim::loot_context(&params, None);
-    let tag = if float { rdk_core::nbt::float(sim.context_float(&v, &mut cx)) } else { Nbt::Int(sim.context_int(&v, &mut cx)) };
+    let tag = if float {
+        rdk_core::nbt::float(sim.context_float(&v, &mut cx))
+    } else {
+        Nbt::Int(sim.context_int(&v, &mut cx))
+    };
     sim.loot_context_done(cx, c.source.noted_at, "a number `/data` puts");
     Ok(tag)
 }

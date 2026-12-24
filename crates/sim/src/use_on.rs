@@ -5,8 +5,8 @@ use crate::actor::UseResult;
 use crate::entity::EntityKind;
 use crate::held::{component, edit_components, water_potion};
 use crate::level::{UPDATE_LIMIT, flag};
-use crate::loot::LootParams;
 use crate::living::{LivingOptions, Slot};
+use crate::loot::LootParams;
 use crate::mob::SpawnReason;
 use crate::mob::item_spawn::FromItem;
 use crate::placing::{Click, Ctx};
@@ -14,8 +14,8 @@ use crate::vibration::{Context, GameEvent};
 use crate::world::Stack;
 use rdk_core::data::StateId;
 use rdk_core::nbt::{Nbt, from_snbt, to_snbt};
-use serde_json::Value;
 use rdk_core::{Dir, Pos};
+use serde_json::Value;
 
 const POWDER_SNOW_BUCKET: &str = "minecraft:powder_snow_bucket";
 
@@ -97,7 +97,14 @@ impl Sim {
         UseResult::Pass
     }
 
-    pub(crate) fn block_item_use_on(&mut self, pos: Pos, held: &Stack, face: Dir, hit: [f64; 3], facing: Dir) -> UseResult {
+    pub(crate) fn block_item_use_on(
+        &mut self,
+        pos: Pos,
+        held: &Stack,
+        face: Dir,
+        hit: [f64; 3],
+        facing: Dir,
+    ) -> UseResult {
         let click = self.use_click(pos, face, hit, facing);
         let result = self.block_item_place(held, &click);
         if result.consumes_action() {
@@ -248,7 +255,13 @@ impl Sim {
 
     /// By the acting player with the item in hand, or by nobody with `tool`. Returns whether a
     /// transform applied.
-    pub(crate) fn transform_block(&mut self, transforms: &Value, pos: Pos, face: Dir, tool: Option<&mut Stack>) -> bool {
+    pub(crate) fn transform_block(
+        &mut self,
+        transforms: &Value,
+        pos: Pos,
+        face: Dir,
+        tool: Option<&mut Stack>,
+    ) -> bool {
         // `playerHasBlockingItemUseIntent`: a shield in the off hand goes up instead.
         if tool.is_none()
             && let Some(i) = self.actor()
@@ -275,7 +288,8 @@ impl Sim {
             let by = tool.is_none().then(|| self.actor_source());
             let used = tool.as_deref().cloned().or_else(|| self.hand_get());
             if let Some(table) = t.get("loot").and_then(Value::as_str) {
-                let params = LootParams { be: self.bes.get(pos).cloned(), tool: used.clone(), ..LootParams::block(pos, old) };
+                let params =
+                    LootParams { be: self.bes.get(pos).cloned(), tool: used.clone(), ..LootParams::block(pos, old) };
                 for st in self.loot_table(table, &params) {
                     if text(t, "drop_strategy") == "clicked_face" {
                         self.pop_resource_from_face(pos, face, st);

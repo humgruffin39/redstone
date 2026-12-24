@@ -80,7 +80,9 @@ impl Sim {
         let here = self.entities[v].pos;
         let (dx, dz) = (target[0] - here[0], target[2] - here[2]);
         let wrong = dx * dx + dz * dz > 0.0625;
-        if wrong && self.no_collision(&old_box, &self.coll_ctx(v)) || self.collides_with_anything_new(v, old_box, target) {
+        if wrong && self.no_collision(&old_box, &self.coll_ctx(v))
+            || self.collides_with_anything_new(v, old_box, target)
+        {
             self.snap_vehicle(v, old, y_rot, x_rot);
             self.entities[v].moves.pop();
             return false;

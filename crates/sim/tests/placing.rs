@@ -369,7 +369,8 @@ fn a_dragon_egg_teleports_onto_something_near_by() {
     t.put((8, 1, 2), "dragon_egg");
     assert!(t.sim.use_block(p((8, 1, 2)), Dir::North));
     assert_eq!(t.name((8, 1, 2)), "air");
-    let eggs: Vec<Pos> = t.sim.blocks().filter(|(_, s)| t.sim.data().name(*s) == "dragon_egg").map(|(q, _)| q).collect();
+    let eggs: Vec<Pos> =
+        t.sim.blocks().filter(|(_, s)| t.sim.data().name(*s) == "dragon_egg").map(|(q, _)| q).collect();
     assert_eq!(eggs.len(), 1);
     let e = eggs[0];
     assert!((e.x - 8).abs() <= 15 && (e.y - 1).abs() <= 7 && (e.z - 2).abs() <= 15);
@@ -457,15 +458,27 @@ fn a_loaded_block_entity_drops_the_items_the_game_drops() {
     let shelf = "oak_shelf[facing=north]";
     let fire = "campfire[lit=false]";
     let cases: &[(&str, &str, &[(i32, &str, i32)])] = &[
-        (hopper, "{Slot:0b,id:\"minecraft:diamond\",count:0},{Slot:1b,id:\"minecraft:diamond\"}", &[(0, "diamond", 1), (1, "diamond", 1)]),
-        (hopper, "{Slot:0b,id:\"minecraft:diamond\",count:100},{Slot:1b,id:\"minecraft:diamond\",count:99}", &[(0, "diamond", 1), (1, "diamond", 99)]),
+        (
+            hopper,
+            "{Slot:0b,id:\"minecraft:diamond\",count:0},{Slot:1b,id:\"minecraft:diamond\"}",
+            &[(0, "diamond", 1), (1, "diamond", 1)],
+        ),
+        (
+            hopper,
+            "{Slot:0b,id:\"minecraft:diamond\",count:100},{Slot:1b,id:\"minecraft:diamond\",count:99}",
+            &[(0, "diamond", 1), (1, "diamond", 99)],
+        ),
         (hopper, "{Slot:\"x\",id:\"minecraft:brick\",count:\"y\"}", &[(0, "brick", 1)]),
         (hopper, "{Slot:0b,id:\"minecraft:air\",count:1},{Slot:1b,id:\"minecraft:no_such_item\",count:1}", &[]),
         (hopper, "{id:\"minecraft:brick\",count:2}", &[(0, "brick", 2)]),
         (hopper, "{Slot:2,id:\"minecraft:brick\",count:2.0d}", &[(2, "brick", 2)]),
         (hopper, "{Slot:1b,id:\"minecraft:brick\",count:2},{Slot:1b,id:\"minecraft:book\",count:3}", &[(1, "book", 3)]),
         (hopper, "{Slot:5b,id:\"minecraft:brick\",count:2},{Slot:-1b,id:\"minecraft:brick\",count:2}", &[]),
-        (books, "{Slot:0b,id:\"minecraft:book\",count:1},{Slot:0b,id:\"minecraft:enchanted_book\",count:1}", &[(0, "enchanted_book", 1)]),
+        (
+            books,
+            "{Slot:0b,id:\"minecraft:book\",count:1},{Slot:0b,id:\"minecraft:enchanted_book\",count:1}",
+            &[(0, "enchanted_book", 1)],
+        ),
         (books, "{Slot:6b,id:\"minecraft:book\",count:1},{Slot:3b,id:\"minecraft:book\",count:0}", &[(3, "book", 1)]),
         (shelf, "{Slot:3b,id:\"minecraft:book\",count:1},{id:\"minecraft:brick\",count:4}", &[(0, "brick", 4)]),
         (fire, "{Slot:4b,id:\"minecraft:beef\",count:1},{Slot:1b,id:\"minecraft:air\",count:1}", &[]),

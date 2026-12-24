@@ -122,7 +122,12 @@ impl TicketStorage {
         }
         for (simulation, counts) in [(true, kind.simulates()), (false, kind.loads() || self.moonrise)] {
             if counts {
-                moved.push(Moved { chunk, level: level_of(list, simulation, self.moonrise), only_decreased: false, simulation });
+                moved.push(Moved {
+                    chunk,
+                    level: level_of(list, simulation, self.moonrise),
+                    only_decreased: false,
+                    simulation,
+                });
             }
         }
         if list.is_empty() {
@@ -155,7 +160,12 @@ impl TicketStorage {
             });
             for (simulation, gone) in [(false, loading), (true, running)] {
                 if gone {
-                    moved.push(Moved { chunk, level: level_of(list, simulation, self.moonrise), only_decreased: false, simulation });
+                    moved.push(Moved {
+                        chunk,
+                        level: level_of(list, simulation, self.moonrise),
+                        only_decreased: false,
+                        simulation,
+                    });
                 }
             }
             if list.is_empty() {

@@ -66,7 +66,8 @@ fn what_has_no_gravity_hangs_in_the_air() {
 /// `Entity.isInvulnerableToBase`.
 #[test]
 fn what_is_invulnerable_outlasts_an_explosion() {
-    let kinds = [format!("id:item,{STONE}"), "id:experience_orb,Value:1s".into(), "id:minecart".into(), "id:oak_boat".into()];
+    let kinds =
+        [format!("id:item,{STONE}"), "id:experience_orb,Value:1s".into(), "id:minecart".into(), "id:oak_boat".into()];
     for kind in kinds {
         for safe in [true, false] {
             let mut s = sim();
@@ -119,7 +120,10 @@ fn an_interaction_finds_only_players() {
     let who = "{player:[I;1,2,3,4],timestamp:1L}";
     load(&mut s, &format!("{{id:interaction,attack:{who},interaction:{who}}}"), [0.5, 1.0, 0.5]);
     for relation in ["attacker", "target"] {
-        s.run_command(Pos::new(0, 1, 0), &format!("execute as @e[type=interaction] on {relation} run tag @s add found"));
+        s.run_command(
+            Pos::new(0, 1, 0),
+            &format!("execute as @e[type=interaction] on {relation} run tag @s add found"),
+        );
     }
     assert!(s.entities().iter().find(|e| e.uid == pig).unwrap().tags.is_empty());
 }
@@ -143,9 +147,12 @@ fn tnt_that_leaves_as_its_fuse_ends_explodes_here_too() {
 /// `playEntityOnFireExtinguishedSound` draws two floats.
 #[test]
 fn a_frozen_item_thaws_in_fire_with_a_hiss() {
-    for (block, ticks, after, hisses) in
-        [("powder_snow", 5, Some(6), false), ("air", 5, Some(5), false), ("fire", 5, None, true), ("fire", 0, None, false)]
-    {
+    for (block, ticks, after, hisses) in [
+        ("powder_snow", 5, Some(6), false),
+        ("air", 5, Some(5), false),
+        ("fire", 5, None, true),
+        ("fire", 0, None, false),
+    ] {
         let mut sim = sim();
         put(&mut sim, (0, 1, 0), block);
         let said = sim.run_command(

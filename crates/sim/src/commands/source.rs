@@ -1,8 +1,8 @@
 //! `CommandSourceStack`.
 
 use super::callback::Callback;
-use crate::{Dimension, Sim};
 use crate::minecart::wrap_degrees;
+use crate::{Dimension, Sim};
 use rdk_core::Pos;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -28,7 +28,16 @@ pub(crate) struct Source {
 
 impl Source {
     pub(crate) fn new(dimension: Dimension, pos: [f64; 3], level: u8, noted_at: Pos) -> Source {
-        Source { dimension, pos, rot: [0.0; 2], entity: None, anchor: Anchor::Feet, level, callbacks: Vec::new(), noted_at }
+        Source {
+            dimension,
+            pos,
+            rot: [0.0; 2],
+            entity: None,
+            anchor: Anchor::Feet,
+            level,
+            callbacks: Vec::new(),
+            noted_at,
+        }
     }
 
     /// The place changes with the scales of the dimensions.

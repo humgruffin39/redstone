@@ -37,7 +37,8 @@ fn reached(case: &Case, run: &Run) -> Vec<&'static str> {
     let above = |p: (i32, i32, i32), what: &[&str]| {
         case.setup.iter().any(|b| (b.0, b.1, b.2) == (p.0, p.1 + 1, p.2) && what.iter().any(|w| b.3.starts_with(w)))
     };
-    let on = |below: &str, what: &[&str]| case.setup.iter().any(|b| b.3.starts_with(below) && above((b.0, b.1, b.2), what));
+    let on =
+        |below: &str, what: &[&str]| case.setup.iter().any(|b| b.3.starts_with(below) && above((b.0, b.1, b.2), what));
     let held = |what: &str| case.block_entities.iter().any(|b| to_snbt(&decode_nbt(&b.3).unwrap()).contains(what));
     let mut out = Vec::new();
     let mut note = |yes: bool, what| {
@@ -50,10 +51,16 @@ fn reached(case: &Case, run: &Run) -> Vec<&'static str> {
     note(on("honey_block", &["repeater", "comparator"]), "a diode on honey");
     note(on("jukebox", &["chest", "trapped_chest", "waxed_copper_chest", "copper_chest"]), "a jukebox below a chest");
     note(turns("jukebox[has_record=false", "jukebox[has_record=true"), "a jukebox takes a disc");
-    note(turns("jukebox[has_record=true,playlist_mode=false", "jukebox[has_record=true,playlist_mode=true"), "a list begins");
+    note(
+        turns("jukebox[has_record=true,playlist_mode=false", "jukebox[has_record=true,playlist_mode=true"),
+        "a list begins",
+    );
     note(run.events.iter().any(|e| e.5.starts_with("icicle") && e.6 == "air"), "an icicle goes");
     note(run.events.iter().any(|e| e.5.starts_with("icicle") && e.6.starts_with("icicle")), "an icicle changes");
-    note(run.events.iter().any(|e| e.5.starts_with("ice_crystal") && !e.6.starts_with("ice_crystal")), "a crystal goes");
+    note(
+        run.events.iter().any(|e| e.5.starts_with("ice_crystal") && !e.6.starts_with("ice_crystal")),
+        "a crystal goes",
+    );
     note(turns("brittle_ice", "brittle_ice"), "brittle ice cracks");
     note(turns("brittle_ice", "air"), "brittle ice breaks");
     note(turns("", "brittle_ice[age=0]"), "water becomes brittle ice");
@@ -90,7 +97,12 @@ fn novel_cases_run_and_reach_what_they_are_for() {
                                 *t.entry(r.into()).or_default() += 1;
                             }
                             for n in &run.notes {
-                                *t.entry(format!("note: {} {}", n.split(" at ").next().unwrap_or(""), n.split(": ").last().unwrap_or(n))).or_default() += 1;
+                                *t.entry(format!(
+                                    "note: {} {}",
+                                    n.split(" at ").next().unwrap_or(""),
+                                    n.split(": ").last().unwrap_or(n)
+                                ))
+                                .or_default() += 1;
                             }
                         }
                         Err(_) => failures.lock().unwrap().push(seed),

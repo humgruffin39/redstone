@@ -155,20 +155,64 @@ const NOT_WRITTEN: &[(&str, &[&str])] = &[
     ("MinecartCommandBlock", &["TrackOutput", "LastOutput"]),
     ("Interaction", &["attack", "interaction"]),
     ("FallingBlockEntity", &["TileEntityData"]),
-    ("Display", &[
-        "transformation", "billboard", "interpolation_duration", "teleport_duration", "view_range", "shadow_radius",
-        "shadow_strength", "brightness", "item_display", "line_width", "background", "text_opacity", "shadow",
-        "see_through", "default_background", "alignment", "width", "height", "glow_color_override",
-    ]),
-    ("Player", &[
-        "SleepTimer", "XpP", "XpLevel", "XpTotal", "XpSeed", "Score", "abilities",
-        "EnderItems", "LastDeathLocation", "ShoulderEntityLeft", "ShoulderEntityRight", "foodLevel",
-        "foodTickTimer", "foodSaturationLevel", "foodExhaustionLevel",
-        "last_explosion_impact_pos", "post_effects",
-        "warden_spawn_tracker", "playerGameType", "previousPlayerGameType", "seenCredits", "entered_nether_pos",
-        "RootVehicle", "respawn", "spawn_extra_particles_on_fall", "raid_omen_position", "ender_pearls", "recipeBook",
-        "Dimension",
-    ]),
+    (
+        "Display",
+        &[
+            "transformation",
+            "billboard",
+            "interpolation_duration",
+            "teleport_duration",
+            "view_range",
+            "shadow_radius",
+            "shadow_strength",
+            "brightness",
+            "item_display",
+            "line_width",
+            "background",
+            "text_opacity",
+            "shadow",
+            "see_through",
+            "default_background",
+            "alignment",
+            "width",
+            "height",
+            "glow_color_override",
+        ],
+    ),
+    (
+        "Player",
+        &[
+            "SleepTimer",
+            "XpP",
+            "XpLevel",
+            "XpTotal",
+            "XpSeed",
+            "Score",
+            "abilities",
+            "EnderItems",
+            "LastDeathLocation",
+            "ShoulderEntityLeft",
+            "ShoulderEntityRight",
+            "foodLevel",
+            "foodTickTimer",
+            "foodSaturationLevel",
+            "foodExhaustionLevel",
+            "last_explosion_impact_pos",
+            "post_effects",
+            "warden_spawn_tracker",
+            "playerGameType",
+            "previousPlayerGameType",
+            "seenCredits",
+            "entered_nether_pos",
+            "RootVehicle",
+            "respawn",
+            "spawn_extra_particles_on_fall",
+            "raid_omen_position",
+            "ender_pearls",
+            "recipeBook",
+            "Dimension",
+        ],
+    ),
 ];
 
 fn id(name: &str) -> Nbt {
@@ -188,8 +232,15 @@ const ARMADILLO_STATES: [(ArmadilloState, &str); 4] = [
 ];
 
 const WOLF_VARIANTS: &[&str] = &[
-    "minecraft:ashen", "minecraft:black", "minecraft:chestnut", "minecraft:pale", "minecraft:rusty",
-    "minecraft:snowy", "minecraft:spotted", "minecraft:striped", "minecraft:woods",
+    "minecraft:ashen",
+    "minecraft:black",
+    "minecraft:chestnut",
+    "minecraft:pale",
+    "minecraft:rusty",
+    "minecraft:snowy",
+    "minecraft:spotted",
+    "minecraft:striped",
+    "minecraft:woods",
 ];
 
 /// `SuspiciousStewEffects.CODEC`.
@@ -277,7 +328,8 @@ impl Sim {
         }
         if let Some((boosting, time, total)) = self.boost_state(j) {
             // `ItemBasedSteering.save`.
-            let steering = [("boosting", flag(boosting)), ("boost_time", Nbt::Int(time)), ("boost_time_total", Nbt::Int(total))];
+            let steering =
+                [("boosting", flag(boosting)), ("boost_time", Nbt::Int(time)), ("boost_time_total", Nbt::Int(total))];
             out.push(("item_based_steering", Nbt::Compound(steering.map(|(k, v)| (k.to_string(), v)).into())));
         }
         if let Some(e) = self.mob_ext::<FrogExt>(j) {
@@ -458,11 +510,13 @@ impl Sim {
         let mut read = Vec::new();
         self.read_plain(i, &input, &mut read);
         // `NeutralMob.readPersistentAngerSaveData`, which also targets the one it is angry at.
-        if ["Bee", "IronGolem", "PolarBear", "Wolf", "Enderman", "ZombifiedPiglin"].iter().any(|c| self.entity_is_class(i, c)) {
+        if ["Bee", "IronGolem", "PolarBear", "Wolf", "Enderman", "ZombifiedPiglin"]
+            .iter()
+            .any(|c| self.entity_is_class(i, c))
+        {
             let target = m.get("angry_at").and_then(|v| self.entity_by_uuid(v));
-            let end = input.long("anger_end_time").or_else(|| {
-                input.number("AngerTime").map(|t| self.time as i64 + t as i64)
-            });
+            let end =
+                input.long("anger_end_time").or_else(|| input.number("AngerTime").map(|t| self.time as i64 + t as i64));
             let mob = self.mob_mut(i);
             mob.anger_end_time = end.unwrap_or(-1);
             mob.anger_target = target;
@@ -873,7 +927,14 @@ impl Sim {
                 let player = input.0.get("ConversionPlayer").and_then(|v| self.entity_by_uuid(v));
                 self.zombie_villager_start_converting(i, player, time);
             }
-            read.extend(["Offers", "Gossips", "VillagerData", "VillagerDataFinalized", "ConversionTime", "ConversionPlayer"]);
+            read.extend([
+                "Offers",
+                "Gossips",
+                "VillagerData",
+                "VillagerDataFinalized",
+                "ConversionTime",
+                "ConversionPlayer",
+            ]);
         }
     }
 
@@ -910,26 +971,42 @@ mod tests {
     #[test]
     fn keys_types_and_defaults_are_the_games() {
         let table: &[(&str, &[(&str, &str, &str)])] = &[
-            ("Mob", &[
-                ("HurtTime", "0s", "7s"), ("AbsorptionAmount", "0f", ""), ("FallFlying", "0b", ""),
-                ("current_impulse_context_reset_grace_time", "0", "9"),
-                ("PersistenceRequired", "0b", "1b"), ("LeftHanded", "0b", "1b"), ("NoAI", "", "1b"),
-            ]),
+            (
+                "Mob",
+                &[
+                    ("HurtTime", "0s", "7s"),
+                    ("AbsorptionAmount", "0f", ""),
+                    ("FallFlying", "0b", ""),
+                    ("current_impulse_context_reset_grace_time", "0", "9"),
+                    ("PersistenceRequired", "0b", "1b"),
+                    ("LeftHanded", "0b", "1b"),
+                    ("NoAI", "", "1b"),
+                ],
+            ),
             // The types of `CHILDLESS` are left out.
             ("AgeableMob", &[("Age", "0", "77"), ("ForcedAge", "0", "5"), ("AgeLocked", "0b", "1b")]),
             ("Tadpole", &[("Age", "0", "77"), ("AgeLocked", "0b", "1b")]),
             ("Animal", &[("InLove", "0", "50")]),
             ("TamableAnimal", &[("Sitting", "0b", "1b")]),
             ("Bat", &[("BatFlags", "0b", "1b")]),
-            ("EnderDragon", &[("DragonPhase", "", "6"), ("DragonDeathTime", "0", "18"), ("sitting_damage_received", "0f", "1.5f")]),
+            (
+                "EnderDragon",
+                &[("DragonPhase", "", "6"), ("DragonDeathTime", "0", "18"), ("sitting_damage_received", "0f", "1.5f")],
+            ),
             ("WitherBoss", &[("Invul", "0", "19")]),
             ("Raider", &[("Wave", "0", "2"), ("CanJoinRaid", "0b", "1b")]),
             ("PatrollingMonster", &[("PatrolLeader", "0b", "1b"), ("Patrolling", "0b", "1b")]),
             ("Turtle", &[("has_egg", "0b", "1b")]),
-            ("Bee", &[
-                ("HasNectar", "0b", "1b"), ("HasStung", "0b", "1b"), ("TicksSincePollination", "0", "5"),
-                ("CannotEnterHiveTicks", "0", "6"), ("CropsGrownSincePollination", "0", "7"),
-            ]),
+            (
+                "Bee",
+                &[
+                    ("HasNectar", "0b", "1b"),
+                    ("HasStung", "0b", "1b"),
+                    ("TicksSincePollination", "0", "5"),
+                    ("CannotEnterHiveTicks", "0", "6"),
+                    ("CropsGrownSincePollination", "0", "7"),
+                ],
+            ),
             ("Fox", &[("Sleeping", "0b", "1b"), ("Sitting", "0b", "1b"), ("Crouching", "0b", "1b")]),
             ("Dolphin", &[("GotFish", "0b", "1b"), ("Moistness", "2400", "11")]),
             ("GlowSquid", &[("DarkTicksRemaining", "0", "17")]),
@@ -941,7 +1018,10 @@ mod tests {
             ("SkeletonHorse", &[("SkeletonTrap", "0b", "1b"), ("SkeletonTrapTime", "0", "13")]),
             // `setStrength` keeps it from 1 to 5.
             ("Llama", &[("Strength", "1", "4")]),
-            ("AbstractHorse", &[("EatingHaystack", "0b", "1b"), ("Bred", "0b", "1b"), ("Temper", "0", "12"), ("Tame", "0b", "1b")]),
+            (
+                "AbstractHorse",
+                &[("EatingHaystack", "0b", "1b"), ("Bred", "0b", "1b"), ("Temper", "0", "12"), ("Tame", "0b", "1b")],
+            ),
             ("AbstractChestedHorse", &[("ChestedHorse", "0b", "1b")]),
             ("Goat", &[("IsScreamingGoat", "0b", "1b"), ("HasLeftHorn", "1b", "0b"), ("HasRightHorn", "1b", "0b")]),
             ("Chicken", &[("IsChickenJockey", "0b", "1b"), ("EggLayTime", "", "77")]),
@@ -957,26 +1037,58 @@ mod tests {
             ("WanderingTrader", &[("DespawnDelay", "0", "14")]),
             ("Zoglin", &[("IsBaby", "0b", "1b")]),
             ("Vex", &[("life_ticks", "", "21")]),
-            ("Villager", &[
-                ("FoodLevel", "0b", "9b"), ("Xp", "0", "25"), ("LastRestock", "0L", "26L"), ("LastGossipDecay", "0L", "27L"),
-                ("RestocksToday", "0", "1"), ("VillagerDataFinalized", "0b", "1b"),
-            ]),
+            (
+                "Villager",
+                &[
+                    ("FoodLevel", "0b", "9b"),
+                    ("Xp", "0", "25"),
+                    ("LastRestock", "0L", "26L"),
+                    ("LastGossipDecay", "0L", "27L"),
+                    ("RestocksToday", "0", "1"),
+                    ("VillagerDataFinalized", "0b", "1b"),
+                ],
+            ),
             ("Ghast", &[("ExplosionPower", "1b", "4b")]),
             ("Endermite", &[("Lifetime", "0", "20")]),
             ("Phantom", &[("size", "0", "4")]),
             ("Ravager", &[("AttackTick", "0", "3"), ("StunTick", "0", "4"), ("RoarTick", "0", "5")]),
             ("Shulker", &[("Peek", "0b", "30b"), ("Color", "16b", "5b")]),
-            ("Creeper", &[("powered", "0b", "1b"), ("Fuse", "30s", "40s"), ("ExplosionRadius", "3b", "5b"), ("ignited", "0b", "1b")]),
+            (
+                "Creeper",
+                &[
+                    ("powered", "0b", "1b"),
+                    ("Fuse", "30s", "40s"),
+                    ("ExplosionRadius", "3b", "5b"),
+                    ("ignited", "0b", "1b"),
+                ],
+            ),
             ("AbstractCubeMob", &[("Size", "0", "2"), ("wasOnGround", "0b", "1b")]),
             ("SulfurCube", &[("pickup_timer", "0", "22"), ("from_bucket", "0b", "1b"), ("fuse", "-1", "23")]),
             ("Zombie", &[("IsBaby", "0b", "1b"), ("CanBreakDoors", "0b", "1b"), ("CanPickUpLoot", "0b", "1b")]),
-            ("ZombieVillager", &[("ConversionTime", "-1", "300"), ("Xp", "0", "25"), ("VillagerDataFinalized", "0b", "1b")]),
+            (
+                "ZombieVillager",
+                &[("ConversionTime", "-1", "300"), ("Xp", "0", "25"), ("VillagerDataFinalized", "0b", "1b")],
+            ),
             ("Bogged", &[("sheared", "0b", "1b")]),
             ("SpellcasterIllager", &[("SpellTicks", "0", "6")]),
             ("Vindicator", &[("Johnny", "", "1b")]),
             ("Piglin", &[("IsBaby", "0b", "1b"), ("CannotHunt", "0b", "1b")]),
-            ("AbstractPiglin", &[("IsImmuneToZombification", "0b", "1b"), ("TimeInOverworld", "0", "24"), ("CanPickUpLoot", "1b", "0b")]),
-            ("Hoglin", &[("IsImmuneToZombification", "0b", "1b"), ("TimeInOverworld", "0", "24"), ("CannotBeHunted", "0b", "1b")]),
+            (
+                "AbstractPiglin",
+                &[
+                    ("IsImmuneToZombification", "0b", "1b"),
+                    ("TimeInOverworld", "0", "24"),
+                    ("CanPickUpLoot", "1b", "0b"),
+                ],
+            ),
+            (
+                "Hoglin",
+                &[
+                    ("IsImmuneToZombification", "0b", "1b"),
+                    ("TimeInOverworld", "0", "24"),
+                    ("CannotBeHunted", "0b", "1b"),
+                ],
+            ),
         ];
         // `AgeableMob` saves no age where `canBeABaby` is false.
         const CHILDLESS: [&str; 6] = ["CamelHusk", "Frog", "MagmaCube", "Parrot", "Slime", "ZombieNautilus"];
@@ -987,7 +1099,8 @@ mod tests {
         for (class, keys) in table {
             let is = |c: &[String], class: &str| c.iter().any(|c| c == class);
             let left_out = |c: &[String]| *class == "AgeableMob" && CHILDLESS.iter().any(|x| is(c, x));
-            let ids: Vec<&String> = mobs.iter().filter(|(_, c)| is(c, class) && !left_out(c)).map(|(id, _)| id).collect();
+            let ids: Vec<&String> =
+                mobs.iter().filter(|(_, c)| is(c, class) && !left_out(c)).map(|(id, _)| id).collect();
             assert!(!ids.is_empty(), "{class}");
             for id in ids {
                 let mut check = |tag: Map, key: &str, want: &str| {
@@ -1042,7 +1155,11 @@ mod tests {
     fn a_sleeper_goes_to_its_bed_once_it_has_ticked() {
         let mut sim = sim();
         let bed = Pos::new(0, 2, 0);
-        let s = sim.p.data.id_of(&rdk_core::BlockState::parse("red_bed[part=head,facing=north,occupied=true]").unwrap()).unwrap();
+        let s = sim
+            .p
+            .data
+            .id_of(&rdk_core::BlockState::parse("red_bed[part=head,facing=north,occupied=true]").unwrap())
+            .unwrap();
         sim.put(bed, s);
         let i = load(&mut sim, "{id:villager,Pos:[0.5d,2.7d,0.5d],sleeping_pos:[I;0,2,0]}");
         let at = sim.entities[i].pos;
@@ -1100,7 +1217,9 @@ mod tests {
                 ("zombie_nautilus", "variant") => Nbt::String("minecraft:warm".into()),
                 ("cat", "variant") => Nbt::String("minecraft:siamese".into()),
                 ("wolf", "variant") => Nbt::String("minecraft:snowy".into()),
-                ("llama" | "trader_llama", "Items") => from_snbt(r#"[{Slot:1b,id:"minecraft:stick",count:3}]"#).unwrap(),
+                ("llama" | "trader_llama", "Items") => {
+                    from_snbt(r#"[{Slot:1b,id:"minecraft:stick",count:3}]"#).unwrap()
+                }
                 _ => return None,
             })
         };
@@ -1159,7 +1278,14 @@ mod tests {
             "minecraft:breeze_leaving_water":{value:{},ttl:9L}}"#;
         let Ok(Nbt::Compound(memories)) = from_snbt(memories) else { panic!("bad data") };
         let mut remembered = std::collections::HashSet::new();
-        let types: Vec<String> = sim.p.data.entities.iter().filter(|(_, c)| c.iter().any(|c| c == "Mob")).map(|(id, _)| id.clone()).collect();
+        let types: Vec<String> = sim
+            .p
+            .data
+            .entities
+            .iter()
+            .filter(|(_, c)| c.iter().any(|c| c == "Mob"))
+            .map(|(id, _)| id.clone())
+            .collect();
         let mut loaded = 0;
         let mut seen = std::collections::HashSet::new();
         for (n, id) in types.iter().enumerate() {
@@ -1167,12 +1293,17 @@ mod tests {
             tag.insert("id".into(), Nbt::String(id.clone()));
             tag.insert("DeathLootTable".into(), Nbt::String("minecraft:entities/cow".into()));
             tag.insert("DeathLootTableSeed".into(), Nbt::Long(9));
-            tag.insert("Brain".into(), Nbt::Compound([("memories".to_string(), Nbt::Compound(memories.clone()))].into()));
+            tag.insert(
+                "Brain".into(),
+                Nbt::Compound([("memories".to_string(), Nbt::Compound(memories.clone()))].into()),
+            );
             let short = id.trim_start_matches("minecraft:");
             for k in fields.keys().map(String::as_str).chain(["Type"]) {
                 tag.extend(own(short, k).map(|v| (k.to_string(), v)));
             }
-            let Some(uid) = sim.load_entity(&Nbt::Compound(tag.clone()), Some([n as f64 * 8.0, 5.0, 0.0])) else { continue };
+            let Some(uid) = sim.load_entity(&Nbt::Compound(tag.clone()), Some([n as f64 * 8.0, 5.0, 0.0])) else {
+                continue;
+            };
             loaded += 1;
             let i = sim.index_of(uid).unwrap();
             assert_eq!(path(&sim.saved_entity(i), &["LeftHanded"]), Some(&Nbt::Byte(1)), "{id}");
@@ -1199,7 +1330,8 @@ mod tests {
             }
         }
         assert!(loaded > 70, "only {loaded} types");
-        let missed: Vec<&String> = fields.keys().filter(|k| !seen.contains(k.as_str()) && k.as_str() != "LeftHanded").collect();
+        let missed: Vec<&String> =
+            fields.keys().filter(|k| !seen.contains(k.as_str()) && k.as_str() != "LeftHanded").collect();
         assert!(missed.is_empty(), "no type saves {missed:?}");
         let forgotten: Vec<&String> = memories.keys().filter(|k| !remembered.contains(*k)).collect();
         // `WorkAtPoi` sets it, but no brain registers it, so `setMemoryInternal` drops it.
@@ -1355,7 +1487,8 @@ mod tests {
     #[test]
     fn a_warden_stays_angry() {
         let mut sim = sim();
-        let tag = "{id:warden,NoGravity:1b,anger:{suspects:[{uuid:[I;1,2,3,4],anger:100},{uuid:[I;9,9,9,9],anger:50}]}}";
+        let tag =
+            "{id:warden,NoGravity:1b,anger:{suspects:[{uuid:[I;1,2,3,4],anger:100},{uuid:[I;9,9,9,9],anger:50}]}}";
         let w = load(&mut sim, tag);
         let uid = sim.entities[w].uid;
         let foe = from_snbt("{id:cow,UUID:[I;1,2,3,4],NoAI:1b}").unwrap();

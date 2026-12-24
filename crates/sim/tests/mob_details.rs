@@ -710,4 +710,3 @@ fn a_burning_zombie_ignites_its_target_for_its_burning_time() {
         assert_eq!(lit.max(), Some(fire), "{id}");
     }
 }
-

@@ -182,12 +182,24 @@ fn grow(b: &crate::entity::Aabb, x: f64, y: f64, z: f64) -> crate::entity::Aabb 
 
 impl Sim {
     /// `EnchantmentHelper.modifyDamage`.
-    pub(crate) fn enchant_modify_damage(&mut self, weapon: &Stack, victim: usize, src: &DamageSource, damage: f32) -> f32 {
+    pub(crate) fn enchant_modify_damage(
+        &mut self,
+        weapon: &Stack,
+        victim: usize,
+        src: &DamageSource,
+        damage: f32,
+    ) -> f32 {
         self.ench_damage_value(weapon, "minecraft:damage", victim, src, damage)
     }
 
     /// `EnchantmentHelper.modifyKnockback`.
-    pub(crate) fn enchant_modify_knockback(&mut self, weapon: &Stack, victim: usize, src: &DamageSource, knockback: f32) -> f32 {
+    pub(crate) fn enchant_modify_knockback(
+        &mut self,
+        weapon: &Stack,
+        victim: usize,
+        src: &DamageSource,
+        knockback: f32,
+    ) -> f32 {
         self.ench_damage_value(weapon, "minecraft:knockback", victim, src, knockback)
     }
 
@@ -208,7 +220,8 @@ impl Sim {
         let found = self.entities_in(&area, |e| matches!(e.kind, EntityKind::Living(_)));
         let sensitive = |sim: &Sim, k: usize| sim.is_mob(k) && sim.mob_kind(k).sensitive_to_water();
         // `WATER_SENSITIVE_OR_ON_FIRE` is tested when they are gathered, before any is hurt.
-        let found: Vec<usize> = found.into_iter().filter(|&k| sensitive(self, k) || self.entities[k].fire > 0).collect();
+        let found: Vec<usize> =
+            found.into_iter().filter(|&k| sensitive(self, k) || self.entities[k].fire > 0).collect();
         let owner = self.projectile_owner(i).map(|o| self.entities[o].uid);
         let me = self.entities[i].pos;
         for k in found {
@@ -216,7 +229,12 @@ impl Sim {
             let dist = (p[0] - me[0]).powi(2) + (p[1] - me[1]).powi(2) + (p[2] - me[2]).powi(2);
             if dist < 16.0 {
                 if sensitive(self, k) {
-                    let src = DamageSource { kind: "minecraft:indirect_magic", direct: Some(self.entities[i].uid), causing: owner, at: None };
+                    let src = DamageSource {
+                        kind: "minecraft:indirect_magic",
+                        direct: Some(self.entities[i].uid),
+                        causing: owner,
+                        at: None,
+                    };
                     self.hurt_with(k, &src, 1.0);
                 }
                 if self.on_fire(k) && self.entity_is_alive(k) {
@@ -261,15 +279,13 @@ impl Sim {
             }
             let scale = 1.0 - dist.sqrt() / 4.0;
             for e in &effects {
-                let instant = crate::living::tables::EFFECTS.iter().find(|x| x.id == e.id).is_some_and(|x| x.instantaneous);
+                let instant =
+                    crate::living::tables::EFFECTS.iter().find(|x| x.id == e.id).is_some_and(|x| x.instantaneous);
                 if instant {
                     self.instantaneous_effect(Some(i), owner, k, e.id, e.amplifier, scale);
                 } else {
-                    let d = if e.duration == -1 {
-                        -1
-                    } else {
-                        (scale * e.duration as f64 * scale_d as f64 + 0.5) as i32
-                    };
+                    let d =
+                        if e.duration == -1 { -1 } else { (scale * e.duration as f64 * scale_d as f64 + 0.5) as i32 };
                     let mut n = EffectInstance::new(e.id, d, e.amplifier);
                     n.ambient = e.ambient;
                     (n.visible, n.show_icon) = (e.visible, e.visible);
@@ -284,7 +300,15 @@ impl Sim {
 
     /// `HealOrHarmMobEffect.applyInstantaneousEffect`. The other instant effect, saturation, feeds
     /// only players.
-    pub(crate) fn instantaneous_effect(&mut self, source: Option<usize>, owner: Option<usize>, k: usize, id: &str, amp: i32, scale: f64) {
+    pub(crate) fn instantaneous_effect(
+        &mut self,
+        source: Option<usize>,
+        owner: Option<usize>,
+        k: usize,
+        id: &str,
+        amp: i32,
+        scale: f64,
+    ) {
         let harm = match id {
             "minecraft:instant_damage" => true,
             "minecraft:instant_health" => false,
@@ -345,17 +369,13 @@ impl Sim {
         }
         let (pos, y_rot) = (self.entities[i].pos, self.entity_y_rot(i));
         let variant = match &self.entities[i].kind {
-            EntityKind::Thrown { stack, .. } => self
-                .item_component(stack, "minecraft:chicken/variant")
-                .and_then(|v| v.as_str().map(str::to_string)),
+            EntityKind::Thrown { stack, .. } => {
+                self.item_component(stack, "minecraft:chicken/variant").and_then(|v| v.as_str().map(str::to_string))
+            }
             _ => None,
         };
         for _ in 0..count {
-            let opts = crate::mob::MobOptions {
-                reason: None,
-                age: Some(-24000),
-                ..Default::default()
-            };
+            let opts = crate::mob::MobOptions { reason: None, age: Some(-24000), ..Default::default() };
             let Some(uid) = self.summon_mob("minecraft:chicken", pos, &opts) else { return };
             if let Some(c) = self.index_of(uid) {
                 self.snap_rot(c, y_rot, 0.0);
@@ -397,7 +417,11 @@ impl Sim {
             let mite = self.entities[i].random.next_float() < 0.05f32;
             let p = self.entities[i].block_pos();
             self.chance(p, "an ender pearl brings an endermite or not, by chance");
-            if mite && self.rule_on("spawn_mobs", true) && self.rule_on("spawn_monsters", true) && self.difficulty_id() != 0 {
+            if mite
+                && self.rule_on("spawn_mobs", true)
+                && self.rule_on("spawn_monsters", true)
+                && self.difficulty_id() != 0
+            {
                 let opts = crate::mob::MobOptions { reason: None, ..Default::default() };
                 if let Some(m) = self.summon_mob("minecraft:endermite", stood, &opts).and_then(|u| self.index_of(u)) {
                     self.snap_rot(m, y_rot, x_rot);
@@ -495,9 +519,7 @@ impl Sim {
             .and_then(|c| from_snbt(c).ok())
             .unwrap_or_else(|| Nbt::Compound(Default::default()));
         let Nbt::Compound(m) = &mut c else { return };
-        let pc = m
-            .entry("minecraft:potion_contents".to_string())
-            .or_insert_with(|| Nbt::Compound(Default::default()));
+        let pc = m.entry("minecraft:potion_contents".to_string()).or_insert_with(|| Nbt::Compound(Default::default()));
         if let Nbt::String(p) = pc {
             let p = p.clone();
             *pc = Nbt::Compound([("potion".to_string(), Nbt::String(p))].into_iter().collect());
@@ -517,7 +539,10 @@ impl Sim {
     /// `ProjectileUtil.getMobArrow`, with `setBaseDamageFromMob`. Anything but an arrow as ammo
     /// makes a plain arrow.
     pub fn mob_arrow(&mut self, mob: usize, ammo: &Stack, power: f32, weapon: Option<&Stack>) -> usize {
-        let ammo = if matches!(ammo.item.as_str(), "minecraft:arrow" | "minecraft:tipped_arrow" | "minecraft:spectral_arrow") {
+        let ammo = if matches!(
+            ammo.item.as_str(),
+            "minecraft:arrow" | "minecraft:tipped_arrow" | "minecraft:spectral_arrow"
+        ) {
             ammo.clone()
         } else {
             self.stack_of("minecraft:arrow")
@@ -535,7 +560,10 @@ impl Sim {
         let l = self.living(mob);
         for slot in [Slot::OffHand, Slot::MainHand] {
             if let Some(s) = l.item(slot) {
-                let arrow = matches!(s.item.as_str(), "minecraft:arrow" | "minecraft:tipped_arrow" | "minecraft:spectral_arrow");
+                let arrow = matches!(
+                    s.item.as_str(),
+                    "minecraft:arrow" | "minecraft:tipped_arrow" | "minecraft:spectral_arrow"
+                );
                 if arrow || crossbow && s.item == "minecraft:firework_rocket" {
                     return s.clone();
                 }
@@ -773,7 +801,15 @@ impl Sim {
     }
 
     /// Throws as a snowman, a witch or a player does. Returns the index of the projectile.
-    pub fn mob_throw(&mut self, owner: usize, what: Throwable, stack: Stack, d: [f64; 3], power: f32, uncertainty: f32) -> usize {
+    pub fn mob_throw(
+        &mut self,
+        owner: usize,
+        what: Throwable,
+        stack: Stack,
+        d: [f64; 3],
+        power: f32,
+        uncertainty: f32,
+    ) -> usize {
         let i = self.new_thrown(owner, what, stack);
         self.shoot(i, d, power, uncertainty);
         i
@@ -844,7 +880,16 @@ impl Sim {
     /// `Projectile.shootFromRotation`, which adds the movement of the shooter, but none upward from
     /// the ground.
     #[allow(clippy::too_many_arguments)]
-    pub fn shoot_from_rotation(&mut self, i: usize, source: usize, x_rot: f32, y_rot: f32, y_offset: f32, pow: f32, uncertainty: f32) {
+    pub fn shoot_from_rotation(
+        &mut self,
+        i: usize,
+        source: usize,
+        x_rot: f32,
+        y_rot: f32,
+        y_offset: f32,
+        pow: f32,
+        uncertainty: f32,
+    ) {
         let r = std::f32::consts::PI / 180.0;
         let xd = -sin((y_rot * r) as f64) * cos((x_rot * r) as f64);
         let yd = -sin(((x_rot + y_offset) * r) as f64);
@@ -874,8 +919,17 @@ impl Sim {
         let item = stack.item.trim_start_matches("minecraft:");
         let ok = matches!(
             item,
-            "arrow" | "tipped_arrow" | "spectral_arrow" | "snowball" | "ice_ball" | "egg" | "blue_egg"
-                | "brown_egg" | "experience_bottle" | "splash_potion" | "lingering_potion"
+            "arrow"
+                | "tipped_arrow"
+                | "spectral_arrow"
+                | "snowball"
+                | "ice_ball"
+                | "egg"
+                | "blue_egg"
+                | "brown_egg"
+                | "experience_bottle"
+                | "splash_potion"
+                | "lingering_potion"
         );
         if !ok {
             return None;
@@ -925,7 +979,9 @@ impl Sim {
 /// `CHARGED_PROJECTILES` of a crossbow.
 pub(crate) fn charged_projectiles(weapon: &Stack) -> Vec<Stack> {
     let c = weapon.components.as_deref().and_then(|c| from_snbt(c).ok());
-    let Some(Nbt::List(l)) = c.as_ref().and_then(|c| path(c, &["minecraft:charged_projectiles"])) else { return Vec::new() };
+    let Some(Nbt::List(l)) = c.as_ref().and_then(|c| path(c, &["minecraft:charged_projectiles"])) else {
+        return Vec::new();
+    };
     l.iter()
         .filter_map(|e| {
             let Some(Nbt::String(id)) = path(e, &["id"]) else { return None };

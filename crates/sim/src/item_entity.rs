@@ -17,7 +17,10 @@ impl Sim {
         let vx = r.next_double() * 0.2 - 0.1;
         let vz = r.next_double() * 0.2 - 0.1;
         self.entities[i].vel = [vx, 0.2, vz];
-        self.chance(Pos::new(cell(at[0]), cell(at[1]), cell(at[2])), "drops an item, whose sideways speed is drawn by chance");
+        self.chance(
+            Pos::new(cell(at[0]), cell(at[1]), cell(at[2])),
+            "drops an item, whose sideways speed is drawn by chance",
+        );
         i
     }
 

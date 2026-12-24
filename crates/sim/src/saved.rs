@@ -6,9 +6,9 @@ use crate::Sim;
 use crate::entity::EntityKind;
 use crate::vibration::{Source, VibrationInfo};
 use crate::world::{BlockEntity, Data};
-use rdk_core::{Dir, Pos};
 use rdk_core::data::StateId;
 use rdk_core::nbt::{IntArray, Nbt, from_snbt};
+use rdk_core::{Dir, Pos};
 use std::collections::HashMap;
 
 type Map = HashMap<String, Nbt>;
@@ -33,7 +33,9 @@ fn defaults(kind: &str) -> &'static str {
         "sign" | "hanging_sign" => {
             r#"{front_text:{color:"black",has_glowing_text:0b,messages:["","","",""]},back_text:{color:"black",has_glowing_text:0b,messages:["","","",""]},is_waxed:0b}"#
         }
-        "command_block" => r#"{Command:"",SuccessCount:0,TrackOutput:1b,UpdateLastExecution:1b,powered:0b,conditionMet:0b}"#,
+        "command_block" => {
+            r#"{Command:"",SuccessCount:0,TrackOutput:1b,UpdateLastExecution:1b,powered:0b,conditionMet:0b}"#
+        }
         "structure_block" => {
             r#"{name:"",author:"",metadata:"",posX:0,posY:1,posZ:0,sizeX:0,sizeY:0,sizeZ:0,rotation:"NONE",mirror:"NONE",mode:"LOAD",ignoreEntities:1b,strict:0b,powered:0b,showair:0b,showboundingbox:1b,integrity:1.0f,seed:0L}"#
         }
@@ -41,9 +43,7 @@ fn defaults(kind: &str) -> &'static str {
             r#"{name:"minecraft:empty",target:"minecraft:empty",pool:"minecraft:empty",final_state:"minecraft:air",joint:"rollable",placement_priority:0,selection_priority:0}"#
         }
         "test_block" => r#"{mode:"start",message:"",powered:0b}"#,
-        "test_instance_block" => {
-            r#"{data:{size:[I;0,0,0],rotation:"none",ignore_entities:0b,status:"cleared"}}"#
-        }
+        "test_instance_block" => r#"{data:{size:[I;0,0,0],rotation:"none",ignore_entities:0b,status:"cleared"}}"#,
         "beehive" => "{bees:[]}",
         "campfire" => "{Items:[],CookingTimes:[I;0,0,0,0],CookingTotalTimes:[I;0,0,0,0]}",
         "chiseled_bookshelf" => "{Items:[],last_interacted_slot:-1}",
@@ -273,7 +273,10 @@ impl Sim {
         }
         let mut m: Map = [("id".to_string(), Nbt::String(info.id.clone()))].into();
         if !info.props.is_empty() {
-            let props = info.props.iter().filter_map(|(k, _)| Some((k.clone(), Nbt::String(self.p.data.get(s, k)?.to_string()))));
+            let props = info
+                .props
+                .iter()
+                .filter_map(|(k, _)| Some((k.clone(), Nbt::String(self.p.data.get(s, k)?.to_string()))));
             m.insert("properties".into(), Nbt::Compound(props.collect()));
         }
         Nbt::Compound(m)
@@ -476,7 +479,9 @@ impl Sim {
             m.insert("leash".into(), knot.map_or_else(held, block_pos));
         } else if let Some(leash) = e.saved_leash {
             let leash = match leash {
-                crate::leash::SavedLeash::Holder(uid) => Nbt::Compound([("UUID".to_string(), self.saved_uuid(uid))].into()),
+                crate::leash::SavedLeash::Holder(uid) => {
+                    Nbt::Compound([("UUID".to_string(), self.saved_uuid(uid))].into())
+                }
                 crate::leash::SavedLeash::Knot(pos) => block_pos(pos),
             };
             m.insert("leash".into(), leash);
@@ -558,7 +563,8 @@ impl Sim {
 
     pub(crate) fn saved_uuid(&self, uid: u64) -> Nbt {
         let mut levels = std::iter::once(self).chain(self.other_levels());
-        let own = levels.find_map(|s| s.index_of(uid).map(|i| &s.entities[i])).and_then(|e| e.rest.get("UUID").cloned());
+        let own =
+            levels.find_map(|s| s.index_of(uid).map(|i| &s.entities[i])).and_then(|e| e.rest.get("UUID").cloned());
         let met = || self.uuids.iter().find(|(_, u)| **u == uid).map(|(k, _)| Nbt::IntArray(IntArray::new(k.to_vec())));
         own.or_else(met).unwrap_or_else(|| crate::trial_spawner::uuid_nbt(uid))
     }
@@ -570,18 +576,32 @@ impl Sim {
         let mut put = |k: &str, v: Nbt| _ = m.insert(k.to_string(), v);
         let mut projectile = true;
         match &e.kind {
-            EntityKind::Arrow { spectral, trident, stack: st, in_ground, life, shake, pickup, last_state, extra, .. } => {
+            EntityKind::Arrow {
+                spectral,
+                trident,
+                stack: st,
+                in_ground,
+                life,
+                shake,
+                pickup,
+                last_state,
+                extra,
+                ..
+            } => {
                 put("life", Nbt::Short(*life as i16));
                 if let Some(s) = last_state {
                     put("inBlockState", self.saved_state(*s));
                 }
                 put("shake", Nbt::Byte(*shake as i8));
                 put("inGround", flag(*in_ground));
-                put("pickup", Nbt::Byte(match pickup {
-                    crate::projectile::Pickup::Disallowed => 0,
-                    crate::projectile::Pickup::Allowed => 1,
-                    crate::projectile::Pickup::CreativeOnly => 2,
-                }));
+                put(
+                    "pickup",
+                    Nbt::Byte(match pickup {
+                        crate::projectile::Pickup::Disallowed => 0,
+                        crate::projectile::Pickup::Allowed => 1,
+                        crate::projectile::Pickup::CreativeOnly => 2,
+                    }),
+                );
                 put("damage", rdk_core::nbt::double(extra.base_damage));
                 put("crit", flag(extra.crit));
                 put("PierceLevel", Nbt::Byte(extra.pierce_level as i8));
@@ -698,8 +718,13 @@ impl Sim {
                         crate::still::Shown::Item(Some(st)) => put("item", stack(st)),
                         crate::still::Shown::Item(None) => {}
                         crate::still::Shown::Text(t) => {
-                            put("text", from_snbt(t).ok().filter(|v| matches!(v, Nbt::Compound(_) | Nbt::List(_)))
-                                .unwrap_or_else(|| Nbt::String(t.clone())));
+                            put(
+                                "text",
+                                from_snbt(t)
+                                    .ok()
+                                    .filter(|v| matches!(v, Nbt::Compound(_) | Nbt::List(_)))
+                                    .unwrap_or_else(|| Nbt::String(t.clone())),
+                            );
                         }
                     },
                     EntityKind::Attached(a) => {
@@ -718,10 +743,14 @@ impl Sim {
                                 put("Fixed", flag(*fixed));
                             }
                             AttachedKind::Painting { variant, .. } => {
-                                let k = [Dir::South, Dir::West, Dir::North, Dir::East].iter().position(|d| *d == a.facing);
+                                let k =
+                                    [Dir::South, Dir::West, Dir::North, Dir::East].iter().position(|d| *d == a.facing);
                                 put("facing", Nbt::Byte(k.unwrap_or(0) as i8));
                                 let own = variant.contains(':');
-                                put("variant", Nbt::String(if own { variant.clone() } else { format!("minecraft:{variant}") }));
+                                put(
+                                    "variant",
+                                    Nbt::String(if own { variant.clone() } else { format!("minecraft:{variant}") }),
+                                );
                             }
                             AttachedKind::LeashKnot => {}
                             AttachedKind::Cushion { color } => put("color", Nbt::String(color.clone())),
@@ -789,7 +818,10 @@ mod tests {
         let uses = sim.p.data.item("minecraft:blaze_powder").and_then(|i| i.brewing_fuel).expect("a fuel").0;
         sim.brewing_tick(pos, s);
         let m = sim.saved_block_entity_data(sim.bes.get(pos).unwrap(), s);
-        assert_eq!((&m["Fuel"], &m["total_fuel"], &m["total_brew_time"]), (&Nbt::Int(uses), &Nbt::Int(uses), &Nbt::Int(0)));
+        assert_eq!(
+            (&m["Fuel"], &m["total_fuel"], &m["total_brew_time"]),
+            (&Nbt::Int(uses), &Nbt::Int(uses), &Nbt::Int(0))
+        );
     }
 
     const HERE: Pos = Pos::new(0, 2, 0);
@@ -893,7 +925,8 @@ mod tests {
     #[test]
     fn a_saved_leash_finds_its_holder() {
         let mut sim = new_sim();
-        let load = |sim: &mut Sim, tag: &str, x: f64| sim.load_entity(&from_snbt(tag).unwrap(), Some([x, 2.0, 0.5])).unwrap();
+        let load =
+            |sim: &mut Sim, tag: &str, x: f64| sim.load_entity(&from_snbt(tag).unwrap(), Some([x, 2.0, 0.5])).unwrap();
         let cow = load(&mut sim, "{id:cow,NoAI:1b,NoGravity:1b,leash:{UUID:[I;1,2,3,4]}}", 0.5);
         let boat = load(&mut sim, "{id:oak_boat,NoGravity:1b,leash:[I;2,2,0]}", 1.5);
         let lost = load(&mut sim, "{id:pig,NoAI:1b,NoGravity:1b,leash:{UUID:[I;9,9,9,9]}}", 3.5);

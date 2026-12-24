@@ -1,6 +1,8 @@
 //! To add a type, write its module here and add it to [`kind_of`] and [`COPIED`].
 
+mod allay;
 mod armadillo;
+mod axolotl;
 mod bat;
 mod bee;
 mod blaze;
@@ -19,28 +21,23 @@ mod farm_util;
 mod feline;
 pub(crate) mod fish;
 pub(crate) mod fox;
+mod frog;
 mod ghast;
+mod goat;
 mod golems;
 mod guardian;
 mod happy_ghast;
+mod hoglin;
 mod horse;
 mod illager;
 mod mooshroom;
 mod nautilus;
-mod warden;
 mod panda;
 mod parrot;
 mod phantom;
 mod pig;
-mod hoglin;
 mod piglin;
 mod polar_bear;
-mod strider;
-mod goat;
-mod frog;
-mod axolotl;
-mod sniffer;
-mod allay;
 mod rabbit;
 mod raider;
 mod ravager;
@@ -48,106 +45,110 @@ mod sheep;
 mod shulker;
 mod silverfish;
 mod skeleton;
+mod sniffer;
 mod spellcaster;
 mod spider;
 mod squid;
+mod strider;
 mod sulfur_cube;
 mod tamable;
 mod turtle;
 mod vex;
 pub mod villager;
 mod wandering_trader;
+mod warden;
 mod witch;
 mod wither;
 mod wolf;
 mod zombie;
 
+pub use allay::{Allay, AllayExt};
+pub(crate) use armadillo::switch_to_state as armadillo_switch_to_state;
 pub use armadillo::{Armadillo, ArmadilloExt, ArmadilloState};
+pub(crate) use axolotl::VARIANTS as AXOLOTL_VARIANTS;
+pub use axolotl::{Axolotl, AxolotlExt};
 pub use bat::{Bat, BatExt};
 pub(crate) use bee::attracts_bees;
+pub use bee::{Bee, BeeExt, bee_ext};
+pub(crate) use bee::{BeeRelease, nbt_pos};
 pub use blaze::{Blaze, BlazeExt};
-pub use cow::{Cow, CowExt};
+pub use breeze::{Breeze, BreezeExt, BreezePose};
+pub(crate) use chicken::CHICKEN_SOUND_VARIANTS;
+pub use chicken::{Chicken, ChickenExt};
+pub use copper_golem::{
+    CopperGolem, CopperGolemExt, CopperGolemState, TransportItemsBetweenContainers, WEATHER_STATES,
+};
+pub(crate) use copper_golem::{copper_golem_has_container_open, drop_preserved_equipment};
 pub(crate) use cow::COW_SOUND_VARIANTS;
+pub use cow::{Cow, CowExt};
+pub use creaking::{Creaking, CreakingExt, Heart};
+pub use creeper::{Creeper, CreeperExt, SwellGoal};
 pub use cube::{CubeExt, CubeType, MagmaCube, Slime};
-pub use dragon::{DragonExt, DragonPhase, EnderDragon, Part as DragonPart};
-pub use endermite::{ENDERMITE_MAX_LIFE, Endermite, EndermiteExt};
-pub use ghast::{Ghast, GhastExt};
-pub use guardian::{ElderGuardian, Guardian, GuardianExt};
-pub use happy_ghast::{HappyGhast, HappyGhastExt};
-pub use phantom::{AttackPhase, Phantom, PhantomExt};
-pub use shulker::{Shulker, ShulkerExt, progress_aabb, progress_delta_aabb};
 pub use dolphin::{Dolphin, DolphinExt};
+pub use dragon::{DragonExt, DragonPhase, EnderDragon, Part as DragonPart};
+pub use enderman::{Enderman, EndermanExt, EndermanLookForPlayerGoal};
+pub use endermite::{ENDERMITE_MAX_LIFE, Endermite, EndermiteExt};
+pub(crate) use feline::{CAT_SOUND_VARIANTS, CAT_VARIANTS};
+pub use feline::{
+    Cat, CatRelaxOnOwnerGoal, CatTemptGoal, FelineAvoidEntityGoal, FelineExt, Ocelot, OcelotTemptGoal, feline_ext,
+};
 pub use fish::{
     DYE_COLORS, Fish, FishExt, FishType, SalmonVariant, TROPICAL_PATTERNS, common_tropical_variant,
     pack_tropical_variant, tropical_colors, tropical_pattern,
 };
+pub use fox::{Fox, FoxExt, fox_ext};
+pub(crate) use frog::tadpole_set_age;
+pub use frog::{Frog, FrogExt, FrogPose};
+pub use ghast::{Ghast, GhastExt};
+pub use goat::{Goat, GoatExt};
+pub use golems::{GolemExt, IronGolem, SnowGolem};
+pub use guardian::{ElderGuardian, Guardian, GuardianExt};
+pub use happy_ghast::{HappyGhast, HappyGhastExt};
+pub use hoglin::{Hoglin, HoglinExt, HoglinSpecificSensor, Zoglin};
 pub use horse::{
     Equine, EquineType, HORSE_MARKINGS, HORSE_VARIANTS, HorseExt, LLAMA_VARIANTS, LlamaAttackWolfGoal,
     LlamaHurtByTargetGoal, SkeletonTrapGoal, TraderLlamaDefendWanderingTraderGoal, create_offspring_attribute,
 };
-pub use silverfish::Silverfish;
-pub use spider::{CaveSpider, Spider, SpiderExt};
-pub use squid::{GlowSquid, Squid, SquidExt};
-pub use sulfur_cube::{SulfurCube, SulfurState};
-pub use vex::{Vex, VexExt};
-pub use villager::{Villager, VillagerExt};
-pub use skeleton::{Bogged, Parched, Skeleton, SkeletonExt, Stray, WitherSkeleton};
-pub use zombie::{
-    ConversionTracker, Drowned, Frostbite, Giant, Husk, PROFESSIONS, SpearUseGoal, Variant as ZombieVariant, Zombie,
-    ZombieExt, ZombieGroupData, variant_of as zombie_variant_of,
-    ZombieVillager, ZombifiedPiglin,
-};
 pub use illager::{Pillager, Vindicator};
+pub use mooshroom::{Mooshroom, MooshroomExt};
+pub use nautilus::{Nautilus, NautilusExt};
+pub use panda::{Gene, Panda, PandaExt};
+pub use parrot::{PARROT_VARIANTS, Parrot, ParrotExt, ParrotWanderGoal, ShoulderParrot, parrot_ext};
+pub use phantom::{AttackPhase, Phantom, PhantomExt};
+pub(crate) use pig::PIG_SOUND_VARIANTS;
+pub use pig::{Pig, PigExt};
+pub use piglin::{Piglin, PiglinBrute, PiglinBruteSpecificSensor, PiglinExt, PiglinSpecificSensor};
+pub use polar_bear::{PolarBear, PolarBearExt};
+pub use rabbit::{Rabbit, RabbitExt, RabbitVariant};
 pub use raider::RaiderExt;
 pub(crate) use raider::is_enemy;
 pub(crate) use raider::ominous_banner;
 pub use ravager::Ravager;
-pub use wandering_trader::{TraderExt, WanderingTrader};
-pub use witch::Witch;
-pub use creeper::{Creeper, CreeperExt, SwellGoal};
-pub use enderman::{Enderman, EndermanExt, EndermanLookForPlayerGoal};
-pub use golems::{GolemExt, IronGolem, SnowGolem};
-pub use wither::{Wither, WitherExt};
-pub use bee::{Bee, BeeExt, bee_ext};
-pub(crate) use bee::{BeeRelease, nbt_pos};
-pub use chicken::{Chicken, ChickenExt};
-pub(crate) use chicken::CHICKEN_SOUND_VARIANTS;
-pub use mooshroom::{Mooshroom, MooshroomExt};
-pub use panda::{Gene, Panda, PandaExt};
-pub use pig::{Pig, PigExt};
-pub(crate) use pig::PIG_SOUND_VARIANTS;
-pub use hoglin::{Hoglin, HoglinExt, HoglinSpecificSensor, Zoglin};
-pub use piglin::{Piglin, PiglinBrute, PiglinBruteSpecificSensor, PiglinExt, PiglinSpecificSensor};
-pub use polar_bear::{PolarBear, PolarBearExt};
-pub use strider::{Strider, StriderExt};
-pub use goat::{Goat, GoatExt};
-pub use frog::{Frog, FrogExt, FrogPose};
-pub use axolotl::{Axolotl, AxolotlExt};
-pub use nautilus::{Nautilus, NautilusExt};
-pub use warden::{AngerLevel, Warden, WardenExt, WardenPose};
-pub use breeze::{Breeze, BreezeExt, BreezePose};
-pub use copper_golem::{CopperGolem, CopperGolemExt, CopperGolemState, TransportItemsBetweenContainers, WEATHER_STATES};
-pub(crate) use copper_golem::{copper_golem_has_container_open, drop_preserved_equipment};
-pub use creaking::{Creaking, CreakingExt, Heart};
-pub(crate) use warden::apply_darkness_around;
-pub use sniffer::{Sniffer, SnifferExt, SnifferState};
-pub use allay::{Allay, AllayExt};
-pub use rabbit::{Rabbit, RabbitExt, RabbitVariant};
 pub use sheep::{Sheep, SheepExt};
-pub use turtle::{Turtle, TurtleExt};
+pub use shulker::{Shulker, ShulkerExt, progress_aabb, progress_delta_aabb};
+pub use silverfish::Silverfish;
+pub use skeleton::{Bogged, Parched, Skeleton, SkeletonExt, Stray, WitherSkeleton};
+pub use sniffer::{Sniffer, SnifferExt, SnifferState};
 pub use spellcaster::{Evoker, Illusioner, Spell, SpellcasterUseSpellGoal};
-pub use feline::{
-    Cat, CatRelaxOnOwnerGoal, CatTemptGoal, FelineAvoidEntityGoal, FelineExt, Ocelot, OcelotTemptGoal, feline_ext,
-};
-pub use fox::{Fox, FoxExt, fox_ext};
-pub use parrot::{PARROT_VARIANTS, Parrot, ParrotExt, ParrotWanderGoal, ShoulderParrot, parrot_ext};
+pub use spider::{CaveSpider, Spider, SpiderExt};
+pub use squid::{GlowSquid, Squid, SquidExt};
+pub use strider::{Strider, StriderExt};
+pub use sulfur_cube::{SulfurCube, SulfurState};
 pub use tamable::TamableAnimalPanicGoal;
-pub(crate) use armadillo::switch_to_state as armadillo_switch_to_state;
-pub(crate) use axolotl::VARIANTS as AXOLOTL_VARIANTS;
-pub(crate) use feline::{CAT_SOUND_VARIANTS, CAT_VARIANTS};
-pub(crate) use frog::tadpole_set_age;
+pub use turtle::{Turtle, TurtleExt};
+pub use vex::{Vex, VexExt};
+pub use villager::{Villager, VillagerExt};
+pub use wandering_trader::{TraderExt, WanderingTrader};
+pub(crate) use warden::apply_darkness_around;
+pub use warden::{AngerLevel, Warden, WardenExt, WardenPose};
+pub use witch::Witch;
+pub use wither::{Wither, WitherExt};
 pub(crate) use wolf::WOLF_SOUND_VARIANTS;
 pub use wolf::{Wolf, WolfAvoidEntityGoal, WolfExt, wolf_ext};
+pub use zombie::{
+    ConversionTracker, Drowned, Frostbite, Giant, Husk, PROFESSIONS, SpearUseGoal, Variant as ZombieVariant, Zombie,
+    ZombieExt, ZombieGroupData, ZombieVillager, ZombifiedPiglin, variant_of as zombie_variant_of,
+};
 
 use super::MobKind;
 

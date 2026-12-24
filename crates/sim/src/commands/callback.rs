@@ -26,7 +26,9 @@ pub(crate) enum Callback {
 impl Sim {
     pub(super) fn command_callback(&mut self, callback: &Callback, success: bool, result: i32) {
         match callback {
-            Callback::BlockCount(level, pos, uid) if success => _ = self.in_level(*level, |s| s.add_success(*pos, *uid)),
+            Callback::BlockCount(level, pos, uid) if success => {
+                _ = self.in_level(*level, |s| s.add_success(*pos, *uid))
+            }
             Callback::CartCount(uid) if success => _ = self.with_entity(*uid, |s, _| s.cart_add_success(*uid)),
             Callback::Score { names, objective, result: of_result } => {
                 let value = if *of_result { result } else { success as i32 };

@@ -32,9 +32,9 @@ mod views;
 mod world;
 
 pub(crate) use callback::Callback;
+pub(crate) use data::merge_into;
 pub(crate) use functions::Functions;
 pub use items::ItemTest;
-pub(crate) use data::merge_into;
 pub use reader::{CommandError, ErrorKind};
 pub(crate) use scoreboard::Scoreboard;
 pub(crate) use source::Source;
@@ -75,10 +75,8 @@ fn commands() -> &'static tree::Tree {
 }
 
 /// The game's commands that a command block may run and the simulator cannot.
-const UNSUPPORTED: &[&str] = &[
-    "advancement", "datapack", "fetchprofile", "fillbiome", "help", "reload", "serverpack",
-    "stopwatch", "test",
-];
+const UNSUPPORTED: &[&str] =
+    &["advancement", "datapack", "fetchprofile", "fillbiome", "help", "reload", "serverpack", "stopwatch", "test"];
 
 impl Sim {
     /// Notes what the simulator cannot do or read, and returns what went wrong.

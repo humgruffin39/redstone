@@ -1,8 +1,8 @@
 use crate::bench::{Setup, World, abs, at, number};
 use crate::report::Report;
 use anyhow::Result;
-use rdk_core::nbt::{Nbt, path, to_snbt};
 use rdk_core::Area;
+use rdk_core::nbt::{Nbt, path, to_snbt};
 
 /// `refused` if it does not parse, otherwise its success and result.
 fn outcome(w: &mut World, cmd: &str) -> Result<String> {
@@ -63,7 +63,9 @@ pub fn command_lines(w: &mut World, r: &mut Report) -> Result<()> {
         format!(
             r#"item fill block {c} {{type:"contents",component:"container",slot_source:{{type:"slot_range",slots:"container.0"}}}} with stone"#
         ),
-        format!(r#"item modify block {b} container.0 {{type:"apply_bonus",enchantment:"fortune",formula:"ore_drops"}}"#),
+        format!(
+            r#"item modify block {b} container.0 {{type:"apply_bonus",enchantment:"fortune",formula:"ore_drops"}}"#
+        ),
         format!("loot insert {b} loot minecraft:blocks/coal_ore"),
         format!("loot insert {b} fish minecraft:blocks/coal_ore {b}"),
         format!("loot insert {b} loot minecraft:chests/nothing_at_all"),
@@ -89,7 +91,9 @@ pub fn command_lines(w: &mut World, r: &mut Report) -> Result<()> {
         format!("loot insert {b} loot minecraft:blocks/coal_ore"),
         format!("loot insert {b} fish minecraft:blocks/coal_ore {b}"),
         format!("loot insert {b} loot minecraft:chests/simple_dungeon"),
-        format!(r#"item modify block {b} container.0 {{type:"apply_bonus",enchantment:"fortune",formula:"ore_drops"}}"#),
+        format!(
+            r#"item modify block {b} container.0 {{type:"apply_bonus",enchantment:"fortune",formula:"ore_drops"}}"#
+        ),
         r#"execute if predicate {type:"killed_by_player"}"#.to_string(),
     ]
     .iter()
@@ -166,7 +170,10 @@ pub fn command_lines(w: &mut World, r: &mut Report) -> Result<()> {
         w.command(&format!("setblock {sign} air"))?;
         let out = outcome(w, &format!("setblock {sign} oak_sign{{is_waxed:{waxed}}}"))?;
         let tag = w.block_tag(at(3, 1, 3))?;
-        r.exact(format!("a sign with is_waxed {waxed}"), (out, tag.as_ref().and_then(|t| path(t, &["is_waxed"])).map(to_snbt)));
+        r.exact(
+            format!("a sign with is_waxed {waxed}"),
+            (out, tag.as_ref().and_then(|t| path(t, &["is_waxed"])).map(to_snbt)),
+        );
     }
     let m = "entity @e[type=marker,tag=out,limit=1]";
     for (list, value) in [

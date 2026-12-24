@@ -125,8 +125,16 @@ fn a_macro_fills_in_its_arguments() {
     // `DecimalFormat("#")` omits the 0 before the point and keeps 15 decimals.
     s.add_function("a:text", "$data modify storage a:s out set value \"$(v)\"").unwrap();
     for (given, text) in [
-        ("0.5d", ".5"), ("-0.5d", "-.5"), ("0.0d", "0"), ("1.0f", "1"), ("0.1f", ".100000001490116"),
-        ("123456.7d", "123456.7"), ("1.0E20d", "100000000000000000000"), ("1.0E-16d", "0"), ("7s", "7"), ("true", "1"),
+        ("0.5d", ".5"),
+        ("-0.5d", "-.5"),
+        ("0.0d", "0"),
+        ("1.0f", "1"),
+        ("0.1f", ".100000001490116"),
+        ("123456.7d", "123456.7"),
+        ("1.0E20d", "100000000000000000000"),
+        ("1.0E-16d", "0"),
+        ("7s", "7"),
+        ("true", "1"),
         ("[1,2]", "[1,2]"),
     ] {
         ok(&mut s, &format!("function a:text {{v:{given}}}"));

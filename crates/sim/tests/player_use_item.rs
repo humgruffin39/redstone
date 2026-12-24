@@ -570,7 +570,10 @@ fn a_riptide_trident_spins_the_player_into_a_mob() {
     let mut t = T::new(false);
     t.put(Pos::new(0, 1, 0), "water[level=0]");
     t.sim.set_player_rotation(t.player, -90.0, 0.0);
-    let trident = Stack { components: Some("{\"minecraft:enchantments\":{\"minecraft:riptide\":3}}".into()), ..t.sim.held("trident") };
+    let trident = Stack {
+        components: Some("{\"minecraft:enchantments\":{\"minecraft:riptide\":3}}".into()),
+        ..t.sim.held("trident")
+    };
     t.sim.set_player_inventory_slot(t.player, 0, Some(trident));
     t.ticks(1);
     assert_eq!(t.use_item(), UseResult::Consume);
@@ -601,8 +604,10 @@ fn a_wall_ends_a_riptide_spin() {
             t.put(Pos::new(2, 2, 0), "stone");
             t.put(Pos::new(2, 3, 0), "stone");
         }
-        let trident =
-            Stack { components: Some("{\"minecraft:enchantments\":{\"minecraft:riptide\":3}}".into()), ..t.sim.held("trident") };
+        let trident = Stack {
+            components: Some("{\"minecraft:enchantments\":{\"minecraft:riptide\":3}}".into()),
+            ..t.sim.held("trident")
+        };
         t.sim.set_player_inventory_slot(t.player, 0, Some(trident));
         t.ticks(1);
         assert_eq!(t.use_item(), UseResult::Consume);
@@ -610,7 +615,8 @@ fn a_wall_ends_a_riptide_spin() {
         t.sim.player_release_item(t.player);
         assert!(t.sim.walk_player_into(t.player, [1.0, 2.2, 0.5], false, claimed));
         t.ticks(1);
-        let cow = t.sim.summon_mob("cow", [4.5, 2.0, 0.5], &MobOptions { no_ai: true, ..Default::default() }).expect("a cow");
+        let cow =
+            t.sim.summon_mob("cow", [4.5, 2.0, 0.5], &MobOptions { no_ai: true, ..Default::default() }).expect("a cow");
         t.sim.move_player(t.player, [4.2, 2.0, 0.5]);
         t.ticks(1);
         assert_eq!(t.sim.living_by_id(cow).unwrap().health < 10.0, !wall, "{wall} {claimed}");
@@ -622,7 +628,8 @@ fn a_wall_ends_a_riptide_spin() {
 fn a_bundle_is_emptied_stack_by_stack() {
     let mut t = T::new(false);
     let list = ["dirt", "stone", "sand"].map(|id| format!("{{id:\"minecraft:{id}\",count:2}}")).join(",");
-    let bundle = Stack { components: Some(format!("{{\"minecraft:bundle_contents\":[{list}]}}")), ..t.sim.held("bundle") };
+    let bundle =
+        Stack { components: Some(format!("{{\"minecraft:bundle_contents\":[{list}]}}")), ..t.sim.held("bundle") };
     t.sim.set_player_inventory_slot(t.player, 0, Some(bundle));
     assert_eq!(t.use_item(), UseResult::Success);
     let out = |t: &T| t.sim.entities().iter().filter(|e| matches!(e.kind, EntityKind::Item { .. })).count();
@@ -664,7 +671,9 @@ fn an_item_frame_takes_an_item_and_turns() {
     let shown = |t: &T| {
         t.sim.entities().iter().find_map(|e| match &e.kind {
             EntityKind::Attached(a) => match &a.kind {
-                rdk_sim::AttachedKind::ItemFrame { item, rotation, .. } => Some((item.clone().map(|s| (s.item, s.count)), *rotation)),
+                rdk_sim::AttachedKind::ItemFrame { item, rotation, .. } => {
+                    Some((item.clone().map(|s| (s.item, s.count)), *rotation))
+                }
                 _ => None,
             },
             _ => None,
@@ -849,7 +858,8 @@ fn a_spear_is_held_out_in_silence() {
 fn a_bobber_lets_go_of_the_dead() {
     let mut t = T::new(false);
     t.sim.set_player_rotation(t.player, -90.0, 10.0);
-    let cow = t.sim.summon_mob("cow", [4.5, 1.0, 0.5], &MobOptions { no_ai: true, ..Default::default() }).expect("a cow");
+    let cow =
+        t.sim.summon_mob("cow", [4.5, 1.0, 0.5], &MobOptions { no_ai: true, ..Default::default() }).expect("a cow");
     t.give(0, "fishing_rod", 1);
     t.use_item();
     t.ticks(20);
@@ -877,7 +887,9 @@ fn items_held_in_use_count_when_the_game_says() {
     assert_eq!(used(&t, "spyglass"), 1);
     for (damage, counts) in [(0, [1, 0]), (464, [0, 1])] {
         let mut t = T::new(false);
-        let loaded = format!("{{\"minecraft:damage\":{damage},\"minecraft:charged_projectiles\":[{{id:\"minecraft:arrow\",count:1}}]}}");
+        let loaded = format!(
+            "{{\"minecraft:damage\":{damage},\"minecraft:charged_projectiles\":[{{id:\"minecraft:arrow\",count:1}}]}}"
+        );
         let bow = Stack { count: 1, components: Some(loaded), ..t.sim.held("crossbow") };
         t.sim.set_player_inventory_slot(t.player, 0, Some(bow));
         assert_eq!(t.use_item(), UseResult::Consume);
@@ -1007,7 +1019,9 @@ fn a_removed_remainder_leaves_nothing() {
 /// `Mob.usePlayerItem`.
 #[test]
 fn feeding_a_mob_leaves_the_remainder() {
-    for (components, left) in [(None, None), (Some("{\"minecraft:use_remainder\":{id:\"minecraft:bowl\"}}"), some("bowl", 1))] {
+    for (components, left) in
+        [(None, None), (Some("{\"minecraft:use_remainder\":{id:\"minecraft:bowl\"}}"), some("bowl", 1))]
+    {
         let mut t = T::new(false);
         let cow = t.sim.summon_mob("cow", [2.5, 1.0, 0.5], &Default::default()).expect("a cow");
         let st = Stack { count: 1, components: components.map(String::from), ..t.sim.held("wheat") };

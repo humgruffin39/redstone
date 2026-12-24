@@ -688,7 +688,8 @@ impl<'a> World<'a> {
                     }
                     sim.enter_level(home);
                 }
-                let who = sim.add_player(abs3(pos, o), &PlayerOptions { creative, unharmed: true, ..Default::default() });
+                let who =
+                    sim.add_player(abs3(pos, o), &PlayerOptions { creative, unharmed: true, ..Default::default() });
                 *player = Some(who);
             }
         }

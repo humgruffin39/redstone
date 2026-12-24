@@ -48,7 +48,8 @@ fn templates_are_placed() {
     // `strict` skips updates, so the torch stays without support.
     put(&mut s, (14, 1, 10), "stone");
     put(&mut s, (14, 2, 10), "torch");
-    let air = r#"{size:[1,1,1],entities:[],DataVersion:5141,palette:[{id:"minecraft:air"}],blocks:[{pos:[0,0,0],state:0}]}"#;
+    let air =
+        r#"{size:[1,1,1],entities:[],DataVersion:5141,palette:[{id:"minecraft:air"}],blocks:[{pos:[0,0,0],state:0}]}"#;
     assert!(s.add_structure("my:air", &from_snbt(air).unwrap()));
     ok(&mut s, "place template my:air 14 1 10 none none 1 0 strict");
     assert_eq!(kind(&s, (14, 2, 10)), "torch");
@@ -129,7 +130,11 @@ fn a_box_finds_the_parts_of_a_dragon() {
         ("limit=4", 4),
         ("x_rotation=5..6", 0),
     ] {
-        let options = if options.starts_with("type") { near.replace("type=ender_dragon", options) } else { format!("{near},{options}") };
+        let options = if options.starts_with("type") {
+            near.replace("type=ender_dragon", options)
+        } else {
+            format!("{near},{options}")
+        };
         assert_eq!(count(&mut s, &format!("@e[{options}]")), expected, "{options}");
     }
     // The far corner of the dragon's own box contains no part, and the middle of the head contains

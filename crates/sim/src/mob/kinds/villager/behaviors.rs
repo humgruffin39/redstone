@@ -3,8 +3,8 @@ use crate::Sim;
 use crate::living::Slot;
 use crate::mob::brain::behaviors::poi::{bottom_center, closer_to_center, walk_to_block};
 use crate::mob::brain::{
-    Activity, Behavior, BehaviorControl, Memory, MemoryStatus, MemoryValue, OneShot, PositionTracker, Status, Task, Trigger,
-    WalkTarget,
+    Activity, Behavior, BehaviorControl, Memory, MemoryStatus, MemoryValue, OneShot, PositionTracker, Status, Task,
+    Trigger, WalkTarget,
 };
 use crate::path::containing;
 use crate::poi::PoiType;
@@ -57,8 +57,13 @@ impl Task for VillagerPanicTrigger {
         if hurt_or_hostile(sim, me) {
             let b = sim.brain_mut(me);
             if !b.is_active(Activity::Panic) {
-                for m in [Memory::Path, Memory::WalkTarget, Memory::LookTarget, Memory::BreedTarget, Memory::InteractionTarget]
-                {
+                for m in [
+                    Memory::Path,
+                    Memory::WalkTarget,
+                    Memory::LookTarget,
+                    Memory::BreedTarget,
+                    Memory::InteractionTarget,
+                ] {
                     b.erase(m);
                 }
             }
@@ -263,8 +268,7 @@ impl Trigger for PoiCompetitorScan {
                 if !competes {
                     continue;
                 }
-                let (w, loser) =
-                    if sim.villager_xp(winner) > sim.villager_xp(j) { (winner, j) } else { (j, winner) };
+                let (w, loser) = if sim.villager_xp(winner) > sim.villager_xp(j) { (winner, j) } else { (j, winner) };
                 sim.brain_mut(loser).erase(Memory::JobSite);
                 winner = w;
             }
@@ -319,7 +323,11 @@ impl LookAndFollowTradingPlayerSink {
         let b = sim.brain_mut(me);
         b.set(
             Memory::WalkTarget,
-            MemoryValue::Walk(WalkTarget { target: PositionTracker::entity(u, false), speed: self.speed, close_enough: 2 }),
+            MemoryValue::Walk(WalkTarget {
+                target: PositionTracker::entity(u, false),
+                speed: self.speed,
+                close_enough: 2,
+            }),
         );
         b.set(Memory::LookTarget, MemoryValue::Look(PositionTracker::entity(u, true)));
     }
@@ -401,7 +409,13 @@ impl Trigger for YieldJobSite {
     }
 
     fn memories(&self) -> Vec<Memory> {
-        vec![Memory::PotentialJobSite, Memory::JobSite, Memory::NearestLivingEntities, Memory::WalkTarget, Memory::LookTarget]
+        vec![
+            Memory::PotentialJobSite,
+            Memory::JobSite,
+            Memory::NearestLivingEntities,
+            Memory::WalkTarget,
+            Memory::LookTarget,
+        ]
     }
 
     fn trigger(&mut self, sim: &mut Sim, me: usize, _time: i64) -> bool {
@@ -555,7 +569,8 @@ impl Trigger for SetWalkTargetFromBlockMemory {
             if target.manhattan(b) > self.too_far {
                 let mut towards: Option<[f64; 3]> = None;
                 let mut tries = 0;
-                while towards.is_none_or(|t| containing(t[0], t[1], t[2]).manhattan(sim.entities[me].block_pos()) > self.too_far)
+                while towards
+                    .is_none_or(|t| containing(t[0], t[1], t[2]).manhattan(sim.entities[me].block_pos()) > self.too_far)
                 {
                     towards = sim.mob_default_random_pos_towards(
                         me,
@@ -571,10 +586,8 @@ impl Trigger for SetWalkTargetFromBlockMemory {
                     }
                 }
                 let t = towards.expect("found");
-                sim.brain_mut(me).set(
-                    Memory::WalkTarget,
-                    MemoryValue::Walk(WalkTarget::to_point(t, self.speed, self.close_enough)),
-                );
+                sim.brain_mut(me)
+                    .set(Memory::WalkTarget, MemoryValue::Walk(WalkTarget::to_point(t, self.speed, self.close_enough)));
             } else if target.manhattan(b) > self.close_enough {
                 sim.brain_mut(me).set(Memory::WalkTarget, walk_to_block(target, self.speed, self.close_enough));
             }
@@ -692,7 +705,11 @@ impl WorkAtPoi {
                 for _ in 0..to_use {
                     let compostable = sim.p.data.item(&st.item).is_some_and(|i| i.compost.is_some());
                     if level(sim) < 7 && compostable {
-                        sim.composter_add_layer(pos, &st.item, Some(crate::vibration::Source::Entity(sim.entities[me].uid)));
+                        sim.composter_add_layer(
+                            pos,
+                            &st.item,
+                            Some(crate::vibration::Source::Entity(sim.entities[me].uid)),
+                        );
                         sim.villager_shrink_slot(me, slot, 1);
                     }
                     if level(sim) == 7 {
@@ -891,7 +908,8 @@ impl Task for UseBonemeal {
 
     fn check_extra_start_conditions(&mut self, sim: &mut Sim, me: usize) -> bool {
         let tick_count = sim.entities[me].ticks as i64;
-        if tick_count % 10 == 0 && (self.last_bonemealing_session == 0 || self.last_bonemealing_session + 160 <= tick_count)
+        if tick_count % 10 == 0
+            && (self.last_bonemealing_session == 0 || self.last_bonemealing_session + 160 <= tick_count)
         {
             if sim.villager_count_item(me, "minecraft:bone_meal") <= 0 {
                 return false;
@@ -1197,7 +1215,8 @@ impl Task for TradeWithVillager {
             sim.villager_throw_half_stack(me, |id| id == "minecraft:wheat", t);
         }
         let trades = self.trades.clone();
-        if !trades.is_empty() && (0..8).any(|k| sim.villager_slot(me, k).is_some_and(|s| trades.contains(&s.item.as_str())))
+        if !trades.is_empty()
+            && (0..8).any(|k| sim.villager_slot(me, k).is_some_and(|s| trades.contains(&s.item.as_str())))
         {
             sim.villager_throw_half_stack(me, |id| trades.contains(&id), t);
         }
@@ -1403,7 +1422,11 @@ impl Trigger for SocializeAtBell {
             b.set(Memory::LookTarget, MemoryValue::Look(PositionTracker::entity(uid, true)));
             b.set(
                 Memory::WalkTarget,
-                MemoryValue::Walk(WalkTarget { target: PositionTracker::entity(uid, false), speed: 0.3, close_enough: 1 }),
+                MemoryValue::Walk(WalkTarget {
+                    target: PositionTracker::entity(uid, false),
+                    speed: 0.3,
+                    close_enough: 1,
+                }),
             );
         }
         true
@@ -1421,7 +1444,13 @@ pub struct JumpOnBed {
 
 pub fn jump_on_bed(speed: f32) -> Box<dyn BehaviorControl> {
     let entry = vec![(Memory::NearestBed, MemoryStatus::ValuePresent), (Memory::WalkTarget, MemoryStatus::ValueAbsent)];
-    let t = JumpOnBed { speed, target_bed: None, remaining_time_to_reach_bed: 0, remaining_jumps: 0, remaining_cooldown: 0 };
+    let t = JumpOnBed {
+        speed,
+        target_bed: None,
+        remaining_time_to_reach_bed: 0,
+        remaining_jumps: 0,
+        remaining_cooldown: 0,
+    };
     Behavior::with_default_duration(t, entry).boxed()
 }
 

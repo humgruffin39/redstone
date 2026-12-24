@@ -98,7 +98,8 @@ struct Chunks {
 
 impl Default for Chunks {
     fn default() -> Chunks {
-        let ChunkRules { view_distance, simulation_distance, forced, load_delay, autosave_in, system } = ChunkRules::default();
+        let ChunkRules { view_distance, simulation_distance, forced, load_delay, autosave_in, system } =
+            ChunkRules::default();
         Chunks { forced: Forced::Here(forced), view_distance, simulation_distance, load_delay, autosave_in, system }
     }
 }

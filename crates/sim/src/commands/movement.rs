@@ -2,9 +2,9 @@ use super::args::{ArgType, Value};
 use super::reader::{CommandError, Parsed};
 use super::source::{Anchor, Source};
 use super::tree::{Context, NodeId, Tree};
-use crate::{Dimension, Sim};
 use crate::minecart::wrap_degrees;
 use crate::portal::Transition;
+use crate::{Dimension, Sim};
 
 type Look = fn(&mut Sim, &Context) -> Parsed<LookAt>;
 
@@ -253,28 +253,31 @@ fn perform_teleport(
         return Err(CommandError::failed("commands.teleport.invalidPosition"));
     }
     // `Entity.teleport` does nothing to one that was removed.
-    sim.with_found(|s| s.index_of(uid), |sim, i| {
-        for k in 0..3 {
-            if to.keeps[k] {
-                to.pos[k] -= sim.entities[i].pos[k];
+    sim.with_found(
+        |s| s.index_of(uid),
+        |sim, i| {
+            for k in 0..3 {
+                if to.keeps[k] {
+                    to.pos[k] -= sim.entities[i].pos[k];
+                }
             }
-        }
-        to.y_rot = wrap_degrees(if to.keeps_y_rot { to.y_rot - sim.entity_y_rot(i) } else { to.y_rot });
-        to.x_rot = wrap_degrees(if to.keeps_x_rot { to.x_rot - sim.entity_rot(i).1 } else { to.x_rot });
-        let player = sim.is_player(i);
-        if player && sim.is_sleeping(i) {
-            sim.stop_sleep_in_bed(i, true);
-        }
-        if player {
-            sim.set_camera(i, None);
-        }
-        let from = sim.dimension();
-        // What follows acts on the entity the command found, and only a player is still that one in
-        // another level.
-        if sim.teleport_to(i, level, &to, false).is_some() && (player || from == level) {
-            sim.in_level(level, |sim| after_teleport(sim, c, uid, &to, look));
-        }
-    });
+            to.y_rot = wrap_degrees(if to.keeps_y_rot { to.y_rot - sim.entity_y_rot(i) } else { to.y_rot });
+            to.x_rot = wrap_degrees(if to.keeps_x_rot { to.x_rot - sim.entity_rot(i).1 } else { to.x_rot });
+            let player = sim.is_player(i);
+            if player && sim.is_sleeping(i) {
+                sim.stop_sleep_in_bed(i, true);
+            }
+            if player {
+                sim.set_camera(i, None);
+            }
+            let from = sim.dimension();
+            // What follows acts on the entity the command found, and only a player is still that one in
+            // another level.
+            if sim.teleport_to(i, level, &to, false).is_some() && (player || from == level) {
+                sim.in_level(level, |sim| after_teleport(sim, c, uid, &to, look));
+            }
+        },
+    );
     Ok(())
 }
 

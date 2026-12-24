@@ -16,8 +16,6 @@ mod travel;
 pub(crate) use travel::{input_vector, offset as moved_box};
 
 pub(crate) use armor_stand::{ignores_block_triggers, piston_ignores};
-pub(crate) use riding::{NOT_SAVED, y_rot_vec};
-pub(crate) use sleep::look_at_yaw;
 pub use attributes::{AttributeMap, Modifier, Operation};
 pub use blocking::ItemCooldowns;
 pub(crate) use blocking::component_removed;
@@ -25,6 +23,8 @@ pub use damage::DamageSource;
 pub(crate) use damage::damage_type;
 pub use effects::EffectInstance;
 pub(crate) use effects::rank as effect_rank;
+pub(crate) use riding::{NOT_SAVED, y_rot_vec};
+pub(crate) use sleep::look_at_yaw;
 
 use crate::Sim;
 use crate::entity::EntityKind;

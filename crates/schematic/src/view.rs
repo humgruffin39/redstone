@@ -186,8 +186,7 @@ impl Page {
         if self.axis == Axis::Y {
             return arrow_char(d);
         }
-        let (right, toward) =
-            if self.axis == Axis::Z { (Dir::East, Dir::South) } else { (Dir::North, Dir::East) };
+        let (right, toward) = if self.axis == Axis::Z { (Dir::East, Dir::South) } else { (Dir::North, Dir::East) };
         match d {
             Dir::Up => '^',
             Dir::Down => 'v',
@@ -249,8 +248,13 @@ pub fn layers(v: &Volume, opts: &Options) -> String {
         let map = match page.rows.is_empty() {
             true => String::new(),
             false => {
-                let span =
-                    format!(" ({} {} right, {} {} down)\n", page.across, ends(&page.columns), page.down, ends(&page.rows));
+                let span = format!(
+                    " ({} {} right, {} {} down)\n",
+                    page.across,
+                    ends(&page.columns),
+                    page.down,
+                    ends(&page.rows)
+                );
                 span + &map(v, &page, slice, &legend, &shown, opts.only.is_some())
             }
         };
@@ -272,7 +276,9 @@ pub fn layers(v: &Volume, opts: &Options) -> String {
     let toward = if axis == Axis::Y { "u up, d down" } else { "u toward you, d away" };
     writeln!(out, "after a symbol: ^ v < > the way it faces on the page, {toward}").unwrap();
     if legend.entries.iter().any(|(_, s, _)| matches!(s.short_name(), "repeater" | "comparator" | "observer")) {
-        out.push_str("a repeater or comparator faces its input and gives power behind it; an observer faces what it watches\n");
+        out.push_str(
+            "a repeater or comparator faces its input and gives power behind it; an observer faces what it watches\n",
+        );
     }
     out.push_str(".  no block\n");
     if opts.only.is_some() {

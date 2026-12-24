@@ -111,7 +111,13 @@ impl MobKind for Vex {
         let special = sim.special_multiplier(at);
         // The armour slots are empty and draw nothing.
         if sim.random.next_float() < 0.25 * special {
-            sim.mob_enchant_from_provider(i, Slot::MainHand, "minecraft:mob_spawn_equipment", special, crate::enchant::Rng::Level);
+            sim.mob_enchant_from_provider(
+                i,
+                Slot::MainHand,
+                "minecraft:mob_spawn_equipment",
+                special,
+                crate::enchant::Rng::Level,
+            );
         }
         sim.mob_finalize_spawn(i, reason);
     }

@@ -96,7 +96,9 @@ impl Profession {
 
     pub fn requested_items(self) -> &'static [&'static str] {
         match self {
-            Profession::Farmer => &["minecraft:wheat", "minecraft:wheat_seeds", "minecraft:beetroot_seeds", "minecraft:bone_meal"],
+            Profession::Farmer => {
+                &["minecraft:wheat", "minecraft:wheat_seeds", "minecraft:beetroot_seeds", "minecraft:bone_meal"]
+            }
             _ => &[],
         }
     }
@@ -163,10 +165,16 @@ impl VillagerType {
             "bamboo_jungle" | "jungle" | "sparse_jungle" => VillagerType::Jungle,
             "savanna_plateau" | "savanna" | "windswept_savanna" => VillagerType::Savanna,
             "deep_frozen_ocean" | "frozen_ocean" | "frozen_river" | "ice_spikes" | "snowy_beach" | "snowy_taiga"
-            | "snowy_plains" | "grove" | "snowy_slopes" | "frozen_peaks" | "jagged_peaks" | "ice_caves" => VillagerType::Snow,
+            | "snowy_plains" | "grove" | "snowy_slopes" | "frozen_peaks" | "jagged_peaks" | "ice_caves" => {
+                VillagerType::Snow
+            }
             "swamp" | "mangrove_swamp" => VillagerType::Swamp,
-            "old_growth_spruce_taiga" | "old_growth_pine_taiga" | "windswept_gravelly_hills" | "windswept_hills"
-            | "taiga" | "windswept_forest" => VillagerType::Taiga,
+            "old_growth_spruce_taiga"
+            | "old_growth_pine_taiga"
+            | "windswept_gravelly_hills"
+            | "windswept_hills"
+            | "taiga"
+            | "windswept_forest" => VillagerType::Taiga,
             _ => VillagerType::Plains,
         }
     }

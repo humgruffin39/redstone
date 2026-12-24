@@ -148,7 +148,8 @@ fn command_blocks_count_the_success_of_their_command() {
     let power = s.data().id_of(&BlockState::parse("redstone_block").unwrap()).unwrap();
     s.set(Pos::new(-1, 1, 0), power);
     s.run(1);
-    let count = |x: i32| path(s.block_entity(Pos::new(x, 1, 0)).unwrap().nbt.as_ref().unwrap(), &["SuccessCount"]).cloned();
+    let count =
+        |x: i32| path(s.block_entity(Pos::new(x, 1, 0)).unwrap().nbt.as_ref().unwrap(), &["SuccessCount"]).cloned();
     assert_eq!([0, 1, 2].map(count), [1, 0, 1].map(|n| Some(Nbt::Int(n))));
     assert_eq!(state(&s, (2, 4, 0)), "stone");
 }
@@ -411,7 +412,9 @@ fn execute_follows_how_entities_stand_to_each_other() {
     let cart = r#"{id:"minecraft:minecart",NoGravity:1b,Tags:["cart"],Passengers:[{id:"minecraft:armor_stand",Tags:["rider"]}]}"#;
     s.load_entity(&from_snbt(cart).unwrap(), Some([2.5, 1.0, 0.5])).expect("a minecart");
     assert_eq!(count(&mut s, "@e"), 2);
-    let on = |s: &mut Sim, from: &str, name: &str, to: &str| result(s, &format!("execute as @e[tag={from}] on {name} if entity @s[tag={to}]"));
+    let on = |s: &mut Sim, from: &str, name: &str, to: &str| {
+        result(s, &format!("execute as @e[tag={from}] on {name} if entity @s[tag={to}]"))
+    };
     assert_eq!(on(&mut s, "rider", "vehicle", "cart"), 1);
     assert_eq!(on(&mut s, "cart", "passengers", "rider"), 1);
     let boat = r#"{id:"minecraft:oak_boat",NoGravity:1b,Tags:["boat"],Passengers:[{id:"minecraft:armor_stand",Tags:["mate"]}]}"#;
@@ -568,7 +571,8 @@ fn values_are_read_by_the_game_s_grammar() {
 #[test]
 fn data_changes_storage_by_paths() {
     let mut s = sim();
-    let mut data = |command: &str, expected: i32| assert_eq!(result(&mut s, &format!("data {command}")), expected, "{command}");
+    let mut data =
+        |command: &str, expected: i32| assert_eq!(result(&mut s, &format!("data {command}")), expected, "{command}");
     data("merge storage a {l:[{n:1,k:1b},{n:2}],i:[I;1,2],s:'hello',c:{x:1,y:{z:1}}}", 1);
     data("merge storage a {c:{y:{w:2}}}", 1);
     data("get storage a c.y", 2);
@@ -638,7 +642,10 @@ fn data_reads_and_changes_blocks_and_entities() {
     assert_eq!(run(&mut s, "data merge entity @n {Tags:[a,b],UUID:[I;1,2,3,4],Pos:[7.5d,5.0d,0.5d]}"), None);
     let e = s.entities().iter().find(|e| e.uid == uid).unwrap();
     assert_eq!((e.tags.len(), e.pos), (2, [7.5, 5.0, 0.5]));
-    assert_eq!(run(&mut s, "data get entity @e[nbt={UUID:[I;1,2,3,4]},limit=1]"), failed("argument.entity.notfound.entity"));
+    assert_eq!(
+        run(&mut s, "data get entity @e[nbt={UUID:[I;1,2,3,4]},limit=1]"),
+        failed("argument.entity.notfound.entity")
+    );
     s.add_player([0.5, 1.0, 5.5], &PlayerOptions::default());
     assert_eq!(run(&mut s, "data merge entity @p {Tags:[a]}"), failed("commands.data.entity.invalid"));
     assert_eq!(syntax(&mut s, "data get entity @e"), "argument.entity.toomany");
@@ -648,14 +655,21 @@ fn data_reads_and_changes_blocks_and_entities() {
 fn execute_stores_and_tests_data() {
     let mut s = sim();
     run(&mut s, "data merge storage a {l:[1,2,3]}");
-    for (kind, scale, held) in
-        [("int", 1.5, "4"), ("byte", 100.0, "44b"), ("short", 1.0, "3s"), ("float", 0.5, "1.5f"), ("double", 0.1, "0.30000000000000004d")]
-    {
+    for (kind, scale, held) in [
+        ("int", 1.5, "4"),
+        ("byte", 100.0, "44b"),
+        ("short", 1.0, "3s"),
+        ("float", 0.5, "1.5f"),
+        ("double", 0.1, "0.30000000000000004d"),
+    ] {
         let command = format!("execute store result storage b v {kind} {scale} run data get storage a l");
         assert_eq!(run(&mut s, &command), None);
         assert_eq!(storage(&s, "minecraft:b"), format!("{{v:{held}}}"));
     }
-    assert_eq!(run(&mut s, "execute store success storage b v byte 1 run data get storage a q"), failed("arguments.nbtpath.nothing_found: q"));
+    assert_eq!(
+        run(&mut s, "execute store success storage b v byte 1 run data get storage a q"),
+        failed("arguments.nbtpath.nothing_found: q")
+    );
     assert_eq!(storage(&s, "minecraft:b"), "{v:0b}");
     assert_eq!(result(&mut s, "execute if data storage a l[]"), 3);
     assert_eq!(result(&mut s, "execute if data storage a {l:[2]}"), 1);

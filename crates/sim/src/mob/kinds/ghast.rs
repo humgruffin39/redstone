@@ -50,7 +50,8 @@ impl Sim {
             let p = Pos::new(x, y, z);
             let s = self.get(p);
             let id = &self.p.info(s).id;
-            let blocks = self.p.has_flag(s, flags::SOLID) && id != "minecraft:cobweb" && id != "minecraft:bamboo_sapling";
+            let blocks =
+                self.p.has_flag(s, flags::SOLID) && id != "minecraft:cobweb" && id != "minecraft:bamboo_sapling";
             if blocks || self.fluid_at(p).is_some() {
                 return y + 1;
             }
@@ -175,7 +176,8 @@ impl Sim {
         let c = [(at[0] + at[3]) / 2.0, (at[1] + at[4]) / 2.0, (at[2] + at[5]) / 2.0];
         let v = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
         let end = [c[0] + v[0], c[1] + v[1], c[2] + v[2]];
-        let (hx, hy, hz) = ((at[3] - at[0]) * 0.5 - 1.0e-7, (at[4] - at[1]) * 0.5 - 1.0e-7, (at[5] - at[2]) * 0.5 - 1.0e-7);
+        let (hx, hy, hz) =
+            ((at[3] - at[0]) * 0.5 - 1.0e-7, (at[4] - at[1]) * 0.5 - 1.0e-7, (at[5] - at[2]) * 0.5 - 1.0e-7);
         boxes.iter().any(|b| {
             let inf = [b[0] - hx, b[1] - hy, b[2] - hz, b[3] + hx, b[4] + hy, b[5] + hz];
             contains(&inf, end) || contains(&inf, c) || crate::inside::clip(&inf, c, end).is_some()

@@ -22,8 +22,11 @@ pub(super) fn register(t: &mut Tree) {
     }
 
     for_each_entity(t, execute, execute, "as", |_, _, source, uid| Source { entity: Some(uid), ..source });
-    for_each_entity(t, execute, execute, "at", |sim, i, source, _| {
-        Source { dimension: sim.dimension(), pos: sim.entities[i].pos, rot: rotation_of(sim, i), ..source }
+    for_each_entity(t, execute, execute, "at", |sim, i, source, _| Source {
+        dimension: sim.dimension(),
+        pos: sim.entities[i].pos,
+        rot: rotation_of(sim, i),
+        ..source
     });
 
     let positioned = t.literal(execute, "positioned");
@@ -88,9 +91,7 @@ pub(super) fn register(t: &mut Tree) {
     });
     let dimension = t.literal(execute, "in");
     let dimension = t.argument(dimension, "dimension", ArgType::Id);
-    t.redirects(dimension, execute, |sim, c| {
-        Ok(c.source.clone().in_level(level_arg(sim, c, "dimension")?))
-    });
+    t.redirects(dimension, execute, |sim, c| Ok(c.source.clone().in_level(level_arg(sim, c, "dimension")?)));
 
     let on = t.literal(execute, "on");
     for (name, relation) in RELATIONS {
@@ -152,7 +153,8 @@ const RELATIONS: [(&str, Relation); 8] = [
         }
         // The owner may be in any level.
         let living = |uid: &u64| {
-            sim.level_of(*uid).is_some() && sim.entity_in_levels(*uid).is_some_and(|e| matches!(e.kind, EntityKind::Living(_)))
+            sim.level_of(*uid).is_some()
+                && sim.entity_in_levels(*uid).is_some_and(|e| matches!(e.kind, EntityKind::Living(_)))
         };
         sim.vex_owner_id(i).filter(living).or(sim.mob(i).owner.filter(living)).into_iter().collect()
     }),
@@ -257,9 +259,13 @@ fn conditions(t: &mut Tree, execute: NodeId, expected: bool) {
 
     let loaded = t.literal(parent, "loaded");
     let pos = t.argument(loaded, "pos", ArgType::BlockPos);
-    condition(t, execute, pos, expected, |sim, c| {
-        Ok(sim.chunk_loaded(coordinates(c, "pos").block_pos(sim, &c.source)))
-    });
+    condition(
+        t,
+        execute,
+        pos,
+        expected,
+        |sim, c| Ok(sim.chunk_loaded(coordinates(c, "pos").block_pos(sim, &c.source))),
+    );
 
     let dimension = t.literal(parent, "dimension");
     let which = t.argument(dimension, "dimension", ArgType::Id);
@@ -268,13 +274,8 @@ fn conditions(t: &mut Tree, execute: NodeId, expected: bool) {
     let score = t.literal(parent, "score");
     let target = t.argument(score, "target", ArgType::Holders { many: false });
     let objective = t.argument(target, "targetObjective", ArgType::Word);
-    let compare: [(&str, fn(i32, i32) -> bool); 5] = [
-        ("=", |a, b| a == b),
-        ("<", |a, b| a < b),
-        ("<=", |a, b| a <= b),
-        (">", |a, b| a > b),
-        (">=", |a, b| a >= b),
-    ];
+    let compare: [(&str, fn(i32, i32) -> bool); 5] =
+        [("=", |a, b| a == b), ("<", |a, b| a < b), ("<=", |a, b| a <= b), (">", |a, b| a > b), (">=", |a, b| a >= b)];
     for (sign, holds) in compare {
         let n = t.literal(objective, sign);
         let source = t.argument(n, "source", ArgType::Holders { many: false });

@@ -39,7 +39,10 @@ fn read() -> GameData {
     }
     let ids = |l: &[&str]| l.iter().map(|p| format!("minecraft:{p}")).collect::<Vec<_>>();
     d.registry_tags.entry("minecraft:banner_pattern".into()).or_insert_with(|| {
-        let tags = [("no_item_required", ids(&["square_bottom_left", "stripe_bottom"])), ("pattern_item/creeper", ids(&["creeper"]))];
+        let tags = [
+            ("no_item_required", ids(&["square_bottom_left", "stripe_bottom"])),
+            ("pattern_item/creeper", ids(&["creeper"])),
+        ];
         tags.into_iter().map(|(t, l)| (format!("minecraft:{t}"), l)).collect()
     });
     d
@@ -188,7 +191,8 @@ fn a_grindstone_joins_and_pays_out_experience() {
     let p = open(&mut sim, "grindstone", false, &[("stone", 1)]);
     sim.player_click(p, 30, 0, Input::QuickMove);
     assert_eq!(at(&sim, p, 0).1, 0);
-    let worn = r#"{"minecraft:damage":200,"minecraft:enchantments":{"minecraft:sharpness":3,"minecraft:vanishing_curse":1}}"#;
+    let worn =
+        r#"{"minecraft:damage":200,"minecraft:enchantments":{"minecraft:sharpness":3,"minecraft:vanishing_curse":1}}"#;
     give(&mut sim, p, 0, "iron_sword", 1, worn);
     give(&mut sim, p, 1, "iron_sword", 1, r#"{"minecraft:damage":200}"#);
     sim.player_click(p, 30, 0, Input::QuickMove);
@@ -199,7 +203,9 @@ fn a_grindstone_joins_and_pays_out_experience() {
     assert!(made.contains("vanishing_curse") && !made.contains("sharpness"), "{made}");
     sim.player_click(p, 2, 0, Input::Pickup);
     assert_eq!((held(&sim, p), at(&sim, p, 0).1, at(&sim, p, 1).1), (1, 0, 0));
-    let orbs = |e: &rdk_sim::Entity| if let EntityKind::ExperienceOrb { value, count, .. } = e.kind { value * count } else { 0 };
+    let orbs = |e: &rdk_sim::Entity| {
+        if let EntityKind::ExperienceOrb { value, count, .. } = e.kind { value * count } else { 0 }
+    };
     let experience: i32 = sim.entities().iter().map(orbs).sum();
     assert!((12..=23).contains(&experience), "{experience}");
 }
@@ -297,7 +303,9 @@ fn a_cartography_table_scales_locks_and_copies_maps() {
         sim.player_click(p, 2, if input == Input::Swap { 5 } else { 0 }, input);
         assert_eq!([0, 1, 2].map(|n| at(&sim, p, n).1), [0, 1, 0], "{with} {input:?}");
         let slots = sim.player_menu_slots(p);
-        let got = sim.player_carried(p).or_else(|| slots.iter().rev().flatten().find(|s| s.item.ends_with("filled_map")).cloned());
+        let got = sim
+            .player_carried(p)
+            .or_else(|| slots.iter().rev().flatten().find(|s| s.item.ends_with("filled_map")).cloned());
         let got = got.expect("a map");
         let data = sim.map_data(&got).expect("its data");
         assert_eq!((data.scale, data.locked), (if with == "paper" { 4 } else { 3 }, with == "glass_pane"));
@@ -530,9 +538,21 @@ fn an_item_named_after_its_component_keeps_that_name() {
     .into();
     let d = Arc::new(d);
     for (item, components, name) in [
-        ("splash_potion", r#"{"minecraft:potion_contents":{potion:"minecraft:long_swiftness"}}"#, "Splash Potion of Swiftness"),
-        ("splash_potion", r#"{"minecraft:potion_contents":{custom_name:"odd"}}"#, "item.minecraft.splash_potion.effect.odd"),
-        ("tipped_arrow", r#"{"minecraft:potion_contents":{},"minecraft:item_name":"Dart"}"#, "Uncraftable Tipped Arrow"),
+        (
+            "splash_potion",
+            r#"{"minecraft:potion_contents":{potion:"minecraft:long_swiftness"}}"#,
+            "Splash Potion of Swiftness",
+        ),
+        (
+            "splash_potion",
+            r#"{"minecraft:potion_contents":{custom_name:"odd"}}"#,
+            "item.minecraft.splash_potion.effect.odd",
+        ),
+        (
+            "tipped_arrow",
+            r#"{"minecraft:potion_contents":{},"minecraft:item_name":"Dart"}"#,
+            "Uncraftable Tipped Arrow",
+        ),
         ("shield", r#"{"minecraft:base_color":"lime"}"#, "Lime Shield"),
         ("player_head", r#"{"minecraft:profile":{name:"Alex"}}"#, "Alex's Head"),
         ("compass", r#"{"minecraft:lodestone_tracker":{}}"#, "Lodestone Compass"),
@@ -559,7 +579,9 @@ fn dumped_components_say_what_repairs_dyes_and_patterns() {
         ("creeper_banner_pattern", "provides_banner_patterns", serde_json::json!("#minecraft:no_item_required")),
     ];
     let d = dumped(&own, &[]);
-    for (with, item, repairs) in [("stick", "diamond_sword", true), ("diamond", "diamond_sword", false), ("iron_ingot", "iron_sword", false)] {
+    for (with, item, repairs) in
+        [("stick", "diamond_sword", true), ("diamond", "diamond_sword", false), ("iron_ingot", "iron_sword", false)]
+    {
         let mut sim = sim_with(d.clone());
         let p = open(&mut sim, "anvil", true, &[("stone", 1), (with, 1)]);
         give(&mut sim, p, 0, item, 1, r#"{"minecraft:damage":200}"#);
@@ -568,7 +590,12 @@ fn dumped_components_say_what_repairs_dyes_and_patterns() {
         assert_eq!(at(&sim, p, 2).1 == 1, repairs, "{with} on {item}");
     }
     let mut sim = sim_with(d);
-    let p = open(&mut sim, "loom", false, &[("white_banner", 1), ("red_dye", 1), ("creeper_banner_pattern", 1), ("blue_dye", 1)]);
+    let p = open(
+        &mut sim,
+        "loom",
+        false,
+        &[("white_banner", 1), ("red_dye", 1), ("creeper_banner_pattern", 1), ("blue_dye", 1)],
+    );
     for n in [31, 32, 33] {
         sim.player_click(p, n, 0, Input::QuickMove);
     }
@@ -629,15 +656,44 @@ fn nothing_missing(sim: &Sim) {
 fn the_games_patterns_and_dyes_are_the_looms() {
     let Some(d) = real() else { return };
     let free = [
-        "square_bottom_left", "square_bottom_right", "square_top_left", "square_top_right", "stripe_bottom", "stripe_top",
-        "stripe_left", "stripe_right", "stripe_center", "stripe_middle", "stripe_downright", "stripe_downleft",
-        "small_stripes", "cross", "straight_cross", "triangle_bottom", "triangle_top", "triangles_bottom", "triangles_top",
-        "diagonal_left", "diagonal_up_right", "diagonal_up_left", "diagonal_right", "circle", "rhombus", "half_vertical",
-        "half_horizontal", "half_vertical_right", "half_horizontal_bottom", "border", "gradient", "gradient_up",
+        "square_bottom_left",
+        "square_bottom_right",
+        "square_top_left",
+        "square_top_right",
+        "stripe_bottom",
+        "stripe_top",
+        "stripe_left",
+        "stripe_right",
+        "stripe_center",
+        "stripe_middle",
+        "stripe_downright",
+        "stripe_downleft",
+        "small_stripes",
+        "cross",
+        "straight_cross",
+        "triangle_bottom",
+        "triangle_top",
+        "triangles_bottom",
+        "triangles_top",
+        "diagonal_left",
+        "diagonal_up_right",
+        "diagonal_up_left",
+        "diagonal_right",
+        "circle",
+        "rhombus",
+        "half_vertical",
+        "half_horizontal",
+        "half_vertical_right",
+        "half_horizontal_bottom",
+        "border",
+        "gradient",
+        "gradient_up",
     ];
     let layer = |sim: &Sim, p: u64| {
         let c = rdk_core::nbt::from_snbt(&components(sim, p, 3)).unwrap();
-        let Some(rdk_core::nbt::Nbt::List(l)) = rdk_core::nbt::path(&c, &["minecraft:banner_patterns"]) else { panic!("{c:?}") };
+        let Some(rdk_core::nbt::Nbt::List(l)) = rdk_core::nbt::path(&c, &["minecraft:banner_patterns"]) else {
+            panic!("{c:?}")
+        };
         assert_eq!(l.len(), 1);
         ["pattern", "color"].map(|k| match rdk_core::nbt::path(&l[0], &[k]) {
             Some(rdk_core::nbt::Nbt::String(s)) => s.trim_start_matches("minecraft:").to_string(),
@@ -656,13 +712,34 @@ fn the_games_patterns_and_dyes_are_the_looms() {
     nothing_missing(&sim);
 
     let items = [
-        ("flower", "flower"), ("creeper", "creeper"), ("skull", "skull"), ("mojang", "mojang"), ("globe", "globe"),
-        ("piglin", "piglin"), ("flow", "flow"), ("guster", "guster"), ("field_masoned", "bricks"),
+        ("flower", "flower"),
+        ("creeper", "creeper"),
+        ("skull", "skull"),
+        ("mojang", "mojang"),
+        ("globe", "globe"),
+        ("piglin", "piglin"),
+        ("flow", "flow"),
+        ("guster", "guster"),
+        ("field_masoned", "bricks"),
         ("bordure_indented", "curly_border"),
     ];
     let colors = [
-        "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue",
-        "brown", "green", "red", "black",
+        "white",
+        "orange",
+        "magenta",
+        "light_blue",
+        "yellow",
+        "lime",
+        "pink",
+        "gray",
+        "light_gray",
+        "cyan",
+        "purple",
+        "blue",
+        "brown",
+        "green",
+        "red",
+        "black",
     ];
     for (n, color) in colors.iter().enumerate() {
         let (item, pattern) = items[n % items.len()];
@@ -686,9 +763,17 @@ fn a_stonecutter_offers_the_games_recipes_in_order() {
     let p = open(&mut sim, "stonecutter", false, &[("stone", 1), ("dirt", 1)]);
     sim.player_click(p, 29, 0, Input::QuickMove);
     let want = [
-        ("chiseled_stone_bricks", 1), ("cobblestone", 1), ("cobblestone_slab", 2), ("cobblestone_stairs", 1),
-        ("cobblestone_wall", 1), ("stone_brick_slab", 2), ("stone_brick_stairs", 1), ("stone_brick_wall", 1),
-        ("stone_bricks", 1), ("stone_slab", 2), ("stone_stairs", 1),
+        ("chiseled_stone_bricks", 1),
+        ("cobblestone", 1),
+        ("cobblestone_slab", 2),
+        ("cobblestone_stairs", 1),
+        ("cobblestone_wall", 1),
+        ("stone_brick_slab", 2),
+        ("stone_brick_stairs", 1),
+        ("stone_brick_wall", 1),
+        ("stone_bricks", 1),
+        ("stone_slab", 2),
+        ("stone_stairs", 1),
     ];
     for (n, (item, count)) in want.iter().enumerate() {
         assert!(sim.player_menu_button(p, n as i32));
@@ -718,8 +803,18 @@ fn a_smithing_table_makes_the_games_upgrades_and_trims() {
         (at(&sim, p, 3).0, components(&sim, p, 3))
     };
     let pieces = [
-        "axe", "boots", "chestplate", "helmet", "hoe", "horse_armor", "leggings", "nautilus_armor", "pickaxe", "shovel",
-        "spear", "sword",
+        "axe",
+        "boots",
+        "chestplate",
+        "helmet",
+        "hoe",
+        "horse_armor",
+        "leggings",
+        "nautilus_armor",
+        "pickaxe",
+        "shovel",
+        "spear",
+        "sword",
     ];
     for piece in pieces {
         let made = smith("netherite_upgrade_smithing_template", &format!("diamond_{piece}"), None, "netherite_ingot");
@@ -762,7 +857,9 @@ fn the_games_items_say_what_mends_them_and_their_names() {
         assert_eq!(at(&sim, p, 2).1 == 1, mends, "{with} on {item}");
         nothing_missing(&sim);
     }
-    for (item, name) in [("diamond_sword", "Diamond Sword"), ("creeper_banner_pattern", "Creeper Charge Banner Pattern")] {
+    for (item, name) in
+        [("diamond_sword", "Diamond Sword"), ("creeper_banner_pattern", "Creeper Charge Banner Pattern")]
+    {
         let mut sim = sim_with(d.clone());
         let p = open(&mut sim, "anvil", true, &[(item, 1)]);
         sim.player_click(p, 30, 0, Input::QuickMove);

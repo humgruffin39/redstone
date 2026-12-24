@@ -1,9 +1,9 @@
 //! Expected values follow the game's Java, not a recorded run.
 
+use rdk_core::BlockState;
 use rdk_core::Pos;
 use rdk_core::nbt::from_snbt;
 use rdk_core::standard::data;
-use rdk_core::BlockState;
 use rdk_sim::mob::equipment::damage_value;
 use rdk_sim::world::Stack;
 use rdk_sim::{LivingOptions, MobOptions, PlayerOptions, Rules, Sim, Slot};
@@ -82,7 +82,9 @@ fn a_raised_shield_takes_a_hit_from_in_front() {
     assert!(sim.player_raise_item(p, Slot::OffHand));
     sim.run(5);
     let z = zombie(&mut sim, [0.5, 1.0, 3.5], None);
-    let hit = run_until(&mut sim, 200, |s| s.living_by_id(z).is_some_and(|l| l.mob.as_ref().is_some_and(|m| m.last_hurt_mob == Some(p))));
+    let hit = run_until(&mut sim, 200, |s| {
+        s.living_by_id(z).is_some_and(|l| l.mob.as_ref().is_some_and(|m| m.last_hurt_mob == Some(p)))
+    });
     // A blocked hit is no success, so the zombie keeps no `lastHurtMob` and goes on swinging.
     assert!(hit.is_none());
     assert_eq!(health(&sim, p), 20.0);

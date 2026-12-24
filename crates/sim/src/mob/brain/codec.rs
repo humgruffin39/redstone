@@ -99,7 +99,9 @@ impl Sim {
             (Codec::Uuid, MemoryValue::Entity(uid)) => self.saved_uuid(*uid),
             (Codec::BlockPos, MemoryValue::Pos(p)) => block_pos(*p),
             (Codec::GlobalPos, MemoryValue::Pos(p)) => self.global_pos(*p),
-            (Codec::GlobalPosList, MemoryValue::Positions(l)) => Nbt::List(l.iter().map(|p| self.global_pos(*p)).collect()),
+            (Codec::GlobalPosList, MemoryValue::Positions(l)) => {
+                Nbt::List(l.iter().map(|p| self.global_pos(*p)).collect())
+            }
             _ => return None,
         })
     }
@@ -128,7 +130,8 @@ impl Sim {
                 let input = Input(m);
                 let pos = input.block_pos("pos")?;
                 let id = input.text("dimension")?;
-                let here = id.trim_start_matches("minecraft:") == self.rules.dimension.id().trim_start_matches("minecraft:");
+                let here =
+                    id.trim_start_matches("minecraft:") == self.rules.dimension.id().trim_start_matches("minecraft:");
                 elsewhere |= !here;
                 here.then_some(pos)
             };
@@ -173,9 +176,14 @@ mod tests {
         let data = rdk_core::standard::data();
         let rules = crate::Rules::detect(&data);
         let mut sim = Sim::new(data, rules);
-        for (value, want) in
-            [("1b", Some(true)), ("0b", Some(false)), ("256", Some(true)), ("0.5d", Some(true)), ("-0.0f", Some(false)), ("\"a\"", None)]
-        {
+        for (value, want) in [
+            ("1b", Some(true)),
+            ("0b", Some(false)),
+            ("256", Some(true)),
+            ("0.5d", Some(true)),
+            ("-0.0f", Some(false)),
+            ("\"a\"", None),
+        ] {
             let brain = format!("{{memories:{{\"minecraft:admiring_disabled\":{{value:{value}}}}}}}");
             let packed = sim.packed_brain(&rdk_core::nbt::from_snbt(&brain).unwrap(), Pos::ZERO);
             let read = packed.first().map(|m| matches!(m.1, MemoryValue::Bool(true)));

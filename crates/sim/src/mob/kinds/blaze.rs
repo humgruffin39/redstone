@@ -49,7 +49,10 @@ impl MobKind for Blaze {
         m.goals.add(5, MoveTowardsRestrictionGoal::new(1.0));
         m.goals.add(
             7,
-            RandomStrollGoal { position: StrollPosition::WaterAvoiding { probability: 0.0 }, ..RandomStrollGoal::new(1.0) },
+            RandomStrollGoal {
+                position: StrollPosition::WaterAvoiding { probability: 0.0 },
+                ..RandomStrollGoal::new(1.0)
+            },
         );
         m.goals.add(8, LookAtPlayerGoal::new(EntityFilter::Player, 8.0));
         m.goals.add(8, RandomLookAroundGoal::new());

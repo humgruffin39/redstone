@@ -251,7 +251,9 @@ fn a_chest_minecart_spills_nothing_without_entity_drops() {
 /// `ContainerEntity.chestVehicleDestroyed`.
 #[test]
 fn breaking_a_chest_minecart_angers_piglins() {
-    for (cart, drops, angry) in [("chest_minecart", true, true), ("chest_minecart", false, true), ("minecart", true, false)] {
+    for (cart, drops, angry) in
+        [("chest_minecart", true, true), ("chest_minecart", false, true), ("minecart", true, false)]
+    {
         let mut sim = sim();
         if !drops {
             assert!(sim.run_command(Pos::new(0, 1, 0), "gamerule entity_drops false").is_empty());

@@ -55,11 +55,7 @@ impl Server {
     }
 
     /// Gives up once `stop` is set, which becomes [`Server::stop`].
-    pub fn launch_unless(
-        inst: &Instance,
-        log: &mut dyn FnMut(&str),
-        stop: Option<Arc<AtomicBool>>,
-    ) -> Result<Server> {
+    pub fn launch_unless(inst: &Instance, log: &mut dyn FnMut(&str), stop: Option<Arc<AtomicBool>>) -> Result<Server> {
         let dir = &inst.dir;
         let _ = std::fs::remove_dir_all(dir.join("world"));
         let (port, rdk_port) = (free_port()?, free_port()?);
@@ -255,7 +251,8 @@ mod tests {
                 let _ = to.write_all(b"\xa9\"}\n");
             }
         });
-        let (program, args) = if cfg!(windows) { ("ping", ["-n", "100", "127.0.0.1"].as_slice()) } else { ("sleep", ["100"].as_slice()) };
+        let (program, args) =
+            if cfg!(windows) { ("ping", ["-n", "100", "127.0.0.1"].as_slice()) } else { ("sleep", ["100"].as_slice()) };
         let child = Command::new(program).args(args).stdout(Stdio::null()).spawn().unwrap();
         Server::over(child, stream, String::new(), PathBuf::new()).unwrap()
     }

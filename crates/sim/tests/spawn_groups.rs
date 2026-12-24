@@ -27,7 +27,8 @@ fn group(sim: &mut Sim, id: &str, n: usize) -> (Vec<u64>, Option<GroupData>) {
     let mut data = None;
     let mut out = Vec::new();
     for _ in 0..n {
-        let uid = sim.summon_mob(id, [0.5, 1.0, 0.5], &MobOptions { reason: None, ..Default::default() }).expect("a mob");
+        let uid =
+            sim.summon_mob(id, [0.5, 1.0, 0.5], &MobOptions { reason: None, ..Default::default() }).expect("a mob");
         let i = sim.entity_index(uid).unwrap();
         data = sim.finalize_in_group(i, SpawnReason::Natural, data);
         out.push(uid);

@@ -1,8 +1,8 @@
 use crate::Sim;
 use crate::living::Slot;
 use crate::mob::brain::behavior::{Behavior, BehaviorControl, OneShot, Task, Trigger};
-use crate::mob::using::crossbow_charge_duration;
 use crate::mob::brain::memory::{Memory, MemoryStatus, MemoryValue, PositionTracker, WalkTarget};
+use crate::mob::using::crossbow_charge_duration;
 use crate::mob::util::rotate_if_necessary;
 
 pub type MobTest = fn(&mut Sim, usize) -> bool;
@@ -60,8 +60,10 @@ impl Trigger for StartAttacking {
     }
 
     fn trigger(&mut self, sim: &mut Sim, me: usize, _time: i64) -> bool {
-        let conds =
-            [(Memory::AttackTarget, MemoryStatus::ValueAbsent), (Memory::CantReachWalkTargetSince, MemoryStatus::Registered)];
+        let conds = [
+            (Memory::AttackTarget, MemoryStatus::ValueAbsent),
+            (Memory::CantReachWalkTargetSince, MemoryStatus::Registered),
+        ];
         if !sim.brain(me).check_all(&conds) || !(self.can_attack)(sim, me) {
             return false;
         }
@@ -109,8 +111,10 @@ impl Trigger for StopAttackingIfTargetInvalid {
     }
 
     fn trigger(&mut self, sim: &mut Sim, me: usize, time: i64) -> bool {
-        let conds =
-            [(Memory::AttackTarget, MemoryStatus::ValuePresent), (Memory::CantReachWalkTargetSince, MemoryStatus::Registered)];
+        let conds = [
+            (Memory::AttackTarget, MemoryStatus::ValuePresent),
+            (Memory::CantReachWalkTargetSince, MemoryStatus::Registered),
+        ];
         if !sim.brain(me).check_all(&conds) {
             return false;
         }
@@ -406,7 +410,8 @@ pub struct CrossbowAttack {
 
 /// Lasts at most 1200 ticks.
 pub fn crossbow_attack(non_melee: MobTest) -> Box<dyn BehaviorControl> {
-    let entry = vec![(Memory::LookTarget, MemoryStatus::Registered), (Memory::AttackTarget, MemoryStatus::ValuePresent)];
+    let entry =
+        vec![(Memory::LookTarget, MemoryStatus::Registered), (Memory::AttackTarget, MemoryStatus::ValuePresent)];
     let t = CrossbowAttack { state: CrossbowAttackState::Uncharged, attack_delay: 0, non_melee };
     Behavior::new(t, entry, 1200, 1200).boxed()
 }

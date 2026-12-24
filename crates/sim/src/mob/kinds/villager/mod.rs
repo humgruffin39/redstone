@@ -16,9 +16,9 @@ use super::super::brain::behaviors::misc::{
 };
 use super::super::brain::behaviors::poi::{
     acquire_poi, go_to_closest_village, inside_brownian_walk, interact_with_door, locate_hiding_place,
-    move_to_sky_seeing_spot,
-    set_closest_home_as_walk_target, set_hidden_state, sleep_in_bed, stroll_around_poi, stroll_to_poi,
-    stroll_to_poi_list, update_activity_from_schedule, validate_nearby_poi, village_bound_random_stroll, wake_up,
+    move_to_sky_seeing_spot, set_closest_home_as_walk_target, set_hidden_state, sleep_in_bed, stroll_around_poi,
+    stroll_to_poi, stroll_to_poi_list, update_activity_from_schedule, validate_nearby_poi, village_bound_random_stroll,
+    wake_up,
 };
 use super::super::brain::behaviors::{
     look_at_target_sink, move_to_target_sink, move_to_target_sink_timed, set_walk_target_from_look_target, swim,
@@ -200,7 +200,17 @@ fn core_package(profession: Profession) -> Vec<(i32, Box<dyn BehaviorControl>)> 
         (7, go_to_potential_job_site(SPEED)),
         (8, OneShot::boxed(YieldJobSite { speed: SPEED })),
         (10, acquire_poi(|t| t == PoiType::Home, Memory::Home, Memory::Home, false, Some(14), validate_bed_poi)),
-        (10, acquire_poi(|t| t == PoiType::Meeting, Memory::MeetingPoint, Memory::MeetingPoint, true, Some(14), |_, _| true)),
+        (
+            10,
+            acquire_poi(
+                |t| t == PoiType::Meeting,
+                Memory::MeetingPoint,
+                Memory::MeetingPoint,
+                true,
+                Some(14),
+                |_, _| true,
+            ),
+        ),
         (10, OneShot::boxed(AssignProfessionFromJobSite)),
         (10, OneShot::boxed(ResetProfession)),
     ]);
@@ -342,12 +352,7 @@ fn pre_raid_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
             (village_bound_random_stroll(SPEED * 1.5, 10, 7), 2),
         ],
     );
-    vec![
-        (0, OneShot::boxed(RingBell)),
-        (0, gate),
-        minimal_look(sim),
-        (99, OneShot::boxed(ResetRaidStatus)),
-    ]
+    vec![(0, OneShot::boxed(RingBell)), (0, gate), minimal_look(sim), (99, OneShot::boxed(ResetRaidStatus))]
 }
 
 fn raid_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
@@ -491,8 +496,7 @@ impl Sim {
             return;
         }
         let area = crate::mob::sensing::inflate(&self.entities[i].aabb(), 10.0, 10.0, 10.0);
-        let nearby: Vec<usize> =
-            self.living_in(&area, crate::mob::sensing::EntityFilter::Type("minecraft:villager"));
+        let nearby: Vec<usize> = self.living_in(&area, crate::mob::sensing::EntityFilter::Type("minecraft:villager"));
         let wanting = nearby.iter().filter(|&&j| self.villager_wants_to_spawn_golem(j)).take(5).count();
         if wanting < needed {
             return;
@@ -511,7 +515,11 @@ impl Sim {
         Some(g)
     }
 
-    pub(crate) fn legacy_iron_golem_can_spawn_on(&self, s: rdk_core::data::StateId, above: rdk_core::data::StateId) -> bool {
+    pub(crate) fn legacy_iron_golem_can_spawn_on(
+        &self,
+        s: rdk_core::data::StateId,
+        above: rdk_core::data::StateId,
+    ) -> bool {
         const EXCLUDED: [&str; 12] = [
             "minecraft:cobweb",
             "minecraft:cactus",
@@ -635,9 +643,9 @@ impl Sim {
     }
 
     pub fn villager_has_farm_seeds(&self, i: usize) -> bool {
-        (0..8).filter_map(|k| self.villager_slot(i, k)).any(|s| {
-            crate::mob::goals::item_in_tag(self, s, "minecraft:villager_plantable_seeds")
-        })
+        (0..8)
+            .filter_map(|k| self.villager_slot(i, k))
+            .any(|s| crate::mob::goals::item_in_tag(self, s, "minecraft:villager_plantable_seeds"))
     }
 
     pub fn villager_can_breed(&self, i: usize) -> bool {

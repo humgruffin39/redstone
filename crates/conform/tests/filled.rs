@@ -86,8 +86,20 @@ fn wrong(case: &Case, data: &Arc<GameData>) -> Option<String> {
 
 /// Items of the recipes that look at more than the kinds of their items.
 const SPECIAL: [&str; 14] = [
-    "sword", "bow", "leather", "wolf_armor", "shield", "banner", "written_book", "gunpowder", "firework_star", "brick",
-    "sherd", "lingering_potion", "shulker_box", "wither_rose",
+    "sword",
+    "bow",
+    "leather",
+    "wolf_armor",
+    "shield",
+    "banner",
+    "written_book",
+    "gunpowder",
+    "firework_star",
+    "brick",
+    "sherd",
+    "lingering_potion",
+    "shulker_box",
+    "wither_rose",
 ];
 
 fn reached(case: &Case, run: &Run) -> Vec<&'static str> {

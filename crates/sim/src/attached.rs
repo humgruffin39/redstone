@@ -383,7 +383,14 @@ impl Sim {
     /// `rotation` is in eighths of a turn.
     pub fn summon_item_frame(&mut self, glow: bool, pos: Pos, facing: Dir, item: Option<Stack>, rotation: i32) -> u64 {
         let item = item.map(|st| Stack { count: 1, ..st });
-        let kind = AttachedKind::ItemFrame { glow, item, rotation: rotation % 8, drop_chance: 1.0, fixed: false, invisible: false };
+        let kind = AttachedKind::ItemFrame {
+            glow,
+            item,
+            rotation: rotation % 8,
+            drop_chance: 1.0,
+            fixed: false,
+            invisible: false,
+        };
         let (a, at) = Self::new_hanging(kind, pos, facing);
         let uid = self.new_entity_id();
         let random = self.new_entity_random();
@@ -439,7 +446,8 @@ impl Sim {
     pub fn summon_cushion(&mut self, at: [f64; 3], color: &str) -> Option<u64> {
         let color = color.trim_start_matches("minecraft:").to_string();
         self.p.data.item(&format!("minecraft:{color}_cushion"))?;
-        let mut a = Attached::new(AttachedKind::Cushion { color }, Pos::new(cell(at[0]), cell(at[1]), cell(at[2])), Dir::South);
+        let mut a =
+            Attached::new(AttachedKind::Cushion { color }, Pos::new(cell(at[0]), cell(at[1]), cell(at[2])), Dir::South);
         a.bb = Attached::cushion_box(at);
         let uid = self.new_entity_id();
         let random = self.new_entity_random();
@@ -608,7 +616,8 @@ impl Sim {
                     return false;
                 }
                 let s = self.get(a.pos.offset(a.facing.opposite()));
-                let holds = self.p.has_flag(s, flags::SOLID) || a.facing.is_horizontal() && self.p.info(s).is_a("DiodeBlock");
+                let holds =
+                    self.p.has_flag(s, flags::SOLID) || a.facing.is_horizontal() && self.p.info(s).is_a("DiodeBlock");
                 holds && self.can_coexist(a, true, me)
             }
             // `HangingEntity.survives`.
@@ -650,7 +659,15 @@ impl Sim {
     }
 
     fn collides_with_blocks(&self, b: &Aabb, y: f64) -> bool {
-        let ctx = CollCtx { bottom: y, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false, ignored: [None; 2] };
+        let ctx = CollCtx {
+            bottom: y,
+            falling_block: false,
+            fall_distance: 0.0,
+            who: None,
+            walks_on_snow: false,
+            stands_on_lava: false,
+            ignored: [None; 2],
+        };
         !self.colliders(b, &ctx).is_empty()
     }
 
@@ -767,7 +784,9 @@ impl Sim {
 
     /// The private `ItemFrame.dropItem(level, causedBy, withFrame)`.
     fn frame_drop(&mut self, i: usize, by: Option<Source>, with_frame: bool) {
-        let AttachedKind::ItemFrame { glow, item, drop_chance, fixed, .. } = self.attached(i).kind.clone() else { return };
+        let AttachedKind::ItemFrame { glow, item, drop_chance, fixed, .. } = self.attached(i).kind.clone() else {
+            return;
+        };
         if fixed {
             return;
         }
@@ -968,7 +987,14 @@ impl Sim {
     }
 
     /// `Item.useOn` of the items that make these entities. `None` for any other item.
-    pub(crate) fn attached_item_use_on(&mut self, pos: Pos, held: &Stack, face: Dir, hit: [f64; 3], facing: Dir) -> Option<UseResult> {
+    pub(crate) fn attached_item_use_on(
+        &mut self,
+        pos: Pos,
+        held: &Stack,
+        face: Dir,
+        hit: [f64; 3],
+        facing: Dir,
+    ) -> Option<UseResult> {
         let used = match held.item.as_str() {
             "minecraft:item_frame" | "minecraft:glow_item_frame" | "minecraft:painting" => {
                 self.hanging_item_use_on(pos, held, face)
@@ -978,7 +1004,9 @@ impl Sim {
                 let bound = fence && self.actor().is_some_and(|p| self.bind_player_mobs(p, pos));
                 return Some(if bound { UseResult::Success } else { UseResult::Pass });
             }
-            _ if self.held_tagged(Some(held), "minecraft:cushions") => self.cushion_use_on(pos, held, face, hit, facing),
+            _ if self.held_tagged(Some(held), "minecraft:cushions") => {
+                self.cushion_use_on(pos, held, face, hit, facing)
+            }
             _ => return None,
         };
         Some(used)
@@ -1000,7 +1028,14 @@ impl Sim {
             }
         } else {
             let glow = held.item == "minecraft:glow_item_frame";
-            let kind = AttachedKind::ItemFrame { glow, item: None, rotation: 0, drop_chance: 1.0, fixed: false, invisible: false };
+            let kind = AttachedKind::ItemFrame {
+                glow,
+                item: None,
+                rotation: 0,
+                drop_chance: 1.0,
+                fixed: false,
+                invisible: false,
+            };
             let uid = self.new_entity_id();
             let random = self.new_entity_random();
             (uid, random, Self::new_hanging(kind, at, face).0)
@@ -1122,9 +1157,10 @@ impl Sim {
         if !self.cushion_would_survive(&spawn) || self.cushion_anchor_buried(&spawn) {
             return UseResult::Fail;
         }
-        let cushions = self.entities_in(&spawn, |e| {
-            matches!(&e.kind, EntityKind::Attached(a) if matches!(a.kind, AttachedKind::Cushion { .. }))
-        });
+        let cushions = self.entities_in(
+            &spawn,
+            |e| matches!(&e.kind, EntityKind::Attached(a) if matches!(a.kind, AttachedKind::Cushion { .. })),
+        );
         if !cushions.is_empty() {
             return UseResult::Fail;
         }
@@ -1135,7 +1171,8 @@ impl Sim {
         // Mth.wrapDegrees(level.getRandom().nextFloat() * 360.0F), the yaw `snapTo`
         // replaces at once.
         self.random.next_float();
-        let mut a = Attached::new(AttachedKind::Cushion { color }, Pos::new(cell(at[0]), cell(at[1]), cell(at[2])), Dir::South);
+        let mut a =
+            Attached::new(AttachedKind::Cushion { color }, Pos::new(cell(at[0]), cell(at[1]), cell(at[2])), Dir::South);
         // `Direction.fromYRot(placeContext.getRotation()).toYRot()`.
         a.y_rot = crate::boat::to_y_rot(click.horizontal());
         a.bb = Attached::cushion_box(at);

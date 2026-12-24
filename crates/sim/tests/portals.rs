@@ -5,7 +5,9 @@ use rdk_core::nbt::from_snbt;
 use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::world::Stack;
-use rdk_sim::{ChunkRules, ChunkSystem, Dimension, EntityKind, FullStatus, Levels, MobOptions, PlayerOptions, Rules, Sim};
+use rdk_sim::{
+    ChunkRules, ChunkSystem, Dimension, EntityKind, FullStatus, Levels, MobOptions, PlayerOptions, Rules, Sim,
+};
 
 use Dimension::{Overworld, TheEnd, TheNether};
 
@@ -82,7 +84,10 @@ fn a_mob_comes_out_of_the_linked_portal() {
     portal(sim, (80, 1, 24), "x", 4, 5);
     // The free width is 4 - 0.9, and the pig stands 0.775 of the way across it.
     let pig = still(sim, "minecraft:pig", [80.0 + 0.45 + 3.1 * 0.775, 1.0, 24.5]);
-    sim.run_command(Pos::new(0, 1, 0), "data merge entity @e[type=pig,limit=1] {Health:4f,Tags:[\"gone\"],Rotation:[30f,10f]}");
+    sim.run_command(
+        Pos::new(0, 1, 0),
+        "data merge entity @e[type=pig,limit=1] {Health:4f,Tags:[\"gone\"],Rotation:[30f,10f]}",
+    );
     go(&mut l);
     assert_eq!(at(l.level(Overworld), pig), None);
     let nether = l.level(TheNether);
@@ -218,7 +223,12 @@ fn a_lead_is_lost_on_the_way() {
     let uuid = rdk_core::nbt::to_snbt(&uuid);
     sim.run_command(Pos::new(0, 1, 0), &format!("data merge entity @e[type=pig,limit=1] {{leash:{{UUID:{uuid}}}}}"));
     go(&mut l);
-    let leads = |s: &Sim| s.entities().iter().filter(|e| matches!(&e.kind, EntityKind::Item { stack, .. } if stack.item == "minecraft:lead")).count();
+    let leads = |s: &Sim| {
+        s.entities()
+            .iter()
+            .filter(|e| matches!(&e.kind, EntityKind::Item { stack, .. } if stack.item == "minecraft:lead"))
+            .count()
+    };
     assert!(at(l.level(TheNether), pig).is_some());
     for _ in 0..99 {
         l.tick();
@@ -385,7 +395,9 @@ fn a_falling_block_is_doubled() {
     let mut sands = 0;
     for _ in 0..60 {
         l.tick();
-        sands = sands.max(l.level(TheEnd).entities().iter().filter(|e| matches!(e.kind, EntityKind::FallingBlock { .. })).count());
+        sands = sands.max(
+            l.level(TheEnd).entities().iter().filter(|e| matches!(e.kind, EntityKind::FallingBlock { .. })).count(),
+        );
     }
     assert_eq!(sands, 1);
     assert_eq!(name(l.level(TheEnd), (100, 49, 0)), "sand");
@@ -442,11 +454,7 @@ fn an_item_goes_through_as_it_is() {
 fn a_portal_loads_the_other_side() {
     let mut rules = Rules::detect(&data());
     rules.random_tick_speed = 0;
-    rules.chunks = Some(ChunkRules {
-        forced: vec![(5, 1)],
-        system: Some(ChunkSystem::Vanilla),
-        ..Default::default()
-    });
+    rules.chunks = Some(ChunkRules { forced: vec![(5, 1)], system: Some(ChunkSystem::Vanilla), ..Default::default() });
     let mut l = Levels::new(data(), rules);
     l.seed(5);
     portal(l.level(TheNether), (10, 40, 3), "z", 2, 3);
@@ -514,7 +522,8 @@ fn a_player_in_another_level_is_credited_with_a_kill() {
     command(&mut l, Overworld, "execute as @e[type=blaze] run damage @s 100 minecraft:arrow by @a[limit=1]");
     l.tick();
     let rods = l.level(Overworld).entities().iter();
-    let rods = rods.filter(|e| matches!(&e.kind, EntityKind::Item { stack, .. } if stack.item == "minecraft:blaze_rod"));
+    let rods =
+        rods.filter(|e| matches!(&e.kind, EntityKind::Item { stack, .. } if stack.item == "minecraft:blaze_rod"));
     assert!(rods.count() > 0);
     command(&mut l, Overworld, "execute if score @a[limit=1] kills matches 12 run setblock 0 9 0 stone");
     assert_eq!(name(l.level(Overworld), (0, 9, 0)), "stone");
@@ -528,7 +537,11 @@ fn thorns_reach_a_player_in_another_level() {
     let sim = l.level(Overworld);
     floor(sim, 0, 3);
     let zombie = still(sim, "minecraft:zombie", [0.5, 1.0, 0.5]);
-    command(&mut l, Overworld, "item replace entity @e[type=zombie] armor.chest with diamond_chestplate[enchantments={thorns:100}]");
+    command(
+        &mut l,
+        Overworld,
+        "item replace entity @e[type=zombie] armor.chest with diamond_chestplate[enchantments={thorns:100}]",
+    );
     let owner = uuid_of(l.level(TheNether), player);
     let tag = format!("{{id:\"minecraft:arrow\",Pos:[0.5d,5.0d,0.5d],Motion:[0.0d,-1.5d,0.0d],Owner:{owner}}}");
     l.level(Overworld).load_entity(&from_snbt(&tag).unwrap(), None).unwrap();

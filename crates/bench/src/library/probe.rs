@@ -99,9 +99,28 @@ pub fn probe(data: &Arc<GameData>, design: &Volume, most: Duration) -> Result<st
 fn grows(name: &str) -> bool {
     matches!(
         name,
-        "sugar_cane" | "cactus" | "bamboo" | "bamboo_sapling" | "kelp" | "kelp_plant" | "wheat" | "carrots" | "potatoes" | "beetroots"
-            | "nether_wart" | "melon_stem" | "pumpkin_stem" | "attached_melon_stem" | "attached_pumpkin_stem" | "sweet_berry_bush"
-            | "cocoa" | "vine" | "weeping_vines" | "twisting_vines" | "cave_vines" | "chorus_flower"
+        "sugar_cane"
+            | "cactus"
+            | "bamboo"
+            | "bamboo_sapling"
+            | "kelp"
+            | "kelp_plant"
+            | "wheat"
+            | "carrots"
+            | "potatoes"
+            | "beetroots"
+            | "nether_wart"
+            | "melon_stem"
+            | "pumpkin_stem"
+            | "attached_melon_stem"
+            | "attached_pumpkin_stem"
+            | "sweet_berry_bush"
+            | "cocoa"
+            | "vine"
+            | "weeping_vines"
+            | "twisting_vines"
+            | "cave_vines"
+            | "chorus_flower"
     )
 }
 
@@ -261,7 +280,8 @@ impl Probe {
             None => "power".to_string(),
         };
         let held = self.held(&w);
-        let click = |w: &mut World<'static>| w.simulator_mut().expect("a simulated world").use_block(at + o, Dir::North);
+        let click =
+            |w: &mut World<'static>| w.simulator_mut().expect("a simulated world").use_block(at + o, Dir::North);
         match kind {
             None => w.set(at, "redstone_block")?,
             Some(Kind::PressurePlate) => {
@@ -489,9 +509,12 @@ impl Probe {
         }
         // Items it already held only circulate, and its own blocks are no harvest.
         let own = |item: &str| {
-            before.values().any(|n| n.contains_key(item)) || self.design.solid().any(|(_, s)| s.short_name() == item && !grows(item))
+            before.values().any(|n| n.contains_key(item))
+                || self.design.solid().any(|(_, s)| s.short_name() == item && !grows(item))
         };
-        for (item, (count, to)) in sums.into_iter().filter(|(item, _)| ["melon", "pumpkin"].contains(item) || !own(item)) {
+        for (item, (count, to)) in
+            sums.into_iter().filter(|(item, _)| ["melon", "pumpkin"].contains(item) || !own(item))
+        {
             if best.as_ref().is_none_or(|b| count > b.count) {
                 best = Some(Flow { from: None, to, item: item.to_string(), count, parted: None });
             }
@@ -540,8 +563,10 @@ impl Probe {
                     let found = Opening { at, width: most as u32, height: h as u32, axis, shuts: false, back: false };
                     let tall = axis == Axis::Y || h >= 2;
                     if tall && found.cells() >= 2 && best.as_ref().is_none_or(|b| found.cells() > b.cells()) {
-                        let side = |w: i32, h: i32| self.data.boxes(is.get(along(along(at, right, w), up, h) + o)).is_empty();
-                        let edge = (0..most).flat_map(|w| [(w, -1), (w, h)]).chain((0..h).flat_map(|k| [(-1, k), (most, k)]));
+                        let side =
+                            |w: i32, h: i32| self.data.boxes(is.get(along(along(at, right, w), up, h) + o)).is_empty();
+                        let edge =
+                            (0..most).flat_map(|w| [(w, -1), (w, h)]).chain((0..h).flat_map(|k| [(-1, k), (most, k)]));
                         let (mut all, mut open) = (0, 0);
                         edge.for_each(|(w, h)| {
                             all += 1;

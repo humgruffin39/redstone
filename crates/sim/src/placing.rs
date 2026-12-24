@@ -119,7 +119,16 @@ impl Ctx {
     /// An empty hand on the top of `pos`, looking down, as a landing falling block asks.
     pub(crate) fn directional(pos: Pos) -> Ctx {
         let hit = [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5];
-        let click = Click { clicked: pos, face: Dir::Up, hit, look: Dir::Down, pitch: 0.0, sneak: false, supported: false, rot: None };
+        let click = Click {
+            clicked: pos,
+            face: Dir::Up,
+            hit,
+            look: Dir::Down,
+            pitch: 0.0,
+            sneak: false,
+            supported: false,
+            rot: None,
+        };
         Ctx { click, pos, replace_clicked: true, item: String::new(), directional: Some(Dir::Down) }
     }
 
@@ -259,7 +268,8 @@ impl Sim {
     fn place_for_click(&self, item_block: u32, wall: Option<(u32, Dir)>, click: &Click) -> Option<(Pos, StateId)> {
         let item = self.p.info(self.p.default_of(item_block)).item.clone();
         // The context asks the clicked block while its own `replaceClicked` is still true.
-        let probe = Ctx { click: *click, pos: click.clicked, replace_clicked: true, item: item.clone(), directional: None };
+        let probe =
+            Ctx { click: *click, pos: click.clicked, replace_clicked: true, item: item.clone(), directional: None };
         let replace_clicked = self.replaceable_by(self.get(click.clicked), &probe);
         let at = if replace_clicked { click.clicked } else { click.clicked.offset(click.face) };
         let ctx = Ctx { click: *click, pos: at, replace_clicked, item, directional: None };
@@ -306,7 +316,8 @@ impl Sim {
                         at.z as f64 + 0.5 + v.z as f64 * 0.5,
                     ];
                     let click = Click { clicked: at, face: direction, hit, ..ctx.click };
-                    let probe = Ctx { click, pos: at, replace_clicked: true, item: ctx.item.clone(), directional: None };
+                    let probe =
+                        Ctx { click, pos: at, replace_clicked: true, item: ctx.item.clone(), directional: None };
                     let replace_clicked = self.replaceable_by(replaced, &probe);
                     let pos = if replace_clicked { at } else { at.offset(direction) };
                     return Some(Ctx { click, pos, replace_clicked, item: ctx.item, directional: None });
@@ -538,7 +549,12 @@ impl Sim {
     }
 
     /// `held` is for a block whose saved contents depend on the item.
-    pub(crate) fn place_held_click(&mut self, block: u32, click: &Click, held: Option<&Stack>) -> Option<(Pos, StateId)> {
+    pub(crate) fn place_held_click(
+        &mut self,
+        block: u32,
+        click: &Click,
+        held: Option<&Stack>,
+    ) -> Option<(Pos, StateId)> {
         let item_block = self.item_block(block);
         let wall = self.wall_variant(item_block);
         let (at, s) = self.place_for_click(item_block, wall, click)?;
@@ -553,7 +569,14 @@ impl Sim {
 
     /// `BlockItem.place` with a `DirectionalPlaceContext`, as if against the face `clicked`.
     /// Returns whether the block is there.
-    pub(crate) fn place_directional(&mut self, block: u32, pos: Pos, direction: Dir, clicked: Dir, held: &Stack) -> bool {
+    pub(crate) fn place_directional(
+        &mut self,
+        block: u32,
+        pos: Pos,
+        direction: Dir,
+        clicked: Dir,
+        held: &Stack,
+    ) -> bool {
         let item_block = self.item_block(block);
         let wall = self.wall_variant(item_block);
         let mut ctx = Ctx::directional(pos);

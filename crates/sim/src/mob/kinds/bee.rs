@@ -4,11 +4,11 @@ use crate::level::flag;
 use crate::living::{DamageSource, LivingOptions, Slot};
 use crate::mob::control::{LookKind, MoveKind};
 use crate::mob::goal::{Flags, Goal};
+use crate::mob::goals::view_vector_old;
 use crate::mob::goals::{
     BreedGoal, FloatGoal, FollowParentGoal, HurtByTargetGoal, MeleeAttackGoal, NearestAttackableTargetGoal,
     ResetUniversalAngerTargetGoal, TemptGoal, item_in_tag,
 };
-use crate::mob::goals::view_vector_old;
 use crate::mob::sensing::{EntityFilter, inflate};
 use crate::mob::util::{adjusted_tick_delay, manhattan_ordered};
 use crate::mob::{MobExt, MobKind, MobOptions};
@@ -257,11 +257,8 @@ impl Sim {
         let (w, h) = (0.7f32, 0.6f32);
         let delta = if blocked { 0.0 } else { 0.55 + (w / 2.0) as f64 };
         let (sx, sz) = (facing_step(facing).0 as f64, facing_step(facing).1 as f64);
-        let at = [
-            pos.x as f64 + 0.5 + delta * sx,
-            pos.y as f64 + 0.5 - (h / 2.0) as f64,
-            pos.z as f64 + 0.5 + delta * sz,
-        ];
+        let at =
+            [pos.x as f64 + 0.5 + delta * sx, pos.y as f64 + 0.5 - (h / 2.0) as f64, pos.z as f64 + 0.5 + delta * sz];
         let health = match data.get("Health") {
             Some(Nbt::Float(h)) => Some(*h),
             _ => None,
@@ -364,7 +361,13 @@ impl Sim {
         (kept, spawned)
     }
 
-    pub(crate) fn beehive_empty(&mut self, pos: Pos, state: rdk_core::data::StateId, player: Option<usize>, status: BeeRelease) {
+    pub(crate) fn beehive_empty(
+        &mut self,
+        pos: Pos,
+        state: rdk_core::data::StateId,
+        player: Option<usize>,
+        status: BeeRelease,
+    ) {
         if !self.beehive_at(pos) {
             return;
         }
@@ -400,13 +403,21 @@ impl Sim {
     pub(crate) fn beehive_anger_nearby_bees(&mut self, pos: Pos) {
         let b = [pos.x as f64, pos.y as f64, pos.z as f64, pos.x as f64 + 1.0, pos.y as f64 + 1.0, pos.z as f64 + 1.0];
         let area = inflate(&b, 8.0, 6.0, 8.0);
-        let bees: Vec<u64> =
-            self.entities_in(&area, |_| true).into_iter().filter(|&j| is_bee(self, j)).map(|j| self.entities[j].uid).collect();
+        let bees: Vec<u64> = self
+            .entities_in(&area, |_| true)
+            .into_iter()
+            .filter(|&j| is_bee(self, j))
+            .map(|j| self.entities[j].uid)
+            .collect();
         if bees.is_empty() {
             return;
         }
-        let players: Vec<u64> =
-            self.entities_in(&area, |_| true).into_iter().filter(|&j| self.is_player(j)).map(|j| self.entities[j].uid).collect();
+        let players: Vec<u64> = self
+            .entities_in(&area, |_| true)
+            .into_iter()
+            .filter(|&j| self.is_player(j))
+            .map(|j| self.entities[j].uid)
+            .collect();
         if players.is_empty() {
             return;
         }

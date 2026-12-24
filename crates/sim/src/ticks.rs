@@ -178,9 +178,8 @@ impl Ticks {
 
     /// Includes ticks already run in this game tick, for [`copy_from`](Self::copy_from).
     pub fn in_area(&self, min: Pos, max: Pos) -> Vec<Tick> {
-        let inside = |p: Pos| {
-            (min.x..=max.x).contains(&p.x) && (min.y..=max.y).contains(&p.y) && (min.z..=max.z).contains(&p.z)
-        };
+        let inside =
+            |p: Pos| (min.x..=max.x).contains(&p.x) && (min.y..=max.y).contains(&p.y) && (min.z..=max.z).contains(&p.z);
         let mut found: Vec<Tick> = self.ran.iter().chain(&self.due).copied().collect();
         found.extend(self.all());
         found.retain(|t| inside(t.pos));

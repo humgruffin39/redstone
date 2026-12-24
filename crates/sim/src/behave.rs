@@ -106,7 +106,9 @@ impl Sim {
             }
             Kind::Unmodelled if self.class_neighbor_changed(s, pos) => {}
             // The guard runs the reaction when `nature` copies it.
-            Kind::Unmodelled if self.p.info(s).overrides("neighborChanged") && !self.nature_neighbor_changed(s, pos, block) => {
+            Kind::Unmodelled
+                if self.p.info(s).overrides("neighborChanged") && !self.nature_neighbor_changed(s, pos, block) =>
+            {
                 self.note(pos, "reacts to neighbour updates in a way the simulator does not copy")
             }
             _ => {}
@@ -234,9 +236,7 @@ impl Sim {
                 let d = self.attached_dir(s).opposite();
                 self.sturdy_at(pos.offset(d), d.opposite())
             }
-            Kind::PressurePlate => {
-                on(Support::Rigid) || on(Support::Center)
-            }
+            Kind::PressurePlate => on(Support::Rigid) || on(Support::Center),
             Kind::PistonHead => self.head_can_survive(s, pos),
             Kind::Door => {
                 if self.p.text(s, P::Half) == "lower" {
@@ -670,7 +670,8 @@ mod tests {
         for spectator in [false, true] {
             let mut sim = sim();
             let pos = Pos::new(0, 1, 0);
-            let wire = "tripwire[attached=false,disarmed=false,east=false,north=false,powered=true,south=false,west=false]";
+            let wire =
+                "tripwire[attached=false,disarmed=false,east=false,north=false,powered=true,south=false,west=false]";
             let wire = state(&sim, wire);
             sim.put(pos, wire);
             let opts = crate::PlayerOptions { spectator, ..Default::default() };

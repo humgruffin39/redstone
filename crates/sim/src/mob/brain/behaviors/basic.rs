@@ -83,9 +83,18 @@ impl AnimalPanic {
             let d = crate::mob::goals::view_vector_old(sim, me);
             let dir = [d[0], d[2]];
             return sim.with_nav(me, |s, nav, pm, r| {
-                crate::path::air_and_water_pos(s, pm, nav, r, 5, 4, h, dir, std::f32::consts::FRAC_PI_2 as f64, &mut |p| {
-                    s.walk_target_value(me, p) as f64
-                })
+                crate::path::air_and_water_pos(
+                    s,
+                    pm,
+                    nav,
+                    r,
+                    5,
+                    4,
+                    h,
+                    dir,
+                    std::f32::consts::FRAC_PI_2 as f64,
+                    &mut |p| s.walk_target_value(me, p) as f64,
+                )
             });
         }
         sim.mob_land_random_pos(me, 5, 4)

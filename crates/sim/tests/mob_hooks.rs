@@ -317,7 +317,10 @@ fn a_named_golem_becomes_a_named_statue() {
         let mut s = sim();
         s.set_clock(6000);
         let tag = name.map_or(String::new(), |n| format!("CustomName:\"{n}\","));
-        command(&mut s, &format!("summon copper_golem 0.5 1 0.5 {{{tag}weather_state:\"oxidized\",next_weather_age:0L,NoAI:1b}}"));
+        command(
+            &mut s,
+            &format!("summon copper_golem 0.5 1 0.5 {{{tag}weather_state:\"oxidized\",next_weather_age:0L,NoAI:1b}}"),
+        );
         let at = Pos::new(0, 1, 0);
         let turned = (0..5000).any(|_| {
             s.run(1);

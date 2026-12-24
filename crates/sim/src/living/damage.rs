@@ -365,7 +365,9 @@ impl Sim {
         }
         match self.entities[d].kind {
             crate::entity::EntityKind::Arrow { .. } => self.arrow_weapon(d),
-            crate::entity::EntityKind::Thrown { what: Throwable::Snowball | Throwable::IceBall, ref stack } => Some(stack.clone()),
+            crate::entity::EntityKind::Thrown { what: Throwable::Snowball | Throwable::IceBall, ref stack } => {
+                Some(stack.clone())
+            }
             _ => None,
         }
     }
@@ -425,7 +427,8 @@ impl Sim {
             let toughness = l.attributes.value("minecraft:armor_toughness") as f32;
             let mut fraction = armor_fraction(dmg, armor, toughness);
             if let Some(w) = self.source_weapon(src) {
-                fraction = self.ench_damage_value(&w, "minecraft:armor_effectiveness", i, src, fraction).clamp(0.0, 1.0);
+                fraction =
+                    self.ench_damage_value(&w, "minecraft:armor_effectiveness", i, src, fraction).clamp(0.0, 1.0);
             }
             dmg *= 1.0f32 - fraction;
         }
@@ -646,7 +649,8 @@ impl Sim {
 
     pub(crate) fn drop_all_death_loot(&mut self, i: usize, src: &DamageSource) {
         let player_killed = self.living(i).last_hurt_by_player_time > 0;
-        let killer_player = self.living(i).last_hurt_by_player.and_then(|u| self.meet(u)).filter(|&j| self.is_player(j));
+        let killer_player =
+            self.living(i).last_hurt_by_player.and_then(|u| self.meet(u)).filter(|&j| self.is_player(j));
         let killer_player = killer_player.filter(|_| player_killed);
         let luck = killer_player.map_or(0.0, |j| self.living(j).attributes.value("minecraft:luck") as f32);
         if self.is_mob(i) {

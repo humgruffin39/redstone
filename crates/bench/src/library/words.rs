@@ -9,10 +9,30 @@ const THINGS: &[&[&str]] = &[
     &["stair", "staircase", "stairway", "階段", "楼梯"],
     &["entrance", "entry", "入口"],
     &["vault", "金庫", "金库"],
-    &["lock", "combination", "code lock", "keypad", "password", "passcode", "digital code", "施錠", "暗証", "錠", "密码"],
+    &[
+        "lock",
+        "combination",
+        "code lock",
+        "keypad",
+        "password",
+        "passcode",
+        "digital code",
+        "施錠",
+        "暗証",
+        "錠",
+        "密码",
+    ],
     &["key", "keycard", "key card", "鍵", "钥匙"],
     &["elevator", "lift", "エレベーター", "昇降機", "电梯"],
-    &["item elevator", "item lift", "dropper elevator", "dropper tower", "dropper line", "アイテムエレベーター", "物品电梯"],
+    &[
+        "item elevator",
+        "item lift",
+        "dropper elevator",
+        "dropper tower",
+        "dropper line",
+        "アイテムエレベーター",
+        "物品电梯",
+    ],
     &["bubble column", "bubble", "気泡", "气泡"],
     &["drawbridge", "bridge", "橋", "桥"],
     &["brewer", "brewing", "brew", "potion", "brewery", "醸造", "ポーション", "酿造", "药水"],
@@ -101,10 +121,52 @@ const THINGS: &[&[&str]] = &[
 
 /// Words that do not distinguish designs.
 const IDLE: &[&str] = &[
-    "a", "an", "the", "for", "with", "of", "and", "or", "to", "in", "on", "by", "from", "that", "which", "is", "it",
-    "my", "automatic", "auto", "automated", "fully", "simple", "design", "machine", "build", "schematic", "minecraft",
-    "redstone", "player", "long", "delay", "upward", "up", "generator", "number", "bank", "system", "java", "small",
-    "compact", "good", "best", "item", "array", "timer",
+    "a",
+    "an",
+    "the",
+    "for",
+    "with",
+    "of",
+    "and",
+    "or",
+    "to",
+    "in",
+    "on",
+    "by",
+    "from",
+    "that",
+    "which",
+    "is",
+    "it",
+    "my",
+    "automatic",
+    "auto",
+    "automated",
+    "fully",
+    "simple",
+    "design",
+    "machine",
+    "build",
+    "schematic",
+    "minecraft",
+    "redstone",
+    "player",
+    "long",
+    "delay",
+    "upward",
+    "up",
+    "generator",
+    "number",
+    "bank",
+    "system",
+    "java",
+    "small",
+    "compact",
+    "good",
+    "best",
+    "item",
+    "array",
+    "timer",
 ];
 
 /// An index into [`THINGS`].
@@ -127,7 +189,8 @@ pub fn plain(text: &str) -> String {
         if !word.is_empty() {
             // `boxes`, `doors`, but not `glass` or `cactus`.
             let kept = !word.is_ascii() || word.len() < 4 || ["ss", "us", "is"].iter().any(|e| word.ends_with(e));
-            if let Some(one) = word.strip_suffix("xes").map(|w| format!("{w}x")).or(word.strip_suffix('s').map(str::to_string))
+            if let Some(one) =
+                word.strip_suffix("xes").map(|w| format!("{w}x")).or(word.strip_suffix('s').map(str::to_string))
                 && !kept
             {
                 *word = one;

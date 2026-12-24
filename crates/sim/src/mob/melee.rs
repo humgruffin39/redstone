@@ -1,8 +1,8 @@
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::living::{DamageSource, Slot};
-use crate::placing::{cos, sin};
 use crate::mob::util::dist_sqr;
+use crate::placing::{cos, sin};
 use crate::projectile::{add, normalize, scale};
 use crate::world::Stack;
 use serde_json::Value;
@@ -92,7 +92,8 @@ impl Sim {
                 multiplier: float(&c, "damage_multiplier", 1.0),
             });
         }
-        let [multiplier, delay, dismount, dismount_speed, knock, knock_speed, damage, damage_speed] = spear_numbers(&st.item)?;
+        let [multiplier, delay, dismount, dismount_speed, knock, knock_speed, damage, damage_speed] =
+            spear_numbers(&st.item)?;
         let of = |time: f32, min_speed: f32, min_relative_speed: f32| {
             Some(Condition { max_ticks: (time * 20.0) as i32, min_speed, min_relative_speed })
         };
@@ -165,7 +166,13 @@ impl Sim {
         }
     }
 
-    pub(crate) fn within_attack_range(&self, i: usize, weapon: Option<&Stack>, target: &crate::entity::Aabb, buffer: f64) -> bool {
+    pub(crate) fn within_attack_range(
+        &self,
+        i: usize,
+        weapon: Option<&Stack>,
+        target: &crate::entity::Aabb,
+        buffer: f64,
+    ) -> bool {
         let r = self.attack_range_with(i, weapon);
         let (min, max) = self.effective_range(i, r);
         let e = &self.entities[i];
@@ -207,18 +214,20 @@ impl Sim {
         let parts = parts.map(|(j, k)| (self.dragon_part_id(j, k), self.box_of(j, Some(k))));
         for (id, b) in found.chain(parts) {
             let inside = (0..3).all(|k| from[k] >= b[k] && from[k] < b[k + 3]);
-            let hit = inside || crate::inside::clip(&b, from, to).is_some() || r.margin > 0.0 && {
-                let m = r.margin as f64;
-                let grown = std::array::from_fn(|k| if k < 3 { b[k] - m } else { b[k] + m });
-                crate::inside::clip(&grown, from, to).is_some_and(|outside| {
-                    let mut towards = [0, 1, 2].map(|k| b[k] + (b[k + 3] - b[k]) * 0.5);
-                    let block = self.clip_including_border(outside, towards, &ctx);
-                    if !block.miss {
-                        towards = block.loc;
-                    }
-                    crate::inside::clip(&b, outside, towards).is_some()
-                })
-            };
+            let hit = inside
+                || crate::inside::clip(&b, from, to).is_some()
+                || r.margin > 0.0 && {
+                    let m = r.margin as f64;
+                    let grown = std::array::from_fn(|k| if k < 3 { b[k] - m } else { b[k] + m });
+                    crate::inside::clip(&grown, from, to).is_some_and(|outside| {
+                        let mut towards = [0, 1, 2].map(|k| b[k] + (b[k + 3] - b[k]) * 0.5);
+                        let block = self.clip_including_border(outside, towards, &ctx);
+                        if !block.miss {
+                            towards = block.loc;
+                        }
+                        crate::inside::clip(&b, outside, towards).is_some()
+                    })
+                };
             if hit {
                 out.push(id);
             }
@@ -244,7 +253,9 @@ impl Sim {
     /// `ServerboundPlayerActionPacket.STAB`. Returns whether the player thrust, which needs its
     /// attack strength to be nearly full.
     pub fn player_stab(&mut self, player: u64) -> bool {
-        let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && !self.is_spectator(i)) else { return false };
+        let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && !self.is_spectator(i)) else {
+            return false;
+        };
         let Some(weapon) = self.living(i).item(Slot::MainHand).cloned().filter(|s| s.count > 0) else { return false };
         if self.cannot_attack_with_item(i, 5) {
             return false;
@@ -309,7 +320,16 @@ impl Sim {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn stab_attack(&mut self, i: usize, slot: Slot, j: usize, base: f32, damages: bool, knockback: bool, dismounts: bool) -> bool {
+    fn stab_attack(
+        &mut self,
+        i: usize,
+        slot: Slot,
+        j: usize,
+        base: f32,
+        damages: bool,
+        knockback: bool,
+        dismounts: bool,
+    ) -> bool {
         let player = self.is_player(i);
         if player && self.player_cannot_attack(i, j) {
             return false;
@@ -462,7 +482,13 @@ impl Sim {
         }
     }
 
-    pub(crate) fn attack_damage_bonus(&mut self, i: usize, j: usize, weapon: Option<&Stack>, src: &DamageSource) -> f32 {
+    pub(crate) fn attack_damage_bonus(
+        &mut self,
+        i: usize,
+        j: usize,
+        weapon: Option<&Stack>,
+        src: &DamageSource,
+    ) -> f32 {
         let fall = self.entities[i].fall_distance;
         let Some(w) = weapon.filter(|w| w.item == "minecraft:mace" && self.can_smash(i)) else { return 0.0 };
         let damage = if fall <= 3.0 {

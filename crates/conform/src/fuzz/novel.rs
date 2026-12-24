@@ -167,7 +167,11 @@ fn hanging(r: &mut Rng, b: &mut Build) {
             _ => "middle",
         };
         let more = if kind == "icicle" { format!("attached={},", n == 0) } else { String::new() };
-        b.put(top.offset_n(Dir::Down, n + 1), format!("{kind}[{more}thickness={thickness},vertical_direction=down]"), "");
+        b.put(
+            top.offset_n(Dir::Down, n + 1),
+            format!("{kind}[{more}thickness={thickness},vertical_direction=down]"),
+            "",
+        );
     }
     let below = top.offset_n(Dir::Down, 4);
     match r.below(5) {
@@ -293,7 +297,8 @@ fn playlist(r: &mut Rng, b: &mut Build, steps: &mut Vec<Step>) {
     }
     let above = r.chance(80);
     let plays = above && chest != "barrel";
-    let state = if chest == "barrel" { "barrel[facing=up]".into() } else { format!("{chest}[facing=north,type=single]") };
+    let state =
+        if chest == "barrel" { "barrel[facing=up]".into() } else { format!("{chest}[facing=north,type=single]") };
     if above {
         b.put(at.above(), state, format!("{{{}}}", items(&discs)));
     } else if b.free(at.above()) {
@@ -301,7 +306,8 @@ fn playlist(r: &mut Rng, b: &mut Build, steps: &mut Vec<Step>) {
         steps.push(Step::Wait { ticks: 1 + r.below(30) as u32 });
         steps.push(Step::Place { at: at.above(), state });
     }
-    let position = if r.chance(30) { format!(",playlist_position:{}", r.pick(&[-5, 0, 3, 26, 27, 99])) } else { String::new() };
+    let position =
+        if r.chance(30) { format!(",playlist_position:{}", r.pick(&[-5, 0, 3, 26, 27, 99])) } else { String::new() };
     let tag = match r.below(4) {
         0 => format!("{{{}}}", position.trim_start_matches(',')),
         1 => format!("{{RecordItem:{{{}}}{position}}}", stack(r.pick(&DISCS), 1, "")),

@@ -39,9 +39,7 @@ fn field_defaults(key: &str) -> &'static str {
         "potion_contents" => "{custom_effects:[]}",
         "death_protection" => "{death_effects:[]}",
         "blocks_attacks" => "{block_delay_seconds:0.0f,disable_cooldown_scale:1.0f}",
-        "kinetic_weapon" => {
-            "{contact_cooldown_ticks:10,delay_ticks:0,forward_movement:0.0f,damage_multiplier:1.0f}"
-        }
+        "kinetic_weapon" => "{contact_cooldown_ticks:10,delay_ticks:0,forward_movement:0.0f,damage_multiplier:1.0f}",
         "sign_text_front" | "sign_text_back" => "{color:black,has_glowing_text:0b}",
         "piercing_weapon" => "{deals_knockback:1b,dismounts:0b}",
         "attack_range" => {
@@ -94,10 +92,12 @@ fn number(v: &Nbt) -> Option<f64> {
 fn agree(key: &str, field: &str, own: &Nbt, given: &Nbt) -> bool {
     match (own, given) {
         // `CustomData` keeps the tags as they are.
-        _ if matches!(key, "bucket_entity_data" | "entity_data" | "custom_data") && field != "id" => match (own, given) {
+        _ if matches!(key, "bucket_entity_data" | "entity_data" | "custom_data") && field != "id" => match (own, given)
+        {
             (Nbt::Compound(x), Nbt::Compound(y)) if field.is_empty() => {
                 x.len() == y.len()
-                    && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| if k == "id" { agree(key, k, v, w) } else { v == w }))
+                    && x.iter()
+                        .all(|(k, v)| y.get(k).is_some_and(|w| if k == "id" { agree(key, k, v, w) } else { v == w }))
             }
             _ => own == given,
         },
@@ -212,7 +212,9 @@ impl Sim {
     /// of a container in the order of their slots.
     pub(crate) fn settle_held(&self, key: &str, v: Nbt) -> Nbt {
         let again = |t: &Nbt| match t {
-            Nbt::String(id) => self.stack_from_nbt(&Nbt::Compound([("id".to_string(), Nbt::String(id.clone()))].into())),
+            Nbt::String(id) => {
+                self.stack_from_nbt(&Nbt::Compound([("id".to_string(), Nbt::String(id.clone()))].into()))
+            }
             t => self.stack_from_nbt(t),
         };
         let write = |t: Nbt| again(&t).map_or(t, |st| crate::held::template_to_nbt(&st));
@@ -226,9 +228,8 @@ impl Sim {
                     };
                     by_slot.insert(slot, write(item.clone()));
                 }
-                let slot = |(n, item)| {
-                    Nbt::Compound([("slot".to_string(), Nbt::Int(n)), ("item".to_string(), item)].into())
-                };
+                let slot =
+                    |(n, item)| Nbt::Compound([("slot".to_string(), Nbt::Int(n)), ("item".to_string(), item)].into());
                 Nbt::List(by_slot.into_iter().map(slot).collect())
             }
             ("bundle_contents" | "charged_projectiles", Nbt::List(l)) => Nbt::List(l.into_iter().map(write).collect()),
@@ -350,16 +351,16 @@ mod tests {
         let raw = matches!(key, "entity_data" | "bucket_entity_data") && field != "id";
         let text = matches!(key, "item_name" | "sign_text_front" | "sign_text_back" | "block_state");
         match v {
-            Nbt::Compound(m) => {
-                Nbt::Compound(m.iter().map(|(k, v)| (k.clone(), rewritten(key, k, v, how))).collect())
-            }
+            Nbt::Compound(m) => Nbt::Compound(m.iter().map(|(k, v)| (k.clone(), rewritten(key, k, v, how))).collect()),
             Nbt::List(l) => Nbt::List(l.iter().map(|v| rewritten(key, field, v, how)).collect()),
             v if raw || text => v.clone(),
             Nbt::String(s) => match how {
                 0 => Nbt::String(s.replacen("minecraft:", "", 1)),
                 1 if s.contains(':') => v.clone(),
                 1 => Nbt::String(s.clone()),
-                _ if matches!(field, "items" | "blocks" | "types" | "targeting_entity_types") && !s.starts_with('#') => {
+                _ if matches!(field, "items" | "blocks" | "types" | "targeting_entity_types")
+                    && !s.starts_with('#') =>
+                {
                     Nbt::List(vec![v.clone()])
                 }
                 _ => v.clone(),
@@ -368,7 +369,9 @@ mod tests {
             Nbt::Int(n) => [Nbt::Long(*n as i64), Nbt::Double(*n as f64), Nbt::Float(*n as f32)][how].clone(),
             // A double holds more than a float does.
             Nbt::Double(d) if field == "amount" && f64::from(*d as f32) != *d => v.clone(),
-            Nbt::Double(d) => [Nbt::Float(*d as f32), Nbt::Double(f64::from(*d as f32)), Nbt::Float(*d as f32)][how].clone(),
+            Nbt::Double(d) => {
+                [Nbt::Float(*d as f32), Nbt::Double(f64::from(*d as f32)), Nbt::Float(*d as f32)][how].clone()
+            }
             other => other.clone(),
         }
     }
@@ -463,7 +466,12 @@ mod tests {
             ("firework_rocket", "{fireworks:{flight_duration:1,explosions:[]}}", None, 64),
             ("firework_rocket", "{fireworks:{}}", Some("minecraft:fireworks"), 64),
             ("shulker_box", "{container:[]}", None, 1),
-            ("decorated_pot", "{pot_decorations:{back:brick,left:brick,right:\"minecraft:brick\",front:brick}}", None, 64),
+            (
+                "decorated_pot",
+                "{pot_decorations:{back:brick,left:brick,right:\"minecraft:brick\",front:brick}}",
+                None,
+                64,
+            ),
         ] {
             let st = read(&sim, item, components);
             let keys: Vec<String> = match st.components.as_deref().map(|c| from_snbt(c).unwrap()) {

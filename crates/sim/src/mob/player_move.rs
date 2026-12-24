@@ -1,8 +1,8 @@
 //! The server moves no player by itself (`isClientAuthoritative`). It checks each step the client
 //! reports, and works out the fall from it.
 
-use crate::Sim;
 use super::player::PlayerPose;
+use crate::Sim;
 
 /// What gravity adds to the speed of a client that stands still, `0.08 * 0.98`.
 const REST: f64 = -0.0784000015258789;
@@ -139,7 +139,17 @@ impl Sim {
             // Only a step up counts.
             ("climb_one_cm", if d[1] > 0.0 { (d[1] * 100.0 + 0.5).floor() as f32 } else { -1.0 }, 0.0)
         } else if on_ground {
-            (if sprints { "sprint_one_cm" } else if sneaks { "crouch_one_cm" } else { "walk_one_cm" }, across, 1.0)
+            (
+                if sprints {
+                    "sprint_one_cm"
+                } else if sneaks {
+                    "crouch_one_cm"
+                } else {
+                    "walk_one_cm"
+                },
+                across,
+                1.0,
+            )
         } else if self.is_gliding(i) {
             ("aviate_one_cm", far, 0.0)
         } else {

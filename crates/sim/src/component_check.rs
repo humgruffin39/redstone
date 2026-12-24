@@ -61,7 +61,10 @@ pub(crate) fn empty_default(item: &str, key: &str) -> Option<Nbt> {
         "writable_book_content" if item == "writable_book" => map(),
         "stored_enchantments" if item == "enchanted_book" => map(),
         "map_decorations" if item == "filled_map" => map(),
-        "bucket_entity_data" if item.ends_with("_bucket") && !matches!(item, "water_bucket" | "lava_bucket" | "milk_bucket" | "powder_snow_bucket") => {
+        "bucket_entity_data"
+            if item.ends_with("_bucket")
+                && !matches!(item, "water_bucket" | "lava_bucket" | "milk_bucket" | "powder_snow_bucket") =>
+        {
             map()
         }
         "fireworks" if item == "firework_rocket" => {
@@ -179,7 +182,10 @@ impl Sim {
         let info = self.p.data.item(&st.item);
         let mut out: Vec<(String, Nbt)> =
             info.into_iter().flat_map(|i| &i.components).map(|(k, v)| (k.clone(), json_to_nbt(v))).collect();
-        for k in EMPTY_DEFAULTS.iter().filter(|k| !info.is_some_and(|i| i.components.contains_key(&format!("minecraft:{k}")))) {
+        for k in EMPTY_DEFAULTS
+            .iter()
+            .filter(|k| !info.is_some_and(|i| i.components.contains_key(&format!("minecraft:{k}"))))
+        {
             out.extend(empty_default(&st.item, k).map(|v| (format!("minecraft:{k}"), v)));
         }
         if let Some(max) = info.map(|i| i.max_damage).filter(|m| *m > 0) {
@@ -313,9 +319,8 @@ impl Sim {
                 });
                 // The effect is named and matches.
                 collection(want.get("effects"), &effects, |t, e| {
-                    t.as_object().is_some_and(|m| {
-                        m.iter().any(|(id, w)| short(id) == short(e.id) && effect_matches(w, e))
-                    })
+                    t.as_object()
+                        .is_some_and(|m| m.iter().any(|(id, w)| short(id) == short(e.id) && effect_matches(w, e)))
                 })
             }
             "container" => {
@@ -352,9 +357,8 @@ impl Sim {
                 t.get("attribute").is_none_or(|w| {
                     string(field(m, "type")).is_some_and(|h| self.holder_set_has(w, "minecraft:attribute", h, unknown))
                 }) && t.get("id").is_none_or(|w| is("id", w))
-                    && t.get("amount").is_none_or(|w| {
-                        field(m, "amount").and_then(double).is_some_and(|a| in_range(w, a))
-                    })
+                    && t.get("amount")
+                        .is_none_or(|w| field(m, "amount").and_then(double).is_some_and(|a| in_range(w, a)))
                     && t.get("operation").is_none_or(|w| is("operation", w))
                     && t.get("slot").is_none_or(|w| string(field(m, "slot")).unwrap_or("any") == text(w))
             }),
@@ -436,7 +440,8 @@ mod tests {
             ok
         };
         let full = r#"{"minecraft:container":[{slot:3,item:{id:"minecraft:egg",count:2}}]}"#;
-        let eggs = json!({ "container": { "items": { "contains": [{ "items": "minecraft:egg", "count": 2 }], "size": 1 } } });
+        let eggs =
+            json!({ "container": { "items": { "contains": [{ "items": "minecraft:egg", "count": 2 }], "size": 1 } } });
         assert!(check("minecraft:chest", full, eggs.clone()));
         assert!(!check("minecraft:chest", "", eggs));
         assert!(check("minecraft:chest", "", json!({ "container": { "items": { "size": 0 } } })));
@@ -447,10 +452,18 @@ mod tests {
         let p = |min: i32| json!({ "potion_contents": { "effects": { "contains": [{ "minecraft:speed": { "duration": { "min": min } } }] } } });
         assert!(check("minecraft:potion", swift, p(3600)) && !check("minecraft:potion", swift, p(3601)));
         let book = r#"{"minecraft:written_book_content":{title:{raw:"T"},author:"A",pages:[{raw:"x"}]}}"#;
-        assert!(check("minecraft:written_book", book, json!({ "written_book_content": { "title": "T", "generation": 0, "pages": { "contains": ["x"] } } })));
+        assert!(check(
+            "minecraft:written_book",
+            book,
+            json!({ "written_book_content": { "title": "T", "generation": 0, "pages": { "contains": ["x"] } } })
+        ));
         assert!(!check("minecraft:written_book", book, json!({ "written_book_content": { "author": "B" } })));
         // Any other id asks only that the component is there.
-        assert!(check("minecraft:leather_boots", r#"{"minecraft:dyed_color":255}"#, json!({ "minecraft:dyed_color": {} })));
+        assert!(check(
+            "minecraft:leather_boots",
+            r#"{"minecraft:dyed_color":255}"#,
+            json!({ "minecraft:dyed_color": {} })
+        ));
         assert!(!check("minecraft:leather_boots", "", json!({ "minecraft:dyed_color": {} })));
         // An undamaged sword has a damage of 0 and all 250 of its durability.
         assert!(check("minecraft:iron_sword", "", json!({ "damage": { "damage": 0, "durability": 250 } })));
@@ -463,7 +476,10 @@ mod tests {
         let pos = rdk_core::Pos::new(1, 2, 3);
         let s = sim.p.data.block_index("minecraft:barrel").map(|b| sim.p.default_of(b)).unwrap();
         sim.put(pos, s);
-        assert!(sim.block_predicate_at(&json!({ "blocks": "minecraft:barrel", "nbt": "{id:\"minecraft:barrel\",Items:[]}" }), pos));
+        assert!(sim.block_predicate_at(
+            &json!({ "blocks": "minecraft:barrel", "nbt": "{id:\"minecraft:barrel\",Items:[]}" }),
+            pos
+        ));
         assert!(!sim.block_predicate_at(&json!({ "nbt": "{Lock:\"x\"}" }), pos));
         assert!(sim.block_predicate_at(&json!({ "predicates": { "container": { "items": { "size": 0 } } } }), pos));
         assert!(!sim.block_predicate_at(&json!({ "nbt": "{}" }), pos.below()));

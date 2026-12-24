@@ -88,7 +88,8 @@ impl Sim {
 
     pub(crate) fn prime_tnt_by_projectile(&mut self, i: usize, pos: Pos) -> bool {
         let owner = self.projectile_owner(i).filter(|&o| self.is_living(o)).map(|o| self.entities[o].uid);
-        let adventure = self.projectile_owner(i).and_then(|o| self.player_state(o)).is_some_and(|p| p.game_mode() == "adventure");
+        let adventure =
+            self.projectile_owner(i).and_then(|o| self.player_state(o)).is_some_and(|p| p.game_mode() == "adventure");
         if adventure && !self.arrow_can_break(i, pos) {
             return false;
         }
@@ -115,7 +116,14 @@ impl Sim {
             },
         };
         let o = [pos.x as f64, pos.y as f64, pos.z as f64];
-        [b[0] / 16.0 + o[0], b[1] / 16.0 + o[1], b[2] / 16.0 + o[2], b[3] / 16.0 + o[0], b[4] / 16.0 + o[1], b[5] / 16.0 + o[2]]
+        [
+            b[0] / 16.0 + o[0],
+            b[1] / 16.0 + o[1],
+            b[2] / 16.0 + o[2],
+            b[3] / 16.0 + o[0],
+            b[4] / 16.0 + o[1],
+            b[5] / 16.0 + o[2],
+        ]
     }
 
     fn arrows_press(&self, s: StateId) -> bool {

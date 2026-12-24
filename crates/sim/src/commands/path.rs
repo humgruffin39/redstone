@@ -262,12 +262,7 @@ impl Path {
     }
 
     /// `getOrCreateParents`: `last` gets the last node and each tag it is to act on.
-    fn parents(
-        &self,
-        tag: &mut Nbt,
-        create: bool,
-        last: &mut dyn FnMut(&Node, &mut Nbt) -> Parsed<()>,
-    ) -> Parsed<()> {
+    fn parents(&self, tag: &mut Nbt, create: bool, last: &mut dyn FnMut(&Node, &mut Nbt) -> Parsed<()>) -> Parsed<()> {
         fn descend(
             path: &Path,
             k: usize,

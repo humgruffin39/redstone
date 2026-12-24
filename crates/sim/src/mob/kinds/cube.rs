@@ -251,7 +251,9 @@ impl Sim {
     pub(crate) fn cube_deal_damage(&mut self, i: usize, target: usize) {
         if !self.is_alive(i)
             || !self.teams_allow_damage(i, target)
-            || !self.mob_within_melee_range(i, target) || !self.mob_has_line_of_sight(i, target) {
+            || !self.mob_within_melee_range(i, target)
+            || !self.mob_has_line_of_sight(i, target)
+        {
             return;
         }
         // `getAttackDamage`.
@@ -412,10 +414,8 @@ fn register_hunting_goals(sim: &mut Sim, i: usize) {
     sim.cube_register_base_goals(i);
     let m = sim.mob_mut(i);
     m.goals.add(2, CubeMobAttackGoal { grow_tired_timer: 0 });
-    m.targets.add(
-        1,
-        NearestAttackableTargetGoal::with(EntityFilter::Player, 10, true, false, Some(within_four_up_or_down)),
-    );
+    m.targets
+        .add(1, NearestAttackableTargetGoal::with(EntityFilter::Player, 10, true, false, Some(within_four_up_or_down)));
     m.targets.add(3, NearestAttackableTargetGoal::new(EntityFilter::Type("minecraft:iron_golem"), true));
 }
 
@@ -564,7 +564,6 @@ impl Goal for CubeMobRandomDirectionGoal {
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         sim.mob_target(me).is_none()
             && (sim.entities[me].on_ground || sim.in_liquid(me) || sim.living(me).has_effect("minecraft:levitation"))
-           
     }
 
     fn tick(&mut self, sim: &mut Sim, me: usize) {

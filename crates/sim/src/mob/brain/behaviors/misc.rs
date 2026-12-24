@@ -21,18 +21,85 @@ pub enum MobCategory {
 pub fn mob_category(id: &str) -> MobCategory {
     let name = id.strip_prefix("minecraft:").unwrap_or(id);
     const CREATURE: &[&str] = &[
-        "allay", "armadillo", "bee", "camel", "cat", "chicken", "cow", "donkey", "fox", "frog", "goat",
-        "happy_ghast", "horse", "llama", "mooshroom", "mule", "ocelot", "panda", "parrot", "pig", "polar_bear",
-        "rabbit", "sheep", "skeleton_horse", "sniffer", "strider", "tadpole", "trader_llama", "turtle",
-        "wandering_trader", "wolf",
+        "allay",
+        "armadillo",
+        "bee",
+        "camel",
+        "cat",
+        "chicken",
+        "cow",
+        "donkey",
+        "fox",
+        "frog",
+        "goat",
+        "happy_ghast",
+        "horse",
+        "llama",
+        "mooshroom",
+        "mule",
+        "ocelot",
+        "panda",
+        "parrot",
+        "pig",
+        "polar_bear",
+        "rabbit",
+        "sheep",
+        "skeleton_horse",
+        "sniffer",
+        "strider",
+        "tadpole",
+        "trader_llama",
+        "turtle",
+        "wandering_trader",
+        "wolf",
     ];
     const MONSTER: &[&str] = &[
-        "blaze", "bogged", "breeze", "camel_husk", "cave_spider", "creaking", "creeper", "drowned",
-        "elder_guardian", "ender_dragon", "enderman", "endermite", "evoker", "frostbite", "ghast", "giant", "guardian", "hoglin",
-        "husk", "illusioner", "magma_cube", "parched", "phantom", "piglin", "piglin_brute", "pillager", "ravager",
-        "shulker", "silverfish", "skeleton", "slime", "spider", "stray", "sulfur_cube", "vex", "vindicator",
-        "warden", "witch", "wither", "wither_skeleton", "zoglin", "zombie", "zombie_horse", "zombie_nautilus",
-        "zombie_villager", "zombified_piglin",
+        "blaze",
+        "bogged",
+        "breeze",
+        "camel_husk",
+        "cave_spider",
+        "creaking",
+        "creeper",
+        "drowned",
+        "elder_guardian",
+        "ender_dragon",
+        "enderman",
+        "endermite",
+        "evoker",
+        "frostbite",
+        "ghast",
+        "giant",
+        "guardian",
+        "hoglin",
+        "husk",
+        "illusioner",
+        "magma_cube",
+        "parched",
+        "phantom",
+        "piglin",
+        "piglin_brute",
+        "pillager",
+        "ravager",
+        "shulker",
+        "silverfish",
+        "skeleton",
+        "slime",
+        "spider",
+        "stray",
+        "sulfur_cube",
+        "vex",
+        "vindicator",
+        "warden",
+        "witch",
+        "wither",
+        "wither_skeleton",
+        "zoglin",
+        "zombie",
+        "zombie_horse",
+        "zombie_nautilus",
+        "zombie_villager",
+        "zombified_piglin",
     ];
     if CREATURE.contains(&name) {
         MobCategory::Creature
@@ -222,7 +289,11 @@ impl Trigger for InteractWith {
         let r = self.range_sqr as f64;
         if let Some(j) = sim.visible_find_closest(me, |s, j| s.dist_sqr_between(j, me) <= r && valid(s, j)) {
             let uid = sim.entities[j].uid;
-            let w = WalkTarget { target: PositionTracker::entity(uid, false), speed: self.speed, close_enough: self.stop_distance };
+            let w = WalkTarget {
+                target: PositionTracker::entity(uid, false),
+                speed: self.speed,
+                close_enough: self.stop_distance,
+            };
             let b = sim.brain_mut(me);
             b.set(self.memory, MemoryValue::Entity(uid));
             b.set(Memory::LookTarget, MemoryValue::Look(PositionTracker::entity(uid, true)));
@@ -338,7 +409,10 @@ pub struct DismountOrSkipMounting {
     pub dont_ride_if: fn(&mut Sim, usize, usize) -> bool,
 }
 
-pub fn dismount_or_skip_mounting(max_walk_dist: i32, dont_ride_if: fn(&mut Sim, usize, usize) -> bool) -> Box<dyn BehaviorControl> {
+pub fn dismount_or_skip_mounting(
+    max_walk_dist: i32,
+    dont_ride_if: fn(&mut Sim, usize, usize) -> bool,
+) -> Box<dyn BehaviorControl> {
     OneShot::boxed(DismountOrSkipMounting { max_walk_dist, dont_ride_if })
 }
 

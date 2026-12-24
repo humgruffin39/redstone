@@ -385,7 +385,8 @@ impl Sim {
             self.set_entity_pos(i, pos);
             self.entities[i].old_pos = self.entities[i].pos;
             let l = self.living_mut(i);
-            (l.y_rot, l.y_rot_o, l.x_rot, l.x_rot_o) = (y_rot, y_rot, x_rot.clamp(-90.0, 90.0), x_rot.clamp(-90.0, 90.0));
+            (l.y_rot, l.y_rot_o, l.x_rot, l.x_rot_o) =
+                (y_rot, y_rot, x_rot.clamp(-90.0, 90.0), x_rot.clamp(-90.0, 90.0));
         }
         if there.is_none() || self.player_state(i).is_some_and(|p| p.crouching) {
             self.set_camera(i, None);
@@ -411,7 +412,9 @@ impl Sim {
         let home = self.dimension();
         let mut players = Vec::new();
         self.each_level(|s| {
-            players.extend((0..s.entities.len()).filter(|&i| s.entities[i].alive && s.is_player(i)).map(|i| s.entities[i].uid));
+            players.extend(
+                (0..s.entities.len()).filter(|&i| s.entities[i].alive && s.is_player(i)).map(|i| s.entities[i].uid),
+            );
         });
         players.sort_unstable();
         for uid in players {
@@ -551,8 +554,7 @@ impl Sim {
             return false;
         }
         self.player_remove_shoulder_entities(i);
-        let by_mob =
-            src.causing.and_then(|u| self.met(u)).is_some_and(|j| self.is_living(j) && !self.is_player(j));
+        let by_mob = src.causing.and_then(|u| self.met(u)).is_some_and(|j| self.is_living(j) && !self.is_player(j));
         let mut damage = damage;
         if ALWAYS_SCALES.contains(&src.kind) || by_mob {
             match self.difficulty_id() {

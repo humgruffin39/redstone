@@ -1,7 +1,9 @@
 use crate::Sim;
 use crate::explosion::shuffle;
 use crate::placing::{cos, sin};
-use crate::tree::{Attachment, Decorator, FoliageKind, Grown, IntP, Roots, Tree, TrunkKind, at, axis_name, floor_d, floor_f};
+use crate::tree::{
+    Attachment, Decorator, FoliageKind, Grown, IntP, Roots, Tree, TrunkKind, at, axis_name, floor_d, floor_f,
+};
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
@@ -203,7 +205,8 @@ impl Sim {
 
     fn giant_trunk(&mut self, t: &Tree, g: &mut Grown, height: i32, origin: Pos) -> Vec<Attachment> {
         let below = origin.below();
-        for p in [below, below.offset(Dir::East), below.offset(Dir::South), below.offset(Dir::South).offset(Dir::East)] {
+        for p in [below, below.offset(Dir::East), below.offset(Dir::South), below.offset(Dir::South).offset(Dir::East)]
+        {
             self.below_trunk(t, g, p);
         }
         for h in 0..height {
@@ -220,7 +223,8 @@ impl Sim {
     fn dark_oak_trunk(&mut self, t: &Tree, g: &mut Grown, height: i32, origin: Pos) -> Vec<Attachment> {
         let mut out = Vec::new();
         let below = origin.below();
-        for p in [below, below.offset(Dir::East), below.offset(Dir::South), below.offset(Dir::South).offset(Dir::East)] {
+        for p in [below, below.offset(Dir::East), below.offset(Dir::South), below.offset(Dir::South).offset(Dir::East)]
+        {
             self.below_trunk(t, g, p);
         }
         let lean = self.random_horizontal();
@@ -310,7 +314,12 @@ impl Sim {
         let steps = dx.abs().max(dy.abs()).max(dz.abs());
         let (fx, fy, fz) = (dx as f32 / steps as f32, dy as f32 / steps as f32, dz as f32 / steps as f32);
         for i in 0..=steps {
-            let p = at(start, floor_f(0.5f32 + i as f32 * fx), floor_f(0.5f32 + i as f32 * fy), floor_f(0.5f32 + i as f32 * fz));
+            let p = at(
+                start,
+                floor_f(0.5f32 + i as f32 * fx),
+                floor_f(0.5f32 + i as f32 * fy),
+                floor_f(0.5f32 + i as f32 * fz),
+            );
             if place {
                 // `getLogAxis`: along the larger horizontal step from the limb's start, else up.
                 let (xd, zd) = ((p.x - start.x).abs(), (p.z - start.z).abs());
@@ -328,7 +337,18 @@ impl Sim {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn upwards_branch(&mut self, t: &Tree, g: &mut Grown, height: i32, out: &mut Vec<Attachment>, log: Pos, y: i32, dir: Dir, start: i32, steps: i32) {
+    fn upwards_branch(
+        &mut self,
+        t: &Tree,
+        g: &mut Grown,
+        height: i32,
+        out: &mut Vec<Attachment>,
+        log: Pos,
+        y: i32,
+        dir: Dir,
+        start: i32,
+        steps: i32,
+    ) {
         let mut along = y + start;
         let (mut lx, mut lz) = (log.x, log.z);
         let (mut i, mut steps) = (start, steps);
@@ -390,7 +410,17 @@ impl Sim {
 
     /// Sideways logs lie along the tree's direction, not the branch's.
     #[allow(clippy::too_many_arguments)]
-    fn cherry_branch(&mut self, t: &Tree, g: &mut Grown, height: i32, origin: Pos, tree_dir: Dir, dir: Dir, offset: i32, middle_up: bool) -> Attachment {
+    fn cherry_branch(
+        &mut self,
+        t: &Tree,
+        g: &mut Grown,
+        height: i32,
+        origin: Pos,
+        tree_dir: Dir,
+        dir: Dir,
+        offset: i32,
+        middle_up: bool,
+    ) -> Attachment {
         let TrunkKind::Cherry { end, horizontal, .. } = &t.trunk.kind else { unreachable!() };
         let mut log = origin.offset_n(Dir::Up, offset);
         let end_offset = height - 1 + end.sample(&mut self.random);
@@ -505,12 +535,16 @@ impl Sim {
 
     pub(crate) fn foliage_height(&mut self, f: &crate::tree::Foliage, tree_height: i32) -> i32 {
         match &f.kind {
-            FoliageKind::Blob { height } | FoliageKind::Fancy { height } | FoliageKind::MegaJungle { height } => *height,
+            FoliageKind::Blob { height } | FoliageKind::Fancy { height } | FoliageKind::MegaJungle { height } => {
+                *height
+            }
             FoliageKind::Spruce { trunk_height } => 4.max(tree_height - trunk_height.sample(&mut self.random)),
             FoliageKind::MegaPine { crown_height } => crown_height.sample(&mut self.random),
             FoliageKind::Acacia => 0,
             FoliageKind::DarkOak => 4,
-            FoliageKind::RandomSpread { height, .. } | FoliageKind::Cherry { height, .. } | FoliageKind::Poplar { height, .. } => height.sample(&mut self.random),
+            FoliageKind::RandomSpread { height, .. }
+            | FoliageKind::Cherry { height, .. }
+            | FoliageKind::Poplar { height, .. } => height.sample(&mut self.random),
         }
     }
 
@@ -575,7 +609,8 @@ impl Sim {
         {
             return true;
         }
-        let (mx, mz) = if double { (dx.abs().min((dx - 1).abs()), dz.abs().min((dz - 1).abs())) } else { (dx.abs(), dz.abs()) };
+        let (mx, mz) =
+            if double { (dx.abs().min((dx - 1).abs()), dz.abs().min((dz - 1).abs())) } else { (dx.abs(), dz.abs()) };
         self.skip_leaf(t, mx, y, mz, r, double)
     }
 
@@ -592,7 +627,17 @@ impl Sim {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn leaves_row_hanging(&mut self, t: &Tree, g: &mut Grown, origin: Pos, r: i32, y: i32, double: bool, hang: f32, extend: f32) {
+    fn leaves_row_hanging(
+        &mut self,
+        t: &Tree,
+        g: &mut Grown,
+        origin: Pos,
+        r: i32,
+        y: i32,
+        double: bool,
+        hang: f32,
+        extend: f32,
+    ) {
         self.leaves_row(t, g, origin, r, y, double);
         let off = double as i32;
         let log = origin.below();
@@ -710,7 +755,9 @@ impl Sim {
                 let p = pos.offset_n(Dir::Up, offset);
                 let r = lr + a.radius_offset - 1;
                 let flip = self.random.next_bool();
-                let row = |sim: &mut Sim, g: &mut Grown, r: i32, y: i32| sim.poplar_row(t, g, p, r, y, d, fhwo, flip, side_hole);
+                let row = |sim: &mut Sim, g: &mut Grown, r: i32, y: i32| {
+                    sim.poplar_row(t, g, p, r, y, d, fhwo, flip, side_hole)
+                };
                 row(self, g, r - 2, fhwo - 1);
                 row(self, g, r - 1, fhwo - 2);
                 row(self, g, r - 1, fhwo - 3);
@@ -725,7 +772,18 @@ impl Sim {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn poplar_row(&mut self, t: &Tree, g: &mut Grown, origin: Pos, r: i32, y: i32, double: bool, fh: i32, flip: bool, side_hole: f32) {
+    fn poplar_row(
+        &mut self,
+        t: &Tree,
+        g: &mut Grown,
+        origin: Pos,
+        r: i32,
+        y: i32,
+        double: bool,
+        fh: i32,
+        flip: bool,
+        side_hole: f32,
+    ) {
         let off = double as i32;
         for dx in -r..=r + off {
             for dz in -r..=r + off {
@@ -771,7 +829,9 @@ impl Sim {
         match d {
             Decorator::TrunkVine => {
                 for &p in logs {
-                    for (side, face) in [(Dir::West, "east"), (Dir::East, "west"), (Dir::North, "south"), (Dir::South, "north")] {
+                    for (side, face) in
+                        [(Dir::West, "east"), (Dir::East, "west"), (Dir::North, "south"), (Dir::South, "north")]
+                    {
                         if self.random.next_int(3) > 0 && self.is_air(self.get(p.offset(side))) {
                             self.place_vine(g, p.offset(side), face);
                         }
@@ -780,7 +840,9 @@ impl Sim {
             }
             Decorator::LeaveVine { chance } => {
                 for &p in leaves {
-                    for (side, face) in [(Dir::West, "east"), (Dir::East, "west"), (Dir::North, "south"), (Dir::South, "north")] {
+                    for (side, face) in
+                        [(Dir::West, "east"), (Dir::East, "west"), (Dir::North, "south"), (Dir::South, "north")]
+                    {
                         if self.random.next_float() < *chance && self.is_air(self.get(p.offset(side))) {
                             let mut at_pos = p.offset(side);
                             self.place_vine(g, at_pos, face);
@@ -824,7 +886,10 @@ impl Sim {
                 for leaf in order {
                     let dir = dirs[self.random.next_int(dirs.len() as i32) as usize];
                     let p = leaf.offset(dir);
-                    if !blocked.contains(&p) && self.random.next_float() < *chance && (1..=*empty).all(|i| self.is_air(self.get(leaf.offset_n(dir, i)))) {
+                    if !blocked.contains(&p)
+                        && self.random.next_float() < *chance
+                        && (1..=*empty).all(|i| self.is_air(self.get(leaf.offset_n(dir, i))))
+                    {
                         for bx in -xz..=*xz {
                             for by in -y..=*y {
                                 for bz in -xz..=*xz {
@@ -877,13 +942,20 @@ impl Sim {
             Some(l) => (l.y - 1).max(logs[0].y + 1),
             None => (logs[0].y + 1 + self.random.next_int(3)).min(logs[logs.len() - 1].y),
         };
-        let mut spots: Vec<Pos> =
-            logs.iter().filter(|p| p.y == y).flat_map(|&p| [Dir::East, Dir::South, Dir::West].map(|d| p.offset(d))).collect();
+        let mut spots: Vec<Pos> = logs
+            .iter()
+            .filter(|p| p.y == y)
+            .flat_map(|&p| [Dir::East, Dir::South, Dir::West].map(|d| p.offset(d)))
+            .collect();
         if spots.is_empty() {
             return;
         }
         shuffle(&mut spots, &mut self.random);
-        let Some(&hive) = spots.iter().find(|&&p| self.is_air(self.get(p)) && self.is_air(self.get(p.offset(Dir::South)))) else { return };
+        let Some(&hive) =
+            spots.iter().find(|&&p| self.is_air(self.get(p)) && self.is_air(self.get(p.offset(Dir::South))))
+        else {
+            return;
+        };
         let Some(nest) = self.p.data.block_index("minecraft:bee_nest") else { return };
         let s = self.p.data.with(self.p.default_of(nest), "facing", "south");
         self.tree_set(&mut g.decorations, hive, s);
@@ -917,7 +989,8 @@ impl Sim {
                 for d in dirs {
                     if self.random.next_float() <= 0.25 {
                         let m = p.offset(d);
-                        let adjacent = |sim: &Sim, q: Pos| Dir::HORIZONTAL.iter().any(|&h| sim.is_shelf_mushroom(q.offset(h)));
+                        let adjacent =
+                            |sim: &Sim, q: Pos| Dir::HORIZONTAL.iter().any(|&h| sim.is_shelf_mushroom(q.offset(h)));
                         if self.shelf_replaceable(m) && !adjacent(self, m) && !adjacent(self, p) {
                             self.place_shelf_mushroom(g, m, d);
                         }
@@ -951,7 +1024,9 @@ impl Sim {
     fn shelf_replaceable(&self, pos: Pos) -> bool {
         let water = |p: Pos| self.p.info(self.get(p)).id == "minecraft:water";
         self.p.has_flag(self.get(pos), rdk_core::data::flags::REPLACEABLE)
-            && ![pos, pos.offset(Dir::East), pos.offset(Dir::West), pos.offset(Dir::North), pos.offset(Dir::South)].into_iter().any(water)
+            && ![pos, pos.offset(Dir::East), pos.offset(Dir::West), pos.offset(Dir::North), pos.offset(Dir::South)]
+                .into_iter()
+                .any(water)
     }
 
     fn place_shelf_mushroom(&mut self, g: &mut Grown, pos: Pos, facing: Dir) {

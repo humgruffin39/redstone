@@ -39,7 +39,9 @@ impl Hasher for Fx {
 pub type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
 
 pub fn in_spawnable_bounds(p: Pos) -> bool {
-    (-20_000_000..20_000_000).contains(&p.y) && (-30_000_000..30_000_000).contains(&p.x) && (-30_000_000..30_000_000).contains(&p.z)
+    (-20_000_000..20_000_000).contains(&p.y)
+        && (-30_000_000..30_000_000).contains(&p.x)
+        && (-30_000_000..30_000_000).contains(&p.z)
 }
 
 /// Everything not stored is air.
@@ -61,7 +63,12 @@ pub struct Blocks {
 }
 
 impl Blocks {
-    pub fn new(air: StateId, void_air: StateId, random_ticks: std::sync::Arc<[bool]>, kind: &crate::DimensionType) -> Blocks {
+    pub fn new(
+        air: StateId,
+        void_air: StateId,
+        random_ticks: std::sync::Arc<[bool]>,
+        kind: &crate::DimensionType,
+    ) -> Blocks {
         Blocks {
             sections: FxMap::default(),
             air,
@@ -258,11 +265,15 @@ impl Inventory {
 
 #[derive(Clone, Debug)]
 pub enum Data {
-    Comparator { output: i32 },
+    Comparator {
+        output: i32,
+    },
     Moving(Moving),
     Container(Inventory),
     /// The game does not save `teleportCooldown`. The gateway's age is in the tag.
-    Gateway { cooldown: i32 },
+    Gateway {
+        cooldown: i32,
+    },
     Listener(Box<crate::vibration::Listening>),
     Other,
 }

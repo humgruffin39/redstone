@@ -1,7 +1,7 @@
 use super::devices::SOMEONE;
 use super::{NO_SPEED, tracks, within};
-use crate::bench::{Act, Setup, World, abs, at};
 use crate::Event;
+use crate::bench::{Act, Setup, World, abs, at};
 use crate::report::Report;
 use anyhow::Result;
 use rdk_core::{Area, Dir};
@@ -26,7 +26,11 @@ pub fn fluids_and_ice(w: &mut World, r: &mut Report) -> Result<()> {
             let z = 4 * i as i32;
             w.fill(at(-1, 0, z - 1), at(5, 2, z + 1), "stone")?;
             w.fill(at(0, 1, z), at(4, 2, z), "air")?;
-            w.put(&[(at(2, 0, z), if block.contains("sap") || block.contains("grass") { "dirt" } else { "stone" }, "")])?;
+            w.put(&[(
+                at(2, 0, z),
+                if block.contains("sap") || block.contains("grass") { "dirt" } else { "stone" },
+                "",
+            )])?;
             w.put(&[(at(2, 1, z), block, ""), (at(2, 3, z), "sculk_sensor", "")])?;
         }
         w.tick(5)?;
@@ -102,8 +106,7 @@ pub fn fluids_and_ice(w: &mut World, r: &mut Report) -> Result<()> {
 }
 
 fn brittle_ice(w: &mut World, r: &mut Report) -> Result<()> {
-    const ON: [&str; 8] =
-        ["villager", "cow", "stray", "frostbite", "skeleton", "armor_stand", "iron_golem", "chicken"];
+    const ON: [&str; 8] = ["villager", "cow", "stray", "frostbite", "skeleton", "armor_stand", "iron_golem", "chicken"];
     for griefing in [true, false] {
         let end = 6 * ON.len() as i32;
         w.reset(&Setup::new((-3, -4, -3), (12, 6, end)))?;
@@ -134,8 +137,7 @@ fn brittle_ice(w: &mut World, r: &mut Report) -> Result<()> {
 }
 
 pub fn icicles(w: &mut World, r: &mut Report) -> Result<()> {
-    const ROOTS: [&str; 7] =
-        ["packed_ice", "blue_ice", "ice", "stone", "snow_block", "dripstone_block", "brittle_ice"];
+    const ROOTS: [&str; 7] = ["packed_ice", "blue_ice", "ice", "stone", "snow_block", "dripstone_block", "brittle_ice"];
     const EACH: i32 = 64;
     let setup = Setup { random_tick_speed: 200, ..Setup::new((-1, 0, -1), (2 * EACH, 14, 2 * ROOTS.len() as i32 + 3)) };
     w.reset(&setup)?;
@@ -288,9 +290,8 @@ pub fn plants_and_walls(w: &mut World, r: &mut Report) -> Result<()> {
             r.exact(format!("{plant} on {ground}"), (used, up));
         }
     }
-    for (i, state) in ["small_dripleaf[half=lower,facing=north]", "small_dripleaf[half=upper,facing=north]"]
-        .into_iter()
-        .enumerate()
+    for (i, state) in
+        ["small_dripleaf[half=lower,facing=north]", "small_dripleaf[half=upper,facing=north]"].into_iter().enumerate()
     {
         let p = at(10 + 3 * i as i32, 1, 20);
         w.put(&[(p, "clay", ""), (p.above(), state, "")])?;
@@ -329,9 +330,16 @@ pub fn plants_and_walls(w: &mut World, r: &mut Report) -> Result<()> {
 }
 
 fn paths(w: &mut World, r: &mut Report) -> Result<()> {
-    const WHO: [(&str, &str); 6] =
-        [("cow", "NoAI:1b,"), ("armor_stand", ""), ("minecart", ""), ("item", ""), ("tnt", "fuse:200,"), ("chicken", "NoAI:1b,")];
-    const OVER: [&str; 6] = ["air", "stone", "glass", "oak_sign", "oak_fence_gate[facing=north]", "oak_slab[type=bottom]"];
+    const WHO: [(&str, &str); 6] = [
+        ("cow", "NoAI:1b,"),
+        ("armor_stand", ""),
+        ("minecart", ""),
+        ("item", ""),
+        ("tnt", "fuse:200,"),
+        ("chicken", "NoAI:1b,"),
+    ];
+    const OVER: [&str; 6] =
+        ["air", "stone", "glass", "oak_sign", "oak_fence_gate[facing=north]", "oak_slab[type=bottom]"];
     let tag = |name: &str, kind: &str, more: &str| {
         let item = if kind == "item" { r#"Item:{id:"minecraft:stone",count:1},PickupDelay:32767s,"# } else { "" };
         format!(r#"{{CustomName:"{name}",{more}{item}Motion:[0.0d,0.0d,0.0d]}}"#)

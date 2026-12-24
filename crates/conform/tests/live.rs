@@ -143,7 +143,9 @@ fn judge_after(server: &mut Server, case: &Case, data: &Arc<GameData>, a: rdk_co
     // Two runs of the game can draw alike, so if the simulator can draw as they did, a difference
     // in contents alone does not prove a fault.
     let drawn = |seed| case.run_sim_drawing(data.clone(), Some(seed)).expect("sim run");
-    let same = |r: rdk_conform::Run| compare(&a.events, &r.events).is_none() && contents_differ(&a.contents, &r.contents).is_none();
+    let same = |r: rdk_conform::Run| {
+        compare(&a.events, &r.events).is_none() && contents_differ(&a.contents, &r.contents).is_none()
+    };
     if (1..=20).any(|seed| same(drawn(seed))) {
         Verdict::Unsettled
     } else if sim.gaps.is_empty() {
@@ -166,7 +168,13 @@ fn fuzz_against_the_game() {
         .unwrap_or_default();
     let filled = std::env::var("RDK_FILLED").is_ok_and(|v| v != "0");
     let novel = std::env::var("RDK_NOVEL").is_ok_and(|v| v != "0");
-    let make = if novel { novel_case } else if filled { filled_case } else { random_case };
+    let make = if novel {
+        novel_case
+    } else if filled {
+        filled_case
+    } else {
+        random_case
+    };
     let mut server = server_with(&experiments);
     let data = game_data(PROFILE).expect("game data");
     let began = std::time::Instant::now();
@@ -321,8 +329,8 @@ fn compare_real_machines() {
                 runs.push(c.events.clone());
                 Ok(Some(c))
             };
-            let ruling = rule(&case, &data, [&a, &b], &sim, &mut again)
-                .unwrap_or_else(|e| panic!("judging {short}: {e:#}"));
+            let ruling =
+                rule(&case, &data, [&a, &b], &sim, &mut again).unwrap_or_else(|e| panic!("judging {short}: {e:#}"));
             if still.is_empty() && ruling.at_random_tick {
                 eprintln!("RANDOM TICK {short}: {}", ruling.said);
                 case = case.without_random_ticks();
@@ -431,7 +439,12 @@ fn items_move_as_in_the_game() {
         ),
         ("hopper", &[(0, 0, 0, "hopper[facing=down,enabled=true]")], [0.0, 0.0, 0.0], None),
         ("wooden plate", &[(0, 0, 0, "stone"), (0, 1, 0, "oak_pressure_plate[powered=false]")], [0.0, 0.0, 0.0], None),
-        ("weighted plate", &[(0, 0, 0, "stone"), (0, 1, 0, "light_weighted_pressure_plate[power=0]")], [0.0, 0.0, 0.0], None),
+        (
+            "weighted plate",
+            &[(0, 0, 0, "stone"), (0, 1, 0, "light_weighted_pressure_plate[power=0]")],
+            [0.0, 0.0, 0.0],
+            None,
+        ),
         (
             "bubbles up",
             &[
@@ -470,7 +483,12 @@ fn items_move_as_in_the_game() {
         ),
         (
             "piston push",
-            &[(0, 0, 0, "stone"), (1, 0, 0, "stone"), (2, 0, 0, "stone"), (-1, 1, 0, "piston[facing=east,extended=false]")],
+            &[
+                (0, 0, 0, "stone"),
+                (1, 0, 0, "stone"),
+                (2, 0, 0, "stone"),
+                (-1, 1, 0, "piston[facing=east,extended=false]"),
+            ],
             [0.0, 0.0, 0.0],
             Some((-2, 1, 0, "redstone_block")),
         ),
@@ -761,7 +779,15 @@ mod chunks {
             acts.extend((14..=17).map(|x| Paste(x, 0, "stone")));
             acts.extend([Paste(16, 1, REPEATER), Paste(15, 1, OFF), Tick(205), Set(15, 1, ON)]);
             acts.extend(also);
-            acts.extend([Tick(3), Force(0, false), Force(1, false), Tick(away), Force(0, true), Force(1, true), Tick(20)]);
+            acts.extend([
+                Tick(3),
+                Force(0, false),
+                Force(1, false),
+                Tick(away),
+                Force(0, true),
+                Force(1, true),
+                Tick(20),
+            ]);
             acts
         };
         let hopper = |ticks| {
@@ -777,7 +803,14 @@ mod chunks {
         let mut item = vec![Force(0, true), Tick(3), Paste(8, 0, "stone"), Item(8, 1), Tick(5), Force(0, false)];
         item.extend([Tick(40), Force(0, true), Tick(5)]);
         let pearl = vec![Force(0, true), Player(640), Tick(5), Pearl, Tick(1), Force(0, false), Tick(60)];
-        let case = |name, acts, blocks, chunks| Case { name, acts, blocks, chunks, inside: Inside::Nothing, autosave_in: 20_000 };
+        let case = |name, acts, blocks, chunks| Case {
+            name,
+            acts,
+            blocks,
+            chunks,
+            inside: Inside::Nothing,
+            autosave_in: 20_000,
+        };
         let hopper_in = Inside::Hopper(8, 1);
         let row: &[(i32, i32)] = &[(8, 1), (24, 1), (40, 1), (31, 1), (32, 1), (33, 1)];
         vec![
@@ -832,7 +865,8 @@ mod chunks {
         rules.random_tick_speed = 0;
         let (view_distance, simulation_distance, autosave_in) = (3, 3, case.autosave_in);
         let system = Some(system);
-        rules.chunks = Some(ChunkRules { view_distance, simulation_distance, autosave_in, system, ..Default::default() });
+        rules.chunks =
+            Some(ChunkRules { view_distance, simulation_distance, autosave_in, system, ..Default::default() });
         let mut s = Sim::new(data.clone(), rules);
         let id = |b: &str| data.id_of(&BlockState::parse(b).expect("state")).expect("a state");
         let (mut rows, mut now, mut owner) = (Vec::new(), 0, [0; 4]);
@@ -872,7 +906,8 @@ mod chunks {
                             .map(|&b| place(k, b))
                             .map(|p| if loaded(p) { data.to_state(s.peek(p)).to_string() } else { "void_air".into() })
                             .collect();
-                        let levels: Vec<i64> = (0..case.chunks).map(|c| s.chunk_levels(base(k) + c, 0).0 as i64).collect();
+                        let levels: Vec<i64> =
+                            (0..case.chunks).map(|c| s.chunk_levels(base(k) + c, 0).0 as i64).collect();
                         // Looking at a block entity keeps its chunk loaded, so this stops once the
                         // chunk is let go.
                         let inside = (levels[0] <= 31).then(|| match case.inside {
@@ -931,7 +966,8 @@ mod chunks {
                     call("set", json!({ "blocks": [block(p, "stone")], "update": false }));
                     let at = [p.x as f64 + 0.5, p.y as f64 + 1.0, p.z as f64 + 0.5];
                     let uuid = call("player", json!({ "pos": at }))["uuid"].as_str().expect("a UUID").replace('-', "");
-                    owner = std::array::from_fn(|i| u32::from_str_radix(&uuid[i * 8..i * 8 + 8], 16).expect("hex") as i32);
+                    owner =
+                        std::array::from_fn(|i| u32::from_str_radix(&uuid[i * 8..i * 8 + 8], 16).expect("hex") as i32);
                 }
                 Pearl => _ = call("command", json!({ "cmd": pearl(k, owner) })),
                 Tick(n) => {
@@ -994,7 +1030,8 @@ mod chunks {
             let both = |text: &str| [&vanilla, &moonrise].map(|rows| last(rows, text));
             let (on, off) = ("facing=west,locked=false,powered=true", "facing=west,locked=false,powered=false");
             // Ticks in which a scheduled tick still waits where no chunk is loaded.
-            let waits = |rows: &[String]| rows.iter().filter(|r| r.contains("[45, 45, 45]") && r.contains("1 sch")).count();
+            let waits =
+                |rows: &[String]| rows.iter().filter(|r| r.contains("[45, 45, 45]") && r.contains("1 sch")).count();
             match case.name {
                 "border" => {
                     // A moving block stays halfway in the chunk whose block entities do not tick.

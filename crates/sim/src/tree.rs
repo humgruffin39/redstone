@@ -43,7 +43,9 @@ impl IntP {
             Value::Object(m) => match m.get("type").and_then(Value::as_str) {
                 Some("minecraft:constant") => Some(IntP::Const(int(m, "value")?)),
                 // `UniformInt.CODEC` on its own, as for the cherry trunk's offsets, has no type.
-                Some("minecraft:uniform") | None => Some(IntP::Uniform(int(m, "min_inclusive")?, int(m, "max_inclusive")?)),
+                Some("minecraft:uniform") | None => {
+                    Some(IntP::Uniform(int(m, "min_inclusive")?, int(m, "max_inclusive")?))
+                }
                 Some("minecraft:weighted_list") => {
                     let list = m.get("distribution")?.as_array()?;
                     let entries = list
@@ -52,7 +54,9 @@ impl IntP {
                         .collect::<Option<Vec<_>>>()?;
                     (!entries.is_empty()).then_some(IntP::Weighted(entries))
                 }
-                Some("minecraft:trapezoid") => Some(IntP::Trapezoid(int(m, "min")?, int(m, "max")?, int(m, "plateau").unwrap_or(0))),
+                Some("minecraft:trapezoid") => {
+                    Some(IntP::Trapezoid(int(m, "min")?, int(m, "max")?, int(m, "plateau").unwrap_or(0)))
+                }
                 _ => None,
             },
             _ => None,
@@ -135,7 +139,9 @@ impl Blocks {
                 Some(tag) => Blocks::Tag(tag.to_string()),
                 None => Blocks::Ids(vec![s.clone()]),
             }),
-            Value::Array(a) => Some(Blocks::Ids(a.iter().map(|x| x.as_str().map(str::to_string)).collect::<Option<_>>()?)),
+            Value::Array(a) => {
+                Some(Blocks::Ids(a.iter().map(|x| x.as_str().map(str::to_string)).collect::<Option<_>>()?))
+            }
             _ => None,
         }
     }
@@ -145,13 +151,42 @@ impl Blocks {
 pub(crate) enum Provider {
     Simple(StateId),
     Weighted(Vec<(StateId, i32)>),
-    RandomizedInt { source: Box<Provider>, prop: String, values: IntP },
-    RuleBased { fallback: Option<Box<Provider>>, rules: Vec<(Pred, Provider)> },
-    Rotated { state: Box<Provider>, dir: Option<Dir> },
+    RandomizedInt {
+        source: Box<Provider>,
+        prop: String,
+        values: IntP,
+    },
+    RuleBased {
+        fallback: Option<Box<Provider>>,
+        rules: Vec<(Pred, Provider)>,
+    },
+    Rotated {
+        state: Box<Provider>,
+        dir: Option<Dir>,
+    },
     CopyProperties(Box<Provider>),
-    Noise { noise: NormalNoise, scale: f32, states: Vec<StateId> },
-    DualNoise { variety: (i32, i32), slow: NormalNoise, slow_scale: f32, noise: NormalNoise, scale: f32, states: Vec<StateId> },
-    NoiseThreshold { noise: NormalNoise, scale: f32, threshold: f32, high_chance: f32, default: StateId, low: Vec<StateId>, high: Vec<StateId> },
+    Noise {
+        noise: NormalNoise,
+        scale: f32,
+        states: Vec<StateId>,
+    },
+    DualNoise {
+        variety: (i32, i32),
+        slow: NormalNoise,
+        slow_scale: f32,
+        noise: NormalNoise,
+        scale: f32,
+        states: Vec<StateId>,
+    },
+    NoiseThreshold {
+        noise: NormalNoise,
+        scale: f32,
+        threshold: f32,
+        high_chance: f32,
+        default: StateId,
+        low: Vec<StateId>,
+        high: Vec<StateId>,
+    },
 }
 
 fn state_by_noise(states: &[StateId], noise: f32) -> StateId {
@@ -201,16 +236,34 @@ pub(crate) struct Trunk {
 #[derive(Clone, Debug)]
 pub(crate) enum TrunkKind {
     /// 1 or 2 blocks wide.
-    Straight { width: i32 },
+    Straight {
+        width: i32,
+    },
     Forking,
     Giant,
     MegaJungle,
     DarkOak,
     Fancy,
-    Bending { min_height_for_leaves: i32, bend_length: IntP },
-    UpwardsBranching { branch_chance: f32, extra_length: IntP, extra_steps: IntP, grows_through: Blocks },
-    Cherry { count: IntP, start: (i32, i32), end: IntP, horizontal: IntP },
-    Poplar { above_branches: IntP, branches: IntP },
+    Bending {
+        min_height_for_leaves: i32,
+        bend_length: IntP,
+    },
+    UpwardsBranching {
+        branch_chance: f32,
+        extra_length: IntP,
+        extra_steps: IntP,
+        grows_through: Blocks,
+    },
+    Cherry {
+        count: IntP,
+        start: (i32, i32),
+        end: IntP,
+        horizontal: IntP,
+    },
+    Poplar {
+        above_branches: IntP,
+        branches: IntP,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -282,7 +335,9 @@ impl Sim {
     pub(crate) fn json_state(&self, v: &Value) -> Option<StateId> {
         let (id, props) = match v {
             Value::String(s) => (s.as_str(), None),
-            Value::Object(m) => (m.get("id").or_else(|| m.get("Name"))?.as_str()?, m.get("properties").or_else(|| m.get("Properties"))),
+            Value::Object(m) => {
+                (m.get("id").or_else(|| m.get("Name"))?.as_str()?, m.get("properties").or_else(|| m.get("Properties")))
+            }
             _ => return None,
         };
         let mut s = self.p.default_of(self.p.data.block_index(id)?);
@@ -343,14 +398,17 @@ impl Sim {
                 let noise = NormalNoise::parse(m.get("noise")?, seed)?;
                 let num = |k: &str| Some(m.get(k)?.as_f64()? as f32);
                 let scale = num("scale")?;
-                let states = |k: &str| m.get(k)?.as_array()?.iter().map(|s| self.json_state(s)).collect::<Option<Vec<_>>>();
+                let states =
+                    |k: &str| m.get(k)?.as_array()?.iter().map(|s| self.json_state(s)).collect::<Option<Vec<_>>>();
                 match kind {
                     "minecraft:noise" => Provider::Noise { noise, scale, states: states("states")? },
                     "minecraft:dual_noise" => Provider::DualNoise {
                         // `InclusiveRange.codec`: a number, a pair or an object.
                         variety: match m.get("variety")? {
                             Value::Array(a) => (a.first()?.as_i64()? as i32, a.get(1)?.as_i64()? as i32),
-                            Value::Object(o) => (o.get("min_inclusive")?.as_i64()? as i32, o.get("max_inclusive")?.as_i64()? as i32),
+                            Value::Object(o) => {
+                                (o.get("min_inclusive")?.as_i64()? as i32, o.get("max_inclusive")?.as_i64()? as i32)
+                            }
                             v => (v.as_i64()? as i32, v.as_i64()? as i32),
                         },
                         slow: NormalNoise::parse(m.get("slow_noise")?, seed)?,
@@ -393,7 +451,9 @@ impl Sim {
                 None => None,
             },
             size: match size.get("type")?.as_str()? {
-                "minecraft:two_layers_feature_size" => Size::Two { limit: n("limit", 1), lower: n("lower_size", 0), upper: n("upper_size", 1) },
+                "minecraft:two_layers_feature_size" => {
+                    Size::Two { limit: n("limit", 1), lower: n("lower_size", 0), upper: n("upper_size", 1) }
+                }
                 "minecraft:three_layers_feature_size" => Size::Three {
                     limit: n("limit", 1),
                     upper_limit: n("upper_limit", 1),
@@ -449,10 +509,17 @@ impl Sim {
                     horizontal: p("branch_horizontal_length")?,
                 }
             }
-            "minecraft:poplar_trunk_placer" => TrunkKind::Poplar { above_branches: p("trunk_height_above_branches")?, branches: p("branch_amount")? },
+            "minecraft:poplar_trunk_placer" => {
+                TrunkKind::Poplar { above_branches: p("trunk_height_above_branches")?, branches: p("branch_amount")? }
+            }
             _ => return None,
         };
-        Some(Trunk { base: int(m, "base_height")?, rand_a: int(m, "height_rand_a")?, rand_b: int(m, "height_rand_b")?, kind })
+        Some(Trunk {
+            base: int(m, "base_height")?,
+            rand_a: int(m, "height_rand_a")?,
+            rand_b: int(m, "height_rand_b")?,
+            kind,
+        })
     }
 
     fn json_roots(&self, m: &Map<String, Value>) -> Option<Roots> {
@@ -464,7 +531,10 @@ impl Sim {
             trunk_offset_y: IntP::parse(m.get("trunk_offset_y")?)?,
             provider: self.json_provider(m.get("root_provider")?)?,
             above: match m.get("above_root_placement") {
-                Some(a) => Some((float(a.as_object()?, "above_root_placement_chance")?, self.json_provider(a.get("above_root_provider")?)?)),
+                Some(a) => Some((
+                    float(a.as_object()?, "above_root_placement_chance")?,
+                    self.json_provider(a.get("above_root_provider")?)?,
+                )),
                 None => None,
             },
             grows_through: Blocks::parse(place.get("can_grow_through")?)?,
@@ -487,7 +557,12 @@ impl Sim {
                 y: int(m, "exclusion_radius_y")?,
                 provider: self.json_provider(m.get("block_provider")?)?,
                 empty: int(m, "required_empty_blocks")?,
-                dirs: m.get("directions")?.as_array()?.iter().map(|d| Dir::parse(d.as_str()?)).collect::<Option<_>>()?,
+                dirs: m
+                    .get("directions")?
+                    .as_array()?
+                    .iter()
+                    .map(|d| Dir::parse(d.as_str()?))
+                    .collect::<Option<_>>()?,
             },
             "minecraft:beehive" => Decorator::Beehive { chance: float(m, "probability")? },
             "minecraft:shelf_mushroom" => Decorator::ShelfMushroom { chance: float(m, "probability")? },
@@ -506,7 +581,8 @@ impl Sim {
             Provider::RandomizedInt { source, prop, values } => {
                 let s = self.provide(source, pos);
                 // Without an integer property of that name there is no draw.
-                let ints = self.p.info(s).props.iter().any(|(n, vs)| n == prop && vs.iter().all(|v| v.parse::<i32>().is_ok()));
+                let ints =
+                    self.p.info(s).props.iter().any(|(n, vs)| n == prop && vs.iter().all(|v| v.parse::<i32>().is_ok()));
                 if !ints {
                     return s;
                 }
@@ -546,7 +622,12 @@ impl Sim {
                     lo + t * (hi - lo)
                 } as i32;
                 let some: Vec<StateId> = (0..n)
-                    .map(|i| state_by_noise(states, slow_noise_at(slow, at(pos, i.wrapping_mul(54545), 0, i.wrapping_mul(34234)), *slow_scale)))
+                    .map(|i| {
+                        state_by_noise(
+                            states,
+                            slow_noise_at(slow, at(pos, i.wrapping_mul(54545), 0, i.wrapping_mul(34234)), *slow_scale),
+                        )
+                    })
                     .collect();
                 state_by_noise(&some, noise_at(noise, pos, *scale))
             }
@@ -616,7 +697,8 @@ impl Sim {
                 self.decorate(d, &logs, &leaves, &roots, &mut g);
             }
         }
-        let all: Vec<Pos> = g.roots.iter().chain(g.trunks.iter()).chain(g.foliage.iter()).chain(g.decorations.iter()).collect();
+        let all: Vec<Pos> =
+            g.roots.iter().chain(g.trunks.iter()).chain(g.foliage.iter()).chain(g.decorations.iter()).collect();
         let lo = all.iter().fold(all[0], |a, p| Pos::new(a.x.min(p.x), a.y.min(p.y), a.z.min(p.z)));
         let hi = all.iter().fold(all[0], |a, p| Pos::new(a.x.max(p.x), a.y.max(p.y), a.z.max(p.z)));
         let mut shape = self.update_leaves(lo, hi, &g);
@@ -626,7 +708,8 @@ impl Sim {
     }
 
     fn do_place_tree(&mut self, t: &Tree, g: &mut Grown, origin: Pos) -> bool {
-        let tree_height = t.trunk.base + self.random.next_int(t.trunk.rand_a + 1) + self.random.next_int(t.trunk.rand_b + 1);
+        let tree_height =
+            t.trunk.base + self.random.next_int(t.trunk.rand_a + 1) + self.random.next_int(t.trunk.rand_b + 1);
         let foliage_height = self.foliage_height(&t.foliage, tree_height);
         let leaf_radius = t.foliage.radius.sample(&mut self.random);
         let trunk_origin = match &t.roots {
@@ -788,7 +871,11 @@ impl Sim {
 
     pub(crate) fn advance_tree(&mut self, s: StateId, pos: Pos) {
         if self.p.data.get(s, "stage") == Some("0") {
-            self.set_block(pos, self.p.data.with(s, "stage", "1"), flag::INVISIBLE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS);
+            self.set_block(
+                pos,
+                self.p.data.with(s, "stage", "1"),
+                flag::INVISIBLE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS,
+            );
             return;
         }
         let Some(grower) = self.p.info(s).fields.get("treeGrower").and_then(Value::as_str).map(str::to_string) else {
@@ -848,7 +935,11 @@ impl Sim {
 
     fn remove_sapling(&mut self, pos: Pos) {
         let empty = self.legacy_block(self.fluid_at(pos));
-        let fl = flag::CLIENTS | flag::KNOWN_SHAPE | flag::SUPPRESS_DROPS | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS | flag::SKIP_ON_PLACE;
+        let fl = flag::CLIENTS
+            | flag::KNOWN_SHAPE
+            | flag::SUPPRESS_DROPS
+            | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS
+            | flag::SKIP_ON_PLACE;
         self.set_block(pos, empty, fl);
     }
 
@@ -857,8 +948,11 @@ impl Sim {
         let block = self.block(s);
         for dx in [0, -1] {
             for dz in [0, -1] {
-                let four: Vec<(StateId, Pos)> =
-                    [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().map(|(x, z)| at(pos, dx + x, 0, dz + z)).map(|p| (self.get(p), p)).collect();
+                let four: Vec<(StateId, Pos)> = [(0, 0), (1, 0), (0, 1), (1, 1)]
+                    .into_iter()
+                    .map(|(x, z)| at(pos, dx + x, 0, dz + z))
+                    .map(|p| (self.get(p), p))
+                    .collect();
                 if four.iter().all(|&(st, _)| self.block(st) == block) {
                     return Some((dx, dz, four));
                 }
@@ -868,7 +962,9 @@ impl Sim {
     }
 
     pub(crate) fn has_flowers(&self, pos: Pos) -> bool {
-        !self.find_blocks_in(at(pos, -2, -1, -2), at(pos, 2, 1, 2), |s| self.p.info(s).has_tag("minecraft:flowers")).is_empty()
+        !self
+            .find_blocks_in(at(pos, -2, -1, -2), at(pos, 2, 1, 2), |s| self.p.info(s).has_tag("minecraft:flowers"))
+            .is_empty()
     }
 }
 
@@ -883,12 +979,16 @@ pub(crate) fn axis_name(d: Dir) -> &'static str {
 pub(crate) fn json_pred(v: &Value) -> Option<Pred> {
     let m = v.as_object()?;
     let offset = match m.get("offset") {
-        Some(Value::Array(a)) if a.len() == 3 => Pos::new(a[0].as_i64()? as i32, a[1].as_i64()? as i32, a[2].as_i64()? as i32),
+        Some(Value::Array(a)) if a.len() == 3 => {
+            Pos::new(a[0].as_i64()? as i32, a[1].as_i64()? as i32, a[2].as_i64()? as i32)
+        }
         _ => Pos::new(0, 0, 0),
     };
     let list = |k: &str| m.get(k)?.as_array()?.iter().map(json_pred).collect::<Option<Vec<_>>>();
     Some(match m.get("type")?.as_str()? {
-        "minecraft:matching_block_tag" => Pred::Tag(m.get("tag")?.as_str()?.trim_start_matches('#').to_string(), offset),
+        "minecraft:matching_block_tag" => {
+            Pred::Tag(m.get("tag")?.as_str()?.trim_start_matches('#').to_string(), offset)
+        }
         "minecraft:matching_blocks" => match Blocks::parse(m.get("blocks")?)? {
             Blocks::Ids(ids) => Pred::Blocks(ids, offset),
             Blocks::Tag(tag) => Pred::Tag(tag, offset),
@@ -921,7 +1021,9 @@ fn json_foliage(m: &Map<String, Value>) -> Option<Foliage> {
             hanging: float(m, "hanging_leaves_chance")?,
             hanging_extension: float(m, "hanging_leaves_extension_chance")?,
         },
-        "minecraft:poplar_foliage_placer" => FoliageKind::Poplar { height: p("height")?, side_hole: float(m, "side_hole_chance")? },
+        "minecraft:poplar_foliage_placer" => {
+            FoliageKind::Poplar { height: p("height")?, side_hole: float(m, "side_hole_chance")? }
+        }
         _ => return None,
     };
     Some(Foliage { radius: p("radius")?, offset: p("offset")?, kind })

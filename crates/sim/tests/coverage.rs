@@ -1,4 +1,3 @@
-
 #[test]
 fn every_copied_entry_names_a_method_the_game_has() {
     let stale = rdk_sim::coverage::stale_entries(&rdk_core::standard::fresh());

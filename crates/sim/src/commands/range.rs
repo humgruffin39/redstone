@@ -50,7 +50,11 @@ impl<T: std::str::FromStr + PartialOrd + Copy> Range<T> {
             text.push(c);
             r.skip();
         }
-        if text.is_empty() { Ok(None) } else { text.parse().map(Some).map_err(|_| format!("parsing.number.invalid: {text}")) }
+        if text.is_empty() {
+            Ok(None)
+        } else {
+            text.parse().map(Some).map_err(|_| format!("parsing.number.invalid: {text}"))
+        }
     }
 
     pub(crate) fn holds(&self, v: T) -> bool {

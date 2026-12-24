@@ -183,7 +183,10 @@ pub struct Entity {
 pub(crate) fn ignores_block_triggers(e: &Entity) -> bool {
     matches!(
         e.kind,
-        EntityKind::Marker | EntityKind::Interaction { .. } | EntityKind::Display(_) | EntityKind::OminousItemSpawner { .. }
+        EntityKind::Marker
+            | EntityKind::Interaction { .. }
+            | EntityKind::Display(_)
+            | EntityKind::OminousItemSpawner { .. }
     ) || crate::living::ignores_block_triggers(e)
 }
 
@@ -198,7 +201,9 @@ pub(crate) fn can_be_collided_with(e: &Entity, other: Option<&Entity>) -> bool {
         EntityKind::Boat(_) => true,
         // Every mob that is solid is so only while alive.
         EntityKind::Living(l) => {
-            e.alive && l.health > 0.0 && l.mob.as_ref().is_some_and(|m| m.kind.solid(m, !e.passengers.is_empty(), other))
+            e.alive
+                && l.health > 0.0
+                && l.mob.as_ref().is_some_and(|m| m.kind.solid(m, !e.passengers.is_empty(), other))
         }
         _ => false,
     }
@@ -208,7 +213,6 @@ pub(crate) fn can_be_collided_with(e: &Entity, other: Option<&Entity>) -> bool {
 pub(crate) fn is_pushable(e: &Entity) -> bool {
     matches!(e.kind, EntityKind::Boat(_) | EntityKind::Minecart(_))
 }
-
 
 pub(crate) fn cell(v: f64) -> i32 {
     v.floor() as i32
@@ -303,7 +307,7 @@ impl Entity {
             | EntityKind::LlamaSpit
             | EntityKind::EyeOfEnder { .. }
             | EntityKind::FishingBobber(_) => self.size().1 * 0.85f32,
-            | EntityKind::ExperienceOrb { .. }
+            EntityKind::ExperienceOrb { .. }
             | EntityKind::AreaEffectCloud(_)
             | EntityKind::LightningBolt { .. }
             | EntityKind::EndCrystal { .. }
@@ -370,9 +374,7 @@ impl Entity {
             | EntityKind::Item { .. }
             | EntityKind::Minecart(_)
             | EntityKind::PrimedTnt { .. }
-            | EntityKind::Boat(_) => {
-                0.04
-            }
+            | EntityKind::Boat(_) => 0.04,
             EntityKind::Arrow { .. } => 0.05,
             EntityKind::Thrown { what: Throwable::SplashPotion | Throwable::LingeringPotion, .. } => 0.05,
             EntityKind::Thrown { what: Throwable::ExperienceBottle, .. } => 0.07,
@@ -483,7 +485,15 @@ pub(crate) fn traverse_blocks(from: [f64; 3], to: [f64; 3], mut hit: impl FnMut(
         return Some(at(cur));
     }
     let d = [0, 1, 2].map(|k| t[k] - f[k]);
-    let sign = d.map(|v| if v == 0.0 { 0 } else if v > 0.0 { 1 } else { -1 });
+    let sign = d.map(|v| {
+        if v == 0.0 {
+            0
+        } else if v > 0.0 {
+            1
+        } else {
+            -1
+        }
+    });
     let step = [0, 1, 2].map(|k| if sign[k] == 0 { f64::MAX } else { sign[k] as f64 / d[k] });
     let frac = |v: f64| v - v.floor();
     let mut tt = [0, 1, 2].map(|k| step[k] * if sign[k] > 0 { 1.0 - frac(f[k]) } else { frac(f[k]) });
@@ -678,12 +688,7 @@ impl Sim {
         self.entities_of(area, |e| matches!(e.kind, EntityKind::Item { .. }), |_| true)
     }
 
-    fn entities_of(
-        &self,
-        area: &Aabb,
-        class: impl Fn(&Entity) -> bool,
-        keep: impl Fn(&Entity) -> bool,
-    ) -> Vec<usize> {
+    fn entities_of(&self, area: &Aabb, class: impl Fn(&Entity) -> bool, keep: impl Fn(&Entity) -> bool) -> Vec<usize> {
         let low = section_of([area[0] - 2.0, area[1] - 4.0, area[2] - 2.0]);
         let high = section_of([area[3] + 2.0, area[4], area[5] + 2.0]);
         let within = |&i: &usize| {
@@ -954,7 +959,15 @@ impl Sim {
         }
     }
 
-    fn clip_cell(&self, p: Pos, from: [f64; 3], to: [f64; 3], block: ClipBlock, fluid: ClipFluid, ctx: &CollCtx) -> bool {
+    fn clip_cell(
+        &self,
+        p: Pos,
+        from: [f64; 3],
+        to: [f64; 3],
+        block: ClipBlock,
+        fluid: ClipFluid,
+        ctx: &CollCtx,
+    ) -> bool {
         let s = self.get(p);
         let boxes = match block {
             ClipBlock::Collider => self.collision_boxes(s, p, ctx),
@@ -1297,7 +1310,10 @@ impl Sim {
     pub(crate) fn destroy_egg(&mut self, i: usize, s: StateId, at: Pos, randomness: i32) {
         let id = self.entity_type_id(i);
         let can = self.is_player(i)
-            || self.is_living(i) && id != "minecraft:turtle" && id != "minecraft:bat" && self.rule_on("mob_griefing", true);
+            || self.is_living(i)
+                && id != "minecraft:turtle"
+                && id != "minecraft:bat"
+                && self.rule_on("mob_griefing", true);
         if !can {
             return;
         }
@@ -1349,7 +1365,8 @@ impl Sim {
         let cur = e.vel;
         let mut after = cur;
         let suppressed = self.suppressing_bounce(i);
-        let mut r = if living && !suppressed { self.living(i).attributes.value("minecraft:bounciness") } else { 0.0f64 };
+        let mut r =
+            if living && !suppressed { self.living(i).attributes.value("minecraft:bounciness") } else { 0.0f64 };
         if x_hit {
             after[0] = -cur[0] * r;
         }
@@ -1465,8 +1482,7 @@ impl Sim {
                     }
                     if x == eye.0 && z == eye.2 && eye.1 >= y as f64 {
                         // `FluidState.getHeightForCamera`.
-                        let cover =
-                            f.source && self.sturdy_at(p.above(), Dir::Down);
+                        let cover = f.source && self.sturdy_at(p.above(), Dir::Down);
                         let cam = if cover { 1.0 } else { self.fluid_height(p) as f64 };
                         if eye.1 <= y as f64 + cam {
                             eye_in[k] = true;

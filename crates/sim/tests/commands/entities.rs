@@ -163,7 +163,8 @@ fn effects_are_given_and_cleared_by_tag() {
     ok(&mut s, "summon pig 5 5 5 {Tags:[a],NoAI:1b}");
     ok(&mut s, "summon pig 8 5 5 {Tags:[a,b],NoAI:1b}");
     let held = |s: &Sim, tag: &str| -> Vec<(&str, i32)> {
-        let mut all: Vec<_> = s.living_by_id(tagged_uid(s, tag)).unwrap().effects.iter().map(|e| (e.id, e.duration)).collect();
+        let mut all: Vec<_> =
+            s.living_by_id(tagged_uid(s, tag)).unwrap().effects.iter().map(|e| (e.id, e.duration)).collect();
         all.sort();
         all
     };
@@ -362,7 +363,11 @@ fn frost_walker_on_a_mob_needs_mob_griefing() {
 /// control nor the move control turns the mob.
 #[test]
 fn a_turned_mob_does_not_turn_itself_in_that_tick() {
-    for turn in ["rotate @e[tag=a,limit=1] 90 0", "rotate @e[tag=a,limit=1] facing 0.0 5 5.0", "tp @e[tag=a] 5.0 5 5.0 facing 0.0 5 5.0"] {
+    for turn in [
+        "rotate @e[tag=a,limit=1] 90 0",
+        "rotate @e[tag=a,limit=1] facing 0.0 5 5.0",
+        "tp @e[tag=a] 5.0 5 5.0 facing 0.0 5 5.0",
+    ] {
         let mut s = sim();
         ok(&mut s, "summon pig 5.0 5 5.0 {Tags:[a],Rotation:[0f,0f]}");
         let uid = tagged_uid(&s, "a");
@@ -382,11 +387,17 @@ fn a_turned_mob_does_not_turn_itself_in_that_tick() {
 /// nothing to a sitting dragon and sets its source alight for a second.
 #[test]
 fn a_perching_dragon_takes_nothing_from_what_is_thrown() {
-    for (kind, sits, hurts) in [("thrown", true, false), ("trident", true, false), ("player_attack", true, true), ("thrown", false, true)] {
+    for (kind, sits, hurts) in
+        [("thrown", true, false), ("trident", true, false), ("player_attack", true, true), ("thrown", false, true)]
+    {
         let mut s = sim();
         ok(&mut s, "summon ender_dragon 5.0 50 5.0 {Tags:[a]}");
         let d = tagged_uid(&s, "a");
-        let phase = if sits { rdk_sim::mob::kinds::DragonPhase::SittingScanning } else { rdk_sim::mob::kinds::DragonPhase::HoldingPattern };
+        let phase = if sits {
+            rdk_sim::mob::kinds::DragonPhase::SittingScanning
+        } else {
+            rdk_sim::mob::kinds::DragonPhase::HoldingPattern
+        };
         s.dragon_set_phase(d, phase);
         let p = s.add_player([0.5, 1.0, 5.5], &PlayerOptions::default());
         run(&mut s, &format!("damage @e[tag=a,limit=1] 10 {kind} by @p"));

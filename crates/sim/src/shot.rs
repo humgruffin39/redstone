@@ -88,7 +88,13 @@ impl Sim {
         self.summoned(EntityKind::LargeFireball { acceleration: 0.1, power }, at, vel)
     }
 
-    pub(crate) fn mob_shoot_fireball(&mut self, i: usize, at: [f64; 3], direction: [f64; 3], power: Option<i32>) -> usize {
+    pub(crate) fn mob_shoot_fireball(
+        &mut self,
+        i: usize,
+        at: [f64; 3],
+        direction: [f64; 3],
+        power: Option<i32>,
+    ) -> usize {
         let vel = crate::entity::normalize(direction).map(|c| c * 0.1);
         let kind = match power {
             Some(power) => EntityKind::LargeFireball { acceleration: 0.1, power },

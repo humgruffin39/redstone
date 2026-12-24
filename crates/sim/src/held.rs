@@ -143,9 +143,9 @@ impl Sim {
             "CeilingHangingSignBlock" | "WallHangingSignBlock" => {
                 // A hanging sign held under a ceiling sign, or against a wall sign's edge, is
                 // placed by its item instead.
-                let hanging = self.held_block(held).is_some_and(|b| {
-                    self.p.info(self.p.default_of(b)).is_a("CeilingHangingSignBlock")
-                });
+                let hanging = self
+                    .held_block(held)
+                    .is_some_and(|b| self.p.info(self.p.default_of(b)).is_a("CeilingHangingSignBlock"));
                 let edge = if class == "CeilingHangingSignBlock" {
                     face == Dir::Down
                 } else {
@@ -209,7 +209,8 @@ impl Sim {
                     self.respawn_anchor_charge(pos, s, Some(self.actor_source()));
                     self.hand_consume(1);
                     ItemUse::Done(true)
-                } else if charges < 4 && !self.actor_off_hand() && is(self.actor_off_hand_item(), "minecraft:glowstone") {
+                } else if charges < 4 && !self.actor_off_hand() && is(self.actor_off_hand_item(), "minecraft:glowstone")
+                {
                     ItemUse::Done(false)
                 } else {
                     ItemUse::TryEmptyHand
@@ -219,11 +220,7 @@ impl Sim {
             // Bone meal grows the bush by its own `useOn`.
             "SweetBerryBushBlock" => {
                 let age = self.p.data.get(s, "age").and_then(|a| a.parse::<i32>().ok()).unwrap_or(0);
-                if age != 3 && is(held, "minecraft:bone_meal") {
-                    ItemUse::Done(false)
-                } else {
-                    ItemUse::TryEmptyHand
-                }
+                if age != 3 && is(held, "minecraft:bone_meal") { ItemUse::Done(false) } else { ItemUse::TryEmptyHand }
             }
             "TntBlock" => {
                 if !is(held, "minecraft:flint_and_steel") && !is(held, "minecraft:fire_charge") {
@@ -321,7 +318,8 @@ impl Sim {
                 set(self, "minecraft:glass_bottle", plain("minecraft:water_cauldron"), place)
             }
             (Cauldron::Water | Cauldron::PowderSnow, "minecraft:bucket") if level == 3 => {
-                let filled = if kind == Cauldron::Water { "minecraft:water_bucket" } else { "minecraft:powder_snow_bucket" };
+                let filled =
+                    if kind == Cauldron::Water { "minecraft:water_bucket" } else { "minecraft:powder_snow_bucket" };
                 set(self, filled, plain("minecraft:cauldron"), pickup)
             }
             (Cauldron::Lava, "minecraft:bucket") => {
@@ -342,7 +340,8 @@ impl Sim {
             }
             // `bannerInteraction`.
             (Cauldron::Water, _) if banner => {
-                let patterned = matches!(component(held, "minecraft:banner_patterns"), Some(Nbt::List(l)) if !l.is_empty());
+                let patterned =
+                    matches!(component(held, "minecraft:banner_patterns"), Some(Nbt::List(l)) if !l.is_empty());
                 if !patterned {
                     return ItemUse::TryEmptyHand;
                 }
@@ -424,9 +423,8 @@ impl Sim {
     pub(crate) fn smokey_pos(&self, pos: Pos) -> bool {
         // `SHAPE_VIRTUAL_POST`.
         let post = [0.375, 0.0, 0.375, 0.625, 1.0, 0.625];
-        let lit_campfire = |s: StateId| {
-            self.p.info(s).has_tag("minecraft:campfires") && self.p.data.get(s, "lit") == Some("true")
-        };
+        let lit_campfire =
+            |s: StateId| self.p.info(s).has_tag("minecraft:campfires") && self.p.data.get(s, "lit") == Some("true");
         for i in 1..=5 {
             let at = Pos::new(pos.x, pos.y - i, pos.z);
             let s = self.get(at);
@@ -534,7 +532,15 @@ impl Sim {
     }
 
     /// `SelectableSlotContainer.getHitSlot`; `None` when the click is not on the block's front.
-    pub(crate) fn hit_slot(&self, s: StateId, face: Dir, hit: [f64; 3], pos: Pos, rows: i32, columns: i32) -> Option<i32> {
+    pub(crate) fn hit_slot(
+        &self,
+        s: StateId,
+        face: Dir,
+        hit: [f64; 3],
+        pos: Pos,
+        rows: i32,
+        columns: i32,
+    ) -> Option<i32> {
         let facing = self.p.dir(s, P::Facing);
         if face != facing {
             return None;
@@ -715,7 +721,16 @@ impl Sim {
 
     fn can_place_against(&self, pos: Pos, held: Option<&Stack>, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
         let item = held.map(|h| h.item.clone()).unwrap_or_default();
-        let click = Click { clicked: pos, face, hit, look: facing, pitch: 0.0, sneak: self.actor_sneaks(), supported: true, rot: self.actor_rotation() };
+        let click = Click {
+            clicked: pos,
+            face,
+            hit,
+            look: facing,
+            pitch: 0.0,
+            sneak: self.actor_sneaks(),
+            supported: true,
+            rot: self.actor_rotation(),
+        };
         let probe = Ctx { click, pos, replace_clicked: true, item: item.clone(), directional: None };
         if self.replaceable_by(self.get(pos), &probe) {
             return true;

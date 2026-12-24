@@ -68,15 +68,22 @@ fn modes(t: &mut Tree, node: NodeId, strict: bool) {
 }
 
 fn clone(sim: &mut Sim, c: &Context, keeps: Keeps, mode: Mode, strict: bool) -> Parsed<i32> {
-    let level = |sim: &Sim, name: &str| if c.arg(name).is_some() { level_arg(sim, c, name) } else { Ok(c.source.dimension) };
+    let level =
+        |sim: &Sim, name: &str| if c.arg(name).is_some() { level_arg(sim, c, name) } else { Ok(c.source.dimension) };
     let (there, here) = (level(sim, "sourceDimension")?, level(sim, "targetDimension")?);
     let limit = change_limit(sim);
-    let corner = |sim: &mut Sim, d, name: &str| sim.in_level(d, |sim| loaded_pos(sim, c, name)).expect("a level that is held");
+    let corner =
+        |sim: &mut Sim, d, name: &str| sim.in_level(d, |sim| loaded_pos(sim, c, name)).expect("a level that is held");
     let (a, b, to) = (corner(sim, there, "begin")?, corner(sim, there, "end")?, corner(sim, here, "destination")?);
     let min = Pos::new(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z));
     let max = Pos::new(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z));
     let meets = |to: i32, lo: i32, hi: i32| to <= hi && to + (hi - lo) >= lo;
-    if mode == Mode::Normal && there == here && meets(to.x, min.x, max.x) && meets(to.y, min.y, max.y) && meets(to.z, min.z, max.z) {
+    if mode == Mode::Normal
+        && there == here
+        && meets(to.x, min.x, max.x)
+        && meets(to.y, min.y, max.y)
+        && meets(to.z, min.z, max.z)
+    {
         return Err(CommandError::failed("commands.clone.overlap"));
     }
     let area = [max.x - min.x, max.y - min.y, max.z - min.z].iter().map(|&n| n as i64 + 1).product::<i64>();

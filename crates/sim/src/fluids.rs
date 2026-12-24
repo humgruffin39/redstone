@@ -420,7 +420,9 @@ impl Sim {
         }
         let wet = self.p.with_flag(s, P::Waterlogged, true);
         let lit = self.p.data.get(s, "lit") == Some("true");
-        let event = |sim: &mut Sim| sim.game_event_at(crate::vibration::GameEvent::BlockChange, pos, crate::vibration::Context::default());
+        let event = |sim: &mut Sim| {
+            sim.game_event_at(crate::vibration::GameEvent::BlockChange, pos, crate::vibration::Context::default())
+        };
         if lit && info.is_a("CampfireBlock") {
             // The game event comes before the block changes.
             event(self);

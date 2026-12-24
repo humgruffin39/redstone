@@ -38,7 +38,10 @@ pub fn find(app: &App, q: &Query, offset: usize, limit: usize) -> Result<String>
     let found = search(&l.entries, q, offset, limit.clamp(1, MOST));
     if found.hits.is_empty() {
         return Ok(match offset {
-            0 => "nothing like that among the designs; ask with fewer or other words, such as the kind of machine alone".into(),
+            0 => {
+                "nothing like that among the designs; ask with fewer or other words, such as the kind of machine alone"
+                    .into()
+            }
             _ => "no more".to_string(),
         });
     }

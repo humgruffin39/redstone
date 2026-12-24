@@ -12,7 +12,8 @@ pub(crate) enum Effect {
     Extinguish,
 }
 
-const ORDER: [Effect; 5] = [Effect::Freeze, Effect::ClearFreeze, Effect::FireIgnite, Effect::LavaIgnite, Effect::Extinguish];
+const ORDER: [Effect; 5] =
+    [Effect::Freeze, Effect::ClearFreeze, Effect::FireIgnite, Effect::LavaIgnite, Effect::Extinguish];
 
 /// Something done to the entity once the walk over the touched blocks is over.
 #[derive(Clone, Copy, Debug)]
@@ -225,7 +226,11 @@ impl Sim {
                 Some(Source::Entity(u)) => Some(u),
                 _ => None,
             };
-            return self.living_hurt(i, &crate::living::DamageSource { kind: source, direct: uid, causing: uid, at: None }, amount);
+            return self.living_hurt(
+                i,
+                &crate::living::DamageSource { kind: source, direct: uid, causing: uid, at: None },
+                amount,
+            );
         }
         if matches!(self.entities[i].kind, EntityKind::Attached(_)) {
             return self.attached_hurt(i, source, by);
@@ -297,7 +302,9 @@ impl Sim {
     /// The `isInvulnerable` part of `Entity.isInvulnerableToBase`.
     pub(crate) fn kept_from_harm(&self, i: usize, source: &'static str, by: Option<Source>) -> bool {
         let src = crate::living::DamageSource { kind: source, direct: None, causing: None, at: None };
-        (self.entities[i].invulnerable || self.entities[i].invulnerable_time > 0) && !src.is("minecraft:bypasses_invulnerability") && !self.creative(by)
+        (self.entities[i].invulnerable || self.entities[i].invulnerable_time > 0)
+            && !src.is("minecraft:bypasses_invulnerability")
+            && !self.creative(by)
     }
 
     pub(crate) fn burn_tick(&mut self, i: usize) {

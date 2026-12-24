@@ -543,11 +543,36 @@ fn group(found: Vec<Difference>) -> Vec<Group> {
 
 /// Where a block entity is, or what it is in the middle of.
 const PASSING_FIELDS: &[&str] = &[
-    "id", "x", "y", "z", "keepPacked", "TransferCooldown", "OutputSignal", "LastExecution", "SuccessCount",
-    "LastOutput", "cooking_time_spent", "cooking_total_time", "lit_time_remaining", "lit_total_time", "BrewTime",
-    "total_brew_time", "Fuel", "total_fuel", "speed_multiplier", "RecipesUsed", "crafting_ticks_remaining",
-    "triggered", "last_interacted_slot", "last_vibration_frequency", "listener", "powered", "condition_met",
-    "ticks_since_song_started", "Delay", "Items",
+    "id",
+    "x",
+    "y",
+    "z",
+    "keepPacked",
+    "TransferCooldown",
+    "OutputSignal",
+    "LastExecution",
+    "SuccessCount",
+    "LastOutput",
+    "cooking_time_spent",
+    "cooking_total_time",
+    "lit_time_remaining",
+    "lit_total_time",
+    "BrewTime",
+    "total_brew_time",
+    "Fuel",
+    "total_fuel",
+    "speed_multiplier",
+    "RecipesUsed",
+    "crafting_ticks_remaining",
+    "triggered",
+    "last_interacted_slot",
+    "last_vibration_frequency",
+    "listener",
+    "powered",
+    "condition_met",
+    "ticks_since_song_started",
+    "Delay",
+    "Items",
     // `SignsOpFlagFix` marks every sign of an older world with it.
     "allow_op_features",
 ];
@@ -718,7 +743,8 @@ mod tests {
         ] {
             v.set(Pos::new(p.0, p.1, p.2), s(t));
         }
-        let tag = from_snbt(r#"{id:"minecraft:hopper",TransferCooldown:4,Items:[{Slot:0b,id:"minecraft:dirt",count:41}]}"#);
+        let tag =
+            from_snbt(r#"{id:"minecraft:hopper",TransferCooldown:4,Items:[{Slot:0b,id:"minecraft:dirt",count:41}]}"#);
         v.block_entities.insert(Pos::new(2, 1, 3), tag.unwrap());
         v
     }

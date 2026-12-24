@@ -363,8 +363,8 @@ fn beside(a: &Load, b: &Load, clock: &Clock, top: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rdk_core::standard::data;
     use rdk_bench::cost::{Bulk, Sample};
+    use rdk_core::standard::data;
     use rdk_real::timing::{Spread, Timing};
     use rdk_sim::meter::Row;
 

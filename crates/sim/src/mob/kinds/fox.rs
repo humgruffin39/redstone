@@ -1,7 +1,6 @@
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::Slot;
-use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::control::LookKind;
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{
@@ -9,6 +8,7 @@ use crate::mob::goals::{
     MoveToBlock, NearestAttackableTargetGoal, PanicGoal, RandomStrollGoal, StrollThroughVillageGoal, bright_outside,
     item_in_tag,
 };
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::sensing::{EntityFilter, Targeting, inflate};
 use crate::mob::util::{adjusted_tick_delay, cos, dist_sqr, reduced_tick_delay, sin, wrap_degrees};
 use crate::mob::{MobExt, MobKind, MobOptions, MoveKind, SpawnReason};
@@ -394,13 +394,8 @@ fn set_target_goals(sim: &mut Sim, i: usize) {
         false,
         Some(super::wolf::baby_turtle_on_land),
     );
-    let fish = NearestAttackableTargetGoal::with(
-        EntityFilter::Class("AbstractFish"),
-        20,
-        false,
-        false,
-        Some(schooling_fish),
-    );
+    let fish =
+        NearestAttackableTargetGoal::with(EntityFilter::Class("AbstractFish"), 20, false, false, Some(schooling_fish));
     let red = ext(sim, i).variant == "red";
     let t = &mut sim.mob_mut(i).targets;
     if red {

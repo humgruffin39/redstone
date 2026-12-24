@@ -61,7 +61,8 @@ fn cases_run_the_same_among_forced_chunks() {
     cases.extend((0..150).map(|seed| random_case(seed, rdk_core::standard::NAME)));
     let mut loaded = std::collections::HashMap::new();
     for case in cases {
-        let data = loaded.entry(case.profile.clone()).or_insert_with(|| game_data(&case.profile).expect("game data")).clone();
+        let data =
+            loaded.entry(case.profile.clone()).or_insert_with(|| game_data(&case.profile).expect("game data")).clone();
         let case = case.without_random_ticks();
         let all = case.run_sim(data.clone()).expect("run");
         for system in [ChunkSystem::Vanilla, ChunkSystem::Moonrise] {

@@ -616,14 +616,16 @@ mod tests {
         assert_eq!(to_snbt(&hive), "{flower_pos:[I;3,2,1]}");
 
         let turned = |id: &str, nbt: &str| {
-            let e = crate::volume::Entity { id: id.into(), pos: [0.5; 3], uuid: None, nbt: Some(from_snbt(nbt).unwrap()) };
+            let e =
+                crate::volume::Entity { id: id.into(), pos: [0.5; 3], uuid: None, nbt: Some(from_snbt(nbt).unwrap()) };
             to.entity(&e, Style::Exact).nbt.unwrap()
         };
         let bee = turned("bee", "{hive_pos:[I;1,2,0],flower_pos:[I;50,2,0]}");
         assert_eq!(path(&bee, &["hive_pos"]).map(to_snbt).as_deref(), Some("[I;3,2,1]"));
         // A place outside the build stays.
         assert_eq!(path(&bee, &["flower_pos"]).map(to_snbt).as_deref(), Some("[I;50,2,0]"));
-        let site = "{Brain:{memories:{\"minecraft:job_site\":{value:{dimension:\"minecraft:overworld\",pos:[I;1,2,0]}}}}}";
+        let site =
+            "{Brain:{memories:{\"minecraft:job_site\":{value:{dimension:\"minecraft:overworld\",pos:[I;1,2,0]}}}}}";
         let villager = to_snbt(&turned("villager", site));
         assert!(villager.contains("pos:[I;3,2,1]"), "{villager}");
         let shulker = turned("shulker", "{AttachFace:5b}");

@@ -85,7 +85,10 @@ pub(super) struct Propagator {
 
 /// In the order of the propagator's direction bits.
 fn around((x, z): Chunk) -> impl Iterator<Item = Chunk> {
-    (-1..=1).flat_map(move |dz| (-1..=1).map(move |dx| (dx, dz))).filter(|d| *d != (0, 0)).map(move |d| (x + d.0, z + d.1))
+    (-1..=1)
+        .flat_map(move |dz| (-1..=1).map(move |dx| (dx, dz)))
+        .filter(|d| *d != (0, 0))
+        .map(move |d| (x + d.0, z + d.1))
 }
 
 impl Propagator {
@@ -262,7 +265,8 @@ mod tests {
         let mut p = Propagator::default();
         let mut sources: FxMap<Chunk, i32> = FxMap::default();
         let mut told: FxMap<Chunk, i32> = FxMap::default();
-        let steps = [((0, 0), 31), ((3, 1), 33), ((-2, 5), 31), ((0, 0), 45), ((3, 1), 31), ((3, 1), 40), ((-2, 5), 45)];
+        let steps =
+            [((0, 0), 31), ((3, 1), 33), ((-2, 5), 31), ((0, 0), 45), ((3, 1), 31), ((3, 1), 40), ((-2, 5), 45)];
         for (c, level) in steps {
             sources.insert(c, level);
             p.update(c, level);

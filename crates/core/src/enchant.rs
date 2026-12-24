@@ -32,7 +32,9 @@ impl HolderSet {
                 Some(tag) => HolderSet::Tag(tag.to_string()),
                 None => HolderSet::Direct(vec![s.clone()]),
             }),
-            Value::Array(a) => Some(HolderSet::Direct(a.iter().filter_map(Value::as_str).map(str::to_string).collect())),
+            Value::Array(a) => {
+                Some(HolderSet::Direct(a.iter().filter_map(Value::as_str).map(str::to_string).collect()))
+            }
             _ => None,
         }
     }
@@ -77,7 +79,14 @@ impl Enchantment {
             min_cost: Cost::from_json(v.get("min_cost")),
             max_cost: Cost::from_json(v.get("max_cost")),
             anvil_cost: int("anvil_cost").unwrap_or(0),
-            slots: v.get("slots").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
+            slots: v
+                .get("slots")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect(),
             exclusive_set: v.get("exclusive_set").and_then(HolderSet::from_json),
             effects: v.get("effects").cloned().unwrap_or(Value::Object(Map::new())),
         })
@@ -109,7 +118,11 @@ pub struct Enchantments {
 
 impl Enchantments {
     /// Entries the simulator cannot read are left out.
-    pub fn new(list: &[(String, Value)], tags: BTreeMap<String, Vec<String>>, providers: Map<String, Value>) -> Enchantments {
+    pub fn new(
+        list: &[(String, Value)],
+        tags: BTreeMap<String, Vec<String>>,
+        providers: Map<String, Value>,
+    ) -> Enchantments {
         let list: Vec<Enchantment> = list.iter().filter_map(|(id, v)| Enchantment::from_json(id, v)).collect();
         let by_id = list.iter().enumerate().map(|(i, e)| (e.id.clone(), i)).collect();
         Enchantments { list, tags, providers, by_id }
@@ -153,7 +166,9 @@ impl Enchantments {
         if full(a) == full(b) {
             return false;
         }
-        let excludes = |x: &str, y: &str| self.get(x).and_then(|e| e.exclusive_set.as_ref()).is_some_and(|s| self.set_contains(s, y));
+        let excludes = |x: &str, y: &str| {
+            self.get(x).and_then(|e| e.exclusive_set.as_ref()).is_some_and(|s| self.set_contains(s, y))
+        };
         !excludes(a, b) && !excludes(b, a)
     }
 }
@@ -162,7 +177,9 @@ pub fn read_tags(v: &Value) -> BTreeMap<String, Vec<String>> {
     v.as_object()
         .into_iter()
         .flatten()
-        .map(|(k, ids)| (k.clone(), ids.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()))
+        .map(|(k, ids)| {
+            (k.clone(), ids.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect())
+        })
         .collect()
 }
 
@@ -206,7 +223,10 @@ mod tests {
     fn the_registry_keeps_its_order_costs_sets_and_tags() {
         let e = Enchantments::from_json(&serde_json::from_str(FIXTURE).unwrap());
         let ids: Vec<&str> = e.list.iter().map(|e| e.id.as_str()).collect();
-        assert_eq!(ids, ["minecraft:protection", "minecraft:fire_protection", "minecraft:sharpness", "minecraft:mending"]);
+        assert_eq!(
+            ids,
+            ["minecraft:protection", "minecraft:fire_protection", "minecraft:sharpness", "minecraft:mending"]
+        );
         let sharp = e.get("sharpness").unwrap();
         assert_eq!((sharp.weight, sharp.max_level, sharp.min_cost(3), sharp.max_cost(3)), (10, 5, 23, 43));
         assert_eq!(sharp.supported_items, HolderSet::Tag("minecraft:enchantable/sharp_weapon".into()));

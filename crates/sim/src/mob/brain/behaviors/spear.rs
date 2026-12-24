@@ -33,7 +33,9 @@ impl Sim {
 
     pub fn spear_pos_away(&mut self, me: usize, min: f64, max: f64, from: [f64; 3]) -> Option<[f64; 3]> {
         self.with_nav(me, |s, nav, pm, r| {
-            crate::path::land_pos_away_between(s, pm, nav, r, min, max, 7, from, &mut |p| s.walk_target_value(me, p) as f64)
+            crate::path::land_pos_away_between(s, pm, nav, r, min, max, 7, from, &mut |p| {
+                s.walk_target_value(me, p) as f64
+            })
         })
     }
 

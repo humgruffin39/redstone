@@ -53,7 +53,10 @@ fn loot_goes_into_containers() {
     assert_eq!(run(&mut s, &format!("loot replace block 3 1 3 container.27 loot {two}")), far);
     // The furnace refuses items in its output slot and non-fuel in its fuel slot.
     put(&mut s, (3, 1, 3), "furnace");
-    assert_eq!(result(&mut s, &format!("loot insert 3 1 3 loot {}", table(&[("stone", 1), ("dirt", 1), ("coal", 1)]))), 2);
+    assert_eq!(
+        result(&mut s, &format!("loot insert 3 1 3 loot {}", table(&[("stone", 1), ("dirt", 1), ("coal", 1)]))),
+        2
+    );
     assert_eq!(slots(&mut s), [row(0, "stone", 1), row(1, "coal", 1)]);
     ok(&mut s, "data remove block 3 1 3 Items");
     let iron = table(&[("iron_ingot", 1)]);
@@ -78,7 +81,10 @@ fn loot_goes_to_entities_and_the_world() {
     let zombie = "@e[type=zombie,limit=1]";
     assert_eq!(result(&mut s, &format!("loot replace entity {zombie} weapon.mainhand loot {two}")), 2);
     ok(&mut s, &format!("execute if items entity {zombie} weapon.offhand dirt[count=5]"));
-    assert!(syntax(&mut s, &format!("loot replace entity {zombie} weapon.* loot {two}")).starts_with("slot.only_single_allowed"));
+    assert!(
+        syntax(&mut s, &format!("loot replace entity {zombie} weapon.* loot {two}"))
+            .starts_with("slot.only_single_allowed")
+    );
     assert_eq!(syntax(&mut s, "loot spawn 5 2 5 loot a:b"), "argument.resource_or_id.no_such_element: a:b loot_table");
 }
 
@@ -97,7 +103,12 @@ fn loot_comes_from_blocks_kills_and_fishing() {
     let silk = "diamond_pickaxe[enchantments={silk_touch:1}]";
     assert_eq!(kind(&mut s, &format!("mine 5 1 5 {silk}")).1, ["stone"]);
     assert_eq!(state(&s, (5, 1, 5)), "stone");
-    ok(&mut s, &format!("summon zombie 9 1 5 {{NoAI:1b,Tags:[z],equipment:{{mainhand:{{id:\"diamond_pickaxe\",count:1,components:{{enchantments:{{silk_touch:1}}}}}}}}}}"));
+    ok(
+        &mut s,
+        &format!(
+            "summon zombie 9 1 5 {{NoAI:1b,Tags:[z],equipment:{{mainhand:{{id:\"diamond_pickaxe\",count:1,components:{{enchantments:{{silk_touch:1}}}}}}}}}}"
+        ),
+    );
     ok(&mut s, "data remove block 3 1 3 Items");
     ok(&mut s, "execute as @e[tag=z] run loot insert 3 1 3 mine 5 1 5 mainhand");
     assert_eq!(slots(&mut s), [row(0, "stone", 1)]);
@@ -145,7 +156,9 @@ fn predicates_are_conditions() {
         run(s, &format!("execute as @e[tag=a] store success score q o if predicate {test}"));
         s.score("q", "o") == Some(1)
     };
-    assert!(holds(&mut s, r#"{type:"weather_check",raining:0b}"#) && !holds(&mut s, r#"{type:"weather_check",raining:1b}"#));
+    assert!(
+        holds(&mut s, r#"{type:"weather_check",raining:0b}"#) && !holds(&mut s, r#"{type:"weather_check",raining:1b}"#)
+    );
     let score = |range: &str| format!(r#"{{type:"entity_scores",entity:"this",scores:{{o:{range}}}}}"#);
     assert!(holds(&mut s, &score("3")) && holds(&mut s, &score("{min:2,max:4}")) && !holds(&mut s, &score("{min:4}")));
     ok(&mut s, "scoreboard objectives add p dummy");
@@ -158,7 +171,10 @@ fn predicates_are_conditions() {
     let as_all = format!("execute as @e[type=pig] if predicate {} run scoreboard players add n o 1", score("{min:-9}"));
     ok(&mut s, &as_all);
     assert_eq!(s.score("n", "o"), Some(1));
-    assert_eq!(run(&mut s, &format!("execute if predicate {}", score("3"))), failed("commands.execute.conditional.fail"));
+    assert_eq!(
+        run(&mut s, &format!("execute if predicate {}", score("3"))),
+        failed("commands.execute.conditional.fail")
+    );
     ok(&mut s, &format!("execute unless predicate {}", score("3")));
     let known = "argument.resource_or_id.no_such_element: a:b predicate";
     assert_eq!(syntax(&mut s, "execute if predicate a:b"), known);
@@ -212,10 +228,16 @@ fn slot_sources_nest_from_the_inside() {
     }
     let hotbar = r#"{type:"slot_range",source:"this",slots:"hotbar.*"}"#;
     let limit = |inner: &str| format!(r#"{{type:"limit_slots",limit:2,slot_source:{inner}}}"#);
-    let dirt = |inner: &str| format!(r#"{{type:"filtered",item_filter:{{items:"minecraft:dirt"}},slot_source:{inner}}}"#);
+    let dirt =
+        |inner: &str| format!(r#"{{type:"filtered",item_filter:{{items:"minecraft:dirt"}},slot_source:{inner}}}"#);
     for (source, count) in [(dirt(&limit(hotbar)), 1), (limit(&dirt(hotbar)), 4)] {
         ok(&mut s, "item override block 3 1 3 container.* with air");
-        ok(&mut s, &format!(r#"execute as @p run loot insert 3 1 3 loot {{pools:[{{rolls:1,entries:[{{type:"slots",slot_source:{source}}}]}}]}}"#));
+        ok(
+            &mut s,
+            &format!(
+                r#"execute as @p run loot insert 3 1 3 loot {{pools:[{{rolls:1,entries:[{{type:"slots",slot_source:{source}}}]}}]}}"#
+            ),
+        );
         assert_eq!(slots(&mut s), [row(0, "dirt", count)], "{source}");
     }
 }

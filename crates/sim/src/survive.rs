@@ -169,9 +169,7 @@ impl Sim {
                 let st = self.get(at);
                 let attach = match info.declarer("canAttachTo") {
                     None | Some("GrowingPlantBlock") => true,
-                    Some("KelpBlock" | "KelpPlantBlock") => {
-                        !self.p.info(st).has_tag("minecraft:cannot_support_kelp")
-                    }
+                    Some("KelpBlock" | "KelpPlantBlock") => !self.p.info(st).has_tag("minecraft:cannot_support_kelp"),
                     Some(_) => return None,
                 };
                 let (head, body) = self.plant_parts(s)?;
@@ -241,18 +239,36 @@ impl Sim {
             }
             // Only grindstones, which survive anywhere; levers and buttons have their own kinds.
             "FaceAttachedHorizontalDirectionalBlock" => {
-                if dir == self.attached_dir(s).opposite() && !survives(self)? { air } else { s }
+                if dir == self.attached_dir(s).opposite() && !survives(self)? {
+                    air
+                } else {
+                    s
+                }
             }
             "WallBannerBlock" => {
-                if dir == facing().opposite() && !survives(self)? { air } else { s }
+                if dir == facing().opposite() && !survives(self)? {
+                    air
+                } else {
+                    s
+                }
             }
             "CeilingHangingSignBlock" => {
-                if dir == Dir::Up && !survives(self)? { air } else { s }
+                if dir == Dir::Up && !survives(self)? {
+                    air
+                } else {
+                    s
+                }
             }
             "WallHangingSignBlock" => {
-                if dir.axis() == facing().clockwise().axis() && !survives(self)? { air } else { s }
+                if dir.axis() == facing().clockwise().axis() && !survives(self)? {
+                    air
+                } else {
+                    s
+                }
             }
-            "CreakingHeartBlock" | "BrushableBlock" | "BeehiveBlock" | "JukeboxBlock" => self.be_class_update_shape(s, pos, dir, ns)?,
+            "CreakingHeartBlock" | "BrushableBlock" | "BeehiveBlock" | "JukeboxBlock" => {
+                self.be_class_update_shape(s, pos, dir, ns)?
+            }
             "SugarCaneBlock" => {
                 if !survives(self)? {
                     self.schedule(pos, self.block(s), 1, priority::NORMAL);
@@ -321,21 +337,45 @@ impl Sim {
                 let toward = if self.p.flag(s, P::Hanging) { Dir::Up } else { Dir::Down };
                 if dir == toward && !survives(self)? { air } else { s }
             }
-            "SnowLayerBlock" | "VegetationBlock" | "SeaPickleBlock" | "FrogspawnBlock" | "SeagrassBlock"
+            "SnowLayerBlock"
+            | "VegetationBlock"
+            | "SeaPickleBlock"
+            | "FrogspawnBlock"
+            | "SeagrassBlock"
             | "MangrovePropaguleBlock" => {
-                if !survives(self)? { air } else { s }
+                if !survives(self)? {
+                    air
+                } else {
+                    s
+                }
             }
             "AbstractCrystalClusterBlock" | "ShelfMushroomBlock" => {
-                if dir == facing().opposite() && !survives(self)? { air } else { s }
+                if dir == facing().opposite() && !survives(self)? {
+                    air
+                } else {
+                    s
+                }
             }
             "CocoaBlock" => {
-                if dir == facing() && !survives(self)? { air } else { s }
+                if dir == facing() && !survives(self)? {
+                    air
+                } else {
+                    s
+                }
             }
             "SporeBlossomBlock" | "HangingRootsBlock" => {
-                if dir == Dir::Up && !survives(self)? { air } else { s }
+                if dir == Dir::Up && !survives(self)? {
+                    air
+                } else {
+                    s
+                }
             }
             "FlowerPotBlock" => {
-                if dir == Dir::Down && !survives(self)? { air } else { s }
+                if dir == Dir::Down && !survives(self)? {
+                    air
+                } else {
+                    s
+                }
             }
             "PitcherCropBlock" => {
                 if self.p.data.get(s, "age").and_then(|a| a.parse::<u8>().ok())? >= 3 {
@@ -347,7 +387,11 @@ impl Sim {
                 }
             }
             "HugeMushroomBlock" => {
-                if self.is(ns, self.block(s)) { self.p.data.with(s, dir.name(), "false") } else { s }
+                if self.is(ns, self.block(s)) {
+                    self.p.data.with(s, dir.name(), "false")
+                } else {
+                    s
+                }
             }
             "AttachedStemBlock" => {
                 let info = self.p.info(s);

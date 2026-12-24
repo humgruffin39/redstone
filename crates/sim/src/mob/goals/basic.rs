@@ -94,7 +94,10 @@ impl RandomStrollGoal {
     }
 
     pub fn back_to_village(speed_modifier: f64, check_no_action_time: bool) -> RandomStrollGoal {
-        RandomStrollGoal { position: StrollPosition::BackToVillage, ..Self::with(speed_modifier, 10, check_no_action_time) }
+        RandomStrollGoal {
+            position: StrollPosition::BackToVillage,
+            ..Self::with(speed_modifier, 10, check_no_action_time)
+        }
     }
 
     pub fn golem_in_village(speed_modifier: f64) -> RandomStrollGoal {

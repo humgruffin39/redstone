@@ -510,13 +510,7 @@ impl Sim {
         self.head_fits_base(s, base) || (self.is(base, self.p.t.moving_piston) && self.p.dir(base, P::Facing) == f)
     }
 
-    pub(crate) fn head_neighbor_changed(
-        &mut self,
-        s: StateId,
-        pos: Pos,
-        block: u32,
-        orientation: Option<Orientation>,
-    ) {
+    pub(crate) fn head_neighbor_changed(&mut self, s: StateId, pos: Pos, block: u32, orientation: Option<Orientation>) {
         if self.head_can_survive(s, pos) {
             let back = self.p.dir(s, P::Facing).opposite();
             self.neighbor_changed(pos.offset(back), block, orientation.map(|o| o.with_front(back)));

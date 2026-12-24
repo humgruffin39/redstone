@@ -41,9 +41,7 @@ impl Sim {
     /// How many blocks of the frame there are, or none unless water fills the three blocks each way
     /// about the conduit.
     fn conduit_frame(&self, pos: Pos) -> usize {
-        let cube = |r: i32| {
-            (-r..=r).flat_map(move |x| (-r..=r).flat_map(move |y| (-r..=r).map(move |z| (x, y, z))))
-        };
+        let cube = |r: i32| (-r..=r).flat_map(move |x| (-r..=r).flat_map(move |y| (-r..=r).map(move |z| (x, y, z))));
         let at = |(x, y, z): (i32, i32, i32)| Pos::new(pos.x + x, pos.y + y, pos.z + z);
         if !cube(1).all(|d| self.water_at(at(d))) {
             return 0;

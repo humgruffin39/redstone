@@ -1,7 +1,7 @@
 use crate::Sim;
-use crate::vibration::GameEvent;
 use crate::blocks::{Kind, P};
 use crate::level::{UPDATE_LIMIT, flag};
+use crate::vibration::GameEvent;
 use crate::world::{BlockEntity, Data, Stack};
 use rdk_core::Pos;
 use rdk_core::data::StateId;
@@ -121,13 +121,22 @@ impl Sim {
                     let mut stack = self.item_with_contents(pos, s);
                     let level = self.p.data.get(s, "honey_level").unwrap_or("0").to_string();
                     let state = [("honey_level".to_string(), Nbt::String(level))];
-                    crate::loot::set_component(&mut stack, "minecraft:block_state", Nbt::Compound(state.into_iter().collect()));
+                    crate::loot::set_component(
+                        &mut stack,
+                        "minecraft:block_state",
+                        Nbt::Compound(state.into_iter().collect()),
+                    );
                     self.spawn_item([pos.x as f64, pos.y as f64, pos.z as f64], stack, 10);
                 }
             }
             Some("CreakingHeartBlock") if self.bes.get(pos).is_some() => {
                 let uid = self.acting.map(|a| a.uid);
-                let src = crate::living::DamageSource { kind: "minecraft:player_attack", direct: uid, causing: uid, at: None };
+                let src = crate::living::DamageSource {
+                    kind: "minecraft:player_attack",
+                    direct: uid,
+                    causing: uid,
+                    at: None,
+                };
                 self.heart_remove_protector(pos, Some(src));
                 if !creative && self.p.data.get(s, "natural") == Some("true") {
                     let n = self.random.next_int_between(20, 24);
@@ -142,7 +151,9 @@ impl Sim {
                 out = self.p.data.with(s, "cracked", "true");
                 self.set_block(pos, out, flag::INVISIBLE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS);
             }
-            Some("DoorBlock") if creative || !self.correct_tool_for_drops(s, tool) => self.prevent_drop_from_bottom(pos, s),
+            Some("DoorBlock") if creative || !self.correct_tool_for_drops(s, tool) => {
+                self.prevent_drop_from_bottom(pos, s)
+            }
             // The plant drops here, before it goes, and not in `player_destroy`.
             Some("DoublePlantBlock") => {
                 if creative {
@@ -162,7 +173,8 @@ impl Sim {
                 // drops.
                 let by = if creative { None } else { self.actor() };
                 self.unpack_container_loot(pos, by);
-                let filled = matches!(self.bes.get(pos).map(|b| &b.data), Some(Data::Container(inv)) if !inv.is_empty());
+                let filled =
+                    matches!(self.bes.get(pos).map(|b| &b.data), Some(Data::Container(inv)) if !inv.is_empty());
                 if creative && filled {
                     let stack = self.item_with_contents(pos, s);
                     self.spawn_item([pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5], stack, 10);
@@ -172,7 +184,11 @@ impl Sim {
                 self.prime_tnt(pos, None);
             }
             Some("TripWireBlock") if tool.is_some_and(|t| t.item == "minecraft:shears") => {
-                self.set_block(pos, self.p.data.with(s, "disarmed", "true"), flag::INVISIBLE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS);
+                self.set_block(
+                    pos,
+                    self.p.data.with(s, "disarmed", "true"),
+                    flag::INVISIBLE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS,
+                );
                 self.player_event(GameEvent::Shear, pos, None);
             }
             _ => {}
@@ -254,7 +270,9 @@ impl Sim {
                 let below = self.get(pos.below());
                 if self.dimension_type().water_evaporates {
                     self.remove_block(pos, false);
-                } else if self.p.info(below).has_tag("minecraft:ice_melts_when_destroyed_above") || self.p.kind(below) == Kind::Liquid {
+                } else if self.p.info(below).has_tag("minecraft:ice_melts_when_destroyed_above")
+                    || self.p.kind(below) == Kind::Liquid
+                {
                     self.set_block(pos, self.p.default_of(self.p.t.water), flag::ALL);
                 }
             }

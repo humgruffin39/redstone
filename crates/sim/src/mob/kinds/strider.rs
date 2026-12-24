@@ -3,12 +3,12 @@ use crate::Sim;
 use crate::fluids::FluidKind;
 use crate::goal_basics;
 use crate::living::{Modifier, Operation, Slot};
-use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{
     BreedGoal, FollowParentGoal, LookAtPlayerGoal, MoveToBlock, PanicGoal, RandomLookAroundGoal, RandomStrollGoal,
     TemptGoal, item_in_tag,
 };
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, SpawnReason};
 use crate::world::Stack;
 use rdk_core::Pos;
@@ -214,8 +214,7 @@ impl MobKind for Strider {
     fn tick_pre(&self, sim: &mut Sim, i: usize) {
         let tempted = sim.mob(i).goals.is_running("TemptGoal");
         let happy = tempted && sim.entities[i].random.next_int(140) == 0;
-        let sound = happy
-            || sim.mob(i).goals.is_running("PanicGoal") && sim.entities[i].random.next_int(60) == 0;
+        let sound = happy || sim.mob(i).goals.is_running("PanicGoal") && sim.entities[i].random.next_int(60) == 0;
         if sound {
             sim.voice_pitch(i);
         }
@@ -345,7 +344,10 @@ impl MobKind for Strider {
         }
         sim.entities[i].vel = [0.0; 3];
         let p = sim.entities[i].block_pos();
-        sim.note(p, "a strider a player rides moves as the player's client steers it, which the simulator does not have");
+        sim.note(
+            p,
+            "a strider a player rides moves as the player's client steers it, which the simulator does not have",
+        );
     }
 
     fn dismount_location(&self, sim: &mut Sim, i: usize, passenger: usize) -> Option<[f64; 3]> {
@@ -357,7 +359,11 @@ impl MobKind for Strider {
         let (top, bottom) = (b[4], b[1] - 0.5);
         let mut targets: Vec<Pos> = Vec::new();
         for d in dirs {
-            let mut p = Pos::new(crate::entity::cell(e.pos[0] + d[0]), crate::entity::cell(top), crate::entity::cell(e.pos[2] + d[2]));
+            let mut p = Pos::new(
+                crate::entity::cell(e.pos[0] + d[0]),
+                crate::entity::cell(top),
+                crate::entity::cell(e.pos[2] + d[2]),
+            );
             let mut y = top;
             while y > bottom {
                 if !targets.contains(&p) {

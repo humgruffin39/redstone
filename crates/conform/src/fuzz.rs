@@ -5,8 +5,8 @@ pub use filled::{LEFTOVERS, filled_case};
 pub use novel::novel_case;
 
 use crate::{Case, Step};
-use std::ops::Range;
 use rdk_core::Pos;
+use std::ops::Range;
 
 /// SplitMix64, so that a seed always gives the same case.
 #[derive(Clone, Debug)]

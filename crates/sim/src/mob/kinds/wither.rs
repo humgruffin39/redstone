@@ -9,7 +9,7 @@ use crate::mob::goals::{
     HurtByTargetGoal, LookAtPlayerGoal, NearestAttackableTargetGoal, RandomLookAroundGoal, RandomStrollGoal,
     RangedAttackGoal,
 };
-use crate::mob::sensing::{Targeting, TargetSelector, inflate};
+use crate::mob::sensing::{TargetSelector, Targeting, inflate};
 use crate::mob::util::{atan2, cos, sin};
 use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions};
 use crate::path::NavKind;

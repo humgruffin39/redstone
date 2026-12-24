@@ -414,7 +414,12 @@ impl MobKind for Armadillo {
         if ext(sim, i).scute_time <= 0 && should_drop_loot {
             // `dropFromGiftLootTable(ARMADILLO_SHED)`.
             let at = sim.entities[i].pos;
-            let params = LootParams { entity: true, this: Some(i), at: Some(sim.entities[i].pos), ..LootParams::block(sim.entities[i].block_pos(), sim.air()) };
+            let params = LootParams {
+                entity: true,
+                this: Some(i),
+                at: Some(sim.entities[i].pos),
+                ..LootParams::block(sim.entities[i].block_pos(), sim.air())
+            };
             let params = LootParams { state: None, ..params };
             let drops = sim.loot_table("minecraft:gameplay/armadillo_shed", &params);
             let dropped = !drops.is_empty();

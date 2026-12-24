@@ -307,7 +307,8 @@ fn a_data_packs_paintings_are_placed_and_loaded() {
     assert_eq!(saved(&t, uid), Some(Nbt::String("pack:tower".into())));
     let b = t.sim.entities().last().unwrap().aabb();
     assert_eq!((b[1], b[4]), (1.0, 4.0));
-    let gone = t.sim.load_attached(&tag(r#"{id:"minecraft:painting",block_pos:[I;5,1,0],facing:2b,variant:"pack:gone"}"#));
+    let gone =
+        t.sim.load_attached(&tag(r#"{id:"minecraft:painting",block_pos:[I;5,1,0],facing:2b,variant:"pack:gone"}"#));
     assert_eq!(saved(&t, gone.expect("a painting")), Some(Nbt::String("minecraft:kebab".into())));
 }
 
@@ -347,7 +348,9 @@ fn an_explosion_pushes_an_invulnerable_painting_off_its_wall() {
     t.put((0, 1, 1), "obsidian");
     let p = t
         .sim
-        .load_attached(&tag(r#"{id:"minecraft:painting",block_pos:[I;0,1,0],facing:2b,variant:"minecraft:kebab",Invulnerable:1b}"#))
+        .load_attached(&tag(
+            r#"{id:"minecraft:painting",block_pos:[I;0,1,0],facing:2b,variant:"minecraft:kebab",Invulnerable:1b}"#,
+        ))
         .expect("a painting");
     assert_eq!(t.sim.attached_by_id(p).unwrap().facing, Dir::North);
     t.sim.summon_tnt([0.5, 1.0, -1.5], [0.0; 3], 1, 999);
@@ -531,7 +534,9 @@ fn a_frame_reads_its_rotation_as_a_byte() {
 /// `ItemFrame.createBoundingBox`: the frame sits against its block, not where the command put it.
 #[test]
 fn a_summoned_frame_goes_to_the_middle_of_its_box() {
-    for (facing, want) in [(0, [2.5, 3.96875, 2.5]), (1, [2.5, 3.03125, 2.5]), (2, [2.5, 3.5, 2.96875]), (5, [2.03125, 3.5, 2.5])] {
+    for (facing, want) in
+        [(0, [2.5, 3.96875, 2.5]), (1, [2.5, 3.03125, 2.5]), (2, [2.5, 3.5, 2.96875]), (5, [2.03125, 3.5, 2.5])]
+    {
         let mut t = T::new();
         let tag = format!("{{id:\"minecraft:item_frame\",Facing:{facing}b,block_pos:[I;2,3,2]}}");
         let uid = t.sim.load_entity(&from_snbt(&tag).unwrap(), Some([2.5, 3.5, 2.5])).unwrap();

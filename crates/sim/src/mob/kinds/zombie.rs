@@ -1,7 +1,6 @@
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::{DamageSource, EffectInstance, Modifier, Operation, Slot};
-use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::control::{Operation as MoveOp, rotlerp};
 use crate::mob::equipment::DifficultyInstance;
 use crate::mob::goal::{Flags, Goal};
@@ -10,6 +9,7 @@ use crate::mob::goals::{
     NearestAttackableTargetGoal, RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal, RemoveBlockGoal,
     ResetUniversalAngerTargetGoal, ZombieAttackGoal, bright_outside, item_in_tag,
 };
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::kinds::villager::{GossipContainer, GossipType, MerchantOffer, Profession, VillagerData, VillagerType};
 use crate::mob::util::{reduced_tick_delay, yaw_toward};
 use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, MoveKind, Selector, SpawnReason};
@@ -324,7 +324,8 @@ impl Sim {
             Variant::Drowned => {
                 // The game compares as a double.
                 if (self.random.next_float() as f64) > 0.9 {
-                    let item = if self.random.next_int(16) < 10 { "minecraft:trident" } else { "minecraft:fishing_rod" };
+                    let item =
+                        if self.random.next_int(16) < 10 { "minecraft:trident" } else { "minecraft:fishing_rod" };
                     let st = self.stack_of(item);
                     self.mob_set_item_slot(i, Slot::MainHand, Some(st));
                 }
@@ -336,7 +337,8 @@ impl Sim {
                 }
             }
             Variant::ZombifiedPiglin => {
-                let item = if self.random.next_int(20) == 0 { "minecraft:golden_spear" } else { "minecraft:golden_sword" };
+                let item =
+                    if self.random.next_int(20) == 0 { "minecraft:golden_spear" } else { "minecraft:golden_sword" };
                 let st = self.stack_of(item);
                 self.mob_set_item_slot(i, Slot::MainHand, Some(st));
             }
@@ -451,10 +453,14 @@ impl Sim {
         {
             let ride = self.random.next_float() < 0.5;
             let p = self.entities[i].block_pos();
-            if ride && !self.living(i).is_baby() && !self.biome_is(p, "minecraft:more_frequent_drowned_spawns", "whether a drowned rides") {
+            if ride
+                && !self.living(i).is_baby()
+                && !self.biome_is(p, "minecraft:more_frequent_drowned_spawns", "whether a drowned rides")
+            {
                 let uid = self.entities[i].uid;
                 let at = self.entities[i].pos;
-                let opts = MobOptions { reason: None, persistent: reason == SpawnReason::Structure, ..Default::default() };
+                let opts =
+                    MobOptions { reason: None, persistent: reason == SpawnReason::Structure, ..Default::default() };
                 let Some(n) = self.summon_mob("minecraft:zombie_nautilus", at, &opts) else { return };
                 let (Some(k), Some(i)) = (self.index_of(n), self.index_of(uid)) else { return };
                 let yr = self.living(i).y_rot;
@@ -492,7 +498,11 @@ impl Sim {
         let target_uid = self.entities[target].uid;
         let id = self.living(i).info.id;
         let p = self.entities[i].block_pos();
-        let (x, y, z) = (self.entities[i].pos[0].floor() as i32, self.entities[i].pos[1].floor() as i32, self.entities[i].pos[2].floor() as i32);
+        let (x, y, z) = (
+            self.entities[i].pos[0].floor() as i32,
+            self.entities[i].pos[1].floor() as i32,
+            self.entities[i].pos[2].floor() as i32,
+        );
         // The draws of its constructor come before the search.
         let opts = MobOptions { reason: None, ..Default::default() };
         let Some(r_uid) = self.summon_mob(id, self.entities[i].pos, &opts) else { return };
@@ -527,8 +537,9 @@ impl Sim {
                 kind.finalize_spawn(self, ri, SpawnReason::Reinforcement);
                 if let Some(i) = self.index_of(uid) {
                     let a = &mut self.living_mut(i).attributes;
-                    let existing =
-                        a.modifier("minecraft:spawn_reinforcements", "minecraft:reinforcement_caller_charge").map_or(0.0, |m| m.amount);
+                    let existing = a
+                        .modifier("minecraft:spawn_reinforcements", "minecraft:reinforcement_caller_charge")
+                        .map_or(0.0, |m| m.amount);
                     a.add_modifier(
                         "minecraft:spawn_reinforcements",
                         Modifier {
@@ -843,7 +854,8 @@ fn register_goals(v: Variant, sim: &mut Sim, i: usize) {
             m.goals.add(5, DrownedGoToBeachGoal { base: beach });
             m.goals.add(6, DrownedSwimUpGoal { speed_modifier: 1.0, sea_level, stuck: false });
             m.goals.add(7, RandomStrollGoal::new(1.0));
-            m.targets.add(1, HurtByTargetGoal::new(vec!["Drowned"]).set_alert_others(vec!["minecraft:zombified_piglin"]));
+            m.targets
+                .add(1, HurtByTargetGoal::new(vec!["Drowned"]).set_alert_others(vec!["minecraft:zombified_piglin"]));
             m.targets.add(
                 2,
                 NearestAttackableTargetGoal::with(
@@ -859,7 +871,13 @@ fn register_goals(v: Variant, sim: &mut Sim, i: usize) {
             m.targets.add(3, NearestAttackableTargetGoal::with(EntityFilter::Class("Axolotl"), 10, true, false, None));
             m.targets.add(
                 5,
-                NearestAttackableTargetGoal::with(EntityFilter::Class("Turtle"), 10, true, false, Some(turtle_baby_on_land)),
+                NearestAttackableTargetGoal::with(
+                    EntityFilter::Class("Turtle"),
+                    10,
+                    true,
+                    false,
+                    Some(turtle_baby_on_land),
+                ),
             );
         }
         Variant::Frostbite => {
@@ -872,7 +890,13 @@ fn register_goals(v: Variant, sim: &mut Sim, i: usize) {
             m.targets.add(3, NearestAttackableTargetGoal::new(EntityFilter::Class("IronGolem"), true));
             m.targets.add(
                 5,
-                NearestAttackableTargetGoal::with(EntityFilter::Class("Turtle"), 10, true, false, Some(turtle_baby_on_land)),
+                NearestAttackableTargetGoal::with(
+                    EntityFilter::Class("Turtle"),
+                    10,
+                    true,
+                    false,
+                    Some(turtle_baby_on_land),
+                ),
             );
         }
         Variant::ZombifiedPiglin => {
@@ -903,7 +927,13 @@ fn register_goals(v: Variant, sim: &mut Sim, i: usize) {
             m.targets.add(3, NearestAttackableTargetGoal::new(EntityFilter::Class("IronGolem"), true));
             m.targets.add(
                 5,
-                NearestAttackableTargetGoal::with(EntityFilter::Class("Turtle"), 10, true, false, Some(turtle_baby_on_land)),
+                NearestAttackableTargetGoal::with(
+                    EntityFilter::Class("Turtle"),
+                    10,
+                    true,
+                    false,
+                    Some(turtle_baby_on_land),
+                ),
             );
         }
     }
@@ -1471,7 +1501,10 @@ impl SpearUseGoal {
 
     fn able_to_attack(sim: &Sim, me: usize) -> bool {
         sim.mob_target(me).is_some()
-            && sim.living(me).item(Slot::MainHand).is_some_and(|s| crate::mob::brain::behaviors::spear::kinetic_weapon_use_duration(&s.item).is_some())
+            && sim
+                .living(me)
+                .item(Slot::MainHand)
+                .is_some_and(|s| crate::mob::brain::behaviors::spear::kinetic_weapon_use_duration(&s.item).is_some())
     }
 
     fn away(sim: &mut Sim, me: usize, min: f64, max: f64, from: [f64; 3]) -> Option<[f64; 3]> {
@@ -1526,7 +1559,9 @@ impl Goal for SpearUseGoal {
                 return;
             }
             let item = sim.living(me).item(Slot::MainHand).map(|s| s.item.clone()).unwrap_or_default();
-            state.engage_time = reduced_tick_delay(crate::mob::brain::behaviors::spear::kinetic_weapon_use_duration(&item).unwrap_or(0));
+            state.engage_time = reduced_tick_delay(
+                crate::mob::brain::behaviors::spear::kinetic_weapon_use_duration(&item).unwrap_or(0),
+            );
             sim.mob_start_using_item(me, Slot::MainHand);
         }
         if state.tick_and_check_engagement() {
@@ -1726,7 +1761,8 @@ impl Goal for DrownedSwimUpGoal {
         let p = sim.entities[me].pos;
         if p[1] < (self.sea_level - 1) as f64 && (sim.mob_nav_done(me) || drowned_close_to_next_pos(sim, me)) {
             let towards = [p[0], (self.sea_level - 1) as f64, p[2]];
-            let Some(next) = sim.mob_default_random_pos_towards(me, 4, 8, towards, std::f32::consts::FRAC_PI_2 as f64) else {
+            let Some(next) = sim.mob_default_random_pos_towards(me, 4, 8, towards, std::f32::consts::FRAC_PI_2 as f64)
+            else {
                 self.stuck = true;
                 return;
             };

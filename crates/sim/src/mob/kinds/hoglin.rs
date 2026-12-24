@@ -13,8 +13,8 @@ use crate::mob::brain::behaviors::{
 };
 use crate::mob::brain::sensors::PlayerSensor;
 use crate::mob::brain::{
-    Activity, AdultSensor, Brain, DoNothing, GateBehavior, Memory, MemoryStatus, MemoryValue, NearestLivingEntitySensor,
-    Sensor, priorities, run_one,
+    Activity, AdultSensor, Brain, DoNothing, GateBehavior, Memory, MemoryStatus, MemoryValue,
+    NearestLivingEntitySensor, Sensor, priorities, run_one,
 };
 use crate::mob::goals::item_in_tag;
 use crate::mob::util::manhattan_ordered;

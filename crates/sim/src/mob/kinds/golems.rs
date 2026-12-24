@@ -103,7 +103,12 @@ impl Sim {
         }
         let p = self.entities[i].pos;
         let at = [p[0], self.eye_y(i), p[2]];
-        let params = LootParams { entity: true, this: Some(i), at: Some(self.entities[i].pos), ..LootParams::block(self.entities[i].block_pos(), self.air()) };
+        let params = LootParams {
+            entity: true,
+            this: Some(i),
+            at: Some(self.entities[i].pos),
+            ..LootParams::block(self.entities[i].block_pos(), self.air())
+        };
         let params = LootParams { state: None, ..params };
         for st in self.loot_table("minecraft:shearing/snow_golem", &params) {
             if st.count > 0 {
@@ -325,7 +330,8 @@ impl Sim {
             Some(s) => {
                 let st = self.get(s);
                 let info = self.p.info(st);
-                let fence = info.has_tag("minecraft:fences") || info.has_tag("minecraft:walls") || info.is_a("FenceGateBlock");
+                let fence =
+                    info.has_tag("minecraft:fences") || info.has_tag("minecraft:walls") || info.is_a("FenceGateBlock");
                 if fence { s } else { Pos::new(s.x, (p[1] - 0.2f32 as f64).floor() as i32, s.z) }
             }
             None => crate::path::containing(p[0], p[1] - 0.2f32 as f64, p[2]),

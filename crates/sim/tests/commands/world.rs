@@ -114,12 +114,9 @@ fn rules_spare_players_from_damage() {
         other => panic!("{other:?}"),
     };
     let me = "@a[limit=1,sort=nearest,x=0.5,y=1,z=5.5]";
-    for (kind, rule) in [
-        ("drown", "drowning_damage"),
-        ("fall", "fall_damage"),
-        ("in_fire", "fire_damage"),
-        ("freeze", "freeze_damage"),
-    ] {
+    for (kind, rule) in
+        [("drown", "drowning_damage"), ("fall", "fall_damage"), ("in_fire", "fire_damage"), ("freeze", "freeze_damage")]
+    {
         ok(&mut s, &format!("gamerule {rule} false"));
         assert!(refused(&mut s, &format!("damage {me} 1 {kind}")), "{kind}");
         ok(&mut s, &format!("gamerule {rule} true"));
@@ -149,7 +146,8 @@ fn random_draws_from_the_level_or_a_sequence() {
     assert_eq!(drawn(&mut s), first);
 
     // The two flags include the world seed and the sequence id.
-    let row = |s: &mut Sim, id: &str| (0..6).map(|_| result(s, &format!("random value 1..1000 {id}"))).collect::<Vec<_>>();
+    let row =
+        |s: &mut Sim, id: &str| (0..6).map(|_| result(s, &format!("random value 1..1000 {id}"))).collect::<Vec<_>>();
     ok(&mut s, "random reset * 5 true false");
     let (one, other) = (row(&mut s, "a:one"), row(&mut s, "a:other"));
     assert_eq!(one, other);

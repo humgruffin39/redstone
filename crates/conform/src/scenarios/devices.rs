@@ -18,7 +18,8 @@ pub fn jukeboxes(w: &mut World, r: &mut Report) -> Result<()> {
     let some = chest(&[disc(3, "11"), disc(9, "cat")]);
     let with_more = chest(&[disc(0, "13"), r#"{Slot:1b,id:"minecraft:stone",count:4}"#.into(), disc(26, "11")]);
     const PLAYING: &str = r#"{RecordItem:{id:"minecraft:music_disc_11",count:1},ticks_since_song_started:1380L}"#;
-    const SAT: &str = r#"{RecordItem:{id:"minecraft:music_disc_11",count:1},ticks_since_song_started:1380L,playlist_position:3}"#;
+    const SAT: &str =
+        r#"{RecordItem:{id:"minecraft:music_disc_11",count:1},ticks_since_song_started:1380L,playlist_position:3}"#;
     // The name, the container above and its tag, the jukebox's tag, and whether a hopper is below.
     type Rig<'a> = (&'a str, &'a str, &'a str, &'a str, bool);
     let rigs: &[Rig] = &[
@@ -95,11 +96,19 @@ pub fn jukeboxes(w: &mut World, r: &mut Report) -> Result<()> {
 type Try = (&'static str, &'static str, &'static [&'static str]);
 
 const TRIED: &[Try] = &[
-    ("flint_and_steel", "", &["stone", "air", "tnt", "campfire[lit=false]", "candle[lit=false]", "water[level=0]", "soul_sand"]),
+    (
+        "flint_and_steel",
+        "",
+        &["stone", "air", "tnt", "campfire[lit=false]", "candle[lit=false]", "water[level=0]", "soul_sand"],
+    ),
     ("fire_charge", "", &["stone"]),
     ("bone_meal", "", &["stone", "dirt", "small_dripleaf[half=lower,facing=north]", "air"]),
     ("glass_bottle", "", &["stone", "air", "water[level=0]", "beehive[honey_level=5]", "water_cauldron[level=3]"]),
-    ("potion", r#""minecraft:potion_contents":{potion:"minecraft:water"}"#, &["dirt", "stone", "mud", "podzol", "coarse_dirt", "rooted_dirt", "air"]),
+    (
+        "potion",
+        r#""minecraft:potion_contents":{potion:"minecraft:water"}"#,
+        &["dirt", "stone", "mud", "podzol", "coarse_dirt", "rooted_dirt", "air"],
+    ),
     ("potion", r#""minecraft:potion_contents":{potion:"minecraft:swiftness"}"#, &["dirt", "air"]),
     ("honeycomb", "", &["copper_block", "waxed_copper_block", "stone", "air", "oak_sign"]),
     ("shears", "", &["beehive[honey_level=5]", "beehive[honey_level=2]", "stone", "air"]),
@@ -107,11 +116,27 @@ const TRIED: &[Try] = &[
     ("carved_pumpkin", "", &["air", "stone", "water[level=0]"]),
     ("wither_skeleton_skull", "", &["air", "stone"]),
     ("shulker_box", "", &["air", "stone", "snow[layers=1]", "water[level=0]"]),
-    ("water_bucket", "", &["air", "stone", "oak_slab[type=bottom,waterlogged=false]", "cauldron", "lava[level=0]", "torch"]),
+    (
+        "water_bucket",
+        "",
+        &["air", "stone", "oak_slab[type=bottom,waterlogged=false]", "cauldron", "lava[level=0]", "torch"],
+    ),
     ("lava_bucket", "", &["air", "stone", "cauldron", "water[level=0]"]),
     ("powder_snow_bucket", "", &["air", "stone", "cauldron", "water[level=0]"]),
     ("cod_bucket", "", &["air", "stone"]),
-    ("bucket", "", &["water[level=0]", "lava[level=0]", "powder_snow", "air", "stone", "oak_slab[type=bottom,waterlogged=true]", "water[level=3]"]),
+    (
+        "bucket",
+        "",
+        &[
+            "water[level=0]",
+            "lava[level=0]",
+            "powder_snow",
+            "air",
+            "stone",
+            "oak_slab[type=bottom,waterlogged=true]",
+            "water[level=3]",
+        ],
+    ),
     ("tnt", "", &["air", "stone", "water[level=0]"]),
     ("minecart", "", &["rail[shape=east_west]", "air", "stone", "powered_rail[shape=ascending_east]"]),
     ("hopper_minecart", "", &["rail[shape=east_west]", "stone"]),
@@ -157,9 +182,11 @@ pub fn dispensing(w: &mut World, r: &mut Report) -> Result<()> {
                 w.fill(at(p.x - 2, 1, p.z - 2), at(p.x + 5, 5, p.z + 3), "glass")?;
                 w.fill(at(p.x - 1, 2, p.z - 1), at(p.x + 4, 5, p.z + 2), "air")?;
                 w.fill(at(p.x - 1, 1, p.z - 1), at(p.x + 4, 1, p.z + 2), "stone")?;
-                let count = if ["minecart", "bucket", "boat", "potion", "bottle", "disc", "steel", "shears", "saddle", "helmet"]
-                    .iter()
-                    .any(|k| item.contains(k))
+                let count = if [
+                    "minecart", "bucket", "boat", "potion", "bottle", "disc", "steel", "shears", "saddle", "helmet",
+                ]
+                .iter()
+                .any(|k| item.contains(k))
                     || *item == "brush"
                     || *item == "shulker_box"
                 {
@@ -169,7 +196,10 @@ pub fn dispensing(w: &mut World, r: &mut Report) -> Result<()> {
                 };
                 let parts = if with.is_empty() { String::new() } else { format!(",components:{{{with}}}") };
                 let tag = format!(r#"{{Items:[{{Slot:4b,id:"minecraft:{item}",count:{count}{parts}}}]}}"#);
-                w.put(&[(p, &format!("{block}[facing=east,triggered=false]"), &tag), (p.offset(Dir::East), before, "")])?;
+                w.put(&[
+                    (p, &format!("{block}[facing=east,triggered=false]"), &tag),
+                    (p.offset(Dir::East), before, ""),
+                ])?;
             }
             for _ in 0..3 {
                 for i in 0..cells.len() {
@@ -230,11 +260,7 @@ pub fn dispensed_shots(w: &mut World, r: &mut Report) -> Result<()> {
         for (i, (item, _)) in SHOT.iter().enumerate() {
             for j in 0..EACH {
                 let tag = format!(r#"{{Items:[{{Slot:0b,id:"minecraft:{item}",count:1}}]}}"#);
-                w.put(&[(
-                    at(10 * i as i32, 2, 4 * j),
-                    &format!("dispenser[facing={facing},triggered=false]"),
-                    &tag,
-                )])?;
+                w.put(&[(at(10 * i as i32, 2, 4 * j), &format!("dispenser[facing={facing},triggered=false]"), &tag)])?;
             }
         }
         for i in 0..SHOT.len() as i32 {
@@ -325,7 +351,8 @@ pub fn shots(w: &mut World, r: &mut Report) -> Result<()> {
     let setup = Setup::new((-3, 236, -3), (60, 262, 12));
     w.reset(&setup)?;
     let mut names = Vec::new();
-    for (k, kind) in ["fireball", "dragon_fireball", "small_fireball", "wither_skull", "wind_charge"].iter().enumerate() {
+    for (k, kind) in ["fireball", "dragon_fireball", "small_fireball", "wither_skull", "wind_charge"].iter().enumerate()
+    {
         for (j, y) in [249.5, 249.99, 250.0, 250.5, 251.0].into_iter().enumerate() {
             let name = format!("{kind} at {y}");
             let tag = format!(r#"{{CustomName:"{name}",ExplosionPower:1b,Motion:[0.0d,0.0d,0.0d]}}"#);
@@ -337,7 +364,10 @@ pub fn shots(w: &mut World, r: &mut Report) -> Result<()> {
     for (n, t) in names.iter().zip(tracks(&samples, &names)) {
         r.track(n.clone(), t);
     }
-    r.exact("clouds left above the world", w.entities(setup.area)?.iter().filter(|e| e.id == "area_effect_cloud").count());
+    r.exact(
+        "clouds left above the world",
+        w.entities(setup.area)?.iter().filter(|e| e.id == "area_effect_cloud").count(),
+    );
 
     let setup = Setup::new((-3, 0, -3), (30, 8, 3));
     w.reset(&setup)?;
@@ -345,7 +375,8 @@ pub fn shots(w: &mut World, r: &mut Report) -> Result<()> {
         let id = format!("[I;5,6,7,{i}]");
         w.summon("cow", [x + 0.5, 1.0, 0.5], &format!("{{UUID:{id},NoAI:1b,NoGravity:1b}}"))?;
         let own = if i == 0 { id } else { "[I;5,6,7,0]".to_string() };
-        let tag = format!("{{Owner:{own},HasBeenShot:1b,LeftOwner:1b,Motion:[-0.5d,0.0d,0.0d],acceleration_power:0.1d}}");
+        let tag =
+            format!("{{Owner:{own},HasBeenShot:1b,LeftOwner:1b,Motion:[-0.5d,0.0d,0.0d],acceleration_power:0.1d}}");
         w.summon("dragon_fireball", [x + 6.5, 1.5, 0.5], &tag)?;
     }
     let samples = w.sample(60, 1, setup.area, false)?;

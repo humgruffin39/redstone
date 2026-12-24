@@ -1,7 +1,7 @@
 use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
-use rdk_sim::world::Stack;
 use rdk_sim::mob::kinds::{ChickenExt, ParrotExt, parrot_ext};
+use rdk_sim::world::Stack;
 use rdk_sim::{Cloud, EntityKind, MobOptions, PlayerOptions, Rules, Sim, SpawnReason};
 
 struct T {
@@ -115,7 +115,11 @@ fn a_cloud_of_harming_acts_at_half_strength() {
 fn a_chicken_under_a_baby_zombie_is_a_jockey_s() {
     let mut t = T::new();
     for _ in 0..6000 {
-        let z = t.summon("zombie", [0.5, 1.0, 0.5], MobOptions { reason: Some(SpawnReason::Natural), ..Default::default() });
+        let z = t.summon(
+            "zombie",
+            [0.5, 1.0, 0.5],
+            MobOptions { reason: Some(SpawnReason::Natural), ..Default::default() },
+        );
         if let Some(v) = t.sim.vehicle_of(z) {
             let i = t.sim.entity_index(v).unwrap();
             assert!(t.sim.mob_ext::<ChickenExt>(i).unwrap().chicken_jockey);
@@ -275,7 +279,8 @@ fn neutral_mobs_forgive_a_dead_player() {
 #[test]
 fn a_parrot_does_not_land_on_a_flying_owner() {
     let mut t = T::new();
-    let owner = t.sim.add_player([0.5, 1.0, 0.5], &PlayerOptions { creative: true, flying: true, ..Default::default() });
+    let owner =
+        t.sim.add_player([0.5, 1.0, 0.5], &PlayerOptions { creative: true, flying: true, ..Default::default() });
     t.sim.run(1);
     let p = t.summon("parrot", t.pos(owner), MobOptions { reason: None, ..Default::default() });
     t.sim.mob_by_id_mut(p).unwrap().owner = Some(owner);

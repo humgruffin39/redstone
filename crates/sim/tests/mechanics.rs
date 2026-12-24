@@ -744,11 +744,10 @@ fn a_brewing_stand_shows_its_bottles_and_brews_in_400_ticks() {
     assert_eq!(t.prop((0, 1, 0), "has_bottle_1"), "false");
     assert_eq!(t.prop((0, 1, 0), "has_bottle_2"), "true");
     // The fuel is consumed at once, and the wart when the brew ends.
-    assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![
-        ("potion".to_string(), 1),
-        ("potion".to_string(), 1),
-        ("nether_wart".to_string(), 2)
-    ]);
+    assert_eq!(
+        dispenser_items(&t, (0, 1, 0)),
+        vec![("potion".to_string(), 1), ("potion".to_string(), 1), ("nether_wart".to_string(), 2)]
+    );
     t.sim.run(399);
     assert_eq!(dispenser_items(&t, (0, 1, 0))[2], ("nether_wart".to_string(), 2));
     t.sim.run(1);
@@ -936,7 +935,11 @@ fn snow_stays_on_a_full_block_and_vines_and_bamboo_go_with_their_support() {
     t.put((9, 1, 0), "vine[east=false,north=false,south=false,up=false,west=true]");
     t.put((9, 2, 0), "vine[east=false,north=false,south=false,up=false,west=true]");
     assert!(t.sim.mine(Pos::new(8, 1, 0)));
-    assert_eq!(t.name((9, 1, 0)), "vine[east=false,north=false,south=false,up=false,west=true]", "held by the vine above");
+    assert_eq!(
+        t.name((9, 1, 0)),
+        "vine[east=false,north=false,south=false,up=false,west=true]",
+        "held by the vine above"
+    );
     t.put((9, 2, 0), "air");
     t.place((9, 1, 1), "stone");
     assert_eq!(t.name((9, 1, 0)), "air", "nothing holds it once a neighbour changes");
@@ -1021,7 +1024,10 @@ fn tripwire_line(t: &mut T) {
     t.put((0, 1, 0), "stone");
     t.put((5, 1, 0), "stone");
     for x in [2, 3] {
-        t.put((x, 1, 0), "tripwire[attached=false,disarmed=false,east=true,north=false,powered=false,south=false,west=true]");
+        t.put(
+            (x, 1, 0),
+            "tripwire[attached=false,disarmed=false,east=true,north=false,powered=false,south=false,west=true]",
+        );
     }
     t.place((1, 1, 0), "tripwire_hook[attached=false,facing=east,powered=false]");
     t.place((4, 1, 0), "tripwire_hook[attached=false,facing=west,powered=false]");
@@ -1607,9 +1613,24 @@ fn success_count(t: &T, at: (i32, i32, i32)) -> Option<i32> {
 fn a_command_block_runs_its_chain_a_tick_after_power_and_comparators_read_its_success() {
     let mut t = T::new(Wires::Vanilla);
     command_block(&mut t, (0, 1, 0), "command_block[conditional=false,facing=east]", r#"{Command:"Searge"}"#);
-    command_block(&mut t, (1, 1, 0), "chain_command_block[conditional=true,facing=east]", r#"{Command:"searge",auto:1b}"#);
-    command_block(&mut t, (2, 1, 0), "chain_command_block[conditional=false,facing=east]", r#"{Command:"reload",auto:1b}"#);
-    command_block(&mut t, (3, 1, 0), "chain_command_block[conditional=true,facing=east]", r#"{Command:"Searge",auto:1b}"#);
+    command_block(
+        &mut t,
+        (1, 1, 0),
+        "chain_command_block[conditional=true,facing=east]",
+        r#"{Command:"searge",auto:1b}"#,
+    );
+    command_block(
+        &mut t,
+        (2, 1, 0),
+        "chain_command_block[conditional=false,facing=east]",
+        r#"{Command:"reload",auto:1b}"#,
+    );
+    command_block(
+        &mut t,
+        (3, 1, 0),
+        "chain_command_block[conditional=true,facing=east]",
+        r#"{Command:"Searge",auto:1b}"#,
+    );
     t.put((4, 1, 0), "chain_command_block[conditional=false,facing=east]");
     t.place((0, 1, 1), "comparator[facing=north,mode=compare,powered=false]");
     t.place((0, 1, 2), "redstone_wire");
@@ -1631,7 +1652,12 @@ fn a_command_block_runs_its_chain_a_tick_after_power_and_comparators_read_its_su
 fn a_repeating_command_block_runs_every_tick_while_powered() {
     let mut t = T::new(Wires::Vanilla);
     command_block(&mut t, (0, 1, 0), "repeating_command_block[conditional=false,facing=east]", r#"{Command:""}"#);
-    command_block(&mut t, (1, 1, 0), "chain_command_block[conditional=false,facing=east]", r#"{Command:"Searge",auto:1b,SuccessCount:0}"#);
+    command_block(
+        &mut t,
+        (1, 1, 0),
+        "chain_command_block[conditional=false,facing=east]",
+        r#"{Command:"Searge",auto:1b,SuccessCount:0}"#,
+    );
     t.place((-1, 1, 0), "lever[face=floor,facing=east]");
     t.use_at((-1, 1, 0));
     t.sim.run(1);
@@ -1807,9 +1833,7 @@ fn flowing_water_and_lava_break_what_is_in_their_way_and_then_flow_in() {
         t.sim.set(Pos::new(0, 1, 0), t.s("air"));
         t.sim.set(Pos::new(0, 1, 0), t.s(fluid));
         t.sim.take_changes();
-        let dust = |e: &&rdk_sim::Entity| {
-            matches!(&e.kind, rdk_sim::EntityKind::Item { stack, .. } if stack.item == "minecraft:redstone")
-        };
+        let dust = |e: &&rdk_sim::Entity| matches!(&e.kind, rdk_sim::EntityKind::Item { stack, .. } if stack.item == "minecraft:redstone");
         // The dropped redstone soon burns in the lava.
         let (mut heard, mut dropped) = (false, 0);
         for _ in 0..34 {
@@ -1978,7 +2002,8 @@ fn spectators_hold_no_tripwire_and_are_not_pushed_or_crushed() {
         let mut t = T::new(Wires::Vanilla);
         t.put((0, 1, 0), "smooth_stone_slab[type=bottom]");
         assert!(t.sim.run_command(Pos::new(0, 9, 0), "gamerule natural_health_regeneration false").is_empty());
-        let p = t.sim.add_player([0.5, 1.5, 0.5], &rdk_sim::PlayerOptions { creative, spectator, ..Default::default() });
+        let p =
+            t.sim.add_player([0.5, 1.5, 0.5], &rdk_sim::PlayerOptions { creative, spectator, ..Default::default() });
         t.place((0, 4, 0), "anvil[facing=north]");
         t.sim.run(25);
         assert_eq!(t.sim.living_by_id(p).unwrap().health, health, "creative {creative}, spectator {spectator}");

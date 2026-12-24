@@ -245,7 +245,9 @@ impl Sim {
     }
 
     pub fn dye_sheep(&mut self, uid: u64, color: &str) -> bool {
-        let Some(c) = DYE_COLORS.iter().position(|d| *d == color.trim_start_matches("minecraft:")) else { return false };
+        let Some(c) = DYE_COLORS.iter().position(|d| *d == color.trim_start_matches("minecraft:")) else {
+            return false;
+        };
         let Some(i) = self.index_of(uid).filter(|&i| self.is_mob(i)) else { return false };
         let Some(e) = self.mob_ext::<SheepExt>(i) else { return false };
         if !self.is_alive(i) || e.sheared || e.color == c as u8 {
@@ -256,7 +258,9 @@ impl Sim {
     }
 
     pub fn set_sheep_wool(&mut self, uid: u64, color: &str, sheared: bool) -> bool {
-        let Some(c) = DYE_COLORS.iter().position(|d| *d == color.trim_start_matches("minecraft:")) else { return false };
+        let Some(c) = DYE_COLORS.iter().position(|d| *d == color.trim_start_matches("minecraft:")) else {
+            return false;
+        };
         let Some(i) = self.index_of(uid).filter(|&i| self.is_mob(i)) else { return false };
         match self.mob_ext_mut::<SheepExt>(i) {
             Some(e) => {

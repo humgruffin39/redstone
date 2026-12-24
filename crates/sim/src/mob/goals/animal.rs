@@ -182,7 +182,8 @@ impl TemptGoal {
                 let eye = [e.pos[0], e.pos[1] + e.eye_height() as f64, e.pos[2]];
                 let pos = sim.entities[me].pos;
                 let f = sim.entities[me].random.next_double();
-                let t = [(eye[0] - pos[0]) * f + pos[0], (eye[1] - pos[1]) * f + pos[1], (eye[2] - pos[2]) * f + pos[2]];
+                let t =
+                    [(eye[0] - pos[0]) * f + pos[0], (eye[1] - pos[1]) * f + pos[1], (eye[2] - pos[2]) * f + pos[2]];
                 let speed = self.speed_modifier;
                 sim.mob_mut(me).move_control.set_wanted_position(t[0], t[1], t[2], speed);
             }

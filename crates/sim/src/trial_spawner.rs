@@ -413,7 +413,14 @@ impl Sim {
     /// `TrialSpawnerBlockEntity.setEntityId`, as a spawn egg does it. `extra` is the egg's own
     /// entity data.
     pub(crate) fn trial_set_entity(&mut self, pos: Pos, type_id: &str, extra: &Nbt) {
-        for key in ["current_mobs", "registered_players", "spawn_data", "total_mobs_spawned", "next_mob_spawns_at", "cooldown_ends_at"] {
+        for key in [
+            "current_mobs",
+            "registered_players",
+            "spawn_data",
+            "total_mobs_spawned",
+            "next_mob_spawns_at",
+            "cooldown_ends_at",
+        ] {
             self.set_be_tag(pos, key, None);
         }
         let mut entity = Nbt::Compound([("id".to_string(), Nbt::String(type_id.to_string()))].into_iter().collect());
@@ -428,7 +435,10 @@ impl Sim {
             }
             if let Some(Nbt::Compound(m)) = &mut config {
                 let data = [("entity".to_string(), entity.clone())];
-                let entry = [("data".to_string(), Nbt::Compound(data.into_iter().collect())), ("weight".to_string(), Nbt::Int(1))];
+                let entry = [
+                    ("data".to_string(), Nbt::Compound(data.into_iter().collect())),
+                    ("weight".to_string(), Nbt::Int(1)),
+                ];
                 m.insert("spawn_potentials".to_string(), Nbt::List(vec![Nbt::Compound(entry.into_iter().collect())]));
             }
             self.set_be_tag(pos, key, config);
@@ -758,10 +768,15 @@ mod tests {
                 "modifier": { "type": "minecraft:set_count", "count": n } }] })
         };
         let pools = [
-            item("minecraft:diamond", 3), item("minecraft:iron_sword", 1), item("minecraft:iron_helmet", 1),
-            item("minecraft:golden_helmet", 1), item("minecraft:shield", 1), item("minecraft:iron_boots", 0),
+            item("minecraft:diamond", 3),
+            item("minecraft:iron_sword", 1),
+            item("minecraft:iron_helmet", 1),
+            item("minecraft:golden_helmet", 1),
+            item("minecraft:shield", 1),
+            item("minecraft:iron_boots", 0),
         ];
-        data.loot_tables.insert("test:gear".into(), serde_json::json!({ "type": "minecraft:equipment", "pools": pools }));
+        data.loot_tables
+            .insert("test:gear".into(), serde_json::json!({ "type": "minecraft:equipment", "pools": pools }));
         let mut rules = crate::Rules::detect(&data);
         rules.random_tick_speed = 0;
         let mut sim = Sim::new(Arc::new(data), rules);
@@ -807,11 +822,13 @@ mod tests {
             (Slot::Head, "minecraft:iron_helmet".to_string(), 1),
         ];
         let base = "entity:{id:\"minecraft:husk\",Pos:[3.5d,1d,0.5d]}";
-        let (sim, i) = spawn(&format!("{{{base},equipment:{{loot_table:\"test:gear\",slot_drop_chances:{{head:0.5f}}}}}}"));
+        let (sim, i) =
+            spawn(&format!("{{{base},equipment:{{loot_table:\"test:gear\",slot_drop_chances:{{head:0.5f}}}}}}"));
         let i = i.expect("a husk");
         assert_eq!(worn(&sim, i), want);
         assert!(sim.mob(i).persistent);
-        let chances = |sim: &Sim, i: usize| [Slot::MainHand, Slot::Head, Slot::Feet].map(|s| sim.mob(i).drop_chances[s as usize]);
+        let chances =
+            |sim: &Sim, i: usize| [Slot::MainHand, Slot::Head, Slot::Feet].map(|s| sim.mob(i).drop_chances[s as usize]);
         assert_eq!(chances(&sim, i), [0.085, 0.5, 0.085]);
         // One number is every slot's, but only a filled slot takes it.
         let (sim, i) = spawn(&format!("{{{base},equipment:{{loot_table:\"test:gear\",slot_drop_chances:0f}}}}"));
@@ -820,7 +837,10 @@ mod tests {
         assert_eq!(worn(&sim, i.unwrap()), []);
 
         // `BaseSpawner` equips its mobs too.
-        let mut sim = room("spawner", &format!("{{SpawnData:{{{base},equipment:{{loot_table:\"test:gear\"}}}},Delay:0s,SpawnCount:1s}}"));
+        let mut sim = room(
+            "spawner",
+            &format!("{{SpawnData:{{{base},equipment:{{loot_table:\"test:gear\"}}}},Delay:0s,SpawnCount:1s}}"),
+        );
         sim.add_player([-5.5, 1.0, 0.5], &crate::PlayerOptions::default());
         sim.spawner_tick(AT);
         let i = (0..sim.entities.len()).find(|&i| sim.entity_type_id(i) == "minecraft:husk").expect("a husk");
@@ -896,7 +916,8 @@ mod tests {
     /// The plain spawner still draws its next delay and spawn data.
     #[test]
     fn an_unknown_type_is_never_tried() {
-        let mut sim = room("trial_spawner[ominous=false,trial_spawner_state=inactive]", "{spawn_data:{entity:{id:\"no_such\"}}}");
+        let mut sim =
+            room("trial_spawner[ominous=false,trial_spawner_state=inactive]", "{spawn_data:{entity:{id:\"no_such\"}}}");
         sim.run(3);
         assert_eq!(sim.p.data.get(sim.get(AT), "trial_spawner_state"), Some("inactive"));
         let mut sim = room("spawner", "{SpawnData:{entity:{id:\"no_such\"}},Delay:0s}");

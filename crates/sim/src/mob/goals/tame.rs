@@ -95,11 +95,7 @@ impl Goal for SitWhenOrderedToGoal {
             return false;
         }
         let Some(o) = sim.mob_owner(me) else { return true };
-        if sim.dist_sqr_between(me, o) < 144.0 && sim.living(o).last_hurt_by_mob.is_some() {
-            false
-        } else {
-            ordered
-        }
+        if sim.dist_sqr_between(me, o) < 144.0 && sim.living(o).last_hurt_by_mob.is_some() { false } else { ordered }
     }
 
     fn start(&mut self, sim: &mut Sim, me: usize) {
@@ -253,9 +249,9 @@ impl BegGoal {
     }
 
     fn holding_interesting(sim: &Sim, me: usize, p: usize) -> bool {
-        [Slot::MainHand, Slot::OffHand].into_iter().any(|h| {
-            sim.living(p).item(h).is_some_and(|s| s.item == "minecraft:bone" || sim.animal_is_food(me, s))
-        })
+        [Slot::MainHand, Slot::OffHand]
+            .into_iter()
+            .any(|h| sim.living(p).item(h).is_some_and(|s| s.item == "minecraft:bone" || sim.animal_is_food(me, s)))
     }
 }
 

@@ -440,7 +440,8 @@ fn a_block_landing_in_an_end_portal_is_doubled() {
             s.run(1);
         }
         let left: Vec<u64> = s.take_departed().iter().map(|d| d.uid).collect();
-        let items = s.entities().iter().filter(|e| e.alive && matches!(e.kind, rdk_sim::EntityKind::Item { .. })).count();
+        let items =
+            s.entities().iter().filter(|e| e.alive && matches!(e.kind, rdk_sim::EntityKind::Item { .. })).count();
         let through = portal == "end_portal";
         assert_eq!(left, vec![sand; usize::from(through)], "{d:?} {portal}");
         assert_eq!(items, usize::from(through), "{d:?} {portal}");

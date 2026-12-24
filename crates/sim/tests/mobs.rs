@@ -473,10 +473,14 @@ fn a_copper_golem_is_built_weathered_and_waxed_and_scraped() {
     assert_eq!(t.pos(g), [0.5, 2.05, 0.5]);
     assert!(t.sim.data().name(t.sim.get(Pos::new(0, 1, 0))).starts_with("weathered_copper_chest"));
     assert_eq!(t.sim.copper_golem_state(g).unwrap().0, 2);
-    let p = t.sim.add_player([2.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(stack("minecraft:honeycomb", 2)), ..Default::default() });
+    let p = t.sim.add_player(
+        [2.5, 1.0, 0.5],
+        &PlayerOptions { main_hand: Some(stack("minecraft:honeycomb", 2)), ..Default::default() },
+    );
     assert!(t.sim.interact_mob(g, p, rdk_sim::Slot::MainHand));
     assert!(t.sim.copper_golem_state(g).unwrap().3, "waxed");
-    t.sim.living_by_id_mut(p).unwrap().equipment[rdk_sim::Slot::MainHand as usize] = Some(stack("minecraft:iron_axe", 1));
+    t.sim.living_by_id_mut(p).unwrap().equipment[rdk_sim::Slot::MainHand as usize] =
+        Some(stack("minecraft:iron_axe", 1));
     assert!(t.sim.interact_mob(g, p, rdk_sim::Slot::MainHand));
     let s = t.sim.copper_golem_state(g).unwrap();
     assert!(!s.3 && s.0 == 2, "the wax goes first: {s:?}");
@@ -551,7 +555,11 @@ fn an_oxidized_copper_golem_turns_into_a_statue() {
         }
     }
     let at = at.expect("it never turned");
-    let name = t.sim.data().name(t.sim.get(Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32))).to_string();
+    let name = t
+        .sim
+        .data()
+        .name(t.sim.get(Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32)))
+        .to_string();
     assert!(name.starts_with("oxidized_copper_golem_statue"), "{name}");
 }
 
@@ -568,7 +576,9 @@ fn dispenser_load(id: &str, count: i32, components: Option<&str>) -> rdk_core::n
     if let Some(c) = components {
         item.insert("components".to_string(), from_snbt(c).expect("components"));
     }
-    Nbt::Compound([("Items".to_string(), Nbt::List(vec![Nbt::Compound(item.into_iter().collect())]))].into_iter().collect())
+    Nbt::Compound(
+        [("Items".to_string(), Nbt::List(vec![Nbt::Compound(item.into_iter().collect())]))].into_iter().collect(),
+    )
 }
 
 /// Fires a dispenser at (0, 1, 0) once towards (1, 1, 0).
@@ -613,8 +623,13 @@ fn a_dispenser_saddles_a_pig_in_front() {
 fn a_dispensed_spawn_egg_makes_its_mob_in_front() {
     let mut t = T::new();
     fire(&mut t, "minecraft:cow_spawn_egg", 2, None);
-    let cows: Vec<[f64; 3]> =
-        t.sim.entities().iter().filter(|e| e.alive && t.sim.living_by_id(e.uid).is_some_and(|l| l.id == "minecraft:cow")).map(|e| e.pos).collect();
+    let cows: Vec<[f64; 3]> = t
+        .sim
+        .entities()
+        .iter()
+        .filter(|e| e.alive && t.sim.living_by_id(e.uid).is_some_and(|l| l.id == "minecraft:cow"))
+        .map(|e| e.pos)
+        .collect();
     assert_eq!(cows.len(), 1);
     assert!((cows[0][0] - 1.5).abs() < 0.2 && (cows[0][2] - 0.5).abs() < 0.2, "{:?}", cows[0]);
     assert!((cows[0][1] - 1.0).abs() < 0.01, "{:?}", cows[0]);
@@ -625,9 +640,20 @@ fn a_dispensed_spawn_egg_makes_its_mob_in_front() {
 #[test]
 fn a_dispensed_axolotl_bucket_lets_out_its_axolotl() {
     let mut t = T::new();
-    fire(&mut t, "minecraft:axolotl_bucket", 1, Some("{\"minecraft:axolotl/variant\":\"minecraft:blue\",\"minecraft:bucket_entity_data\":{Age:-200}}"));
+    fire(
+        &mut t,
+        "minecraft:axolotl_bucket",
+        1,
+        Some("{\"minecraft:axolotl/variant\":\"minecraft:blue\",\"minecraft:bucket_entity_data\":{Age:-200}}"),
+    );
     assert_eq!(t.block([1.5, 1.5, 0.5]), "minecraft:water");
-    let a = t.sim.entities().iter().find(|e| e.alive && t.sim.axolotl_state(e.uid).is_some()).map(|e| e.uid).expect("an axolotl");
+    let a = t
+        .sim
+        .entities()
+        .iter()
+        .find(|e| e.alive && t.sim.axolotl_state(e.uid).is_some())
+        .map(|e| e.uid)
+        .expect("an axolotl");
     let (variant, _, from_bucket) = t.sim.axolotl_state(a).unwrap();
     assert_eq!(variant, "blue");
     assert!(from_bucket);
@@ -707,7 +733,12 @@ fn a_dispensed_water_bottle_turns_dirt_to_mud() {
 fn a_dispenser_places_an_armor_stand_facing_its_way() {
     let mut t = T::new();
     fire(&mut t, "minecraft:armor_stand", 1, None);
-    let stand = t.sim.entities().iter().find_map(|e| t.sim.living_by_id(e.uid).filter(|l| l.id == "minecraft:armor_stand")).expect("a stand");
+    let stand = t
+        .sim
+        .entities()
+        .iter()
+        .find_map(|e| t.sim.living_by_id(e.uid).filter(|l| l.id == "minecraft:armor_stand"))
+        .expect("a stand");
     assert_eq!(stand.y_rot, 270.0);
     assert!(chest_items(&t, (0, 1, 0)).is_empty());
 }

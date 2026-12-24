@@ -11,8 +11,8 @@ use crate::mob::goals::{
 };
 use crate::mob::sensing::Targeting;
 use crate::mob::util::reduced_tick_delay;
-use crate::projectile::Throwable;
 use crate::mob::{EntityFilter, MobExt, MobKind};
+use crate::projectile::Throwable;
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Stack;
 use rdk_core::Pos;
@@ -117,7 +117,8 @@ impl Sim {
             return false;
         }
         let old = self.entities[i].pos;
-        let done = self.random_teleport(i, at, |sim, s| sim.p.info(s).has_tag("minecraft:enderman_does_not_teleport_to"));
+        let done =
+            self.random_teleport(i, at, |sim, s| sim.p.info(s).has_tag("minecraft:enderman_does_not_teleport_to"));
         if done {
             let uid = self.entities[i].uid;
             self.game_event(GameEvent::Teleport, old, Context::of(Some(Source::Entity(uid)), None));
@@ -143,7 +144,13 @@ impl Sim {
         false
     }
 
-    fn check_position_and_teleport(&mut self, i: usize, at: [f64; 3], invalid: fn(&Sim, StateId) -> bool, s: StateId) -> bool {
+    fn check_position_and_teleport(
+        &mut self,
+        i: usize,
+        at: [f64; 3],
+        invalid: fn(&Sim, StateId) -> bool,
+        s: StateId,
+    ) -> bool {
         if invalid(self, s) {
             return false;
         }
@@ -363,7 +370,8 @@ pub struct EndermanLookForPlayerGoal {
 
 impl EndermanLookForPlayerGoal {
     pub fn new() -> EndermanLookForPlayerGoal {
-        let selector: crate::mob::sensing::TargetSelector = |sim, me, j| me.is_some_and(|me| sim.neutral_angry_at(me, j));
+        let selector: crate::mob::sensing::TargetSelector =
+            |sim, me, j| me.is_some_and(|me| sim.neutral_angry_at(me, j));
         EndermanLookForPlayerGoal {
             base: NearestAttackableTargetGoal::with(EntityFilter::Player, 10, false, false, Some(selector)),
             pending_target: None,
@@ -454,11 +462,13 @@ impl Goal for EndermanLookForPlayerGoal {
                     sim.enderman_teleport(me);
                 }
                 self.teleport_time = 0;
-            } else if sim.dist_sqr_between(t, me) > 256.0 && {
-                let due = self.teleport_time >= reduced_tick_delay(30);
-                self.teleport_time += 1;
-                due
-            } && sim.enderman_teleport_towards(me, t)
+            } else if sim.dist_sqr_between(t, me) > 256.0
+                && {
+                    let due = self.teleport_time >= reduced_tick_delay(30);
+                    self.teleport_time += 1;
+                    due
+                }
+                && sim.enderman_teleport_towards(me, t)
             {
                 self.teleport_time = 0;
             }
@@ -480,7 +490,10 @@ impl MobKind for Enderman {
         m.goals.add(11, EndermanTakeBlockGoal);
         m.targets.add(1, EndermanLookForPlayerGoal::new());
         m.targets.add(2, HurtByTargetGoal::new(Vec::new()));
-        m.targets.add(3, NearestAttackableTargetGoal::with(EntityFilter::Type("minecraft:endermite"), 10, true, false, None));
+        m.targets.add(
+            3,
+            NearestAttackableTargetGoal::with(EntityFilter::Type("minecraft:endermite"), 10, true, false, None),
+        );
         m.targets.add(4, ResetUniversalAngerTargetGoal::new(false));
     }
 
@@ -557,7 +570,9 @@ impl MobKind for Enderman {
         }
         let direct = src.direct.and_then(|u| sim.met(u));
         let potion = direct.and_then(|d| match &sim.entities[d].kind {
-            EntityKind::Thrown { what: Throwable::SplashPotion | Throwable::LingeringPotion, stack } => Some(stack.clone()),
+            EntityKind::Thrown { what: Throwable::SplashPotion | Throwable::LingeringPotion, stack } => {
+                Some(stack.clone())
+            }
             _ => None,
         });
         if src.is("minecraft:is_projectile") && sim.entities[i].vehicle.is_none() {
@@ -586,7 +601,8 @@ impl MobKind for Enderman {
         let special = sim.special_multiplier(p);
         sim.ench_from_provider(&mut tool, "minecraft:enderman_loot_drop", special, crate::enchant::Rng::Entity(i), p);
         let at = sim.entities[i].pos;
-        let params = LootParams { tool: Some(tool), entity: true, this: Some(i), at: Some(at), ..LootParams::origin(p) };
+        let params =
+            LootParams { tool: Some(tool), entity: true, this: Some(i), at: Some(at), ..LootParams::origin(p) };
         for st in sim.block_drops(carried, params) {
             sim.spawn_item(at, st, 10);
         }

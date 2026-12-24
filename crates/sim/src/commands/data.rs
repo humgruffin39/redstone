@@ -16,11 +16,8 @@ pub(crate) enum Accessor {
     Storage(String),
 }
 
-pub(super) const PROVIDERS: [(&str, fn() -> ArgType); 3] = [
-    ("entity", || ArgType::Entities { single: true }),
-    ("block", || ArgType::BlockPos),
-    ("storage", || ArgType::Id),
-];
+pub(super) const PROVIDERS: [(&str, fn() -> ArgType); 3] =
+    [("entity", || ArgType::Entities { single: true }), ("block", || ArgType::BlockPos), ("storage", || ArgType::Id)];
 
 fn no_change() -> CommandError {
     CommandError::failed("commands.data.merge.failed")
@@ -186,7 +183,9 @@ fn sources(t: &mut Tree, parent: NodeId, how: How) {
     }
     let compute = t.literal(parent, "compute");
     context_sources(t, compute, |t, n, looks| {
-        for (word, kind) in [("float", ArgType::FloatProvider(looks.gives())), ("integer", ArgType::IntProvider(looks.gives()))] {
+        for (word, kind) in
+            [("float", ArgType::FloatProvider(looks.gives())), ("integer", ArgType::IntProvider(looks.gives()))]
+        {
             let word_node = t.literal(n, word);
             let provider = t.argument(word_node, "provider", kind);
             t.runs(provider, move |sim, c| modify(sim, c, how, From::Number(looks, word == "float")));
@@ -281,7 +280,8 @@ fn source_values(sim: &mut Sim, c: &Context, from: From) -> Parsed<Vec<Nbt>> {
         return Ok(found);
     }
     let text = |v: &Nbt| {
-        let not = || CommandError::failed(format!("commands.data.modify.expected_value: {}", rdk_core::nbt::to_snbt(v)));
+        let not =
+            || CommandError::failed(format!("commands.data.modify.expected_value: {}", rdk_core::nbt::to_snbt(v)));
         let text = primitive_text(v).ok_or_else(not)?;
         let cut = match (c.arg("start"), c.arg("end")) {
             (Some(Value::Int(start)), Some(Value::Int(end))) => substring(&text, *start, Some(*end))?,
@@ -314,7 +314,8 @@ fn modify(sim: &mut Sim, c: &Context, how: How, from: From) -> Parsed<i32> {
 
 /// Returns how many compounds changed.
 fn merge_values(path: &Path, data: &mut Nbt, values: &[Nbt]) -> Parsed<i32> {
-    let not = |v: &Nbt| CommandError::failed(format!("commands.data.modify.expected_object: {}", rdk_core::nbt::to_snbt(v)));
+    let not =
+        |v: &Nbt| CommandError::failed(format!("commands.data.modify.expected_object: {}", rdk_core::nbt::to_snbt(v)));
     let mut all = Nbt::Compound(Default::default());
     for v in values {
         if too_deep(v, 0) {

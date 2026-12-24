@@ -39,16 +39,7 @@ fn offsets_for_direction(forward: Dir) -> [(i32, i32); 8] {
     let back = forward.opposite();
     let s = |d: Dir| (d.vec().x, d.vec().z);
     let add = |a: Dir, b: Dir| (s(a).0 + s(b).0, s(a).1 + s(b).1);
-    [
-        s(right),
-        s(left),
-        add(back, right),
-        add(back, left),
-        add(forward, right),
-        add(forward, left),
-        s(back),
-        s(forward),
-    ]
+    [s(right), s(left), add(back, right), add(back, left), add(forward, right), add(forward, left), s(back), s(forward)]
 }
 
 impl Sim {
@@ -97,7 +88,8 @@ impl Sim {
             }
         }
         let sneaks = self.player_state(p).is_some_and(|s| s.crouching);
-        let can_ride = !sneaks && self.entities[p].boarding_cooldown <= 0 && (!self.is_mob(p) || self.mob_kind(p).can_ride());
+        let can_ride =
+            !sneaks && self.entities[p].boarding_cooldown <= 0 && (!self.is_mob(p) || self.mob_kind(p).can_ride());
         if !force && !(can_ride && self.can_add_passenger(v, p)) {
             return false;
         }

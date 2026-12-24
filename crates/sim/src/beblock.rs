@@ -115,7 +115,10 @@ impl Sim {
             }
             // `Containers.updateNeighboursAfterDestroy` and the statue's own call.
             Some(
-                "JukeboxBlock" | "ChiseledBookShelfBlock" | "DecoratedPotBlock" | "CreakingHeartBlock"
+                "JukeboxBlock"
+                | "ChiseledBookShelfBlock"
+                | "DecoratedPotBlock"
+                | "CreakingHeartBlock"
                 | "CopperGolemStatueBlock",
             ) => self.update_neighbour_for_output_signal(pos, self.block(s)),
             _ => return false,
@@ -294,7 +297,10 @@ impl Sim {
         let own = self.stack_component(record, "minecraft:jukebox_playable")?;
         let song = own.as_str()?.trim_start_matches("minecraft:");
         let songs = &self.p.data.jukebox_songs;
-        songs.iter().find(|(i, ..)| i.strip_prefix("minecraft:music_disc_") == Some(song)).map(|&(_, len, out)| (len, out))
+        songs
+            .iter()
+            .find(|(i, ..)| i.strip_prefix("minecraft:music_disc_") == Some(song))
+            .map(|&(_, len, out)| (len, out))
     }
 
     /// `JukeboxBlockEntity.isInPlaylistMode`: a chest above that is not half of a pair.
@@ -549,7 +555,13 @@ impl Sim {
 
     /// `BeehiveBlockEntity.releaseOccupant`, where `state` is the hive as the tick began. Returns
     /// whether the bee left.
-    fn release_bee(&mut self, pos: Pos, state: StateId, bee: &std::collections::HashMap<String, Nbt>, flower: Option<Pos>) -> bool {
+    fn release_bee(
+        &mut self,
+        pos: Pos,
+        state: StateId,
+        bee: &std::collections::HashMap<String, Nbt>,
+        flower: Option<Pos>,
+    ) -> bool {
         let status = if matches!(bee.get("entity_data"), Some(Nbt::Compound(d)) if matches!(d.get("HasNectar"), Some(Nbt::Byte(1))))
         {
             crate::mob::kinds::BeeRelease::HoneyDelivered
@@ -725,7 +737,9 @@ impl Sim {
 
     /// With `s` as the state at `pos`.
     pub(crate) fn chest_halves_of(&self, s: StateId, pos: Pos, ignore_blocked: bool) -> Option<Vec<Pos>> {
-        if !self.p.info(s).is_a("ChestBlock") || !matches!(self.bes.get(pos).map(|b| &b.data), Some(crate::world::Data::Container(_))) {
+        if !self.p.info(s).is_a("ChestBlock")
+            || !matches!(self.bes.get(pos).map(|b| &b.data), Some(crate::world::Data::Container(_)))
+        {
             return None;
         }
         let blocked = |at: Pos| !ignore_blocked && self.chest_blocked_at(at);

@@ -58,9 +58,7 @@ impl Sim {
             _ => return UseResult::Success,
         };
         let counterpart = self.get(other);
-        if self.block(counterpart) != self.block(s)
-            || self.p.data.get(counterpart, "part") != Some(part)
-        {
+        if self.block(counterpart) != self.block(s) || self.p.data.get(counterpart, "part") != Some(part) {
             return UseResult::Success;
         }
         if self.destroy_bed_on_use(head) || self.p.data.get(self.get(head), "occupied") != Some("true") {
@@ -77,7 +75,14 @@ impl Sim {
         UseResult::Success
     }
 
-    pub(crate) fn use_without_item(&mut self, pos: Pos, s: StateId, face: Dir, hit: [f64; 3], facing: Dir) -> UseResult {
+    pub(crate) fn use_without_item(
+        &mut self,
+        pos: Pos,
+        s: StateId,
+        face: Dir,
+        hit: [f64; 3],
+        facing: Dir,
+    ) -> UseResult {
         let info = self.p.info(s);
         let Some(class) = info.declarer("useWithoutItem") else { return UseResult::Pass };
         let class = class.to_string();

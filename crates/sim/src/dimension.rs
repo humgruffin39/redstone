@@ -27,12 +27,20 @@ pub struct BedRule {
 }
 
 impl BedRule {
-    pub const CAN_SLEEP_WHEN_DARK: BedRule =
-        BedRule { can_sleep: When::WhenDark, can_set_spawn: When::Always, destroy_on_use: false, destroy_on_leave: false };
+    pub const CAN_SLEEP_WHEN_DARK: BedRule = BedRule {
+        can_sleep: When::WhenDark,
+        can_set_spawn: When::Always,
+        destroy_on_use: false,
+        destroy_on_leave: false,
+    };
     pub const DESTROY_ON_USE: BedRule =
         BedRule { can_sleep: When::Never, can_set_spawn: When::Never, destroy_on_use: true, destroy_on_leave: false };
-    pub const DESTROY_ON_LEAVE: BedRule =
-        BedRule { can_sleep: When::WhenDark, can_set_spawn: When::Never, destroy_on_use: false, destroy_on_leave: true };
+    pub const DESTROY_ON_LEAVE: BedRule = BedRule {
+        can_sleep: When::WhenDark,
+        can_set_spawn: When::Never,
+        destroy_on_use: false,
+        destroy_on_leave: true,
+    };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,7 +187,11 @@ impl Dimension {
     }
 
     fn usual_biome(self) -> (&'static str, Climate) {
-        let dry = |temperature| Climate { has_precipitation: false, temperature, temperature_modifier: TemperatureModifier::None };
+        let dry = |temperature| Climate {
+            has_precipitation: false,
+            temperature,
+            temperature_modifier: TemperatureModifier::None,
+        };
         match self {
             Dimension::Overworld => ("minecraft:plains", Climate::default()),
             Dimension::TheNether => ("minecraft:nether_wastes", dry(2.0)),

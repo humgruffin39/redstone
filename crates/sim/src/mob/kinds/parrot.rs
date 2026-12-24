@@ -507,9 +507,12 @@ impl Goal for ParrotWanderGoal {
 mod tests {
     #[test]
     fn a_parrot_imitates_only_what_makes_a_sound() {
-        for (mob, silent, heard) in
-            [("zombie", false, true), ("zombie", true, false), ("frostbite", false, true), ("happy_ghast", false, false)]
-        {
+        for (mob, silent, heard) in [
+            ("zombie", false, true),
+            ("zombie", true, false),
+            ("frostbite", false, true),
+            ("happy_ghast", false, false),
+        ] {
             let mut sim = super::super::test_sim();
             let mut summon = |id: &str, x| sim.summon_mob(id, [x, 1.0, 0.5], &Default::default()).unwrap();
             let (parrot, other) = (summon("minecraft:parrot", 0.5), summon(&format!("minecraft:{mob}"), 6.5));

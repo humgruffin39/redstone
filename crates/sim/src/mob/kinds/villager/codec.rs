@@ -24,10 +24,7 @@ fn villager_data(v: &Nbt) -> Option<VillagerData> {
 }
 
 fn cost_nbt(c: &ItemCost) -> Nbt {
-    let mut m = Map::from([
-        ("id".to_string(), Nbt::String(c.item.clone())),
-        ("count".to_string(), Nbt::Int(c.count)),
-    ]);
+    let mut m = Map::from([("id".to_string(), Nbt::String(c.item.clone())), ("count".to_string(), Nbt::Int(c.count))]);
     if let Some(c) = c.components.as_deref().and_then(|c| from_snbt(c).ok()) {
         m.insert("components".into(), c);
     }

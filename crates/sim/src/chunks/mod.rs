@@ -291,7 +291,8 @@ impl Sim {
     pub(crate) fn adjacent_chunks_ticking(&self, pos: Pos) -> bool {
         let (x, z) = chunk_of(pos);
         let around = (x - 1..=x + 1).flat_map(|x| (z - 1..=z + 1).map(move |z| (x, z)));
-        !self.chunks.on || around.into_iter().all(|c| self.chunks.now(c) && self.chunks.state.borrow().in_block_ticking_range(c))
+        !self.chunks.on
+            || around.into_iter().all(|c| self.chunks.now(c) && self.chunks.state.borrow().in_block_ticking_range(c))
     }
 
     /// `a` is the low corner and `b` the high one.
@@ -547,7 +548,8 @@ impl Sim {
             return;
         }
         let all = self.entities.iter().chain(self.chunks.hidden.values().flatten());
-        let pearls = all.filter(|e| e.alive && matches!(e.kind, EntityKind::Thrown { what: Throwable::EnderPearl, .. }));
+        let pearls =
+            all.filter(|e| e.alive && matches!(e.kind, EntityKind::Thrown { what: Throwable::EnderPearl, .. }));
         let now: BTreeSet<Chunk> = pearls.map(|e| chunk_at(e.pos)).collect();
         let was = std::mem::replace(&mut self.chunks.pearl_chunks, now.clone());
         let state = self.chunks.state.get_mut();
@@ -800,6 +802,7 @@ impl Sim {
     }
 
     pub fn unloaded_entities(&self) -> usize {
-        self.chunks.hidden.values().map(Vec::len).sum::<usize>() + self.chunks.saved.values().map(Vec::len).sum::<usize>()
+        self.chunks.hidden.values().map(Vec::len).sum::<usize>()
+            + self.chunks.saved.values().map(Vec::len).sum::<usize>()
     }
 }

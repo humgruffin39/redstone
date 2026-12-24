@@ -52,16 +52,19 @@ fn contents(sim: &Sim, m: &Map) -> Parsed<Option<&'static str>> {
     };
     for (_, field) in kinds {
         let good = match *field {
-            "translate" => is_string(m.get("translate")) && match m.get("with") {
-                Some(Nbt::List(l)) => {
-                    let mut good = true;
-                    for v in l {
-                        good &= is_number(v) || is_text(sim, v)?;
+            "translate" => {
+                is_string(m.get("translate"))
+                    && match m.get("with") {
+                        Some(Nbt::List(l)) => {
+                            let mut good = true;
+                            for v in l {
+                                good &= is_number(v) || is_text(sim, v)?;
+                            }
+                            good
+                        }
+                        other => other.is_none(),
                     }
-                    good
-                }
-                other => other.is_none(),
-            },
+            }
             "score" => match m.get("score") {
                 Some(Nbt::Compound(s)) => is_string(s.get("name")) && is_string(s.get("objective")),
                 _ => false,
@@ -98,11 +101,13 @@ fn good_click(e: &Map) -> Parsed<bool> {
     let Some(Nbt::String(action)) = e.get("action") else { return Ok(false) };
     Ok(match action.as_str() {
         // `Util.parseAndValidateUntrustedUri`; of the rest of `java.net.URI` only what no URI has.
-        "open_url" => matches!(e.get("url"), Some(Nbt::String(url)) if url.split_once(':').is_some_and(|(scheme, rest)| {
-            ["http", "https"].contains(&scheme.to_lowercase().as_str())
-                && !rest.is_empty()
-                && !rest.contains(|c: char| c.is_whitespace() || c.is_control() || "\"<>\\^`{|}".contains(c))
-        })),
+        "open_url" => {
+            matches!(e.get("url"), Some(Nbt::String(url)) if url.split_once(':').is_some_and(|(scheme, rest)| {
+                ["http", "https"].contains(&scheme.to_lowercase().as_str())
+                    && !rest.is_empty()
+                    && !rest.contains(|c: char| c.is_whitespace() || c.is_control() || "\"<>\\^`{|}".contains(c))
+            }))
+        }
         "run_command" | "suggest_command" => is_chat(e.get("command")),
         "change_page" => e.get("page").and_then(nbt_int).is_some_and(|n| n > 0),
         "copy_to_clipboard" => is_string(e.get("value")),
@@ -155,7 +160,9 @@ fn good_hover(sim: &Sim, e: &Map) -> Parsed<bool> {
 fn is_id(v: Option<&Nbt>) -> bool {
     let Some(Nbt::String(id)) = v else { return false };
     let (space, path) = id.split_once(':').unwrap_or(("minecraft", id));
-    let good = |s: &str, more: &str| s.chars().all(|c| matches!(c, 'a'..='z' | '0'..='9' | '_' | '.' | '-') || more.contains(c));
+    let good = |s: &str, more: &str| {
+        s.chars().all(|c| matches!(c, 'a'..='z' | '0'..='9' | '_' | '.' | '-') || more.contains(c))
+    };
     good(space, "") && good(path, "/")
 }
 
@@ -164,7 +171,13 @@ fn good_style(sim: &Sim, m: &Map) -> Parsed<bool> {
     for (field, click) in [("click_event", true), ("hover_event", false)] {
         let held = match m.get(field) {
             None => true,
-            Some(Nbt::Compound(e)) => if click { good_click(e)? } else { good_hover(sim, e)? },
+            Some(Nbt::Compound(e)) => {
+                if click {
+                    good_click(e)?
+                } else {
+                    good_hover(sim, e)?
+                }
+            }
             Some(_) => false,
         };
         if !held {

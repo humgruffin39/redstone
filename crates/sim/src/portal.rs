@@ -2,12 +2,12 @@
 //! dimension that a lone [`Sim`] does not hold leaves it, and [`Sim::take_departed`] tells where
 //! to.
 
-use crate::{Dimension, Sim};
 use crate::entity::EntityKind;
 use crate::level::flag;
 use crate::projectile::Throwable;
 use crate::spawner::nbt_f64;
 use crate::world::{self, Data};
+use crate::{Dimension, Sim};
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Axis, Dir, Pos};
@@ -132,7 +132,10 @@ impl Sim {
 
     pub(crate) fn find_empty_portal(&self, pos: Pos, preferred: Axis) -> Option<Shape> {
         let other = if preferred == Axis::X { Axis::Z } else { Axis::X };
-        [preferred, other].into_iter().map(|a| self.find_portal_shape(pos, a)).find(|s| s.valid() && s.portal_blocks == 0)
+        [preferred, other]
+            .into_iter()
+            .map(|a| self.find_portal_shape(pos, a))
+            .find(|s| s.valid() && s.portal_blocks == 0)
     }
 
     pub(crate) fn create_portal_blocks(&mut self, shape: &Shape) {
@@ -154,7 +157,11 @@ impl Sim {
     pub(crate) fn portal_update_shape(&self, s: StateId, pos: Pos, dir: Dir, ns: StateId) -> StateId {
         let axis = if self.p.data.get(s, "axis") == Some("z") { Axis::Z } else { Axis::X };
         let wrong = axis != dir.axis() && dir.axis() != Axis::Y;
-        if !wrong && !self.is(ns, self.block(s)) && !self.find_portal_shape(pos, axis).complete() { self.air() } else { s }
+        if !wrong && !self.is(ns, self.block(s)) && !self.find_portal_shape(pos, axis).complete() {
+            self.air()
+        } else {
+            s
+        }
     }
 }
 
@@ -239,7 +246,8 @@ impl Sim {
             return 0;
         }
         let invulnerable = self.is_creative(i) || self.is_spectator(i);
-        let rule = if invulnerable { "players_nether_portal_creative_delay" } else { "players_nether_portal_default_delay" };
+        let rule =
+            if invulnerable { "players_nether_portal_creative_delay" } else { "players_nether_portal_default_delay" };
         let default = if invulnerable { 0 } else { 80 };
         let v = self.game_rule(rule).and_then(|v| v.parse::<i32>().ok()).unwrap_or(default);
         v.max(0)

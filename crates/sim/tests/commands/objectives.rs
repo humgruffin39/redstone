@@ -125,7 +125,9 @@ fn a_predicate_asks_for_a_players_statistics() {
     }
     let test = |s: &mut Sim, least: i32| {
         let stats = format!("[{{type:'custom',stat:'play_time',value:{{min:{least}}}}}]");
-        let of = format!("{{type:'entity_properties',entity:'this',predicate:{{'minecraft:type_specific/player':{{stats:{stats}}}}}}}");
+        let of = format!(
+            "{{type:'entity_properties',entity:'this',predicate:{{'minecraft:type_specific/player':{{stats:{stats}}}}}}}"
+        );
         result(s, &format!("execute as Me if predicate {of}"))
     };
     assert_eq!((test(&mut s, 5), test(&mut s, 6)), (1, 0));
@@ -140,7 +142,10 @@ fn a_statistic_nothing_counts_is_noted() {
     objective(&mut s, "b", "minecraft.crafted:minecraft.stick");
     objective(&mut s, "c", "custom:raid_win");
     assert_eq!(told(&s), 2);
-    assert_eq!(syntax(&mut s, "scoreboard objectives add d custom:nothing"), "argument.criteria.invalid: custom:nothing");
+    assert_eq!(
+        syntax(&mut s, "scoreboard objectives add d custom:nothing"),
+        "argument.criteria.invalid: custom:nothing"
+    );
 }
 
 /// `onEquippedItemBroken` also counts armour that thorns breaks.

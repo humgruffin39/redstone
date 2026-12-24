@@ -455,9 +455,9 @@ fn varied(runs: &[Vec<Event>]) -> BTreeSet<(i32, i32, i32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rdk_core::standard::data;
     use crate::encode_nbt;
     use rdk_core::nbt::from_snbt;
+    use rdk_core::standard::data;
 
     fn case(setup: &[(i32, i32, i32, &str, &str)], steps: serde_json::Value) -> Case {
         let mut case: Case = serde_json::from_value(serde_json::json!({

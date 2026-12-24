@@ -30,7 +30,13 @@ impl Sim {
         let below = self.get(pos.below());
         let mut s = fire;
         if !self.can_burn(below) && !self.sturdy_at(pos.below(), Dir::Up) {
-            for (d, name) in [(Dir::North, "north"), (Dir::East, "east"), (Dir::South, "south"), (Dir::West, "west"), (Dir::Up, "up")] {
+            for (d, name) in [
+                (Dir::North, "north"),
+                (Dir::East, "east"),
+                (Dir::South, "south"),
+                (Dir::West, "west"),
+                (Dir::Up, "up"),
+            ] {
                 let v = if self.can_burn(self.get(pos.offset(d))) { "true" } else { "false" };
                 s = self.p.data.with(s, name, v);
             }
@@ -141,7 +147,11 @@ impl Sim {
         }
         let new_age = (age + self.random.next_int(3) / 2).min(15);
         if age != new_age {
-            self.set_block(pos, self.p.data.with(s, "age", &new_age.to_string()), flag::INVISIBLE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS);
+            self.set_block(
+                pos,
+                self.p.data.with(s, "age", &new_age.to_string()),
+                flag::INVISIBLE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS,
+            );
         }
         if !infiniburn {
             if !Dir::ALL.iter().any(|&d| self.can_burn(self.get(pos.offset(d)))) {
@@ -157,7 +167,9 @@ impl Sim {
         }
         let burnout = self.rules.increased_fire_burnout;
         let extra = if burnout { -50 } else { 0 };
-        for (d, chance) in [(Dir::East, 300), (Dir::West, 300), (Dir::Down, 250), (Dir::Up, 250), (Dir::North, 300), (Dir::South, 300)] {
+        for (d, chance) in
+            [(Dir::East, 300), (Dir::West, 300), (Dir::Down, 250), (Dir::Up, 250), (Dir::North, 300), (Dir::South, 300)]
+        {
             self.fire_burn_out(pos.offset(d), chance + extra, age);
         }
         let difficulty = self.difficulty_id();
@@ -172,7 +184,8 @@ impl Sim {
                     if !self.is_air(self.get(test)) {
                         continue;
                     }
-                    let ignite = Dir::ALL.iter().map(|&d| self.fire_odds(self.get(test.offset(d)), false)).max().unwrap_or(0);
+                    let ignite =
+                        Dir::ALL.iter().map(|&d| self.fire_odds(self.get(test.offset(d)), false)).max().unwrap_or(0);
                     if ignite <= 0 {
                         continue;
                     }
@@ -180,7 +193,10 @@ impl Sim {
                     if burnout {
                         odds /= 2;
                     }
-                    if odds > 0 && self.random.next_int(rate) <= odds && (!self.is_raining() || !self.is_near_rain(test)) {
+                    if odds > 0
+                        && self.random.next_int(rate) <= odds
+                        && (!self.is_raining() || !self.is_near_rain(test))
+                    {
                         let spread_age = (age + self.random.next_int(5) / 4).min(15);
                         if let Some(st) = self.fire_with_age(test, spread_age) {
                             self.set_block(test, st, flag::ALL);

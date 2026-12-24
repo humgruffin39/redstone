@@ -211,7 +211,10 @@ impl Sim {
         let around = |middle: &str| {
             width == 3
                 && count == 9
-                && items.iter().enumerate().all(|(i, st)| st.is_some_and(|st| is(if i == 4 { middle } else { "material" }, st)))
+                && items
+                    .iter()
+                    .enumerate()
+                    .all(|(i, st)| st.is_some_and(|st| is(if i == 4 { middle } else { "material" }, st)))
         };
         Ok(match ty {
             "crafting_dye" => {
@@ -494,7 +497,8 @@ impl Sim {
                 let Some(Nbt::Compound(mut book)) = self.whole_component(source, BOOK) else { return None };
                 let generation = book.get("generation").and_then(nbt_int).unwrap_or(0);
                 book.insert("generation".into(), Nbt::Int(generation + 1));
-                let mut made = self.of_template(r, r.result.as_deref()?, (r.count + copies).checked_sub(1)?, Some(source))?;
+                let mut made =
+                    self.of_template(r, r.result.as_deref()?, (r.count + copies).checked_sub(1)?, Some(source))?;
                 put(&mut made, BOOK, Some(Nbt::Compound(book)));
                 made
             }

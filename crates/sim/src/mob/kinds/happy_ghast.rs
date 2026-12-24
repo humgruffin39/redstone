@@ -61,7 +61,8 @@ impl Sim {
 
     fn happy_ghast_player_above(&self, i: usize) -> bool {
         let b = self.entities[i].aabb();
-        let area = [b[0] - 1.0, b[4] - 1.0e-5f32 as f64, b[2] - 1.0, b[3] + 1.0, b[4] + (b[4] - b[1]) / 2.0, b[5] + 1.0];
+        let area =
+            [b[0] - 1.0, b[4] - 1.0e-5f32 as f64, b[2] - 1.0, b[3] + 1.0, b[4] + (b[4] - b[1]) / 2.0, b[5] + 1.0];
         self.player_indices().into_iter().any(|j| {
             if self.is_spectator(j) {
                 return false;
@@ -114,7 +115,9 @@ impl Sim {
     fn in_clouds(&self, i: usize) -> bool {
         let e = &self.entities[i];
         let (y, h) = (e.pos[1], e.size().1 as f64);
-        self.dimension() == crate::Dimension::Overworld && y + h >= CLOUD_HEIGHT as f64 && y <= (CLOUD_HEIGHT + 4.0) as f64
+        self.dimension() == crate::Dimension::Overworld
+            && y + h >= CLOUD_HEIGHT as f64
+            && y <= (CLOUD_HEIGHT + 4.0) as f64
     }
 
     fn happy_ghast_setup(&mut self, i: usize, baby: bool) {
@@ -181,10 +184,12 @@ impl MobKind for HappyGhast {
     }
 
     fn solid(&self, m: &crate::mob::MobState, ridden: bool, other: Option<&crate::entity::Entity>) -> bool {
-        let still = m.ext.as_ref().and_then(|e| e.as_any().downcast_ref::<HappyGhastExt>()).is_some_and(|g| g.still_timeout > 0);
-        let ghast = |o: &crate::entity::Entity| {
-            matches!(&o.kind, crate::EntityKind::Living(l) if l.id == "minecraft:happy_ghast")
-        };
+        let still = m
+            .ext
+            .as_ref()
+            .and_then(|e| e.as_any().downcast_ref::<HappyGhastExt>())
+            .is_some_and(|g| g.still_timeout > 0);
+        let ghast = |o: &crate::entity::Entity| matches!(&o.kind, crate::EntityKind::Living(l) if l.id == "minecraft:happy_ghast");
         !m.is_baby() && (still || ridden && other.is_some_and(ghast))
     }
 
@@ -253,11 +258,8 @@ impl MobKind for HappyGhast {
                 count_down_cooldown_ticks(Memory::TemptationCooldownTicks),
             ],
         );
-        let stroll = run_one(
-            sim,
-            Vec::new(),
-            vec![(random_stroll_fly(1.0), 1), (set_walk_target_from_look_target(1.0, 3), 1)],
-        );
+        let stroll =
+            run_one(sim, Vec::new(), vec![(random_stroll_fly(1.0), 1), (set_walk_target_from_look_target(1.0, 3), 1)]);
         let idle = priorities(
             1,
             vec![

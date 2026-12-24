@@ -1,10 +1,10 @@
 use crate::Sim;
 
 use crate::loot::LootParams;
+use crate::mob::EntityFilter;
 use crate::mob::goals::TargetGoal;
 use crate::mob::sensing::inflate;
 use crate::mob::util::reduced_tick_delay;
-use crate::mob::EntityFilter;
 use crate::world::Stack;
 use rdk_core::Pos;
 

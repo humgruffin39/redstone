@@ -5,12 +5,12 @@ use crate::Sim;
 use crate::goal_basics;
 use crate::living::DamageSource;
 use crate::living::Slot;
-use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::brain::{Activity, Brain};
 use crate::mob::control::LookKind;
 use crate::mob::control::{Operation, rotlerp};
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{AvoidEntityGoal, FollowFlockLeaderGoal, PanicGoal, RandomStrollGoal};
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::sensing::{EntityFilter, Targeting, inflate};
 use crate::mob::util::yaw_toward;
 use crate::mob::{MobExt, MobKind, MobState, MoveKind, SpawnReason};
@@ -431,7 +431,9 @@ impl MobKind for Fish {
         let name = name.trim_start_matches("minecraft:");
         match (self.0, key) {
             (FishType::Salmon, "minecraft:salmon/size") => {
-                let v = [SalmonVariant::Small, SalmonVariant::Medium, SalmonVariant::Large].into_iter().find(|v| v.name() == name);
+                let v = [SalmonVariant::Small, SalmonVariant::Medium, SalmonVariant::Large]
+                    .into_iter()
+                    .find(|v| v.name() == name);
                 if let Some(v) = v {
                     ext_mut(sim, i).salmon_variant = v;
                 }
@@ -445,7 +447,10 @@ impl MobKind for Fish {
                 }
                 true
             }
-            (FishType::TropicalFish, "minecraft:tropical_fish/base_color" | "minecraft:tropical_fish/pattern_color") => {
+            (
+                FishType::TropicalFish,
+                "minecraft:tropical_fish/base_color" | "minecraft:tropical_fish/pattern_color",
+            ) => {
                 let v = ext(sim, i).tropical_variant;
                 let (mut b, mut c) = tropical_colors(v);
                 if let Some(k) = DYE_COLORS.iter().position(|d| *d == name) {

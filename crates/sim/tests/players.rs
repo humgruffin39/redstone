@@ -47,7 +47,11 @@ impl T {
     fn use_with(&mut self, item: &str, at: (i32, i32, i32), face: Dir, look: Dir) -> bool {
         let c = p(at);
         let v = Pos::new(0, 0, 0).offset(face);
-        let hit = [c.x as f64 + 0.5 + v.x as f64 * 0.5, c.y as f64 + 0.5 + v.y as f64 * 0.5, c.z as f64 + 0.5 + v.z as f64 * 0.5];
+        let hit = [
+            c.x as f64 + 0.5 + v.x as f64 * 0.5,
+            c.y as f64 + 0.5 + v.y as f64 * 0.5,
+            c.z as f64 + 0.5 + v.z as f64 * 0.5,
+        ];
         let held = self.sim.held(item);
         self.sim.use_item_on(c, &held, face, hit, look)
     }
@@ -289,7 +293,10 @@ fn shears_disarm_tripwire_so_cutting_it_sets_nothing_off() {
         let mut t = T::new();
         t.put((-1, 1, 0), "stone");
         t.put((0, 1, 0), "tripwire_hook[attached=true,facing=east,powered=false]");
-        t.put((1, 1, 0), "tripwire[attached=true,disarmed=false,east=true,north=false,powered=false,south=false,west=true]");
+        t.put(
+            (1, 1, 0),
+            "tripwire[attached=true,disarmed=false,east=true,north=false,powered=false,south=false,west=true]",
+        );
         t.put((2, 1, 0), "tripwire_hook[attached=true,facing=west,powered=false]");
         t.put((3, 1, 0), "stone");
         if shears {

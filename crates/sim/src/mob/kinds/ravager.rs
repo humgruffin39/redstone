@@ -1,5 +1,7 @@
-use super::raider::{raider_finalize_spawn, raider_ai_step, raider_hurt, raider_loot_data, raider_pick_up_item,
-    raider_removes_when_far_away, raider_requires_custom_persistence, register_raider_goals};
+use super::raider::{
+    raider_ai_step, raider_finalize_spawn, raider_hurt, raider_loot_data, raider_pick_up_item,
+    raider_removes_when_far_away, raider_requires_custom_persistence, register_raider_goals,
+};
 use crate::Sim;
 use crate::entity::{Aabb, EntityKind};
 use crate::living::DamageSource;
@@ -105,9 +107,8 @@ impl MobKind for Ravager {
         if !sim.entities[i].ticks.is_multiple_of(5) {
             return;
         }
-        let no_controller = sim
-            .mob_controller(i)
-            .is_none_or(|j| crate::living::type_in_tag(&sim.living(j).id, "minecraft:raiders"));
+        let no_controller =
+            sim.mob_controller(i).is_none_or(|j| crate::living::type_in_tag(&sim.living(j).id, "minecraft:raiders"));
         let in_boat = sim.entities[i]
             .vehicle
             .and_then(|u| sim.index_of(u))

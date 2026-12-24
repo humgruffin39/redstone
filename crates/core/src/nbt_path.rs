@@ -534,7 +534,10 @@ impl NbtPath {
             let mut at = if index < 0 { size as i64 + index as i64 + 1 } else { index as i64 };
             let mut modified = false;
             for t in tags {
-                match usize::try_from(at).map_err(|_| PathError::InvalidIndex).and_then(|i| collection_add(v, i, t.clone())) {
+                match usize::try_from(at)
+                    .map_err(|_| PathError::InvalidIndex)
+                    .and_then(|i| collection_add(v, i, t.clone()))
+                {
                     Ok(true) => {
                         at += 1;
                         modified = true;

@@ -376,8 +376,8 @@ fn update_interval(id: &str) -> Option<i32> {
         "eye_of_ender" => 4,
         "fishing_bobber" => 5,
         "breeze_wind_charge" | "dragon_fireball" | "egg" | "ender_pearl" | "experience_bottle" | "fireball"
-        | "firework_rocket" | "splash_potion" | "lingering_potion" | "small_fireball" | "snowball" | "ice_ball" | "tnt"
-        | "wind_charge" | "wither_skull" | "llama_spit" => 10,
+        | "firework_rocket" | "splash_potion" | "lingering_potion" | "small_fireball" | "snowball" | "ice_ball"
+        | "tnt" | "wind_charge" | "wither_skull" | "llama_spit" => 10,
         "arrow" | "experience_orb" | "falling_block" | "item" | "spectral_arrow" | "trident" => 20,
         _ => 3,
     })

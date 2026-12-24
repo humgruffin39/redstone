@@ -373,9 +373,8 @@ fn an_orb_s_jump_from_lava_follows_its_uuid() {
         let mut t = T::new();
         t.sim.seed(seed as _);
         t.put((0, 1, 0), "lava");
-        let orb = rdk_core::nbt::from_snbt(&format!(
-            r#"{{id:"minecraft:experience_orb",Value:3s,UUID:[I;1,2,3,{last}]}}"#
-        ));
+        let orb =
+            rdk_core::nbt::from_snbt(&format!(r#"{{id:"minecraft:experience_orb",Value:3s,UUID:[I;1,2,3,{last}]}}"#));
         let orb = t.sim.load_entity(&orb.unwrap(), Some([0.5, 1.2, 0.5])).expect("an orb");
         t.sim.run(1);
         t.entity(orb).unwrap().vel

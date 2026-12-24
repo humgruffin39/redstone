@@ -224,7 +224,8 @@ impl Sim {
         recipes
             .iter()
             .filter_map(|id| {
-                let changed = of(id).filter(|_| if gives { p.recipes.insert(id.clone()) } else { p.recipes.remove(id) });
+                let changed =
+                    of(id).filter(|_| if gives { p.recipes.insert(id.clone()) } else { p.recipes.remove(id) });
                 changed
             })
             .sum()

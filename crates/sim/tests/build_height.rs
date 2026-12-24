@@ -100,10 +100,12 @@ fn sand_falls_out_of_the_bottom() {
         s.run(3);
         assert_eq!(name(&s, (3, low, 0)), "air", "{d:?}");
         let sand = s.entities()[0].uid;
-        let time = |s: &Sim| s.entities().iter().filter(|e| e.uid == sand && e.alive).find_map(|e| match e.kind {
-            EntityKind::FallingBlock { time, .. } => Some(time),
-            _ => None,
-        });
+        let time = |s: &Sim| {
+            s.entities().iter().filter(|e| e.uid == sand && e.alive).find_map(|e| match e.kind {
+                EntityKind::FallingBlock { time, .. } => Some(time),
+                _ => None,
+            })
+        };
         while time(&s).is_some_and(|t| t < 100) {
             s.run(1);
         }
@@ -146,7 +148,10 @@ fn the_void_hurts_64_blocks_down() {
     for (d, low, _) in HEIGHTS {
         let mut s = sim(d);
         let line = (low - 64) as f64;
-        let (over, under) = (mob(&mut s, "minecraft:cow", [3.5, line + 0.5, 0.5]), mob(&mut s, "minecraft:cow", [6.5, line - 0.5, 0.5]));
+        let (over, under) = (
+            mob(&mut s, "minecraft:cow", [3.5, line + 0.5, 0.5]),
+            mob(&mut s, "minecraft:cow", [6.5, line - 0.5, 0.5]),
+        );
         let item = |s: &mut Sim, y: f64| s.summon_stack([9.5, y, 0.5], [0.0; 3], stone());
         let (kept, lost) = (item(&mut s, line + 2.0), item(&mut s, line - 0.5));
         s.run(1);
@@ -193,7 +198,9 @@ fn a_beacon_reaches_the_level_s_height_over_its_range() {
                 put(&mut s, (x, 1, z), "iron_block");
             }
         }
-        assert!(s.run_command(Pos::new(0, 1, 0), "setblock 0 2 0 beacon{primary_effect:\"minecraft:speed\"}").is_empty());
+        assert!(
+            s.run_command(Pos::new(0, 1, 0), "setblock 0 2 0 beacon{primary_effect:\"minecraft:speed\"}").is_empty()
+        );
         let top = 2.0 + 1.0 + 20.0 + height;
         let flying = PlayerOptions { creative: true, flying: true, ..Default::default() };
         let [inside, outside] = [top - 0.5, top + 0.5].map(|y| s.add_player([0.5, y, 0.5], &flying));

@@ -84,7 +84,8 @@ impl Sim {
         let selected = self.player_state(i).map_or(0, |p| p.inventory.selected);
         let from = |n: usize| (selected + n) % 9;
         let empty = (0..9).map(from).find(|&s| self.inv_get(i, s).is_none());
-        let plain = || (0..9).map(from).find(|&s| self.inv_get(i, s).is_none_or(|st| !crate::recipe_book::enchanted(&st)));
+        let plain =
+            || (0..9).map(from).find(|&s| self.inv_get(i, s).is_none_or(|st| !crate::recipe_book::enchanted(&st)));
         empty.or_else(plain).unwrap_or(selected)
     }
 

@@ -20,7 +20,8 @@ pub struct LongJumpMidJump {
 
 /// The landing sound is left out, as it draws nothing.
 pub fn long_jump_mid_jump(time_between: (i32, i32), set_pose: Option<PoseHook>) -> Box<dyn BehaviorControl> {
-    let entry = vec![(Memory::LookTarget, MemoryStatus::Registered), (Memory::LongJumpMidJump, MemoryStatus::ValuePresent)];
+    let entry =
+        vec![(Memory::LookTarget, MemoryStatus::Registered), (Memory::LongJumpMidJump, MemoryStatus::ValuePresent)];
     Behavior::new(LongJumpMidJump { time_between, set_pose }, entry, 100, 100).boxed()
 }
 
@@ -292,8 +293,10 @@ impl Task for LongJumpToRandomPos {
     fn check_extra_start_conditions(&mut self, sim: &mut Sim, me: usize) -> bool {
         let e = &sim.entities[me];
         let here = sim.get(e.block_pos());
-        let can_start =
-            e.on_ground && !sim.is_in_water(me) && !sim.is_in_lava(me) && sim.p.info(here).id != "minecraft:honey_block";
+        let can_start = e.on_ground
+            && !sim.is_in_water(me)
+            && !sim.is_in_lava(me)
+            && sim.p.info(here).id != "minecraft:honey_block";
         if !can_start {
             let t = sample(&mut sim.random, self.time_between.0, self.time_between.1) / 2;
             sim.brain_mut(me).set(Memory::LongJumpCooldownTicks, MemoryValue::Int(t));

@@ -5,9 +5,9 @@
 use crate::Sim;
 use crate::fluids::FluidKind;
 use crate::mob::{MobOptions, SpawnReason};
+use rdk_core::Area;
 use rdk_core::Pos;
 use rdk_core::data::flags;
-use rdk_core::Area;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -76,13 +76,12 @@ impl MobCategory {
     pub fn of(id: &str) -> MobCategory {
         match id.trim_start_matches("minecraft:") {
             "blaze" | "bogged" | "breeze" | "camel_husk" | "cave_spider" | "creaking" | "creeper" | "drowned"
-            | "elder_guardian" | "enderman" | "endermite" | "ender_dragon" | "evoker" | "frostbite" | "ghast" | "giant" | "guardian"
-            | "hoglin" | "husk" | "illusioner" | "magma_cube" | "parched" | "phantom" | "piglin" | "piglin_brute"
-            | "pillager" | "ravager" | "shulker" | "silverfish" | "skeleton" | "slime" | "spider" | "stray"
-            | "sulfur_cube" | "vex" | "vindicator" | "warden" | "witch" | "wither" | "wither_skeleton" | "zoglin"
-            | "zombie" | "zombie_horse" | "zombie_nautilus" | "zombie_villager" | "zombified_piglin" => {
-                MobCategory::Monster
-            }
+            | "elder_guardian" | "enderman" | "endermite" | "ender_dragon" | "evoker" | "frostbite" | "ghast"
+            | "giant" | "guardian" | "hoglin" | "husk" | "illusioner" | "magma_cube" | "parched" | "phantom"
+            | "piglin" | "piglin_brute" | "pillager" | "ravager" | "shulker" | "silverfish" | "skeleton" | "slime"
+            | "spider" | "stray" | "sulfur_cube" | "vex" | "vindicator" | "warden" | "witch" | "wither"
+            | "wither_skeleton" | "zoglin" | "zombie" | "zombie_horse" | "zombie_nautilus" | "zombie_villager"
+            | "zombified_piglin" => MobCategory::Monster,
             "allay" | "armadillo" | "bee" | "camel" | "cat" | "chicken" | "cow" | "donkey" | "fox" | "frog"
             | "happy_ghast" | "goat" | "horse" | "llama" | "mooshroom" | "mule" | "ocelot" | "panda" | "parrot"
             | "pig" | "polar_bear" | "rabbit" | "sheep" | "skeleton_horse" | "sniffer" | "strider" | "tadpole"
@@ -197,11 +196,15 @@ fn fortress_enemies() -> Arc<Vec<SpawnerData>> {
 
 /// `Structure.adjustBoundingBox` widens the box by 12 if the structure adapts the terrain.
 fn dumped_structure(v: &Value) -> (BTreeMap<MobCategory, (BoxType, Arc<Vec<SpawnerData>>)>, i32) {
-    let overrides = v.get("spawn_overrides").and_then(Value::as_object).into_iter().flatten().filter_map(|(name, o)| {
-        let category = MobCategory::SPAWNING.into_iter().chain([MobCategory::Misc]).find(|c| c.name() == name)?;
-        let full = o.get("bounding_box").and_then(Value::as_str) == Some("full");
-        Some((category, (if full { BoxType::Full } else { BoxType::Piece }, Arc::new(spawner_list(o.get("spawns")?)))))
-    });
+    let overrides =
+        v.get("spawn_overrides").and_then(Value::as_object).into_iter().flatten().filter_map(|(name, o)| {
+            let category = MobCategory::SPAWNING.into_iter().chain([MobCategory::Misc]).find(|c| c.name() == name)?;
+            let full = o.get("bounding_box").and_then(Value::as_str) == Some("full");
+            Some((
+                category,
+                (if full { BoxType::Full } else { BoxType::Piece }, Arc::new(spawner_list(o.get("spawns")?))),
+            ))
+        });
     let shapes = v.get("terrain_adaptation").and_then(Value::as_str).is_some_and(|t| t != "none");
     (overrides.collect(), if shapes { 12 } else { 0 })
 }
@@ -359,7 +362,9 @@ impl Sim {
         let all = pieces.iter().skip(1).fold(first, |a, b| a.union(b));
         let dumped = self.p.data.structures.iter().find(|(s, _)| *s == id).map(|(_, v)| dumped_structure(v));
         if dumped.is_none() {
-            let what = format!("the game data does not have the structure {id}, so what spawns in it is vanilla's, if it is one of vanilla's");
+            let what = format!(
+                "the game data does not have the structure {id}, so what spawns in it is vanilla's, if it is one of vanilla's"
+            );
             self.note(first.min, what);
         }
         let (overrides, m) = dumped.unwrap_or_else(|| (spawn_overrides(&id), bounds_margin(&id)));
@@ -376,7 +381,12 @@ impl Sim {
     /// `set` is a holder set, and `what` names in the note what asks.
     pub(crate) fn in_structure_of(&mut self, set: Option<&Value>, pos: Pos, what: &str) -> bool {
         if self.natural.structures.is_empty() {
-            self.note(pos, format!("{what} depends on the structure a place is in; the simulator is told of none, so it is in none"));
+            self.note(
+                pos,
+                format!(
+                    "{what} depends on the structure a place is in; the simulator is told of none, so it is in none"
+                ),
+            );
             return false;
         }
         let ids = self.holder_list(set, "minecraft:worldgen/structure");
@@ -412,7 +422,10 @@ impl Sim {
                 .map(MobSpawnSettings::from_attribute)
                 .unwrap_or_default(),
             None => {
-                self.note(Pos::default(), format!("the game data does not have the biome {id}, so its natural spawns are not made"));
+                self.note(
+                    Pos::default(),
+                    format!("the game data does not have the biome {id}, so its natural spawns are not made"),
+                );
                 MobSpawnSettings::default()
             }
         };
@@ -433,14 +446,20 @@ impl Sim {
                 let enemies = sim.spawning_monsters();
                 MobCategory::SPAWNING
                     .into_iter()
-                    .filter(|c| (enemies || c.friendly()) && (persistent || !c.persistent()) && state.can_spawn_global(*c))
+                    .filter(|c| {
+                        (enemies || c.friendly()) && (persistent || !c.persistent()) && state.can_spawn_global(*c)
+                    })
                     .collect()
             } else {
                 sim.note(Pos::default(), "natural spawning is on, but the game rule spawn_mobs is off: nothing spawns");
                 Vec::new()
             };
             let mut chunks: Vec<(i32, i32)> = Vec::new();
-            let near = if sim.chunks.on { sim.chunks.spawning().0 } else { sim.chunks_around(&state.players).into_iter().collect() };
+            let near = if sim.chunks.on {
+                sim.chunks.spawning().0
+            } else {
+                sim.chunks_around(&state.players).into_iter().collect()
+            };
             for (cx, cz) in near {
                 if state.players.iter().any(|p| close_enough_for_spawning(p, (cx, cz))) {
                     chunks.push((cx, cz));
@@ -465,7 +484,10 @@ impl Sim {
                 if sim.chunks.in_entity_ticking_range(chunk) {
                     sim.as_work("thunder", |s| s.tick_thunder(chunk.0, chunk.1));
                 }
-                if !categories.is_empty() && sim.chunks.spawns_entities(chunk) && sim.border.contains_chunk(chunk.0, chunk.1) {
+                if !categories.is_empty()
+                    && sim.chunks.spawns_entities(chunk)
+                    && sim.border.contains_chunk(chunk.0, chunk.1)
+                {
                     sim.spawn_for_chunk(chunk, &mut state, &categories);
                 }
             }
@@ -543,7 +565,13 @@ impl Sim {
         }
     }
 
-    fn spawn_category_for_position(&mut self, category: MobCategory, chunk: (i32, i32), start: Pos, state: &mut SpawnState) {
+    fn spawn_category_for_position(
+        &mut self,
+        category: MobCategory,
+        chunk: (i32, i32),
+        start: Pos,
+        state: &mut SpawnState,
+    ) {
         if self.conductor(self.get(start)) {
             return;
         }
@@ -697,7 +725,14 @@ impl Sim {
             && self.natural.structures.iter().any(|s| s.id == "minecraft:fortress" && s.bounds.contains(pos))
     }
 
-    fn valid_spawn_position(&mut self, category: MobCategory, d: &SpawnerData, pos: Pos, dist: f64, state: &SpawnState) -> bool {
+    fn valid_spawn_position(
+        &mut self,
+        category: MobCategory,
+        d: &SpawnerData,
+        pos: Pos,
+        dist: f64,
+        state: &SpawnState,
+    ) -> bool {
         let far = MobCategory::of(&d.id).despawn_distance();
         if !can_spawn_far_from_player(&d.id) && dist > (far * far) as f64 {
             return false;
@@ -740,8 +775,8 @@ impl Sim {
             }
             "strider" => self.border.contains_block(pos) && fluid(FluidKind::Lava),
             // `NO_RESTRICTIONS`, by name or by not being registered.
-            "evoker" | "fox" | "illusioner" | "panda" | "phantom" | "shulker" | "trader_llama" | "vex" | "vindicator"
-            | "warden" | "allay" | "bee" | "copper_golem" | "sniffer" | "tadpole" | "piglin_brute"
+            "evoker" | "fox" | "illusioner" | "panda" | "phantom" | "shulker" | "trader_llama" | "vex"
+            | "vindicator" | "warden" | "allay" | "bee" | "copper_golem" | "sniffer" | "tadpole" | "piglin_brute"
             | "zombie_nautilus" => true,
             _ => {
                 self.border.contains_block(pos)
@@ -772,7 +807,10 @@ impl Sim {
             !fire_immune && crate::path::is_burning(self, s)
                 || matches!(
                     info.id.as_str(),
-                    "minecraft:wither_rose" | "minecraft:sweet_berry_bush" | "minecraft:cactus" | "minecraft:powder_snow"
+                    "minecraft:wither_rose"
+                        | "minecraft:sweet_berry_bush"
+                        | "minecraft:cactus"
+                        | "minecraft:powder_snow"
                 )
         };
         !self.p.has_flag(s, flags::FULL_COLLISION)
@@ -790,7 +828,9 @@ mod tests {
     #[test]
     fn a_mods_type_keeps_its_id() {
         let entry = |id: &str| serde_json::json!({ "type": id, "count": 1, "weight": 5 });
-        let list = spawner_list(&Value::Array(["example:troll", "zombie", "minecraft:cow", "armor_stand"].map(entry).to_vec()));
+        let list = spawner_list(&Value::Array(
+            ["example:troll", "zombie", "minecraft:cow", "armor_stand"].map(entry).to_vec(),
+        ));
         let ids: Vec<&str> = list.iter().map(|d| d.id.as_str()).collect();
         assert_eq!(ids, ["example:troll", "minecraft:zombie", "minecraft:cow", "minecraft:pig"]);
         let cost = serde_json::json!({ "energy_budget": 1.0, "charge": 0.5 });

@@ -2,10 +2,10 @@
 //! advances. No vanilla biome sets the attributes copied here, so none depends on the position.
 
 use crate::Sim;
-use crate::mob::brain::{Activity, Schedule};
 use crate::blocks::P;
 use crate::dimension::Dimension;
 use crate::level::flag;
+use crate::mob::brain::{Activity, Schedule};
 use rdk_core::Pos;
 use rdk_core::data::StateId;
 use std::cell::Cell;
@@ -644,7 +644,8 @@ pub(crate) const CLEAR: Weather = Weather { rain_level: 0.0, thunder_level: 0.0 
 
 impl Day {
     pub(crate) fn new(dimension: Dimension) -> Day {
-        let mut day = Day { clock: Clock::default(), end_clock: Clock::default(), env: Env::of(dimension), sky_darken: 0 };
+        let mut day =
+            Day { clock: Clock::default(), end_clock: Clock::default(), env: Env::of(dimension), sky_darken: 0 };
         // `ServerLevel`'s constructor ends with this.
         day.update_sky_brightness(CLEAR);
         day

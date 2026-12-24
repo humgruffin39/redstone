@@ -151,7 +151,8 @@ fn a_straw_bed_goes_when_left() {
 fn asleep_with_a_cat(seed: u64) -> (Sim, u64, u64) {
     let (mut sim, p) = sim("red_bed", 14000);
     sim.seed(seed);
-    let cat = sim.summon_mob("cat", [-2.5, 1.0, 3.5], &MobOptions { reason: None, ..Default::default() }).expect("a cat");
+    let cat =
+        sim.summon_mob("cat", [-2.5, 1.0, 3.5], &MobOptions { reason: None, ..Default::default() }).expect("a cat");
     sim.mob_by_id_mut(cat).unwrap().owner = Some(p);
     assert!(lie_down(&mut sim, p));
     (sim, p, cat)
@@ -228,7 +229,10 @@ fn getting_out_finds_the_ground_at_any_height() {
         let at = |sim: &Sim| sim.entities().iter().find(|e| e.uid == p).unwrap().pos;
         assert_eq!(sim.run_command(Pos::new(0, y, 0), &format!("tp @a 1.5 {up:.1} 1.5")), []);
         let foot = Pos::new(0, y, 0);
-        assert_eq!(sim.player_use_item_on(p, Slot::MainHand, foot, Dir::Up, [0.5, up + 0.5625, 0.5]), UseResult::Success);
+        assert_eq!(
+            sim.player_use_item_on(p, Slot::MainHand, foot, Dir::Up, [0.5, up + 0.5625, 0.5]),
+            UseResult::Success
+        );
         assert!(sim.living_by_id(p).unwrap().sleeping.is_some());
         sim.run(102);
         assert!(sim.living_by_id(p).unwrap().sleeping.is_none());

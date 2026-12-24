@@ -9,19 +9,19 @@ mod classes;
 pub mod container;
 pub mod control;
 pub mod equipment;
-pub mod inventory;
 pub mod goal;
 pub mod goals;
 pub mod group;
+pub mod inventory;
 pub(crate) mod item_spawn;
 pub mod kinds;
-mod player;
 pub(crate) mod melee;
+mod player;
 mod player_attack;
 mod player_glide;
+mod player_items;
 mod player_move;
 pub(crate) mod player_sleep;
-mod player_items;
 pub mod sensing;
 pub mod spawn_util;
 pub mod using;
@@ -416,7 +416,13 @@ pub trait MobKind: Debug + Sync {
 
     /// What `loadFromBucketTag` does beyond `loadDefaultDataFromBucketTag`, then
     /// `setFromBucket(true)`.
-    fn load_from_bucket(&self, _sim: &mut Sim, _i: usize, _tag: &std::collections::HashMap<String, rdk_core::nbt::Nbt>) {}
+    fn load_from_bucket(
+        &self,
+        _sim: &mut Sim,
+        _i: usize,
+        _tag: &std::collections::HashMap<String, rdk_core::nbt::Nbt>,
+    ) {
+    }
 
     fn started_sleeping(&self, _sim: &mut Sim, _i: usize) {}
 
@@ -756,7 +762,6 @@ pub trait MobKind: Debug + Sync {
     fn on_climbable(&self, _m: &MobState) -> Option<bool> {
         None
     }
-
 
     /// `base` is the type's width, height and eye height.
     fn dims(&self, _m: &MobState, base: (f32, f32, f32)) -> (f32, f32, f32) {
@@ -1118,7 +1123,6 @@ pub trait MobKind: Debug + Sync {
 
     fn accepts_effects(&self) -> bool {
         true
-
     }
 
     /// Returns whether it replaces `Mob.checkDespawn`.

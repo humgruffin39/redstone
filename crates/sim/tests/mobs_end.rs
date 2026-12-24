@@ -330,7 +330,8 @@ fn a_shulker_cracks_the_brittle_ice_below_it() {
         t.sim.load_entity(&tag, Some([0.5, 2.0, 0.5])).unwrap();
         t.sim.run(2);
         let ice = t.sim.get(Pos::new(0, 1, 0));
-        let age = t.sim.data().id_of(&BlockState::parse(&format!("brittle_ice[age={}]", cracked as i32)).unwrap()).unwrap();
+        let age =
+            t.sim.data().id_of(&BlockState::parse(&format!("brittle_ice[age={}]", cracked as i32)).unwrap()).unwrap();
         assert_eq!(ice, age, "{face}");
     }
 }

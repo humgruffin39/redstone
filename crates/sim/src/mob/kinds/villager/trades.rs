@@ -149,7 +149,8 @@ impl Sim {
         };
         let pos = self.entities[i].pos;
         let at = self.entities[i].block_pos();
-        let params = LootParams { entity: true, this: Some(i), at: Some(pos), additional_cost: true, ..LootParams::origin(at) };
+        let params =
+            LootParams { entity: true, this: Some(i), at: Some(pos), additional_cost: true, ..LootParams::origin(at) };
         let sequence = def.get("random_sequence").and_then(Value::as_str);
         let mut cx = Sim::loot_context(&params, sequence);
         let amount = def.get("amount").map_or(0, |v| self.context_int(v, &mut cx));
@@ -182,6 +183,11 @@ impl Sim {
     }
 
     pub(crate) fn villager_stack(&self, id: &str, count: i32) -> Stack {
-        Stack { item: id.to_string(), count: count.max(0) as u32, max: self.item_max_stack(id) as u32, components: None }
+        Stack {
+            item: id.to_string(),
+            count: count.max(0) as u32,
+            max: self.item_max_stack(id) as u32,
+            components: None,
+        }
     }
 }

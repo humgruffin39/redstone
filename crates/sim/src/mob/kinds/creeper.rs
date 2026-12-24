@@ -123,9 +123,8 @@ impl Goal for SwellGoal {
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         let dir = sim.mob_ext::<CreeperExt>(me).map_or(-1, |c| c.swell_dir);
-        let near = sim
-            .mob_target(me)
-            .is_some_and(|t| !sim.living(t).dead_or_dying() && sim.dist_sqr_between(me, t) < 9.0);
+        let near =
+            sim.mob_target(me).is_some_and(|t| !sim.living(t).dead_or_dying() && sim.dist_sqr_between(me, t) < 9.0);
         dir > 0 || near
     }
 
@@ -143,7 +142,8 @@ impl Goal for SwellGoal {
     }
 
     fn tick(&mut self, sim: &mut Sim, me: usize) {
-        let t = self.target.and_then(|u| sim.index_of(u)).filter(|&t| sim.is_living(t) && !sim.living(t).dead_or_dying());
+        let t =
+            self.target.and_then(|u| sim.index_of(u)).filter(|&t| sim.is_living(t) && !sim.living(t).dead_or_dying());
         let dir = match t {
             Some(t) if sim.dist_sqr_between(me, t) > 49.0 => -1,
             Some(t) if !sim.mob_has_line_of_sight(me, t) => -1,
@@ -268,7 +268,12 @@ impl MobKind for Creeper {
                 _ => None,
             };
             if let Some(table) = table {
-                let params = LootParams { entity: true, this: Some(victim), at: Some(sim.entities[victim].pos), ..LootParams::block(sim.entities[victim].block_pos(), sim.air()) };
+                let params = LootParams {
+                    entity: true,
+                    this: Some(victim),
+                    at: Some(sim.entities[victim].pos),
+                    ..LootParams::block(sim.entities[victim].block_pos(), sim.air())
+                };
                 let params = LootParams { state: None, ..params };
                 let at = sim.entities[victim].pos;
                 for st in sim.loot_table(table, &params) {

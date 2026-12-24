@@ -137,7 +137,11 @@ impl Sim {
             "place_block" => self.dispense_block(front, facing, &mut st),
             "empty_bucket" => {
                 let emptied = self.dispense_filled_bucket(front, &st);
-                return if emptied { self.consume_with_remainder(from, st, "minecraft:bucket") } else { Dispensed::Failure };
+                return if emptied {
+                    self.consume_with_remainder(from, st, "minecraft:bucket")
+                } else {
+                    Dispensed::Failure
+                };
             }
             "fill_bucket" => {
                 let Some(filled) = self.pickup(front) else { return Dispensed::Failure };
@@ -147,7 +151,11 @@ impl Sim {
             "fill_bottle" => return self.dispense_bottle(from, st),
             "convert_to_mud" => {
                 let done = self.dispense_potion(pos, front, &st);
-                return if done { self.consume_with_remainder(from, st, "minecraft:glass_bottle") } else { Dispensed::Failure };
+                return if done {
+                    self.consume_with_remainder(from, st, "minecraft:glass_bottle")
+                } else {
+                    Dispensed::Failure
+                };
             }
             "spawn_golem_from_carved_pumpkin" => self.dispense_pumpkin(front, &mut st),
             "spawn_wither_from_wither_skeleton_skull" => self.dispense_skull(front, facing, &mut st),
@@ -170,7 +178,8 @@ impl Sim {
             }
             "spawn_mob" => self.dispense_spawn_egg(pos, facing, &mut st),
             "place_minecart" => {
-                let placed = self.stack_entity_type(&st).is_some_and(|id| self.dispense_minecart(pos, facing, &id, &st));
+                let placed =
+                    self.stack_entity_type(&st).is_some_and(|id| self.dispense_minecart(pos, facing, &id, &st));
                 st.count -= placed as u32;
                 placed
             }
@@ -211,7 +220,10 @@ impl Sim {
         let front = from.pos.offset(from.facing);
         let f = self.get(front);
         let honey = self.p.data.get(f, "honey_level").and_then(|l| l.parse::<i32>().ok());
-        if self.p.info(f).has_tag("minecraft:beehives") && self.p.info(f).is_a("BeehiveBlock") && honey.is_some_and(|l| l >= 5) {
+        if self.p.info(f).has_tag("minecraft:beehives")
+            && self.p.info(f).is_a("BeehiveBlock")
+            && honey.is_some_and(|l| l >= 5)
+        {
             self.set_block(front, self.p.data.with(f, "honey_level", "0"), flag::ALL);
             self.beehive_empty(front, f, None, crate::mob::kinds::BeeRelease::BeeReleased);
             self.game_event_at(GameEvent::FluidPickup, from.pos, Context::default());
@@ -290,7 +302,9 @@ impl Sim {
             }
             // It holds no fluid.
             "sulfur_cube_bucket" => true,
-            i if i.ends_with("_bucket") && i != "milk_bucket" => self.empty_bucket(front, FluidKind::Water, None).is_some(),
+            i if i.ends_with("_bucket") && i != "milk_bucket" => {
+                self.empty_bucket(front, FluidKind::Water, None).is_some()
+            }
             _ => return false,
         };
         if emptied {

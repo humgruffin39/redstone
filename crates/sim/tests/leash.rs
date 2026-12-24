@@ -146,7 +146,8 @@ fn a_player_leashes_a_cow_but_not_a_zombie() {
 fn a_player_ties_mobs_to_a_fence_and_cuts_them_off() {
     let mut t = T::new();
     let p = t.player([1.5, 1.0, 1.5], None);
-    let (cow, boat) = (t.mob("cow", [3.5, 1.0, 0.5], true), t.sim.summon_boat("oak_boat", [-2.0, 1.0, 0.5], 0.0).unwrap());
+    let (cow, boat) =
+        (t.mob("cow", [3.5, 1.0, 0.5], true), t.sim.summon_boat("oak_boat", [-2.0, 1.0, 0.5], 0.0).unwrap());
     let fence = Pos::new(0, 1, 0);
     let click = |t: &mut T| t.sim.player_use_item_on(p, Slot::MainHand, fence, Dir::South, [0.5, 1.5, 0.625]);
     assert!(!click(&mut t).consumes_action());

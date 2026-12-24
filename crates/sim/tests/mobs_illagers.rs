@@ -463,7 +463,10 @@ fn a_wandering_trader_keeps_the_bottle_or_drinks_again() {
     }
     held.sort_by_key(Vec::len);
     let some = |item: &str, n: i32| (Some(format!("minecraft:{item}")), n);
-    assert_eq!(held, [vec![some("potion", 64), (None, 16)], vec![some("potion", 32), some("glass_bottle", 1), (None, 47)]]);
+    assert_eq!(
+        held,
+        [vec![some("potion", 64), (None, 16)], vec![some("potion", 32), some("glass_bottle", 1), (None, 47)]]
+    );
 }
 
 /// `WanderingTrader.maybeDespawn` does not count down while it trades.
@@ -704,4 +707,3 @@ fn a_built_wither_charges_and_bursts() {
     assert_eq!(t.block((0, 0, 0)), "minecraft:air");
     assert!(t.sim.damage_entity(w, "generic", 5.0));
 }
-

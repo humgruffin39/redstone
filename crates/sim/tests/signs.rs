@@ -250,7 +250,8 @@ fn placing_a_written_sign_keeps_both_sides_and_respects_wax() {
 /// `updateSignText`: each line keeps its style, and formatting codes go.
 #[test]
 fn a_player_writes_on_a_sign_while_nobody_else_may() {
-    let text = r#"{front_text:{messages:[{text:"F",color:"red",extra:["x"]},"","",""],filtered_messages:["X","","",""]}}"#;
+    let text =
+        r#"{front_text:{messages:[{text:"F",color:"red",extra:["x"]},"","",""],filtered_messages:["X","","",""]}}"#;
     let mut sim = world("oak_sign[rotation=0]", text);
     // The players stand south of a sign that faces south.
     let [a, b] = [0.3, 0.7].map(|x| sim.add_player([x, 2.0, 2.5], &PlayerOptions::default()));

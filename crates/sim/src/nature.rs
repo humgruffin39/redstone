@@ -232,14 +232,22 @@ impl Sim {
                 if self.prop_is(s, "waterlogged", "true") {
                     if level != 3 {
                         self.set_block(pos, self.p.data.with(s, "hydration", &(level + 1).to_string()), flag::CLIENTS);
-                        self.game_event_at(crate::vibration::GameEvent::BlockChange, pos, crate::vibration::Context::state(s));
+                        self.game_event_at(
+                            crate::vibration::GameEvent::BlockChange,
+                            pos,
+                            crate::vibration::Context::state(s),
+                        );
                     } else {
                         self.remove_block(pos, false);
                         self.hatch_ghastling(s, pos);
                     }
                 } else if level > 0 {
                     self.set_block(pos, self.p.data.with(s, "hydration", &(level - 1).to_string()), flag::CLIENTS);
-                    self.game_event_at(crate::vibration::GameEvent::BlockChange, pos, crate::vibration::Context::state(s));
+                    self.game_event_at(
+                        crate::vibration::GameEvent::BlockChange,
+                        pos,
+                        crate::vibration::Context::state(s),
+                    );
                 }
             }
             _ => return false,
@@ -252,7 +260,8 @@ impl Sim {
         let n = self.random.next_int_range(2, 6);
         for _ in 0..n {
             let opts = crate::mob::MobOptions { reason: None, persistent: true, ..Default::default() };
-            let Some(uid) = self.summon_mob("minecraft:tadpole", [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5], &opts)
+            let Some(uid) =
+                self.summon_mob("minecraft:tadpole", [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5], &opts)
             else {
                 continue;
             };
@@ -319,7 +328,11 @@ impl Sim {
                 let st = self.p.data.get(s, SULFUR_STATE);
                 if st == Some("erupting") || st == Some("continuous") {
                     self.block_event(pos, this, 0, 0);
-                    self.game_event_at(crate::vibration::GameEvent::BlockActivate, pos, crate::vibration::Context::state(s));
+                    self.game_event_at(
+                        crate::vibration::GameEvent::BlockActivate,
+                        pos,
+                        crate::vibration::Context::state(s),
+                    );
                 }
             }
             _ => return false,
@@ -636,7 +649,15 @@ impl Sim {
         if self.is_air(s) || self.id_is(s, "minecraft:water") {
             return true;
         }
-        let ctx = crate::entity::CollCtx { bottom: y as f64, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false, ignored: [None; 2] };
+        let ctx = crate::entity::CollCtx {
+            bottom: y as f64,
+            falling_block: false,
+            fall_distance: 0.0,
+            who: None,
+            walks_on_snow: false,
+            stands_on_lava: false,
+            ignored: [None; 2],
+        };
         self.collision_boxes(s, pos, &ctx).is_empty()
     }
 
@@ -701,7 +722,11 @@ impl Sim {
             let next = if dormant { "erupting" } else { "dormant" };
             self.set_block(pos, self.p.data.with(s, SULFUR_STATE, next), flag::ALL);
             if !dormant {
-                self.game_event_at(crate::vibration::GameEvent::BlockDeactivate, pos, crate::vibration::Context::state(s));
+                self.game_event_at(
+                    crate::vibration::GameEvent::BlockDeactivate,
+                    pos,
+                    crate::vibration::Context::state(s),
+                );
             }
         }
     }

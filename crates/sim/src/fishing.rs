@@ -1,11 +1,11 @@
 use crate::Sim;
+use crate::actor::UseResult;
 use crate::entity::EntityKind;
 use crate::living::Slot;
 use crate::loot::LootParams;
 use crate::placing::{cos, sin};
 use crate::projectile::{add, scale, sub};
 use crate::random::LegacyRandom;
-use crate::actor::UseResult;
 use crate::vibration::GameEvent;
 use crate::world::Stack;
 use rdk_core::Pos;
@@ -199,7 +199,8 @@ impl Sim {
             State::Hooked => {
                 if let Some(uid) = self.hook(i).hooked {
                     // `canInteractWithLevel`, which a part always can.
-                    let able = |&(j, k): &(usize, Option<usize>)| k.is_some() || self.is_alive(j) && !self.is_spectator(j);
+                    let able =
+                        |&(j, k): &(usize, Option<usize>)| k.is_some() || self.is_alive(j) && !self.is_spectator(j);
                     match self.entity_or_part(uid).filter(able) {
                         Some((j, part)) => {
                             let p = self.spot_of(j, part);
@@ -227,7 +228,9 @@ impl Sim {
         self.apply_block_effects(i);
         self.update_rotation(i);
         let e = &mut self.entities[i];
-        if matches!(&e.kind, EntityKind::FishingBobber(h) if h.state == State::Flying) && (e.on_ground || e.horizontal_collision) {
+        if matches!(&e.kind, EntityKind::FishingBobber(h) if h.state == State::Flying)
+            && (e.on_ground || e.horizontal_collision)
+        {
             e.vel = [0.0; 3];
         }
         e.vel = scale(e.vel, 0.92);
@@ -265,7 +268,8 @@ impl Sim {
     }
 
     fn should_stop_fishing(&mut self, i: usize, owner: usize) -> bool {
-        let rod = [Slot::MainHand, Slot::OffHand].iter().any(|&h| self.living(owner).item(h).is_some_and(|s| s.item == ROD));
+        let rod =
+            [Slot::MainHand, Slot::OffHand].iter().any(|&h| self.living(owner).item(h).is_some_and(|s| s.item == ROD));
         let near = crate::mob::util::dist_sqr(self.entities[i].pos, self.entities[owner].pos) <= 1024.0;
         if self.is_alive(owner) && !self.is_spectator(owner) && rod && near {
             return false;
@@ -457,11 +461,12 @@ impl Sim {
     pub(crate) fn use_food_on_a_stick(&mut self, i: usize, hand: Slot, held: &Stack) -> UseResult {
         let steered = self.entities[i].vehicle.and_then(|u| self.index_of(u));
         let steered = steered.filter(|&v| self.is_mob(v) && self.mob_kind(v).controlling_player(self, v) == Some(i));
-        let (boosted, wear) = match steered.map(|v| (self.entities[v].uid, held.item.as_str(), self.living(v).id.as_str())) {
-            Some((uid, "minecraft:carrot_on_a_stick", "minecraft:pig")) => (self.pig_boost(uid), 7),
-            Some((uid, "minecraft:warped_fungus_on_a_stick", "minecraft:strider")) => (self.strider_boost(uid), 1),
-            _ => (false, 0),
-        };
+        let (boosted, wear) =
+            match steered.map(|v| (self.entities[v].uid, held.item.as_str(), self.living(v).id.as_str())) {
+                Some((uid, "minecraft:carrot_on_a_stick", "minecraft:pig")) => (self.pig_boost(uid), 7),
+                Some((uid, "minecraft:warped_fungus_on_a_stick", "minecraft:strider")) => (self.strider_boost(uid), 1),
+                _ => (false, 0),
+            };
         if !boosted {
             // Only a use that does nothing counts in the statistics.
             self.award_used(i, &held.item);

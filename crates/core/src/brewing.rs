@@ -129,11 +129,7 @@ impl GameData {
     }
 
     /// The first match in the game's order.
-    pub fn brew(
-        &self,
-        input: (&str, Option<&str>),
-        reagent: (&str, Option<&str>),
-    ) -> Option<&Brewing> {
+    pub fn brew(&self, input: (&str, Option<&str>), reagent: (&str, Option<&str>)) -> Option<&Brewing> {
         self.brewing.iter().find(|r| {
             self.potion_takes(&r.input, input.0, input.1) && self.potion_takes(&r.reagent, reagent.0, reagent.1)
         })
@@ -158,7 +154,10 @@ mod tests {
         let out = b.output.1.as_deref();
         assert_eq!(out, Some(r#"{"minecraft:potion_contents":{potion:"minecraft:awkward"}}"#));
         assert_eq!(potion_of(out).as_deref(), Some("minecraft:awkward"));
-        assert_eq!(potion_of(Some(r#"{"minecraft:potion_contents":"minecraft:water"}"#)).as_deref(), Some("minecraft:water"));
+        assert_eq!(
+            potion_of(Some(r#"{"minecraft:potion_contents":"minecraft:water"}"#)).as_deref(),
+            Some("minecraft:water")
+        );
         assert_eq!(potion_of(None), None);
     }
 

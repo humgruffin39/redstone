@@ -179,10 +179,20 @@ pub enum Source {
     Player,
     Entity(u64),
     /// `VibrationInfo` holds an item or a projectile even after it leaves the level.
-    Retained { uid: u64, owner: Option<u64>, projectile: bool, dampens: bool },
+    Retained {
+        uid: u64,
+        owner: Option<u64>,
+        projectile: bool,
+        dampens: bool,
+    },
     /// A broken block-attached entity, or an armour stand (`stand`). `by` is the entity of its
     /// `getLastDamageSource()`; with `by_hand` that is the acting player.
-    Broken { uid: u64, stand: bool, by: Option<u64>, by_hand: bool },
+    Broken {
+        uid: u64,
+        stand: bool,
+        by: Option<u64>,
+        by_hand: bool,
+    },
     Other,
 }
 
@@ -523,7 +533,13 @@ impl Sim {
 
     /// Items and projectiles are kept with what is needed of them, as they may be gone before a
     /// sensor passes the vibration on.
-    fn vibration_info(&self, event: GameEvent, source: Option<Source>, from: [f64; 3], dest: [f64; 3]) -> VibrationInfo {
+    fn vibration_info(
+        &self,
+        event: GameEvent,
+        source: Option<Source>,
+        from: [f64; 3],
+        dest: [f64; 3],
+    ) -> VibrationInfo {
         let d = [from[0] - dest[0], from[1] - dest[1], from[2] - dest[2]];
         let distance = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() as f32;
         let mut source = source;
@@ -694,7 +710,8 @@ impl Sim {
             // Looked up again when the vibration arrives, like a source that left the level.
             let source = e.get("source").map(|v| match self.entity_by_uuid(v) {
                 Some(uid) => {
-                    let projectile = self.index_of(uid).is_some_and(|j| crate::projectile::is_projectile(&self.entities[j]));
+                    let projectile =
+                        self.index_of(uid).is_some_and(|j| crate::projectile::is_projectile(&self.entities[j]));
                     Source::Retained { uid, owner: None, projectile, dampens: false }
                 }
                 None => Source::Other,

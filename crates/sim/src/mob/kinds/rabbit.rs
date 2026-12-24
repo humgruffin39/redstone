@@ -1,12 +1,12 @@
 use crate::Sim;
 use crate::living::Modifier;
-use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::control::Operation;
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{
     AvoidEntityGoal, BreedGoal, ClimbOnTopOfPowderSnowGoal, FloatGoal, HurtByTargetGoal, LookAtPlayerGoal,
     MeleeAttackGoal, MoveToBlock, NearestAttackableTargetGoal, PanicGoal, RandomStrollGoal, TemptGoal, item_in_tag,
 };
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, MoveKind, SpawnReason};
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Stack;

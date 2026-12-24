@@ -30,14 +30,17 @@ fn name(sim: &Sim, x: i32, y: i32, z: i32) -> String {
 }
 
 fn dragons(sim: &Sim) -> Vec<u64> {
-    let is = |e: &&rdk_sim::Entity| e.alive && sim.living_by_id(e.uid).is_some_and(|l| l.id == "minecraft:ender_dragon");
+    let is =
+        |e: &&rdk_sim::Entity| e.alive && sim.living_by_id(e.uid).is_some_and(|l| l.id == "minecraft:ender_dragon");
     sim.entities().iter().filter(is).map(|e| e.uid).collect()
 }
 
 /// The id, position, beam target and invulnerability of each crystal.
 fn crystals(sim: &Sim) -> Vec<(u64, [f64; 3], Option<Pos>, bool)> {
     let of = |e: &rdk_sim::Entity| match e.kind {
-        EntityKind::EndCrystal { beam_target, invulnerable, .. } if e.alive => Some((e.uid, e.pos, beam_target, invulnerable)),
+        EntityKind::EndCrystal { beam_target, invulnerable, .. } if e.alive => {
+            Some((e.uid, e.pos, beam_target, invulnerable))
+        }
         _ => None,
     };
     sim.entities().iter().filter_map(of).collect()
@@ -102,7 +105,8 @@ fn the_first_dragon_comes_and_dies() {
     };
     // The orbs are far above the player, so none is collected yet.
     assert_eq!(s.entities().iter().filter(|e| e.alive).map(xp).sum::<i32>(), 12000);
-    let angle = 2.0 * (-std::f64::consts::PI + std::f64::consts::PI / 20.0 * *shuffled(20, SEED as i64).last().unwrap() as f64);
+    let angle =
+        2.0 * (-std::f64::consts::PI + std::f64::consts::PI / 20.0 * *shuffled(20, SEED as i64).last().unwrap() as f64);
     let (x, z) = ((96.0 * angle.cos()).floor() as i32, (96.0 * angle.sin()).floor() as i32);
     assert_eq!(name(&s, x, 75, z), "end_gateway");
     for (dx, dy, dz) in [(0, 2, 0), (0, -2, 0), (1, 1, 0), (0, -1, 1), (0, 1, 0)] {
@@ -141,7 +145,8 @@ fn pillars_stand_in_a_ring() {
     let (mut s, _) = end();
     let spikes = s.end_spikes();
     let at: Vec<(i32, i32)> = spikes.iter().map(|p| (p.x, p.z)).collect();
-    let ring = [(42, 0), (33, 24), (12, 39), (-13, 39), (-34, 24), (-42, -1), (-34, -25), (-13, -40), (12, -40), (33, -25)];
+    let ring =
+        [(42, 0), (33, 24), (12, 39), (-13, 39), (-34, 24), (-42, -1), (-34, -25), (-13, -40), (12, -40), (33, -25)];
     assert_eq!(at, ring);
     let key = LegacyRandom::new(SEED as i64).next_long() & 65535;
     let sizes = shuffled(10, key);

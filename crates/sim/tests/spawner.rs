@@ -187,7 +187,10 @@ fn a_spawner_spawns_any_entity_once_for_a_uuid() {
         let mut sim = room(&format!("{{SpawnData:{{entity:{entity}}},Delay:0s,SpawnCount:3s}}"));
         sim.add_player([-5.5, 1.0, 0.5], &PlayerOptions::default());
         sim.run(1);
-        sim.entities().iter().filter(|e| e.alive && !matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:player")).count()
+        sim.entities()
+            .iter()
+            .filter(|e| e.alive && !matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:player"))
+            .count()
     };
     assert_eq!(count(r#"{id:"minecraft:tnt",Pos:[3.5d,1.0d,0.5d],fuse:50s}"#), 3);
     assert_eq!(count(r#"{id:"minecraft:tnt",Pos:[3.5d,1.0d,0.5d],fuse:50s,UUID:[I;1,2,3,4]}"#), 1);
@@ -205,7 +208,10 @@ fn an_egg_on_a_new_spawner_draws_nothing() {
             sim.put(at, spawner);
         }
         let egg = sim.held("zombie_spawn_egg");
-        let p = sim.add_player([-1.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(egg), creative: true, ..Default::default() });
+        let p = sim.add_player(
+            [-1.5, 1.0, 0.5],
+            &PlayerOptions { main_hand: Some(egg), creative: true, ..Default::default() },
+        );
         sim.player_use_item_on(p, rdk_sim::Slot::MainHand, at, rdk_core::Dir::West, [0.0, 1.5, 0.5]);
         for _ in 0..40 {
             sim.run(1);

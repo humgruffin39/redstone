@@ -139,9 +139,7 @@ fn clock_nodes(t: &mut Tree, node: NodeId) {
         Ok(wrap_time(sim.world_clock(clock).total_ticks))
     });
 
-    for (name, paused, error) in
-        [("pause", true, "already_paused"), ("resume", false, "already_running")]
-    {
+    for (name, paused, error) in [("pause", true, "already_paused"), ("resume", false, "already_running")] {
         let node = t.literal(node, name);
         t.runs(node, move |sim, c| {
             let clock = clock_of(sim, c)?;
@@ -198,9 +196,7 @@ fn clock_of(sim: &Sim, c: &Context) -> Parsed<WorldClock> {
     match sim.rules.dimension {
         Dimension::Overworld => Ok(WorldClock::Overworld),
         Dimension::TheEnd => Ok(WorldClock::TheEnd),
-        Dimension::TheNether => {
-            Err(CommandError::failed("commands.time.no_default_clock: minecraft:the_nether"))
-        }
+        Dimension::TheNether => Err(CommandError::failed("commands.time.no_default_clock: minecraft:the_nether")),
     }
 }
 

@@ -52,9 +52,7 @@ impl Sim {
             Kept::Pot => tag.get("item")?,
             Kept::Books | Kept::Shelf => {
                 let Nbt::List(items) = tag.get("Items")? else { return None };
-                items
-                    .iter()
-                    .find(|it| matches!(it, Nbt::Compound(m) if slot_of(m.get("Slot")) == Some(slot as i32)))?
+                items.iter().find(|it| matches!(it, Nbt::Compound(m) if slot_of(m.get("Slot")) == Some(slot as i32)))?
             }
         };
         self.stack_from_nbt(item)
@@ -118,7 +116,8 @@ impl Sim {
             Kept::Books => self.is_shelf_book(st) && room(k.max_stack()),
             Kept::Shelf => room(k.max_stack()),
             Kept::Record => {
-                self.stack_component(st, "minecraft:jukebox_playable").is_some() && self.kept_item(pos, k, slot).is_none()
+                self.stack_component(st, "minecraft:jukebox_playable").is_some()
+                    && self.kept_item(pos, k, slot).is_none()
             }
             Kept::Pot => true,
         }

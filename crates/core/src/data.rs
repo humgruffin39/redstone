@@ -566,26 +566,47 @@ impl GameData {
         let items: Vec<ItemInfo> = raw
             .items
             .into_iter()
-            .map(|RawItem(id, max_stack, block, fuel, fits_in_containers, tags, dispense, remainder, compost, resists, brewing_fuel, max_damage, cooking_fuel, enchantable, cooking_fuel_component, components, name, own_components)| ItemInfo {
-                id,
-                max_stack,
-                block: (!block.is_empty()).then_some(block),
-                fuel,
-                fits_in_containers,
-                tags,
-                dispense,
-                remainder: (!remainder.is_empty()).then_some(remainder),
-                compost: (!compost.is_null()).then_some(compost),
-                resists,
-                brewing_fuel,
-                max_damage,
-                cooking_fuel,
-                cooking_fuel_component: Some(cooking_fuel_component).filter(|v| !v.is_null()),
-                components,
-                own_components,
-                name,
-                enchantable,
-            })
+            .map(
+                |RawItem(
+                    id,
+                    max_stack,
+                    block,
+                    fuel,
+                    fits_in_containers,
+                    tags,
+                    dispense,
+                    remainder,
+                    compost,
+                    resists,
+                    brewing_fuel,
+                    max_damage,
+                    cooking_fuel,
+                    enchantable,
+                    cooking_fuel_component,
+                    components,
+                    name,
+                    own_components,
+                )| ItemInfo {
+                    id,
+                    max_stack,
+                    block: (!block.is_empty()).then_some(block),
+                    fuel,
+                    fits_in_containers,
+                    tags,
+                    dispense,
+                    remainder: (!remainder.is_empty()).then_some(remainder),
+                    compost: (!compost.is_null()).then_some(compost),
+                    resists,
+                    brewing_fuel,
+                    max_damage,
+                    cooking_fuel,
+                    cooking_fuel_component: Some(cooking_fuel_component).filter(|v| !v.is_null()),
+                    components,
+                    own_components,
+                    name,
+                    enchantable,
+                },
+            )
             .collect();
         let item_by_id = items.iter().enumerate().map(|(i, it)| (it.id.clone(), i as u32)).collect();
         Ok(GameData {

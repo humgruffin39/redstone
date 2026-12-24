@@ -181,10 +181,7 @@ fn lightning_turns_a_pig_into_a_zombified_piglin() {
     let piglins = t.of_type("minecraft:zombified_piglin");
     assert_eq!(piglins.len(), 1);
     let held = t.sim.living_by_id(piglins[0]).unwrap().equipment[0].clone().map(|s| s.item);
-    assert!(
-        matches!(held.as_deref(), Some("minecraft:golden_sword") | Some("minecraft:golden_spear")),
-        "{held:?}"
-    );
+    assert!(matches!(held.as_deref(), Some("minecraft:golden_sword") | Some("minecraft:golden_spear")), "{held:?}");
     assert!(t.sim.mob_by_id(piglins[0]).unwrap().persistent);
 }
 
@@ -333,7 +330,9 @@ fn a_player_feeds_milks_and_shears_a_mooshroom() {
     let m = t.summon("mooshroom", [0.5, 1.0, 0.5]);
     t.sim.set_mooshroom_variant(m, "brown");
     let st = |item: &str| Stack { item: item.into(), count: 1, max: 64, components: None };
-    let pl = t.sim.add_player([2.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(st("minecraft:allium")), ..Default::default() });
+    let pl = t
+        .sim
+        .add_player([2.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(st("minecraft:allium")), ..Default::default() });
     assert!(t.sim.interact_mob(m, pl, Slot::MainHand));
     assert!(t.sim.living_by_id(pl).unwrap().equipment[Slot::MainHand as usize].is_none());
     assert_eq!(t.sim.mooshroom_state(m), Some(("brown", true)));

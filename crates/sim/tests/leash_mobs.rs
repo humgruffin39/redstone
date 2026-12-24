@@ -35,8 +35,12 @@ impl T {
     }
 
     fn player(&mut self, at: [f64; 3], item: &str, count: u32, crouching: bool, creative: bool) -> u64 {
-        let held = (!item.is_empty())
-            .then(|| Stack { item: format!("minecraft:{item}"), count, max: if item == "shears" { 1 } else { 64 }, components: None });
+        let held = (!item.is_empty()).then(|| Stack {
+            item: format!("minecraft:{item}"),
+            count,
+            max: if item == "shears" { 1 } else { 64 },
+            components: None,
+        });
         self.sim.add_player(at, &PlayerOptions { main_hand: held, crouching, creative, ..Default::default() })
     }
 
@@ -153,7 +157,8 @@ fn a_fence_takes_the_mobs_a_player_leads() {
     t.put((2, 1, 2), "oak_fence");
     let (a, b) = (t.mob("cow", [0.5, 1.0, 0.5], true), t.mob("pig", [0.5, 1.0, 3.5], true));
     let p = t.player([2.5, 1.0, 0.5], "lead", 2, false, false);
-    let fence = |t: &mut T| t.sim.player_use_item_on(p, Slot::MainHand, Pos::new(2, 1, 2), Dir::North, [2.5, 1.5, 2.375]);
+    let fence =
+        |t: &mut T| t.sim.player_use_item_on(p, Slot::MainHand, Pos::new(2, 1, 2), Dir::North, [2.5, 1.5, 2.375]);
     fence(&mut t);
     assert!(!t.sim.entities().iter().any(|e| matches!(e.kind, EntityKind::Attached(_))), "no knot for nobody");
     assert!(t.click(a, p) && t.click(b, p));

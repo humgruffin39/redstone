@@ -54,7 +54,8 @@ fn main() -> anyhow::Result<()> {
         origins.insert(text("path"), o);
     }
     let verdicts = std::fs::read_to_string(folder.join("verdicts.tsv")).unwrap_or_default();
-    let verdicts: HashMap<&str, &str> = verdicts.lines().filter_map(|l| l.split_once(char::is_whitespace)).map(|(id, v)| (id, v.trim())).collect();
+    let verdicts: HashMap<&str, &str> =
+        verdicts.lines().filter_map(|l| l.split_once(char::is_whitespace)).map(|(id, v)| (id, v.trim())).collect();
     let mut all = Vec::new();
     files(folder, folder, &mut all);
     all.retain(|p| !paths.contains(p) && (args.len() < 2 || args[1..].iter().any(|a| p.contains(a.as_str()))));

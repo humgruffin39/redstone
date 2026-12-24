@@ -340,8 +340,11 @@ impl Sim {
     /// own block.
     fn chest_partner_facing(&self, chest: StateId, pos: Pos, d: Dir) -> Option<Dir> {
         let n = self.get(pos.offset(d));
-        let joins =
-            if self.p.info(chest).is_a("CopperChestBlock") { self.copper_chest_connects(n) } else { self.p.block(n) == self.p.block(chest) };
+        let joins = if self.p.info(chest).is_a("CopperChestBlock") {
+            self.copper_chest_connects(n)
+        } else {
+            self.p.block(n) == self.p.block(chest)
+        };
         (joins && self.p.text(n, P::Type) == "single").then(|| self.p.dir(n, P::Facing))
     }
 

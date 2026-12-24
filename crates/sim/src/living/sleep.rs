@@ -136,10 +136,16 @@ impl Sim {
         self.stand_up_at_offset(id, pos, &offsets, true).or_else(|| self.stand_up_at_offset(id, pos, &offsets, false))
     }
 
-    fn stand_up_at_offset(&self, id: &str, pos: Pos, offsets: &[(i32, i32)], check_dangerous: bool) -> Option<[f64; 3]> {
-        offsets
-            .iter()
-            .find_map(|&(x, z)| self.find_safe_dismount_location(id, Pos::new(pos.x + x, pos.y, pos.z + z), check_dangerous))
+    fn stand_up_at_offset(
+        &self,
+        id: &str,
+        pos: Pos,
+        offsets: &[(i32, i32)],
+        check_dangerous: bool,
+    ) -> Option<[f64; 3]> {
+        offsets.iter().find_map(|&(x, z)| {
+            self.find_safe_dismount_location(id, Pos::new(pos.x + x, pos.y, pos.z + z), check_dangerous)
+        })
     }
 
     /// For a type that is neither fire immune nor immune to any block.
@@ -166,7 +172,15 @@ impl Sim {
         let info = super::type_info(id)?;
         let r = (info.width / 2.0) as f64;
         let bb = [at[0] - r, at[1], at[2] - r, at[0] + r, at[1] + info.height as f64, at[2] + r];
-        let ctx = CollCtx { bottom: f64::MAX, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false, ignored: [None; 2] };
+        let ctx = CollCtx {
+            bottom: f64::MAX,
+            falling_block: false,
+            fall_distance: 0.0,
+            who: None,
+            walks_on_snow: false,
+            stands_on_lava: false,
+            ignored: [None; 2],
+        };
         if !self.colliders(&bb, &ctx).is_empty() {
             return None;
         }

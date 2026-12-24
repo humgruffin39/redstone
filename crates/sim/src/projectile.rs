@@ -3,9 +3,9 @@
 
 use crate::Sim;
 use crate::burn::Effects;
+use crate::entity::{Aabb, CollCtx, EntityKind, cell, intersects, len_sqr};
 use crate::living::DamageSource;
 use crate::mob::util::dist_sqr;
-use crate::entity::{Aabb, CollCtx, EntityKind, cell, intersects, len_sqr};
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Stack;
 use rdk_core::data::StateId;
@@ -219,7 +219,8 @@ fn clip_point(
     let s = (point - from_a) / da;
     let pb = from_b + s * db;
     let pc = from_c + s * dc;
-    if 0.0 < s && s < *scale && min_b - 1.0e-7 < pb && pb < max_b + 1.0e-7 && min_c - 1.0e-7 < pc && pc < max_c + 1.0e-7 {
+    if 0.0 < s && s < *scale && min_b - 1.0e-7 < pb && pb < max_b + 1.0e-7 && min_c - 1.0e-7 < pc && pc < max_c + 1.0e-7
+    {
         *scale = s;
         Some(new_dir)
     } else {
@@ -260,7 +261,13 @@ fn boxes_clip(boxes: &[Aabb], from: [f64; 3], to: [f64; 3], pos: Pos) -> Option<
         dir = box_direction(&moved, from, &mut scale, dir, d);
     }
     let dir = dir?;
-    Some(BlockHit { miss: false, loc: [from[0] + scale * d[0], from[1] + scale * d[1], from[2] + scale * d[2]], dir, pos, border: false })
+    Some(BlockHit {
+        miss: false,
+        loc: [from[0] + scale * d[0], from[1] + scale * d[1], from[2] + scale * d[2]],
+        dir,
+        pos,
+        border: false,
+    })
 }
 
 /// `over` is the interaction shape, whose face is taken if the ray meets it first.
@@ -286,14 +293,28 @@ pub(crate) fn shape_clip(boxes: &[Aabb], from: [f64; 3], to: [f64; 3], pos: Pos)
     let test = add(from, scale(diff, 0.001));
     let rel = [test[0] - pos.x as f64, test[1] - pos.y as f64, test[2] - pos.z as f64];
     if boxes.iter().any(|b| contains(b, rel)) {
-        return Some(BlockHit { miss: false, loc: test, dir: approximate_nearest(diff).opposite(), pos, border: false });
+        return Some(BlockHit {
+            miss: false,
+            loc: test,
+            dir: approximate_nearest(diff).opposite(),
+            pos,
+            border: false,
+        });
     }
     boxes_clip(boxes, from, to, pos)
 }
 
 /// `CollisionContext.empty()`: scaffolding counts as stood on, powder snow as empty.
 pub(crate) fn empty_ctx() -> CollCtx {
-    CollCtx { bottom: f64::INFINITY, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false, ignored: [None; 2] }
+    CollCtx {
+        bottom: f64::INFINITY,
+        falling_block: false,
+        fall_distance: 0.0,
+        who: None,
+        walks_on_snow: false,
+        stands_on_lava: false,
+        ignored: [None; 2],
+    }
 }
 
 fn ceil(v: f64) -> i32 {
@@ -349,9 +370,8 @@ pub(crate) fn is_plain_water(stack: &Stack) -> bool {
 
 pub(crate) fn potion_has_effects(stack: &Stack) -> bool {
     let (potion, custom) = potion_of(stack);
-    let plain = |p: &str| {
-        matches!(p, "minecraft:water" | "minecraft:mundane" | "minecraft:thick" | "minecraft:awkward")
-    };
+    let plain =
+        |p: &str| matches!(p, "minecraft:water" | "minecraft:mundane" | "minecraft:thick" | "minecraft:awkward");
     custom || potion.is_some_and(|p| !plain(&p))
 }
 
@@ -411,7 +431,10 @@ impl Sim {
         let at = [0, 1, 2].map(|k| c[k] + (scale * s[k] + offset(k)));
         let Some(i) = self.as_projectile(Stack { count: 1, ..st.clone() }, at, s, pos) else {
             if Self::is_projectile_item(&st.item) {
-                self.note(pos, format!("fires {}, which the simulator does not copy", st.item.trim_start_matches("minecraft:")));
+                self.note(
+                    pos,
+                    format!("fires {}, which the simulator does not copy", st.item.trim_start_matches("minecraft:")),
+                );
             }
             return false;
         };
@@ -585,7 +608,8 @@ impl Sim {
     /// `findOwnerIncludingDeadPlayer`: a dead player still counts as the owner here.
     fn pearl_vanishes(&self, i: usize) -> bool {
         let Some(owner) = self.entities[i].owner.and_then(|u| self.entity_in_levels(u)) else { return false };
-        let dead = matches!(&owner.kind, EntityKind::Living(l) if l.player.is_some() && (!owner.alive || l.health <= 0.0));
+        let dead =
+            matches!(&owner.kind, EntityKind::Living(l) if l.player.is_some() && (!owner.alive || l.health <= 0.0));
         dead && self.rule_on("ender_pearls_vanish_on_death", true)
     }
 
@@ -752,7 +776,11 @@ impl Sim {
             self.entities[i].alive = false;
             return false;
         }
-        let eye = [self.entities[o].pos[0], self.entities[o].pos[1] + self.entities[o].eye_height() as f64, self.entities[o].pos[2]];
+        let eye = [
+            self.entities[o].pos[0],
+            self.entities[o].pos[1] + self.entities[o].eye_height() as f64,
+            self.entities[o].pos[2],
+        ];
         let p = self.entities[i].pos;
         if !self.is_player(o) && dist_sqr(p, eye).sqrt() < self.entities[o].size().0 as f64 + 1.0 {
             self.entities[i].alive = false;
@@ -807,7 +835,9 @@ impl Sim {
                     } else {
                         let e = &self.entities[i];
                         let area = inflate(&expand_towards(&e.aabb(), e.vel), 1.0);
-                        self.entity_hit_result(i, initial, block.loc, &area, compute_margin(e.ticks)).into_iter().collect()
+                        self.entity_hit_result(i, initial, block.loc, &area, compute_margin(e.ticks))
+                            .into_iter()
+                            .collect()
                     }
                 }
                 _ => self.arrow_entity_hits(i, initial, block.loc),
@@ -1028,7 +1058,10 @@ impl Sim {
             self.hurt_with(j, &src, amount);
         }
         for t in targets {
-            if !self.entities[t].alive || attached == Some(self.entities[t].uid) || dist_sqr(rocket, self.entities[t].pos) > 25.0 {
+            if !self.entities[t].alive
+                || attached == Some(self.entities[t].uid)
+                || dist_sqr(rocket, self.entities[t].pos) > 25.0
+            {
                 continue;
             }
             let p = self.entities[t].pos;
@@ -1062,7 +1095,13 @@ impl Sim {
 
     /// `BlockGetter.traverseBlocks`.
     pub(crate) fn clip_with(&self, from: [f64; 3], to: [f64; 3], cell: impl Fn(Pos) -> Option<BlockHit>) -> BlockHit {
-        let miss = BlockHit { miss: true, loc: to, dir: approximate_nearest(sub(from, to)), pos: containing(to), border: false };
+        let miss = BlockHit {
+            miss: true,
+            loc: to,
+            dir: approximate_nearest(sub(from, to)),
+            pos: containing(to),
+            border: false,
+        };
         if from == to {
             return miss;
         }
@@ -1075,7 +1114,15 @@ impl Sim {
             return h;
         }
         let d = [0, 1, 2].map(|k| t[k] - f[k]);
-        let sign = d.map(|v| if v == 0.0 { 0 } else if v > 0.0 { 1 } else { -1 });
+        let sign = d.map(|v| {
+            if v == 0.0 {
+                0
+            } else if v > 0.0 {
+                1
+            } else {
+                -1
+            }
+        });
         let delta = [0, 1, 2].map(|k| if sign[k] == 0 { f64::MAX } else { sign[k] as f64 / d[k] });
         let frac = |v: f64| v - v.floor();
         let mut tt = [0, 1, 2].map(|k| delta[k] * if sign[k] > 0 { 1.0 - frac(f[k]) } else { frac(f[k]) });
@@ -1097,7 +1144,14 @@ impl Sim {
     }
 
     /// `BlockGetter.clipWithInteractionOverride`.
-    pub(crate) fn clip_shape(&self, s: StateId, boxes: &[Aabb], from: [f64; 3], to: [f64; 3], p: Pos) -> Option<BlockHit> {
+    pub(crate) fn clip_shape(
+        &self,
+        s: StateId,
+        boxes: &[Aabb],
+        from: [f64; 3],
+        to: [f64; 3],
+        p: Pos,
+    ) -> Option<BlockHit> {
         shape_hit(boxes, &self.interaction_boxes(s), from, to, p)
     }
 
@@ -1134,9 +1188,10 @@ impl Sim {
                     && !self.is_spectator(j)
                     && (!self.is_mob(j) || self.mob_kind(j).is_pickable(self, j))
             }
-            EntityKind::FallingBlock { .. } | EntityKind::PrimedTnt { .. } | EntityKind::Minecart(_) | EntityKind::Boat(_) => {
-                e.alive
-            }
+            EntityKind::FallingBlock { .. }
+            | EntityKind::PrimedTnt { .. }
+            | EntityKind::Minecart(_)
+            | EntityKind::Boat(_) => e.alive,
             EntityKind::ShulkerBullet(_)
             | EntityKind::WindCharge { .. }
             | EntityKind::LargeFireball { .. }
@@ -1185,8 +1240,7 @@ impl Sim {
             EntityKind::FishingBobber(_) => base || other.alive && matches!(other.kind, EntityKind::Item { .. }),
             // `AbstractArrow.canHitEntity`.
             EntityKind::Arrow { extra, .. } => {
-                base
-                    && self.projectile_owner(i).is_none_or(|o| self.player_may_harm(o, j))
+                base && self.projectile_owner(i).is_none_or(|o| self.player_may_harm(o, j))
                     && extra.pierce_ignore.as_ref().is_none_or(|ids| !ids.contains(&other.uid))
             }
             _ => base,
@@ -1257,18 +1311,20 @@ impl Sim {
     /// `level.getEntities(source, area, canHitEntity)`.
     fn hit_candidates(&self, i: usize, area: &Aabb) -> Vec<Target> {
         let found = self.entities_in(area, |_| true);
-        let mut out: Vec<Target> = found.into_iter().filter(|&j| self.can_hit_entity(i, j)).map(|j| (j, None)).collect();
+        let mut out: Vec<Target> =
+            found.into_iter().filter(|&j| self.can_hit_entity(i, j)).map(|j| (j, None)).collect();
         for (j, k) in self.dragon_parts_in(area, None) {
             // `EnderDragonPart.getGraphRoot` is the dragon's.
             let own = !self.entities[i].left_owner
                 && self.projectile_owner(i).is_some_and(|o| self.same_vehicle_e(&self.entities[o], &self.entities[j]));
-            let hittable = !own && match &self.entities[i].kind {
-                EntityKind::Arrow { extra, .. } => {
-                    let id = self.dragon_part_id(j, k);
-                    extra.pierce_ignore.as_ref().is_none_or(|ids| !ids.contains(&id))
-                }
-                _ => true,
-            };
+            let hittable = !own
+                && match &self.entities[i].kind {
+                    EntityKind::Arrow { extra, .. } => {
+                        let id = self.dragon_part_id(j, k);
+                        extra.pierce_ignore.as_ref().is_none_or(|ids| !ids.contains(&id))
+                    }
+                    _ => true,
+                };
             if hittable {
                 out.push((j, Some(k)));
             }
@@ -1293,7 +1349,14 @@ impl Sim {
     }
 
     /// `ProjectileUtil.getEntityHitResult`.
-    fn entity_hit_result(&self, i: usize, from: [f64; 3], to: [f64; 3], area: &Aabb, margin: f32) -> Option<(Target, [f64; 3])> {
+    fn entity_hit_result(
+        &self,
+        i: usize,
+        from: [f64; 3],
+        to: [f64; 3],
+        area: &Aabb,
+        margin: f32,
+    ) -> Option<(Target, [f64; 3])> {
         let mut nearest = f64::MAX;
         let mut found = None;
         for j in self.hit_candidates(i, area) {
@@ -1348,7 +1411,9 @@ impl Sim {
                 if d != Deflection::None {
                     let by = self.entities[j].uid;
                     let owner = self.entities[i].owner;
-                    if self.entities[i].last_deflected_by != Some(by) && self.deflect(i, d, Some(j), owner, false, [1.0; 3]) {
+                    if self.entities[i].last_deflected_by != Some(by)
+                        && self.deflect(i, d, Some(j), owner, false, [1.0; 3])
+                    {
                         self.entities[i].last_deflected_by = Some(by);
                     }
                     return d;
@@ -1517,7 +1582,8 @@ impl Sim {
                             Hit::Part(j, part, _) => self.spot_of(j, Some(part)),
                             Hit::Block(_) => self.entities[i].pos,
                         };
-                        let owner = self.projectile_owner(i).filter(|&o| self.is_living(o)).map(|o| self.entities[o].uid);
+                        let owner =
+                            self.projectile_owner(i).filter(|&o| self.is_living(o)).map(|o| self.entities[o].uid);
                         self.lingering_cloud(cloud_at, &stack, owner);
                     } else {
                         self.splash_potion(i, &stack, hit.loc());
@@ -1560,7 +1626,12 @@ impl Sim {
     }
 
     fn source_from(&self, i: usize, kind: &'static str, causing: Option<usize>) -> DamageSource {
-        DamageSource { kind, direct: Some(self.entities[i].uid), causing: causing.map(|c| self.entities[c].uid), at: None }
+        DamageSource {
+            kind,
+            direct: Some(self.entities[i].uid),
+            causing: causing.map(|c| self.entities[c].uid),
+            at: None,
+        }
     }
 
     /// `Entity.isAlive`.
@@ -1838,7 +1909,9 @@ impl Sim {
     /// `doPostHurtEffects` of `SpectralArrow` and `Arrow`.
     fn arrow_post_hurt_effects(&mut self, i: usize, j: usize) {
         let (spectral, stack, glow) = match &self.entities[i].kind {
-            EntityKind::Arrow { spectral, trident: None, stack, extra, .. } => (*spectral, stack.clone(), extra.glow_duration),
+            EntityKind::Arrow { spectral, trident: None, stack, extra, .. } => {
+                (*spectral, stack.clone(), extra.glow_duration)
+            }
             _ => return,
         };
         if spectral {
@@ -1913,7 +1986,18 @@ impl Sim {
                     }
                 }
                 let v = self.entities[i].vel;
-                let off = scale(v.map(|c| if c > 0.0 { 1.0 } else if c < 0.0 { -1.0 } else { c }), 0.05f32 as f64);
+                let off = scale(
+                    v.map(|c| {
+                        if c > 0.0 {
+                            1.0
+                        } else if c < 0.0 {
+                            -1.0
+                        } else {
+                            c
+                        }
+                    }),
+                    0.05f32 as f64,
+                );
                 let p = self.entities[i].pos;
                 self.set_entity_pos(i, sub(p, off));
                 self.entities[i].vel = [0.0; 3];
@@ -2103,7 +2187,9 @@ impl Sim {
 
     /// `getEntitiesOfClass(AbstractArrow.class, area)` is not empty.
     pub(crate) fn arrows_in(&self, area: &Aabb) -> bool {
-        self.entities.iter().any(|e| e.alive && matches!(e.kind, EntityKind::Arrow { .. }) && intersects(&e.aabb(), area))
+        self.entities
+            .iter()
+            .any(|e| e.alive && matches!(e.kind, EntityKind::Arrow { .. }) && intersects(&e.aabb(), area))
     }
 }
 

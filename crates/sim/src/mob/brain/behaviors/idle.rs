@@ -265,7 +265,13 @@ pub struct BabyFollowAdult {
 }
 
 pub fn baby_follow_adult(range: (i32, i32), speed: f32) -> Box<dyn BehaviorControl> {
-    OneShot::boxed(BabyFollowAdult { range, speed, speed_fn: None, memory: Memory::NearestVisibleAdult, target_eye: false })
+    OneShot::boxed(BabyFollowAdult {
+        range,
+        speed,
+        speed_fn: None,
+        memory: Memory::NearestVisibleAdult,
+        target_eye: false,
+    })
 }
 
 /// The speed is a function of the mob.
@@ -433,7 +439,12 @@ pub fn set_walk_target_from_look_target_if(
     speed: fn(&Sim, usize) -> f32,
     close_enough: i32,
 ) -> Box<dyn BehaviorControl> {
-    OneShot::boxed(SetWalkTargetFromLookTarget { speed: 0.0, close_enough, can_set: Some(can_set), speed_fn: Some(speed) })
+    OneShot::boxed(SetWalkTargetFromLookTarget {
+        speed: 0.0,
+        close_enough,
+        can_set: Some(can_set),
+        speed_fn: Some(speed),
+    })
 }
 
 impl Trigger for SetWalkTargetFromLookTarget {

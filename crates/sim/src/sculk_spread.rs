@@ -320,7 +320,11 @@ impl Sim {
     /// `SculkBlock.getRandomGrowthState`.
     fn random_growth_state(&mut self, pos: Pos) -> Option<StateId> {
         // `random.nextInt(11)`.
-        let id = if self.random.next_int(SHRIEKER_PLACEMENT_RATE) == 0 { "minecraft:sculk_shrieker" } else { "minecraft:sculk_sensor" };
+        let id = if self.random.next_int(SHRIEKER_PLACEMENT_RATE) == 0 {
+            "minecraft:sculk_shrieker"
+        } else {
+            "minecraft:sculk_sensor"
+        };
         let mut s = self.default_by_id(id)?;
         if id == "minecraft:sculk_shrieker" {
             s = self.p.data.with(s, "can_summon", "false");
@@ -460,7 +464,8 @@ impl Sim {
                 let all = [(pos, d), (pos.offset(d), from), (pos.offset(d).offset(from), d.opposite())];
                 let types = if spreader == Spreader::Vein { &all[..] } else { &all[..1] };
                 let target = types.iter().copied().find(|&(p, face)| {
-                    self.vein_can_replace(pos, p, face) && self.multiface_placement(base, self.get(p), p, face).is_some()
+                    self.vein_can_replace(pos, p, face)
+                        && self.multiface_placement(base, self.get(p), p, face).is_some()
                 });
                 // `spreadToFace`.
                 if let Some((p, face)) = target
@@ -484,7 +489,8 @@ impl Sim {
             return false;
         }
         let existing = self.get(at);
-        if self.fluid(existing).is_some() && !self.water_source(existing) || self.p.info(existing).has_tag("minecraft:fire")
+        if self.fluid(existing).is_some() && !self.water_source(existing)
+            || self.p.info(existing).has_tag("minecraft:fire")
         {
             return false;
         }

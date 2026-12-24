@@ -234,7 +234,8 @@ impl Sim {
     }
 
     fn bed_is_occupied_by_villager(&self, pos: Pos) -> bool {
-        let area = [pos.x as f64, pos.y as f64, pos.z as f64, pos.x as f64 + 1.0, pos.y as f64 + 1.0, pos.z as f64 + 1.0];
+        let area =
+            [pos.x as f64, pos.y as f64, pos.z as f64, pos.x as f64 + 1.0, pos.y as f64 + 1.0, pos.z as f64 + 1.0];
         let found = self.living_in(&area, crate::mob::sensing::EntityFilter::Type("minecraft:villager"));
         found.into_iter().any(|j| self.is_sleeping(j))
     }
@@ -512,7 +513,8 @@ impl Trigger for SetClosestHomeAsWalkTarget {
         let center = sim.entities[me].block_pos();
         let home = |t| t == PoiType::Home;
         let Some(closest) = sim.poi_find_closest(home, |_, _| true, center, 48, Occupancy::Any) else { return false };
-        let (dx, dy, dz) = ((closest.x - center.x) as f64, (closest.y - center.y) as f64, (closest.z - center.z) as f64);
+        let (dx, dy, dz) =
+            ((closest.x - center.x) as f64, (closest.y - center.y) as f64, (closest.z - center.z) as f64);
         if dx * dx + dy * dy + dz * dz <= 4.0 {
             return false;
         }
@@ -592,9 +594,9 @@ impl Trigger for InsideBrownianWalk {
         // block.
         let ctx = sim.coll_ctx(me);
         let free = sim.colliders(&sim.entities[me].aabb(), &ctx).is_empty();
-        let target = poses
-            .into_iter()
-            .find(|&p| !sim.can_see_sky(p) && sim.in_bounds(p) && sim.collision_face_full(p, rdk_core::Dir::Up) && free);
+        let target = poses.into_iter().find(|&p| {
+            !sim.can_see_sky(p) && sim.in_bounds(p) && sim.collision_face_full(p, rdk_core::Dir::Up) && free
+        });
         if let Some(t) = target {
             sim.brain_mut(me).set(Memory::WalkTarget, walk_to_block(t, self.speed, 0));
         }
@@ -648,7 +650,8 @@ impl Trigger for GoToClosestVillage {
             }
         }
         if let Some(t) = target {
-            sim.brain_mut(me).set(Memory::WalkTarget, MemoryValue::Walk(WalkTarget::to_point(t, self.speed, self.close_enough)));
+            sim.brain_mut(me)
+                .set(Memory::WalkTarget, MemoryValue::Walk(WalkTarget::to_point(t, self.speed, self.close_enough)));
         }
         true
     }
@@ -758,7 +761,8 @@ impl Trigger for MoveToSkySeeingSpot {
             let (x, y, z) = (r.next_int(20) - 10, r.next_int(6) - 3, r.next_int(20) - 10);
             let p = Pos::new(b.x + x, b.y + y, b.z + z);
             if sim.has_no_blocks_above(me, p) {
-                sim.brain_mut(me).set(Memory::WalkTarget, MemoryValue::Walk(WalkTarget::to_point(bottom_center(p), self.speed, 0)));
+                sim.brain_mut(me)
+                    .set(Memory::WalkTarget, MemoryValue::Walk(WalkTarget::to_point(bottom_center(p), self.speed, 0)));
                 break;
             }
         }
@@ -811,10 +815,13 @@ impl Trigger for LocateHidingPlace {
             .filter(|&p| closer_to_center(p, at, close));
         let pos = match near {
             Some(p) => Some(p),
-            None => match sim.poi_get_random(home, |_, _| true, Occupancy::Any, center, self.radius, PoiRandom::Entity(me)) {
-                Some(p) => Some(p),
-                None => sim.brain(me).get_pos(Memory::Home),
-            },
+            None => {
+                match sim.poi_get_random(home, |_, _| true, Occupancy::Any, center, self.radius, PoiRandom::Entity(me))
+                {
+                    Some(p) => Some(p),
+                    None => sim.brain(me).get_pos(Memory::Home),
+                }
+            }
         };
         if let Some(p) = pos {
             let b = sim.brain_mut(me);
@@ -1014,7 +1021,8 @@ impl Trigger for StrollToPoiList {
             return false;
         }
         let b = sim.brain(me);
-        let (Some(list), Some(close_to)) = (b.get_positions(self.list).cloned(), b.get_pos(self.must_be_close_to)) else {
+        let (Some(list), Some(close_to)) = (b.get_positions(self.list).cloned(), b.get_pos(self.must_be_close_to))
+        else {
             return false;
         };
         if list.is_empty() {

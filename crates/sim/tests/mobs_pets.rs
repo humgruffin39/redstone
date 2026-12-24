@@ -726,7 +726,8 @@ fn a_fox_is_the_thrower_of_what_it_spits_out() {
     t.sim.summon_item(at, [0.0; 3], "minecraft:sweet_berries", 1, 900_001);
     t.sim.run(1);
     assert_eq!(mouth(&t, f).map(|s| s.item), Some("minecraft:sweet_berries".to_string()));
-    let stick = |e: &&rdk_sim::Entity| matches!(&e.kind, EntityKind::Item { stack, .. } if stack.item == "minecraft:stick");
+    let stick =
+        |e: &&rdk_sim::Entity| matches!(&e.kind, EntityKind::Item { stack, .. } if stack.item == "minecraft:stick");
     let uid = t.sim.entities().iter().find(stick).expect("the stick").uid;
     assert_eq!(t.sim.owner_of(uid), Some(f));
 }

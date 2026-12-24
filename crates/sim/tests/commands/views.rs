@@ -6,7 +6,8 @@ fn ok(s: &mut Sim, command: &str) {
 
 /// Whether the entity tagged `name` saves exactly this icon. No colour and no style means no icon.
 fn icon(s: &mut Sim, name: &str, colour: Option<i32>, style: &str) -> bool {
-    let has = |s: &mut Sim, path: &str| count(s, &format!("@e[tag={name}] if data entity @e[tag={name},limit=1] {path}"));
+    let has =
+        |s: &mut Sim, path: &str| count(s, &format!("@e[tag={name}] if data entity @e[tag={name},limit=1] {path}"));
     if has(s, "locator_bar_icon") == 0 {
         return colour.is_none() && style.is_empty();
     }
@@ -30,10 +31,7 @@ fn compute_gives_the_number_of_a_provider() {
     assert_eq!(result(&mut s, &format!("compute default float {half} 10")), -25);
     let unnamed = |v: &str| failed(&format!("commands.compute.result.unnamed.invalid: {v}"));
     assert_eq!(run(&mut s, "compute default float {type:'div',left:1.0,right:0.0}"), unnamed("Infinity"));
-    assert_eq!(
-        run(&mut s, "compute default integer {type:'div',left:1,right:0}"),
-        unnamed("an arithmetic exception")
-    );
+    assert_eq!(run(&mut s, "compute default integer {type:'div',left:1,right:0}"), unnamed("an arithmetic exception"));
     // A plain number is read as an id first.
     assert_eq!(
         syntax(&mut s, "compute default integer 7"),
@@ -190,7 +188,15 @@ fn recipes_are_given_and_taken() {
     assert_eq!(run(&mut s, "recipe take @a *"), failed("commands.recipe.take.failed"));
     // Special recipes cannot be learnt, so they are not found.
     let special = "minecraft:crafting_special_repairitem";
-    let ids: Vec<_> = s.data().recipes.iter().filter(|r| matches!(&r.kind, rdk_core::recipes::RecipeKind::Special(t, _) if t == "crafting_special_repairitem")).map(|r| r.id.clone()).collect();
+    let ids: Vec<_> = s
+        .data()
+        .recipes
+        .iter()
+        .filter(
+            |r| matches!(&r.kind, rdk_core::recipes::RecipeKind::Special(t, _) if t == "crafting_special_repairitem"),
+        )
+        .map(|r| r.id.clone())
+        .collect();
     assert_eq!(ids.len(), 1, "{special}");
     assert_eq!(run(&mut s, &format!("recipe give @a {}", ids[0])), failed(&format!("recipe.notFound: {}", ids[0])));
     assert_eq!(run(&mut s, "recipe give @a nothing"), failed("recipe.notFound: minecraft:nothing"));
@@ -204,7 +210,12 @@ fn a_modifier_keeps_the_types_of_its_numbers() {
     let mut s = sim();
     ok(&mut s, "summon armor_stand 5 1 5 {Tags:['a'],equipment:{mainhand:{id:'stick',count:1}}}");
     let data = "{a:5b,b:3s,c:7L,d:1.5f,e:2,f:[I;1,2],g:[1b,300s]}";
-    ok(&mut s, &format!("item modify entity @e[tag=a] weapon.mainhand {{type:'set_components',components:{{custom_data:{data}}}}}"));
+    ok(
+        &mut s,
+        &format!(
+            "item modify entity @e[tag=a] weapon.mainhand {{type:'set_components',components:{{custom_data:{data}}}}}"
+        ),
+    );
     let has = format!("execute if items entity @e[tag=a] weapon.mainhand stick[custom_data={data}]");
     assert_eq!(result(&mut s, &has), 1);
     let ints = "stick[custom_data={a:5,b:3,c:7,d:1.5,e:2,f:[1,2],g:[1,300]}]";
@@ -217,7 +228,8 @@ fn a_placed_blocks_name_goes_where_the_game_keeps_it() {
     for (block, path) in [("jukebox", "components.'minecraft:custom_name'"), ("barrel", "CustomName")] {
         let mut s = sim();
         put(&mut s, (2, 0, 0), "stone");
-        let named = rdk_sim::world::Stack { components: Some("{\"minecraft:custom_name\":\"N\"}".into()), ..s.held(block) };
+        let named =
+            rdk_sim::world::Stack { components: Some("{\"minecraft:custom_name\":\"N\"}".into()), ..s.held(block) };
         let p = s.add_player([0.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(named), ..Default::default() });
         s.player_use_item_on(p, rdk_sim::Slot::MainHand, Pos::new(2, 0, 0), rdk_core::Dir::Up, [2.5, 1.0, 0.5]);
         assert!(state(&s, (2, 1, 0)).starts_with(block));

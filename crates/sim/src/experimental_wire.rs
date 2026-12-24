@@ -179,9 +179,9 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rdk_core::standard::data;
     use crate::level::UPDATE_ORDER;
     use crate::{Rules, Wires};
+    use rdk_core::standard::data;
     use rdk_core::{Area, BlockState};
 
     type At = (i32, i32, i32);

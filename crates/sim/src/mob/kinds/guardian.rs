@@ -110,14 +110,23 @@ macro_rules! guardian_kind {
             fn register_goals(&self, sim: &mut Sim, i: usize) {
                 let m = sim.mob_mut(i);
                 m.goals.add(4, GuardianAttackGoal { attack_time: 0, elder: $elder });
-                m.goals.add(5, WithFlags { inner: MoveTowardsRestrictionGoal::new(1.0), flags: Flags::MOVE | Flags::LOOK });
+                m.goals.add(
+                    5,
+                    WithFlags { inner: MoveTowardsRestrictionGoal::new(1.0), flags: Flags::MOVE | Flags::LOOK },
+                );
                 m.goals.add(7, GuardianStrollGoal(RandomStrollGoal::with(1.0, if $elder { 400 } else { 80 }, true)));
                 m.goals.add(8, LookAtPlayerGoal::new(EntityFilter::Player, 8.0));
                 m.goals.add(8, LookAtPlayerGoal::with(EntityFilter::Class("Guardian"), 12.0, 0.01, false));
                 m.goals.add(9, RandomLookAroundGoal::new());
                 m.targets.add(
                     1,
-                    NearestAttackableTargetGoal::with(EntityFilter::Living, 10, true, false, Some(guardian_attack_selector)),
+                    NearestAttackableTargetGoal::with(
+                        EntityFilter::Living,
+                        10,
+                        true,
+                        false,
+                        Some(guardian_attack_selector),
+                    ),
                 );
             }
 
@@ -199,7 +208,8 @@ macro_rules! guardian_kind {
                     && let Some(j) = direct
                 {
                     let me = sim.entities[i].uid;
-                    let thorns = DamageSource { kind: "minecraft:thorns", direct: Some(me), causing: Some(me), at: None };
+                    let thorns =
+                        DamageSource { kind: "minecraft:thorns", direct: Some(me), causing: Some(me), at: None };
                     sim.living_hurt(j, &thorns, 2.0);
                 }
                 sim.guardian_trigger_stroll(i);
@@ -388,7 +398,8 @@ impl Goal for GuardianAttackGoal {
                 magic += 2.0;
             }
             let uid = sim.entities[me].uid;
-            let src = DamageSource { kind: "minecraft:indirect_magic", direct: Some(uid), causing: Some(uid), at: None };
+            let src =
+                DamageSource { kind: "minecraft:indirect_magic", direct: Some(uid), causing: Some(uid), at: None };
             sim.living_hurt(t, &src, magic);
             sim.mob_do_hurt_target(me, t);
             sim.mob_set_target(me, None);

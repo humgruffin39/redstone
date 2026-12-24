@@ -473,7 +473,8 @@ fn a_machine_half_of_which_stands_still_is_found() {
 fn a_repeater_across_a_chunk_border_breaks_only_without_moonrise() {
     let b = grounded(vec![(at(1, 1, 0), "repeater[facing=west,delay=4]"), (at(2, 1, 0), "redstone_lamp")]);
     let lever = |on: bool| format!("lever[face=floor,facing=east,powered={on}]");
-    let ops = vec![set(at(0, 1, 0), &lever(false)), Op::Tick { n: 2 }, set(at(0, 1, 0), &lever(true)), Op::Tick { n: 20 }];
+    let ops =
+        vec![set(at(0, 1, 0), &lever(false)), Op::Tick { n: 2 }, set(at(0, 1, 0), &lever(true)), Op::Tick { n: 20 }];
     let t = trial(&b, ops);
     let border = -(t.setup.origin.x + 1).rem_euclid(16);
     let away = Some(Away { after: 4, ticks: 40, near: None });

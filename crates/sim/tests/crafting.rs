@@ -162,7 +162,9 @@ fn a_shield_takes_the_patterns_and_color_of_a_banner() {
 #[test]
 fn a_written_book_is_copied_and_stays() {
     let book = |more: &str| {
-        format!("{{\"minecraft:written_book_content\":{{title:{{raw:\"t\"}},author:\"a\",pages:[{{raw:\"p\"}}]{more}}}}}")
+        format!(
+            "{{\"minecraft:written_book_content\":{{title:{{raw:\"t\"}},author:\"a\",pages:[{{raw:\"p\"}}]{more}}}}}"
+        )
     };
     let (first, second, third) = (book(""), book(",generation:1"), book(",generation:2"));
     makes(
@@ -185,14 +187,24 @@ fn fireworks_take_the_colors_and_shapes_put_in() {
         &[("firework_star", &explosion("shape:\"small_ball\",colors:[11743532,15790320]"))],
     );
     makes(
-        &[(0, "gunpowder", ""), (1, "lime_dye", ""), (2, "creeper_head", ""), (3, "diamond", ""), (4, "glowstone_dust", "")],
+        &[
+            (0, "gunpowder", ""),
+            (1, "lime_dye", ""),
+            (2, "creeper_head", ""),
+            (3, "diamond", ""),
+            (4, "glowstone_dust", ""),
+        ],
         &[("firework_star", &explosion("shape:\"creeper\",colors:[4312372],has_trail:1b,has_twinkle:1b"))],
     );
     makes(&[(0, "gunpowder", ""), (1, "red_dye", ""), (2, "feather", ""), (3, "fire_charge", "")], &[]);
     makes(&[(0, "gunpowder", ""), (1, "feather", "")], &[]);
     let star = "shape:\"star\",colors:[1],has_trail:1b";
     makes(
-        &[(0, "blue_dye", ""), (1, "firework_star", &explosion(&format!("{star},fade_colors:[5]"))), (2, "gray_dye", "")],
+        &[
+            (0, "blue_dye", ""),
+            (1, "firework_star", &explosion(&format!("{star},fade_colors:[5]"))),
+            (2, "gray_dye", ""),
+        ],
         &[("firework_star", &explosion(&format!("{star},fade_colors:[2437522,4408131]")))],
     );
     makes(
@@ -201,16 +213,27 @@ fn fireworks_take_the_colors_and_shapes_put_in() {
     );
     makes(
         &[(0, "paper", ""), (1, "gunpowder", ""), (2, "gunpowder", ""), (3, "firework_star", &explosion(star))],
-        &[("firework_rocket*3", &format!("{{\"minecraft:fireworks\":{{flight_duration:2b,explosions:[{{{star}}}]}}}}"))],
+        &[(
+            "firework_rocket*3",
+            &format!("{{\"minecraft:fireworks\":{{flight_duration:2b,explosions:[{{{star}}}]}}}}"),
+        )],
     );
-    makes(&[(0, "paper", ""), (1, "gunpowder", ""), (2, "gunpowder", ""), (3, "gunpowder", ""), (4, "gunpowder", "")], &[]);
+    makes(
+        &[(0, "paper", ""), (1, "gunpowder", ""), (2, "gunpowder", ""), (3, "gunpowder", ""), (4, "gunpowder", "")],
+        &[],
+    );
 }
 
 #[test]
 fn a_pot_keeps_what_its_sides_are_of() {
     makes(&[(1, "brick", ""), (3, "brick", ""), (5, "brick", ""), (7, "brick", "")], &[("decorated_pot", "")]);
     makes(
-        &[(1, "brick", ""), (3, "angler_pottery_sherd", ""), (5, "brick", "{\"minecraft:repair_cost\":2}"), (7, "brick", "")],
+        &[
+            (1, "brick", ""),
+            (3, "angler_pottery_sherd", ""),
+            (5, "brick", "{\"minecraft:repair_cost\":2}"),
+            (7, "brick", ""),
+        ],
         &[(
             "decorated_pot",
             "{\"minecraft:pot_decorations\":{back:{id:\"minecraft:brick\"},left:{id:\"minecraft:angler_pottery_sherd\"},\
@@ -242,7 +265,10 @@ fn a_dyed_box_keeps_its_items_and_one_of_that_color_is_not_dyed() {
 fn a_stew_has_the_effect_of_its_flower() {
     makes(
         &[(0, "bowl", ""), (1, "red_mushroom", ""), (2, "brown_mushroom", ""), (3, "allium", "")],
-        &[("suspicious_stew", "{\"minecraft:suspicious_stew_effects\":[{id:\"minecraft:fire_resistance\",duration:60}]}")],
+        &[(
+            "suspicious_stew",
+            "{\"minecraft:suspicious_stew_effects\":[{id:\"minecraft:fire_resistance\",duration:60}]}",
+        )],
     );
 }
 

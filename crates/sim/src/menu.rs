@@ -5,8 +5,8 @@ use crate::Sim;
 use crate::items::{Cont, Grid, Rules, grid_cells};
 use crate::living::Slot;
 use crate::mob::equipment::equippable_slot;
-use crate::mob::kinds::HorseExt;
 use crate::mob::inventory::same_item_same_components;
+use crate::mob::kinds::HorseExt;
 use crate::world::{Data, Stack};
 use rdk_core::Pos;
 use std::borrow::Cow;
@@ -466,7 +466,12 @@ impl Sim {
     fn slot_max(&self, i: usize, n: usize, st: &Stack) -> u32 {
         let limit = match self.place_of(i, n) {
             Some(Place::Block(Cont::One(_, Rules::Furnace), 1)) if st.item == "minecraft:bucket" => 1,
-            Some(Place::Block(Cont::One(_, Rules::Brewing), 0..=2) | Place::Worn(36..=39) | Place::Book(_) | Place::Tack(..)) => 1,
+            Some(
+                Place::Block(Cont::One(_, Rules::Brewing), 0..=2)
+                | Place::Worn(36..=39)
+                | Place::Book(_)
+                | Place::Tack(..),
+            ) => 1,
             Some(Place::Own(s)) => self.menu(i).map_or(99, |m| Sim::bench_slot_max(m.kind, s)),
             _ => 99,
         };
@@ -587,7 +592,14 @@ impl Sim {
 
     /// Fills like stacks first, then the first empty slot that takes the item. Returns whether any
     /// moved.
-    pub(crate) fn move_item_stack_to(&mut self, i: usize, from: usize, start: usize, end: usize, backwards: bool) -> bool {
+    pub(crate) fn move_item_stack_to(
+        &mut self,
+        i: usize,
+        from: usize,
+        start: usize,
+        end: usize,
+        backwards: bool,
+    ) -> bool {
         let Some(mut st) = self.menu_item(i, from) else { return false };
         let order = |k: usize| if backwards { end - 1 - k } else { start + k };
         let mut any = false;
@@ -651,9 +663,10 @@ impl Sim {
             }
             Kind::Lectern => return None,
             Kind::Mount if own => self.move_item_stack_to(i, n, size, end, true),
-            Kind::Mount => match [1, 0].into_iter().find(|&t| {
-                self.slot_may_place(i, t, &clicked) && self.menu_item(i, t).is_none()
-            }) {
+            Kind::Mount => match [1, 0]
+                .into_iter()
+                .find(|&t| self.slot_may_place(i, t, &clicked) && self.menu_item(i, t).is_none())
+            {
                 Some(t) => self.move_item_stack_to(i, n, t, t + 1, false),
                 None if size > 2 && self.move_item_stack_to(i, n, 2, size, false) => true,
                 None => {
@@ -664,9 +677,7 @@ impl Sim {
             },
             Kind::Crafting | Kind::Inventory if n == 0 => self.move_item_stack_to(i, n, size, end, true),
             Kind::Crafting if own => self.move_item_stack_to(i, n, size, end, false),
-            Kind::Crafting => {
-                self.move_item_stack_to(i, n, 1, 10, false) || self.move_between_rows(i, n, size)
-            }
+            Kind::Crafting => self.move_item_stack_to(i, n, 1, 10, false) || self.move_between_rows(i, n, size),
             Kind::Inventory => {
                 let worn = self.equipment_slot_for_item(i, &clicked);
                 let armor = [Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet].iter().position(|&s| s == worn);
@@ -707,9 +718,7 @@ impl Sim {
                 }
             }
             Kind::Enchanting | Kind::Beacon if own => self.move_item_stack_to(i, n, size, end, true),
-            _ if own => {
-                self.move_item_stack_to(i, n, size, end, kind.result_slot() == Some(n))
-            }
+            _ if own => self.move_item_stack_to(i, n, size, end, kind.result_slot() == Some(n)),
             Kind::Enchanting if clicked.item == "minecraft:lapis_lazuli" => self.move_item_stack_to(i, n, 1, 2, true),
             Kind::Enchanting => {
                 if self.menu_item(i, 0).is_some() {
@@ -1046,7 +1055,9 @@ impl Sim {
 
     /// `CrafterBlockEntity.setSlotState`. Only an empty slot can be turned off.
     pub fn player_set_crafter_slot(&mut self, player: u64, slot: usize, enabled: bool) -> bool {
-        let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && !self.is_spectator(i)) else { return false };
+        let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && !self.is_spectator(i)) else {
+            return false;
+        };
         let Some(&(pos, uid)) = self.menu(i).filter(|m| m.kind == Kind::Crafter).and_then(|m| m.halves.first()) else {
             return false;
         };
@@ -1187,7 +1198,9 @@ impl Sim {
     /// 100 + n to open page n. Other menus take the index of an offer or result. Returns whether
     /// the menu took it.
     pub fn player_menu_button(&mut self, player: u64, id: i32) -> bool {
-        let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && !self.is_spectator(i)) else { return false };
+        let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && !self.is_spectator(i)) else {
+            return false;
+        };
         if !self.menu_still_valid(i) {
             return false;
         }

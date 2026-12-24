@@ -88,7 +88,9 @@ fn a_conduit_gives_its_power_to_players_in_water_within_its_range() {
 /// `updateAndAttackTarget`: a whole frame deals 4 damage every two seconds within 8 blocks.
 #[test]
 fn a_whole_conduit_attacks_a_hostile_mob_in_water() {
-    for (n, id, falls) in [(42, "minecraft:drowned", true), (41, "minecraft:drowned", false), (42, "minecraft:cod", false)] {
+    for (n, id, falls) in
+        [(42, "minecraft:drowned", true), (41, "minecraft:drowned", false), (42, "minecraft:cod", false)]
+    {
         let mut s = sim(n);
         let mob = zombie(&mut s, id, [4.5, 12.0, 4.5]);
         let full = health(&s, mob);

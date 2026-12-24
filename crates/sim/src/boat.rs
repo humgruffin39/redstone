@@ -490,7 +490,11 @@ impl Sim {
         let b = self.entities[i].aabb();
         let (r, ry) = (0.2f32 as f64, -0.01f32 as f64);
         let area = [b[0] - r, b[1] - ry, b[2] - r, b[3] + r, b[4] + ry, b[5] + r];
-        let found: Vec<usize> = self.entities_in(&area, |e| self.pushable(e)).into_iter().filter(|&j| j != i && self.teams_push(i, j)).collect();
+        let found: Vec<usize> = self
+            .entities_in(&area, |e| self.pushable(e))
+            .into_iter()
+            .filter(|&j| j != i && self.teams_push(i, j))
+            .collect();
         if found.is_empty() {
             return;
         }

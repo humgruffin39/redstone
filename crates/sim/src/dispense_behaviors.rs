@@ -185,7 +185,10 @@ impl Sim {
     }
 
     pub(crate) fn dispense_brush(&mut self, pos: Pos, front: Pos, st: &mut Stack) -> bool {
-        let found = self.entities_in(&block_box(front), |e| matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:armadillo"));
+        let found = self.entities_in(
+            &block_box(front),
+            |e| matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:armadillo"),
+        );
         for j in found {
             if self.is_alive(j) && self.armadillo_brush_off_scute(j) {
                 self.hurt_and_break_unowned(st, 16, pos);
@@ -209,7 +212,9 @@ impl Sim {
     }
 
     pub(crate) fn dispense_transform(&mut self, behavior: &Value, pos: Pos, facing: Dir, st: &mut Stack) -> bool {
-        let Some(transforms) = behavior.get("transformer").and_then(|t| self.block_transformer(t)) else { return false };
+        let Some(transforms) = behavior.get("transformer").and_then(|t| self.block_transformer(t)) else {
+            return false;
+        };
         self.transform_block(&transforms, pos.offset(facing), facing.opposite(), Some(st))
     }
 

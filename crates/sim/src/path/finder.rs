@@ -1,9 +1,9 @@
-use crate::meter::Work;
 use super::blocks::{Ctx, View};
 use super::eval::{EvaluatorKind, NodeEvaluator, Search};
 use super::node::{BinaryHeap, Node, Path, Target};
 use super::{PathMob, PathType};
 use crate::Sim;
+use crate::meter::Work;
 use crate::random::LegacyRandom;
 use rdk_core::Pos;
 
@@ -95,7 +95,14 @@ impl PathFinder {
     }
 }
 
-fn run(s: &mut Search, asked: &[Pos], max_path_length: f32, reach_range: i32, max_visited: i32, xz: bool) -> Option<Path> {
+fn run(
+    s: &mut Search,
+    asked: &[Pos],
+    max_path_length: f32,
+    reach_range: i32,
+    max_visited: i32,
+    xz: bool,
+) -> Option<Path> {
     let from = s.get_start()?;
     // The game collects the targets into a `HashMap`, which iterates in bucket order.
     let mut made: Vec<Target> = Vec::new();

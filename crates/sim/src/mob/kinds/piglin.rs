@@ -3,9 +3,9 @@ use crate::Sim;
 use crate::entity::EntityKind;
 use crate::living::{DamageSource, EffectInstance, Slot};
 use crate::mob::brain::behaviors::combat::{
-    back_up_if_too_close, crossbow_attack, melee_attack, never, set_walk_target_from_attack_target_if_target_out_of_reach,
-    start_attacking, start_celebrating_if_target_dead, stop_attacking_if_target_invalid,
-    stop_being_angry_if_target_dead,
+    back_up_if_too_close, crossbow_attack, melee_attack, never,
+    set_walk_target_from_attack_target_if_target_out_of_reach, start_attacking, start_celebrating_if_target_dead,
+    stop_attacking_if_target_invalid, stop_being_angry_if_target_dead,
 };
 use crate::mob::brain::behaviors::misc::{
     LookFilter, copy_memory_with_expiry, dismount_or_skip_mounting, erase_memory_if, go_to_target_location,
@@ -15,11 +15,12 @@ use crate::mob::brain::behaviors::misc::{
 use crate::mob::brain::behaviors::poi::{interact_with_door, stroll_around_poi, stroll_to_poi};
 use crate::mob::brain::behaviors::spear::{spear_approach, spear_attack, spear_retreat};
 use crate::mob::brain::behaviors::{
-    look_at_target_sink, move_to_target_sink, random_stroll, random_stroll_within, sample, set_walk_target_from_look_target,
+    look_at_target_sink, move_to_target_sink, random_stroll, random_stroll_within, sample,
+    set_walk_target_from_look_target,
 };
 use crate::mob::brain::sensors::{NearestItemSensor, PlayerSensor};
 use crate::mob::brain::{
-    Activity, Brain, BehaviorControl, DoNothing, GateBehavior, HurtBySensor, Memory, MemoryStatus, MemoryValue,
+    Activity, BehaviorControl, Brain, DoNothing, GateBehavior, HurtBySensor, Memory, MemoryStatus, MemoryValue,
     NearestLivingEntitySensor, OneShot, Sensor, Trigger, priorities, run_one,
 };
 use crate::mob::container::SimpleContainer;
@@ -228,7 +229,8 @@ fn always(_sim: &mut Sim, _i: usize) -> bool {
 fn piglin_holds_non_melee(sim: &mut Sim, i: usize) -> bool {
     [Slot::MainHand, Slot::OffHand].iter().any(|&s| {
         sim.living(i).item(s).is_some_and(|st| {
-            st.item == "minecraft:crossbow" || crate::mob::brain::behaviors::spear::kinetic_weapon_use_duration(&st.item).is_some()
+            st.item == "minecraft:crossbow"
+                || crate::mob::brain::behaviors::spear::kinetic_weapon_use_duration(&st.item).is_some()
         })
     })
 }
@@ -631,7 +633,8 @@ fn piglin_can_replace(sim: &Sim, i: usize, new: &Stack, current: &Stack, slot: S
         return false;
     }
     let preferred = !sim.living(i).is_baby();
-    let wanted = |st: &Stack| is_loved(sim, st) || preferred && item_in_tag(sim, st, "minecraft:piglin_preferred_weapons");
+    let wanted =
+        |st: &Stack| is_loved(sim, st) || preferred && item_in_tag(sim, st, "minecraft:piglin_preferred_weapons");
     let (new_wanted, current_wanted) = (wanted(new), wanted(current));
     if new_wanted && !current_wanted {
         true
@@ -707,7 +710,12 @@ impl Trigger for StartAdmiringItemIfSeen {
     }
 
     fn memories(&self) -> Vec<Memory> {
-        vec![Memory::NearestVisibleWantedItem, Memory::AdmiringItem, Memory::AdmiringDisabled, Memory::DisableWalkToAdmireItem]
+        vec![
+            Memory::NearestVisibleWantedItem,
+            Memory::AdmiringItem,
+            Memory::AdmiringDisabled,
+            Memory::DisableWalkToAdmireItem,
+        ]
     }
 
     fn trigger(&mut self, sim: &mut Sim, me: usize, _time: i64) -> bool {
@@ -795,7 +803,10 @@ impl Trigger for StopAdmiringIfItemTooFarAway {
     }
 
     fn trigger(&mut self, sim: &mut Sim, me: usize, _time: i64) -> bool {
-        let conds = [(Memory::AdmiringItem, MemoryStatus::ValuePresent), (Memory::NearestVisibleWantedItem, MemoryStatus::Registered)];
+        let conds = [
+            (Memory::AdmiringItem, MemoryStatus::ValuePresent),
+            (Memory::NearestVisibleWantedItem, MemoryStatus::Registered),
+        ];
         if !sim.brain(me).check_all(&conds) || offhand(sim, me).is_some() {
             return false;
         }
@@ -891,7 +902,8 @@ impl Trigger for RememberIfHoglinWasKilled {
     }
 
     fn trigger(&mut self, sim: &mut Sim, me: usize, _time: i64) -> bool {
-        let conds = [(Memory::AttackTarget, MemoryStatus::ValuePresent), (Memory::HuntedRecently, MemoryStatus::Registered)];
+        let conds =
+            [(Memory::AttackTarget, MemoryStatus::ValuePresent), (Memory::HuntedRecently, MemoryStatus::Registered)];
         if !sim.brain(me).check_all(&conds) {
             return false;
         }
@@ -934,7 +946,10 @@ impl Trigger for BabySometimesRideBabyHoglin {
     }
 
     fn trigger(&mut self, sim: &mut Sim, me: usize, _time: i64) -> bool {
-        let conds = [(Memory::NearestVisibleBabyHoglin, MemoryStatus::ValuePresent), (Memory::RideTarget, MemoryStatus::ValueAbsent)];
+        let conds = [
+            (Memory::NearestVisibleBabyHoglin, MemoryStatus::ValuePresent),
+            (Memory::RideTarget, MemoryStatus::ValueAbsent),
+        ];
         if !sim.brain(me).check_all(&conds) {
             return false;
         }
@@ -1121,7 +1136,12 @@ fn make_piglin_brain(sim: &mut Sim, i: usize) -> Brain {
             move_to_target_sink(None),
             interact_with_door(),
             copy_memory_with_expiry(is_baby, Memory::NearestVisibleNemesis, Memory::AvoidTarget, AVOID_DURATION),
-            copy_memory_with_expiry(is_near_zombified, Memory::NearestVisibleZombified, Memory::AvoidTarget, AVOID_DURATION),
+            copy_memory_with_expiry(
+                is_near_zombified,
+                Memory::NearestVisibleZombified,
+                Memory::AvoidTarget,
+                AVOID_DURATION,
+            ),
             OneShot::boxed(StopHoldingItemIfNoLongerAdmiring),
             OneShot::boxed(StartAdmiringItemIfSeen { duration: 119 }),
             start_celebrating_if_target_dead(300, wants_to_dance),
@@ -1258,7 +1278,12 @@ fn make_piglin_brain(sim: &mut Sim, i: usize) -> Brain {
         vec![(Memory::AvoidTarget, MemoryStatus::ValuePresent)],
         vec![Memory::AvoidTarget],
     );
-    b.add_activity(Activity::Ride, ride, vec![(Memory::RideTarget, MemoryStatus::ValuePresent)], vec![Memory::RideTarget]);
+    b.add_activity(
+        Activity::Ride,
+        ride,
+        vec![(Memory::RideTarget, MemoryStatus::ValuePresent)],
+        vec![Memory::RideTarget],
+    );
     b.finish();
     b
 }
@@ -1266,7 +1291,12 @@ fn make_piglin_brain(sim: &mut Sim, i: usize) -> Brain {
 fn make_brute_brain(sim: &mut Sim, i: usize) -> Brain {
     let core = priorities(
         0,
-        vec![look_at_target_sink(45, 90), move_to_target_sink(None), interact_with_door(), stop_being_angry_if_target_dead()],
+        vec![
+            look_at_target_sink(45, 90),
+            move_to_target_sink(None),
+            interact_with_door(),
+            stop_being_angry_if_target_dead(),
+        ],
     );
     let look = idle_look(sim, true);
     let movement = run_one(
@@ -1614,7 +1644,8 @@ impl MobKind for PiglinBrute {
         }
         let aggressive = sim.brain(i).has_memory(Memory::AttackTarget);
         sim.mob_mut(i).aggressive = aggressive;
-        if (sim.random.next_float() as f64) < 0.0125 && sim.brain(i).active_non_core_activity() == Some(Activity::Fight) {
+        if (sim.random.next_float() as f64) < 0.0125 && sim.brain(i).active_non_core_activity() == Some(Activity::Fight)
+        {
             sim.voice_pitch(i);
         }
         abstract_piglin_server_ai_step(sim, i);

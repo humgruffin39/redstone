@@ -1,9 +1,7 @@
 use super::illager::illager_ally;
 use super::raider::{
-    illager_can_attack,
-    raider_finalize_spawn, raider_ai_step, raider_hurt, raider_loot_data, raider_pick_up_item,
-    raider_removes_when_far_away, raider_requires_custom_persistence,
-    register_raider_goals,
+    illager_can_attack, raider_ai_step, raider_finalize_spawn, raider_hurt, raider_loot_data, raider_pick_up_item,
+    raider_removes_when_far_away, raider_requires_custom_persistence, register_raider_goals,
 };
 use crate::Sim;
 use crate::goal_basics;
@@ -242,9 +240,7 @@ impl Goal for SpellcasterUseSpellGoal {
             Spell::SummonVex => self.summon_can_use(sim, me),
             Spell::Fangs => self.base_can_use(sim, me),
             Spell::Wololo => self.wololo_can_use(sim, me),
-            Spell::Mirror => {
-                self.base_can_use(sim, me) && sim.living(me).effect("minecraft:invisibility").is_none()
-            }
+            Spell::Mirror => self.base_can_use(sim, me) && sim.living(me).effect("minecraft:invisibility").is_none(),
             Spell::Blindness => self.blindness_can_use(sim, me),
         }
     }
@@ -423,7 +419,10 @@ impl MobKind for Evoker {
     fn considers_entity_as_ally(&self, sim: &Sim, i: usize, other: usize) -> bool {
         other == i
             || illager_ally(sim, i, other)
-            || sim.vex_owner(other).and_then(|_| sim.root_owner(other)).is_some_and(|owner| owner == i || sim.same_team(i, owner) || illager_ally(sim, i, owner))
+            || sim
+                .vex_owner(other)
+                .and_then(|_| sim.root_owner(other))
+                .is_some_and(|owner| owner == i || sim.same_team(i, owner) || illager_ally(sim, i, owner))
     }
 
     fn died(&self, sim: &mut Sim, i: usize, src: &DamageSource) {

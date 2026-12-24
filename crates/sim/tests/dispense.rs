@@ -180,7 +180,11 @@ fn a_stacks_own_behaviours_replace_its_items() {
 #[test]
 fn a_placed_block_faces_as_the_dispenser_does() {
     let mut sim = sim();
-    fire(&mut sim, "dispenser", "id:furnace,count:1,components:{\"minecraft:dispense_behavior\":\"minecraft:shulker_box\"}");
+    fire(
+        &mut sim,
+        "dispenser",
+        "id:furnace,count:1,components:{\"minecraft:dispense_behavior\":\"minecraft:shulker_box\"}",
+    );
     assert_eq!(name(&sim, FRONT), "furnace[facing=west,lit=false]");
 }
 
@@ -189,7 +193,11 @@ fn a_placed_block_faces_as_the_dispenser_does() {
 fn a_dispensed_vehicle_is_of_the_type_its_entity_data_names() {
     let mut sim = sim();
     put(&mut sim, FRONT, "rail[shape=east_west]");
-    fire(&mut sim, "dispenser", "id:minecart,count:1,components:{\"minecraft:entity_data\":{id:\"minecraft:hopper_minecart\"}}");
+    fire(
+        &mut sim,
+        "dispenser",
+        "id:minecart,count:1,components:{\"minecraft:entity_data\":{id:\"minecraft:hopper_minecart\"}}",
+    );
     let kinds: Vec<_> = sim
         .entities()
         .iter()
@@ -243,7 +251,10 @@ fn dispensed_honeycomb_waxes_with_a_game_event() {
     let above = Pos::new(1, 2, 0);
     put(&mut sim, above, "exposed_copper_door[facing=east,half=upper,hinge=right,open=true,powered=false]");
     fire(&mut sim, "dispenser", "id:honeycomb,count:2");
-    assert_eq!(name(&sim, FRONT), "waxed_exposed_copper_door[facing=east,half=lower,hinge=right,open=true,powered=false]");
+    assert_eq!(
+        name(&sim, FRONT),
+        "waxed_exposed_copper_door[facing=east,half=lower,hinge=right,open=true,powered=false]"
+    );
     assert!(left_is(&sim, "honeycomb", 1));
     assert!(heard(&mut sim));
 }
@@ -299,7 +310,8 @@ fn a_dispensed_bottle_o_enchanting_flies_as_a_potion_does() {
         sim.load_block_entity(AT, from_snbt(&format!("{{Items:[{{Slot:0b,id:{item},count:1}}]}}")).unwrap());
         run(&mut sim, "setblock -1 1 0 redstone_block");
         sim.run(4);
-        let shot = sim.entities().iter().find(|e| e.alive && matches!(e.kind, EntityKind::Thrown { .. })).expect("a shot");
+        let shot =
+            sim.entities().iter().find(|e| e.alive && matches!(e.kind, EntityKind::Thrown { .. })).expect("a shot");
         shot.vel[1]
     };
     assert!(speed("experience_bottle") > 1.15, "{}", speed("experience_bottle"));

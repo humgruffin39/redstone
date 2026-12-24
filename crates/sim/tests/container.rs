@@ -457,8 +457,7 @@ fn burnt_containers_let_out_what_they_held() {
         let at = sim.summon_stack([0.5, 1.2, 0.5], [0.0; 3], st);
         sim.run(20);
         assert!(!sim.entities().iter().any(|e| e.uid == at && e.alive), "{item} burns");
-        let want: Vec<(String, u32)> =
-            if holds { vec![("minecraft:netherite_ingot".into(), 3)] } else { Vec::new() };
+        let want: Vec<(String, u32)> = if holds { vec![("minecraft:netherite_ingot".into(), 3)] } else { Vec::new() };
         assert_eq!(lying(&sim), want, "{item}");
     }
 }

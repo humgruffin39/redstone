@@ -2,7 +2,6 @@ use super::fish::bucket_default_data;
 use crate::Sim;
 use crate::living::DamageSource;
 use crate::living::Slot;
-use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::brain::behavior::{GateBehavior, OrderPolicy, RunningPolicy};
 use crate::mob::brain::behaviors::combat::{
     melee_attack, never, set_walk_target_from_attack_target_if_target_out_of_reach, start_attacking,
@@ -25,6 +24,7 @@ use crate::mob::brain::{
 use crate::mob::control::LookKind;
 use crate::mob::goals::item_in_tag;
 use crate::mob::goals::water::fluid_in_tag;
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::util::manhattan_ordered;
 use crate::mob::{MobExt, MobKind, MobOptions, MoveKind, SpawnReason};
 use crate::path::{NavKind, PathType};

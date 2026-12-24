@@ -148,10 +148,14 @@ fn a_creative_player_s_box_keeps_its_items() {
     put(&mut sim, BOX, "shulker_box[facing=up]");
     sim.load_block_entity(BOX, from_snbt(r#"{Items:[{Slot:4b,id:"stone",count:12}]}"#).unwrap());
     assert!(sim.mine(BOX));
-    let drop = sim.entities().iter().find_map(|e| match &e.kind {
-        EntityKind::Item { stack, .. } => Some(stack.clone()),
-        _ => None,
-    }).expect("a dropped box");
+    let drop = sim
+        .entities()
+        .iter()
+        .find_map(|e| match &e.kind {
+            EntityKind::Item { stack, .. } => Some(stack.clone()),
+            _ => None,
+        })
+        .expect("a dropped box");
     assert_eq!(drop.item, "minecraft:shulker_box");
     let components = drop.components.expect("components");
     assert!(components.contains("minecraft:container") && components.contains("minecraft:stone"), "{components}");

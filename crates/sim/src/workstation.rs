@@ -698,9 +698,11 @@ impl Sim {
                 _ => false,
             })
         };
-        self.p.data.recipes.iter().find(
-            |r| matches!(&r.kind, RecipeKind::Special(ty, v) if ty.starts_with("smithing_") && fits(v)),
-        )
+        self.p
+            .data
+            .recipes
+            .iter()
+            .find(|r| matches!(&r.kind, RecipeKind::Special(ty, v) if ty.starts_with("smithing_") && fits(v)))
     }
 
     fn smithing_result(&mut self, i: usize) -> Option<Stack> {
@@ -789,8 +791,7 @@ impl Sim {
         self.loot_seeded = crate::random::LegacyRandom::new(seed as i64);
         let costs: [i32; 3] = std::array::from_fn(|n| {
             let shelves = shelves.min(15);
-            let selected =
-                self.loot_seeded.next_int(8) + 1 + (shelves >> 1) + self.loot_seeded.next_int(shelves + 1);
+            let selected = self.loot_seeded.next_int(8) + 1 + (shelves >> 1) + self.loot_seeded.next_int(shelves + 1);
             let cost = match n {
                 0 => (selected / 3).max(1),
                 1 => selected * 2 / 3 + 1,

@@ -86,7 +86,10 @@ pub fn falls(w: &mut World, r: &mut Report) -> Result<()> {
     }
     let samples = w.sample(80, 1, setup.area, true)?;
     for n in &names {
-        r.track(format!("a villager under a block past {n}"), numbers(&samples, n, ["Health", "HurtTime", "DeathTime"]));
+        r.track(
+            format!("a villager under a block past {n}"),
+            numbers(&samples, n, ["Health", "HurtTime", "DeathTime"]),
+        );
     }
     r.events("where the blocks end up", w.changes()?);
     Ok(())
@@ -287,7 +290,12 @@ pub fn blasts_and_frames(w: &mut World, r: &mut Report) -> Result<()> {
                 -0.8 * f64::from(step.y),
                 -0.8 * f64::from(step.z)
             );
-            shot.push((format!("{kind} on the {side:?} side"), q, ball, [from(q.x, step.x), from(q.y, step.y), from(q.z, step.z)]));
+            shot.push((
+                format!("{kind} on the {side:?} side"),
+                q,
+                ball,
+                [from(q.x, step.x), from(q.y, step.y), from(q.z, step.z)],
+            ));
         }
     }
     w.tick(2)?;

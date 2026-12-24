@@ -2,9 +2,9 @@
 
 use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
-use rdk_sim::{Climate, Dimension, MobOptions, Rules, Sim, SpawnReason, TemperatureModifier};
 use rdk_sim::mob::goal::Goal;
 use rdk_sim::mob::goals::RestrictSunGoal;
+use rdk_sim::{Climate, Dimension, MobOptions, Rules, Sim, SpawnReason, TemperatureModifier};
 use serde_json::json;
 
 fn rules(dimension: Dimension) -> Rules {
@@ -39,13 +39,18 @@ fn the_biome_wins_over_the_dimension_and_a_setting_over_both() {
     let mut data = rdk_core::standard::fresh();
     let wet = json!({ "minecraft:gameplay/snow_golem_melts": { "modifier": "and", "argument": false },
         "minecraft:gameplay/piglins_zombify": { "modifier": "or", "argument": false } });
-    data.biomes.insert("minecraft:cool".into(), json!({ "has_precipitation": false, "temperature": 0.5, "attributes": wet }));
+    data.biomes
+        .insert("minecraft:cool".into(), json!({ "has_precipitation": false, "temperature": 0.5, "attributes": wet }));
 
     let mut r = Rules::detect(&data);
     r.set_dimension(&data, Dimension::TheNether);
     assert!(r.snow_golem_melts && !r.piglins_zombify);
     assert_eq!(r.biome_id, "minecraft:nether_wastes");
-    let dry = |temperature| Climate { has_precipitation: false, temperature, temperature_modifier: TemperatureModifier::None };
+    let dry = |temperature| Climate {
+        has_precipitation: false,
+        temperature,
+        temperature_modifier: TemperatureModifier::None,
+    };
     assert_eq!(r.biome, dry(2.0));
 
     assert!(r.set_biome(&data, "cool"));
@@ -192,7 +197,11 @@ fn nether_monsters_spawn_in_a_light_of_seven() {
         assert_eq!(sim.block_light(pos), light);
         for _ in 0..40 {
             let mut r = sim.level_random();
-            assert_eq!(sim.spawn_rules_allow("minecraft:wither_skeleton", SpawnReason::Natural, pos), light <= 7, "{light}");
+            assert_eq!(
+                sim.spawn_rules_allow("minecraft:wither_skeleton", SpawnReason::Natural, pos),
+                light <= 7,
+                "{light}"
+            );
             r.next_int(32);
             assert_eq!(sim.level_random().next_long(), r.next_long(), "one draw at {light}");
         }

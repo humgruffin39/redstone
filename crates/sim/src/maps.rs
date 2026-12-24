@@ -2,10 +2,10 @@
 
 use crate::Sim;
 use crate::attached::AttachedKind;
+use crate::dimension::Dimension;
 use crate::entity::EntityKind;
 use crate::living::Slot;
 use crate::loot::{component, nbt_int, set_component};
-use crate::dimension::Dimension;
 use crate::world::Stack;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
@@ -13,14 +13,12 @@ use std::collections::{BTreeMap, HashMap};
 
 /// The index is the id of the `MapColor`.
 const MAP_COLORS: [u32; 62] = [
-    0x000000, 0x7fb238, 0xf7e9a3, 0xc7c7c7, 0xff0000, 0xa0a0ff, 0xa7a7a7, 0x007c00,
-    0xffffff, 0xa4a8b8, 0x976d4d, 0x707070, 0x4040ff, 0x8f7748, 0xfffcf5, 0xd87f33,
-    0xb24cd8, 0x6699d8, 0xe5e533, 0x7fcc19, 0xf27fa5, 0x4c4c4c, 0x999999, 0x4c7f99,
-    0x7f3fb2, 0x334cb2, 0x664c33, 0x667f33, 0x993333, 0x191919, 0xfaee4d, 0x5cdbd5,
-    0x4a80ff, 0x00d93a, 0x815631, 0x700200, 0xd1b1a1, 0x9f5224, 0x95576c, 0x706c8a,
-    0xba8524, 0x677535, 0xa04d4e, 0x392923, 0x876b62, 0x575c5c, 0x7a4958, 0x4c3e5c,
-    0x4c3223, 0x4c522a, 0x8e3c2e, 0x251610, 0xbd3031, 0x943f61, 0x5c191d, 0x167e86,
-    0x3a8e8c, 0x562c3e, 0x14b485, 0x646464, 0xd8af93, 0x7fa796,
+    0x000000, 0x7fb238, 0xf7e9a3, 0xc7c7c7, 0xff0000, 0xa0a0ff, 0xa7a7a7, 0x007c00, 0xffffff, 0xa4a8b8, 0x976d4d,
+    0x707070, 0x4040ff, 0x8f7748, 0xfffcf5, 0xd87f33, 0xb24cd8, 0x6699d8, 0xe5e533, 0x7fcc19, 0xf27fa5, 0x4c4c4c,
+    0x999999, 0x4c7f99, 0x7f3fb2, 0x334cb2, 0x664c33, 0x667f33, 0x993333, 0x191919, 0xfaee4d, 0x5cdbd5, 0x4a80ff,
+    0x00d93a, 0x815631, 0x700200, 0xd1b1a1, 0x9f5224, 0x95576c, 0x706c8a, 0xba8524, 0x677535, 0xa04d4e, 0x392923,
+    0x876b62, 0x575c5c, 0x7a4958, 0x4c3e5c, 0x4c3223, 0x4c522a, 0x8e3c2e, 0x251610, 0xbd3031, 0x943f61, 0x5c191d,
+    0x167e86, 0x3a8e8c, 0x562c3e, 0x14b485, 0x646464, 0xd8af93, 0x7fa796,
 ];
 
 const DIRT: u8 = 10;
@@ -126,7 +124,13 @@ fn map_rotation(y_rot: f64) -> i8 {
 }
 
 impl MapData {
-    fn fresh(dimension: Dimension, origin: [f64; 2], scale: u8, tracking_position: bool, unlimited_tracking: bool) -> MapData {
+    fn fresh(
+        dimension: Dimension,
+        origin: [f64; 2],
+        scale: u8,
+        tracking_position: bool,
+        unlimited_tracking: bool,
+    ) -> MapData {
         let [origin_x, origin_z] = origin;
         let size = 128 * (1 << scale);
         let area = |o: f64| ((o + 64.0) / size as f64).floor() as i32;
@@ -291,7 +295,11 @@ impl Sim {
 
     fn hides_from_maps(&self, i: usize) -> bool {
         [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head, Slot::Body, Slot::Saddle].into_iter().any(|s| {
-            self.living(i).item(s).filter(|x| x.count > 0).and_then(|x| self.p.data.item(&x.item)).is_some_and(|x| x.has_tag("minecraft:map_invisibility_equipment"))
+            self.living(i)
+                .item(s)
+                .filter(|x| x.count > 0)
+                .and_then(|x| self.p.data.item(&x.item))
+                .is_some_and(|x| x.has_tag("minecraft:map_invisibility_equipment"))
         })
     }
 
@@ -308,11 +316,18 @@ impl Sim {
             let other = data.carried_by[n].uid;
             // A player in another level still counts as found, but is marked only on a map of that
             // level.
-            let found = self.with_found(|s| s.index_of(other), |s, j| {
-                let at = s.entities[j].pos;
-                let marked = frame.is_none() && s.dimension() == data.dimension && data.tracking_position;
-                (frame.is_some() || s.carries_map(j, st), marked.then(|| (at, s.living(j).y_rot as f64)), s.hides_from_maps(j))
-            });
+            let found = self.with_found(
+                |s| s.index_of(other),
+                |s, j| {
+                    let at = s.entities[j].pos;
+                    let marked = frame.is_none() && s.dimension() == data.dimension && data.tracking_position;
+                    (
+                        frame.is_some() || s.carries_map(j, st),
+                        marked.then(|| (at, s.living(j).y_rot as f64)),
+                        s.hides_from_maps(j),
+                    )
+                },
+            );
             match found {
                 Some((true, mark, _)) => {
                     if let Some((at, y_rot)) = mark {
@@ -347,12 +362,20 @@ impl Sim {
                 Dir::East => 3,
                 Dir::Up | Dir::Down => -1,
             };
-            data.add_decoration("minecraft:frame", &frame_key(me), pos.x as f64, pos.z as f64, self.map_rotation(data.dimension, (turn * 90) as f64), None);
+            data.add_decoration(
+                "minecraft:frame",
+                &frame_key(me),
+                pos.x as f64,
+                pos.z as f64,
+                self.map_rotation(data.dimension, (turn * 90) as f64),
+                None,
+            );
             data.frames.insert(pos, MapFrame { entity: me });
         }
         if let Some(Nbt::Compound(given)) = component(st, "minecraft:map_decorations") {
             // The game iterates a hash map here; sorting by key makes the order fixed.
-            let mut given: Vec<_> = given.into_iter().filter(|(k, _)| data.decorations.iter().all(|d| d.0 != *k)).collect();
+            let mut given: Vec<_> =
+                given.into_iter().filter(|(k, _)| data.decorations.iter().all(|d| d.0 != *k)).collect();
             given.sort_by(|a, b| a.0.cmp(&b.0));
             for (key, v) in given {
                 let Nbt::Compound(m) = v else { continue };
@@ -364,7 +387,14 @@ impl Sim {
                 };
                 let Some(Nbt::String(kind)) = m.get("type") else { continue };
                 let kind = if kind.contains(':') { kind.clone() } else { format!("minecraft:{kind}") };
-                data.add_decoration(&kind, &key, num("x"), num("z"), self.map_rotation(data.dimension, num("rotation") as f32 as f64), None);
+                data.add_decoration(
+                    &kind,
+                    &key,
+                    num("x"),
+                    num("z"),
+                    self.map_rotation(data.dimension, num("rotation") as f32 as f64),
+                    None,
+                );
             }
         }
         self.maps.data.insert(id, data);

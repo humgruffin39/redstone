@@ -73,7 +73,6 @@ const ALWAYS_VALID_SPAWN: [&str; 5] = [
     "minecraft:mud",
 ];
 
-
 fn is_spawner(reason: SpawnReason) -> bool {
     matches!(reason, SpawnReason::Spawner | SpawnReason::TrialSpawner)
 }
@@ -222,7 +221,9 @@ impl Sim {
             return true;
         }
         match id {
-            "minecraft:ice" | "minecraft:frosted_ice" | "minecraft:brittle_ice" => return type_id == "minecraft:polar_bear",
+            "minecraft:ice" | "minecraft:frosted_ice" | "minecraft:brittle_ice" => {
+                return type_id == "minecraft:polar_bear";
+            }
             "minecraft:magma_block" => return crate::living::type_info(type_id).is_some_and(|t| t.fire_immune),
             _ => {}
         }
@@ -328,7 +329,9 @@ impl Sim {
     }
 
     fn check_glow_squid_spawn_rules(&self, pos: Pos) -> bool {
-        pos.y <= self.dimension_type().sea_level - 33 && self.raw_brightness(pos, 0) == 0 && self.id_is(self.get(pos), "minecraft:water")
+        pos.y <= self.dimension_type().sea_level - 33
+            && self.raw_brightness(pos, 0) == 0
+            && self.id_is(self.get(pos), "minecraft:water")
     }
 
     fn check_drowned_spawn_rules(&mut self, reason: SpawnReason, pos: Pos) -> bool {
@@ -435,7 +438,8 @@ impl Sim {
         if is_spawner(reason) {
             return self.check_mob_spawn_rules(type_id, reason, pos);
         }
-        if self.biome_is(pos, "minecraft:allows_surface_slime_spawns", "where slimes spawn") && pos.y > 50 && pos.y < 70 {
+        if self.biome_is(pos, "minecraft:allows_surface_slime_spawns", "where slimes spawn") && pos.y > 50 && pos.y < 70
+        {
             self.chance(pos, "a slime spawns at the surface by chance");
             // The overworld's `moon` timeline makes the chance half the moon's brightness.
             let moon = self.dimension() == crate::Dimension::Overworld;
@@ -494,7 +498,9 @@ impl Sim {
     }
 
     fn check_turtle_spawn_rules(&self, pos: Pos) -> bool {
-        pos.y < self.dimension_type().sea_level + 4 && self.below_has_tag(pos, "minecraft:sand") && self.is_bright_enough_to_spawn(pos)
+        pos.y < self.dimension_type().sea_level + 4
+            && self.below_has_tag(pos, "minecraft:sand")
+            && self.is_bright_enough_to_spawn(pos)
     }
 }
 
@@ -507,7 +513,9 @@ mod tests {
     fn brittle_ice_takes_polar_bears_and_honey_nothing() {
         let data = rdk_core::standard::data();
         let sim = Sim::new(data.clone(), crate::Rules::detect(&data));
-        for (floor, bear, zombie) in [("stone", true, true), ("brittle_ice", true, false), ("honey_block", false, false)] {
+        for (floor, bear, zombie) in
+            [("stone", true, true), ("brittle_ice", true, false), ("honey_block", false, false)]
+        {
             let s = data.id_of(&rdk_core::BlockState::parse(floor).unwrap()).unwrap();
             let allowed = ["minecraft:polar_bear", "minecraft:zombie"].map(|id| sim.is_valid_spawn(s, id));
             assert_eq!(allowed, [bear, zombie], "{floor}");

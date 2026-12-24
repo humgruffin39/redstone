@@ -454,9 +454,11 @@ mod tests {
 
     #[test]
     fn versions_sort_by_number() {
-        let mut v = ["26.4.1", "26.10", "1.21.4", "26.4", "26.4-rc-1", "26.4-snapshot-12", "26.4-snapshot-3", "26.4-pre-2"];
+        let mut v =
+            ["26.4.1", "26.10", "1.21.4", "26.4", "26.4-rc-1", "26.4-snapshot-12", "26.4-snapshot-3", "26.4-pre-2"];
         v.sort_by_cached_key(|v| version_key(v));
-        let want = ["1.21.4", "26.4-snapshot-3", "26.4-snapshot-12", "26.4-pre-2", "26.4-rc-1", "26.4", "26.4.1", "26.10"];
+        let want =
+            ["1.21.4", "26.4-snapshot-3", "26.4-snapshot-12", "26.4-pre-2", "26.4-rc-1", "26.4", "26.4.1", "26.10"];
         assert_eq!(v, want);
     }
 

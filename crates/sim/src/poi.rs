@@ -368,7 +368,13 @@ impl Sim {
         self.poi.record(pos).map_or(0, |r| r.free_tickets)
     }
 
-    pub fn poi_in_range(&self, pred: impl Fn(PoiType) -> bool, center: Pos, radius: i32, o: Occupancy) -> Vec<PoiRecord> {
+    pub fn poi_in_range(
+        &self,
+        pred: impl Fn(PoiType) -> bool,
+        center: Pos,
+        radius: i32,
+        o: Occupancy,
+    ) -> Vec<PoiRecord> {
         self.poi.in_range(&pred, center, radius, o)
     }
 

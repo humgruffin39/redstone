@@ -461,7 +461,9 @@ impl Sim {
             if self.poi_is_village(p) && seconds > 7 {
                 continue;
             }
-            if !self.has_chunks_at(Pos::new(x - 10, 0, z - 10), Pos::new(x + 10, 0, z + 10)) || !self.entities_tick_at(p) {
+            if !self.has_chunks_at(Pos::new(x - 10, 0, z - 10), Pos::new(x + 10, 0, z + 10))
+                || !self.entities_tick_at(p)
+            {
                 continue;
             }
             if self.spawn_position_ok("minecraft:ravager", p)

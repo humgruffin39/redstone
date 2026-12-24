@@ -49,7 +49,13 @@ impl T {
     fn wear(&self, player: u64) -> i32 {
         let c = self.held(player).expect("a tool").components.unwrap_or_default();
         let Some(k) = c.find("damage") else { return 0 };
-        c[k..].chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap()
+        c[k..]
+            .chars()
+            .skip_while(|c| !c.is_ascii_digit())
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+            .parse()
+            .unwrap()
     }
 
     fn of_type(&self, id: &str) -> usize {
@@ -226,7 +232,9 @@ fn milk_goes_into_the_inventory() {
 /// `VindicatorJohnnyAttackGoal`.
 #[test]
 fn a_name_tag_keeps_a_mob_and_makes_a_johnny() {
-    for (name, johnny) in [(None, false), (Some("\"Bob\""), false), (Some("\"Johnny\""), true), (Some("{text:\"Johnny\"}"), true)] {
+    for (name, johnny) in
+        [(None, false), (Some("\"Bob\""), false), (Some("\"Johnny\""), true), (Some("{text:\"Johnny\"}"), true)]
+    {
         let mut t = T::new();
         let v = t.still("vindicator", [0.5, 1.0, 0.5]);
         let components = name.map(|n| format!("{{\"minecraft:custom_name\":{n}}}"));

@@ -6,8 +6,8 @@ use super::tree::{Context, NodeId, Tree};
 use crate::Sim;
 use crate::living::tables::{EFFECTS, EffectInfo};
 use crate::living::{DamageSource, EffectInstance, damage_type};
-use crate::mob::SpawnReason;
 use crate::load::Map;
+use crate::mob::SpawnReason;
 use rdk_core::nbt::Nbt;
 
 pub(super) const ENTITY_TYPE: ArgType =
@@ -112,7 +112,13 @@ fn change_living(sim: &mut Sim, uid: u64, change: impl FnOnce(&mut Sim, usize) -
 
 /// Returns `None` for an entity that is discarded as it is made, which the command takes for a
 /// success.
-pub(super) fn create_entity(sim: &mut Sim, id: &str, at: [f64; 3], mut tag: Map, finalize: bool) -> Parsed<Option<u64>> {
+pub(super) fn create_entity(
+    sim: &mut Sim,
+    id: &str,
+    at: [f64; 3],
+    mut tag: Map,
+    finalize: bool,
+) -> Parsed<Option<u64>> {
     let fail = |why: &str| Err(CommandError::failed(why));
     if matches!(id, "minecraft:player" | "minecraft:fishing_bobber") {
         return fail("entity.not_summonable");
@@ -131,9 +137,7 @@ pub(super) fn create_entity(sim: &mut Sim, id: &str, at: [f64; 3], mut tag: Map,
     let Some(uid) = sim.load_entity_at(&tag, Some(at)) else {
         return if id == "minecraft:item" { Ok(None) } else { fail("commands.summon.failed") };
     };
-    if finalize
-        && let Some(i) = sim.index_of(uid).filter(|&i| sim.is_mob(i))
-    {
+    if finalize && let Some(i) = sim.index_of(uid).filter(|&i| sim.is_mob(i)) {
         let kind = sim.mob_kind(i);
         sim.outside_group(|sim| kind.finalize_spawn(sim, i, SpawnReason::Command));
     }
@@ -177,7 +181,11 @@ fn give_effect(sim: &mut Sim, c: &Context, seconds: Option<i32>) -> Parsed<i32> 
                 None if effect.instantaneous => 1,
                 None => 600,
             };
-            EffectInstance { visible, show_icon: visible, ..EffectInstance::new(effect.id, duration, c.int("amplifier")) }
+            EffectInstance {
+                visible,
+                show_icon: visible,
+                ..EffectInstance::new(effect.id, duration, c.int("amplifier"))
+            }
         })
         .collect();
     let mut tracker = Tracker::default();

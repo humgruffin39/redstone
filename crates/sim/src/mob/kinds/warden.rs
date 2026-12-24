@@ -329,7 +329,10 @@ fn set_dig_cooldown(sim: &mut Sim, i: usize) {
 }
 
 fn set_disturbance_location(sim: &mut Sim, i: usize, pos: Pos) {
-    if !sim.world_border().contains_block(pos) || entity_angry_at(sim, i).is_some() || sim.brain(i).has_memory(Memory::AttackTarget) {
+    if !sim.world_border().contains_block(pos)
+        || entity_angry_at(sim, i).is_some()
+        || sim.brain(i).has_memory(Memory::AttackTarget)
+    {
         return;
     }
     set_dig_cooldown(sim, i);

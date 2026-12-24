@@ -30,11 +30,7 @@ pub(super) fn register(t: &mut Tree) {
         t.runs(node, move |sim, c| {
             let uid = sim.player_arg(c, "target")?;
             let Some(x) = sim.with_entity(uid, |sim, _| sim.player_experience(uid)).flatten() else { return Ok(0) };
-            Ok(if name == "levels" {
-                x.level
-            } else {
-                (x.progress * x.needed_for_next_level() as f32).floor() as i32
-            })
+            Ok(if name == "levels" { x.level } else { (x.progress * x.needed_for_next_level() as f32).floor() as i32 })
         });
     }
     let xp = t.command("xp", 2);
@@ -171,9 +167,7 @@ fn register_attribute(t: &mut Tree) {
         }),
     ];
     for (node, read) in readings {
-        t.runs(node, move |sim, c| {
-            with_attribute(sim, c, |sim, i| read(sim, c, i).map(|v| v as i32))
-        });
+        t.runs(node, move |sim, c| with_attribute(sim, c, |sim, i| read(sim, c, i).map(|v| v as i32)));
         let scale = t.argument(node, "scale", ArgType::Double);
         t.runs(scale, move |sim, c| {
             with_attribute(sim, c, |sim, i| read(sim, c, i).map(|v| (v * c.double("scale")) as i32))
@@ -317,7 +311,14 @@ impl Place {
 
 /// Moves the places apart until all are far enough and safe. The error is the least distance
 /// between two when it takes too long.
-fn spread(sim: &Sim, random: &mut LegacyRandom, places: &mut [Place], a: &Area, apart: f64, most: i32) -> Result<(), f64> {
+fn spread(
+    sim: &Sim,
+    random: &mut LegacyRandom,
+    places: &mut [Place],
+    a: &Area,
+    apart: f64,
+    most: i32,
+) -> Result<(), f64> {
     let mut least = 0.0;
     for round in 1..=10000 {
         let mut again = false;
@@ -386,10 +387,8 @@ fn spread_players(sim: &mut Sim, c: &Context, most: i32) -> Parsed<i32> {
             place_of.push(k);
             continue;
         }
-        let team = sim.with_found(
-            |s| s.index_of(uid).filter(|&i| s.is_player(i)),
-            |s, i| s.team_of(i).map(|t| t.name.clone()),
-        );
+        let team = sim
+            .with_found(|s| s.index_of(uid).filter(|&i| s.is_player(i)), |s, i| s.team_of(i).map(|t| t.name.clone()));
         let team = team.flatten();
         let at = groups.iter().position(|g| *g == team).unwrap_or_else(|| {
             groups.push(team);
@@ -413,24 +412,27 @@ fn spread_players(sim: &mut Sim, c: &Context, most: i32) -> Parsed<i32> {
     for (uid, at) in targets.into_iter().zip(place_of) {
         let p = places[at];
         let pos = [p.x.floor() + 0.5, p.spawn_y(sim, most) as f64, p.z.floor() + 0.5];
-        sim.with_found(|s| s.index_of(uid), |sim, i| {
-            // `ServerPlayer.teleportTo` wakes the player.
-            if sim.is_player(i) && sim.is_sleeping(i) {
-                sim.stop_sleep_in_bed(i, true);
-            }
-            let to = Transition {
-                pos,
-                y_rot: sim.entity_y_rot(i),
-                x_rot: sim.entity_rot(i).1,
-                keeps: [false; 3],
-                keeps_y_rot: false,
-                keeps_x_rot: false,
-                keeps_delta: [false; 3],
-                turns_delta: false,
-                ticket: crate::portal::Ticket::None,
-            };
-            sim.teleport_to(i, c.source.dimension, &to, false);
-        });
+        sim.with_found(
+            |s| s.index_of(uid),
+            |sim, i| {
+                // `ServerPlayer.teleportTo` wakes the player.
+                if sim.is_player(i) && sim.is_sleeping(i) {
+                    sim.stop_sleep_in_bed(i, true);
+                }
+                let to = Transition {
+                    pos,
+                    y_rot: sim.entity_y_rot(i),
+                    x_rot: sim.entity_rot(i).1,
+                    keeps: [false; 3],
+                    keeps_y_rot: false,
+                    keeps_x_rot: false,
+                    keeps_delta: [false; 3],
+                    turns_delta: false,
+                    ticket: crate::portal::Ticket::None,
+                };
+                sim.teleport_to(i, c.source.dimension, &to, false);
+            },
+        );
     }
     Ok(count as i32)
 }

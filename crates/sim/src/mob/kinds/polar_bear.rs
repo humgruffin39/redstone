@@ -124,11 +124,8 @@ impl Goal for PolarBearPanicGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        self.base.causes = if sim.living(me).is_baby() {
-            "minecraft:panic_causes"
-        } else {
-            "minecraft:panic_environmental_causes"
-        };
+        self.base.causes =
+            if sim.living(me).is_baby() { "minecraft:panic_causes" } else { "minecraft:panic_environmental_causes" };
         self.base.can_use(sim, me)
     }
 

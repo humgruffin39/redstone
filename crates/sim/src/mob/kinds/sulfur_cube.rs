@@ -5,6 +5,7 @@
 use super::cube::{CubeExt, CubeType};
 use crate::Sim;
 use crate::enchant::{Cx, InUse};
+use crate::entity::EntityKind;
 use crate::goal_basics;
 use crate::living::{DamageSource, Modifier, Operation as ModifierOp, Slot};
 use crate::mob::control::{LookKind, MoveKind, Operation};
@@ -12,7 +13,6 @@ use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{TemptGoal, TemptNav, item_in_tag};
 use crate::mob::util::dist_sqr;
 use crate::mob::{MobExt, MobKind, SpawnReason};
-use crate::entity::EntityKind;
 use crate::placing::{cos, sin};
 use crate::projectile::normalize;
 use crate::vibration::{Context, GameEvent, Source};
@@ -314,7 +314,8 @@ impl Sim {
     fn sulfur_archetypes(&self, stack: Option<&Stack>) -> Vec<Gifts> {
         let dumped = &self.p.data.sulfur_cube_archetypes;
         if !dumped.is_empty() {
-            let holds = |v: &Value| stack.is_some_and(|st| v.get("items").is_some_and(|items| self.stack_is(st, items)));
+            let holds =
+                |v: &Value| stack.is_some_and(|st| v.get("items").is_some_and(|items| self.stack_is(st, items)));
             return dumped.iter().filter(|(_, v)| holds(v)).map(|(id, v)| Gifts::read(id, v)).collect();
         }
         let Some(item) = stack.and_then(|s| self.p.data.item(&s.item)) else { return Vec::new() };
@@ -331,7 +332,10 @@ impl Sim {
     }
 
     pub(crate) fn sulfur_is_primed(&self, i: usize) -> bool {
-        self.is_living(i) && self.living(i).id == "minecraft:sulfur_cube" && self.is_mob(i) && self.cube(i).sulfur.fuse >= 0
+        self.is_living(i)
+            && self.living(i).id == "minecraft:sulfur_cube"
+            && self.is_mob(i)
+            && self.cube(i).sulfur.fuse >= 0
     }
 
     fn sulfur_prime(&mut self, i: usize, imminent: bool) -> bool {
@@ -358,7 +362,8 @@ impl Sim {
     pub(crate) fn light_sulfur_cube_in(&mut self, pos: Pos) -> bool {
         let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
         let area = [x, y, z, x + 1.0, y + 1.0, z + 1.0];
-        let found = self.entities_in(&area, |e| matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:sulfur_cube"));
+        let found =
+            self.entities_in(&area, |e| matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:sulfur_cube"));
         let Some(i) = found.into_iter().find(|&j| self.sulfur_can_explode(j)) else { return false };
         self.sulfur_prime(i, false)
     }
@@ -518,7 +523,11 @@ impl MobKind for SulfurCube {
         sim.cube_register_base_goals(i);
         let m = sim.mob_mut(i);
         let nav = TemptNav::Custom { stop: sulfur_tempt_stop, towards: sulfur_tempt_towards };
-        let g = TemptGoal::for_non_pathfinders(1.0, sulfur_tempts, false, 1.0).subclass("SulfurCubeTemptGoal", Flags::LOOK, nav);
+        let g = TemptGoal::for_non_pathfinders(1.0, sulfur_tempts, false, 1.0).subclass(
+            "SulfurCubeTemptGoal",
+            Flags::LOOK,
+            nav,
+        );
         m.goals.add(2, g);
         m.goals.add(3, SulfurCubeSearchForItemsGoal { target_item: None });
     }
@@ -743,7 +752,10 @@ impl MobKind for SulfurCube {
             let p = sim.entities[i].block_pos();
             sim.note(p, "the game data has no sulfur cube archetypes, so a swallowed block works as vanilla's do; dump the data again");
         }
-        if now.is_some() && !dumped && !sim.p.data.items.iter().any(|it| it.tags.iter().any(|t| t.starts_with(ARCHETYPE_TAG))) {
+        if now.is_some()
+            && !dumped
+            && !sim.p.data.items.iter().any(|it| it.tags.iter().any(|t| t.starts_with(ARCHETYPE_TAG)))
+        {
             let p = sim.entities[i].block_pos();
             sim.note(p, "the game data has no sulfur_cube_archetype item tags, so a sulfur cube's block gives it nothing; dump the data again");
         }
@@ -909,7 +921,11 @@ impl MobKind for SulfurCube {
 }
 
 fn sulfur_tempts(sim: &Sim, me: usize, stack: &Stack) -> bool {
-    if sim.living(me).is_baby() { item_in_tag(sim, stack, "minecraft:sulfur_cube_food") } else { swallowable(sim, stack) }
+    if sim.living(me).is_baby() {
+        item_in_tag(sim, stack, "minecraft:sulfur_cube_food")
+    } else {
+        swallowable(sim, stack)
+    }
 }
 
 fn sulfur_tempt_stop(sim: &mut Sim, me: usize) {

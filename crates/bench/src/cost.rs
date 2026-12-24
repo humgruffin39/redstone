@@ -168,23 +168,13 @@ pub fn count(w: &mut World, job: &Job) -> Result<Load> {
 
 /// Counts the work done while `run` goes on in an existing world: that in `area` if `only`, else
 /// all of it. The bulk is always that of `area`.
-pub fn measure(
-    w: &mut World,
-    area: Area,
-    only: bool,
-    run: impl FnOnce(&mut World) -> Result<()>,
-) -> Result<Load> {
+pub fn measure(w: &mut World, area: Area, only: bool, run: impl FnOnce(&mut World) -> Result<()>) -> Result<Load> {
     w.take_notes();
     let bulk = Bulk::of(&w.volume(area)?, &w.data().clone());
     counted(w, bulk, only.then_some(area), run)
 }
 
-fn counted(
-    w: &mut World,
-    bulk: Bulk,
-    area: Option<Area>,
-    run: impl FnOnce(&mut World) -> Result<()>,
-) -> Result<Load> {
+fn counted(w: &mut World, bulk: Bulk, area: Option<Area>, run: impl FnOnce(&mut World) -> Result<()>) -> Result<Load> {
     let o = w.origin();
     let sim = w.simulator_mut().context("not the simulator")?;
     sim.measure(area.map(|a| Area::new(a.min + o, a.max + o)));
@@ -617,9 +607,8 @@ pub struct Rates {
 }
 
 /// Mods that change how long the same work takes. Must match `Timing.MODS` of the bench mod.
-pub const QUICKENERS: [&str; 9] = [
-    "lithium", "moonrise", "alternate-current", "c2me", "vmp", "noisium", "krypton", "servercore", "letmedespawn",
-];
+pub const QUICKENERS: [&str; 9] =
+    ["lithium", "moonrise", "alternate-current", "c2me", "vmp", "noisium", "krypton", "servercore", "letmedespawn"];
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Estimate {
@@ -669,7 +658,8 @@ impl Rates {
             self.doubts.extend(s.doubts.iter().map(|d| format!("{}: {d}", s.name)));
             let known: Option<Vec<f64>> = s.work.iter().map(|(w, n)| Some(n * self.ns.get(w)?)).collect();
             let Some(parts) = known.filter(|_| s.clear && s.ns > 0.0) else {
-                self.doubts.push(format!("{} proves nothing: its time is not clear or some of its work has no rate", s.name));
+                self.doubts
+                    .push(format!("{} proves nothing: its time is not clear or some of its work has no rate", s.name));
                 continue;
             };
             let reckoned: f64 = parts.iter().sum();
@@ -979,75 +969,79 @@ pub fn rigs() -> Vec<(&'static str, Job)> {
 
 /// Machines of several parts to test the rates on. They must do no work that no rig does.
 pub fn proofs() -> Vec<(&'static str, Job)> {
-    let builds: [(&str, i32, Build); 6] = [
-        ("hopper clocks by furnaces", 8, |n| {
-            let mut ops = vec![Op::Fill {
-                from: Pos::new(0, 1, 8),
-                to: Pos::new(15, 1, 15),
-                state: "furnace".into(),
-                only: None,
-                strict: false,
-            }];
-            for (x, z) in pairs(n) {
-                ops.push(set(x, 1, z, &stocked("hopper[facing=east]", 1, "stone", 1)));
-                ops.push(set(x + 1, 1, z, "hopper[facing=west]"));
-            }
-            ops
-        }),
-        ("a full store beside an empty one", 16, |n| {
-            let half = |z0: i32, y: i32, state: &str| Op::Fill {
-                from: Pos::new(0, y, z0),
-                to: Pos::new(15, y, z0 + 7),
-                state: state.into(),
-                only: None,
-                strict: false,
-            };
-            let held = stocked("hopper[facing=down]", 5, "stone", 64);
-            vec![
-                fill(n, 3, "barrel"),
-                half(0, 1, &stocked("barrel", 27, "stone", 64)),
-                half(0, 2, &held),
-                half(8, 1, "barrel"),
-                half(8, 2, "hopper[facing=down]"),
-            ]
-        }),
-        ("a clock with wire, lamps and pistons", 15, |n| {
-            let mut ops = Vec::new();
-            for z in (0..n).step_by(5) {
-                ops.extend((2..10).map(|x| set(x, 1, z, "redstone_wire")));
-                ops.extend([set(10, 1, z, "redstone_lamp"), set(4, 1, z + 1, "piston[facing=up]")]);
-                ops.extend([set(0, 1, z, "observer[facing=east]"), set(1, 1, z, "observer[facing=west]")]);
-            }
-            ops
-        }),
-        ("clocks over idle hoppers", 16, |n| {
-            let mut ops = vec![fill(n, 1, "hopper[facing=down]"), fill(n, 2, "stone")];
-            ops.extend(pairs(8).flat_map(|(x, z)| {
-                [set(x, 3, z, "observer[facing=east]"), set(x + 1, 3, z, "observer[facing=west]")]
-            }));
-            ops
-        }),
-        ("pigs over hoppers", 4, |n| {
-            let mut ops = penned(n, "pig", "{NoAI:1b}");
-            ops.insert(0, Op::Fill {
-                from: Pos::new(1, 0, 1),
-                to: Pos::new(14, 0, 14),
-                state: "hopper[facing=down]".into(),
-                only: None,
-                strict: false,
-            });
-            ops
-        }),
-        ("armor stands among minecarts", 5, |n| {
-            let mut ops = penned(n, "minecart", "{}");
-            ops.extend((0..n).map(|k| Op::Summon {
-                entity: "armor_stand".into(),
-                pos: [f64::from(2 * k) + 1.5, 1.0, 13.5],
-                nbt: None,
-            }));
-            ops
-        }),
-    ];
+    let builds: [(&str, i32, Build); 6] =
+        [
+            ("hopper clocks by furnaces", 8, |n| {
+                let mut ops = vec![Op::Fill {
+                    from: Pos::new(0, 1, 8),
+                    to: Pos::new(15, 1, 15),
+                    state: "furnace".into(),
+                    only: None,
+                    strict: false,
+                }];
+                for (x, z) in pairs(n) {
+                    ops.push(set(x, 1, z, &stocked("hopper[facing=east]", 1, "stone", 1)));
+                    ops.push(set(x + 1, 1, z, "hopper[facing=west]"));
+                }
+                ops
+            }),
+            ("a full store beside an empty one", 16, |n| {
+                let half = |z0: i32, y: i32, state: &str| Op::Fill {
+                    from: Pos::new(0, y, z0),
+                    to: Pos::new(15, y, z0 + 7),
+                    state: state.into(),
+                    only: None,
+                    strict: false,
+                };
+                let held = stocked("hopper[facing=down]", 5, "stone", 64);
+                vec![
+                    fill(n, 3, "barrel"),
+                    half(0, 1, &stocked("barrel", 27, "stone", 64)),
+                    half(0, 2, &held),
+                    half(8, 1, "barrel"),
+                    half(8, 2, "hopper[facing=down]"),
+                ]
+            }),
+            ("a clock with wire, lamps and pistons", 15, |n| {
+                let mut ops = Vec::new();
+                for z in (0..n).step_by(5) {
+                    ops.extend((2..10).map(|x| set(x, 1, z, "redstone_wire")));
+                    ops.extend([set(10, 1, z, "redstone_lamp"), set(4, 1, z + 1, "piston[facing=up]")]);
+                    ops.extend([set(0, 1, z, "observer[facing=east]"), set(1, 1, z, "observer[facing=west]")]);
+                }
+                ops
+            }),
+            ("clocks over idle hoppers", 16, |n| {
+                let mut ops = vec![fill(n, 1, "hopper[facing=down]"), fill(n, 2, "stone")];
+                ops.extend(pairs(8).flat_map(|(x, z)| {
+                    [set(x, 3, z, "observer[facing=east]"), set(x + 1, 3, z, "observer[facing=west]")]
+                }));
+                ops
+            }),
+            ("pigs over hoppers", 4, |n| {
+                let mut ops = penned(n, "pig", "{NoAI:1b}");
+                ops.insert(
+                    0,
+                    Op::Fill {
+                        from: Pos::new(1, 0, 1),
+                        to: Pos::new(14, 0, 14),
+                        state: "hopper[facing=down]".into(),
+                        only: None,
+                        strict: false,
+                    },
+                );
+                ops
+            }),
+            ("armor stands among minecarts", 5, |n| {
+                let mut ops = penned(n, "minecart", "{}");
+                ops.extend((0..n).map(|k| Op::Summon {
+                    entity: "armor_stand".into(),
+                    pos: [f64::from(2 * k) + 1.5, 1.0, 13.5],
+                    nbt: None,
+                }));
+                ops
+            }),
+        ];
     jobs(builds)
 }
 

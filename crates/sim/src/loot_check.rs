@@ -194,7 +194,9 @@ impl<'a> Check<'a> {
             "all_of" | "any_of" => self.held(Element::Condition, v.get("terms")),
             "inverted" => self.held(Element::Condition, v.get("term")),
             "int_value_check" => self.held(Element::Int, v.get("value")) && self.range(Element::Int, v.get("test")),
-            "float_value_check" => self.held(Element::Float, v.get("value")) && self.range(Element::Float, v.get("test")),
+            "float_value_check" => {
+                self.held(Element::Float, v.get("value")) && self.range(Element::Float, v.get("test"))
+            }
             "time_check" => self.range(Element::Int, v.get("value")),
             "entity_scores" => {
                 let scores = v.get("scores").and_then(Value::as_object);
@@ -208,7 +210,11 @@ impl<'a> Check<'a> {
     fn constant(&self, v: &'a Value) -> Option<bool> {
         let all = |terms: &'a [Value]| {
             let mut found = terms.iter().map(|t| self.constant(t));
-            if found.clone().any(|t| t == Some(false)) { Some(false) } else { found.all(|t| t == Some(true)).then_some(true) }
+            if found.clone().any(|t| t == Some(false)) {
+                Some(false)
+            } else {
+                found.all(|t| t == Some(true)).then_some(true)
+            }
         };
         let asks = |params: &[&str]| if params.iter().all(|p| self.has(p)) { None } else { Some(false) };
         let entity = || asks(&[v.get("entity").and_then(Value::as_str).unwrap_or("this")]);
@@ -223,7 +229,11 @@ impl<'a> Check<'a> {
             "all_of" => all(terms),
             "any_of" => {
                 let mut found = terms.iter().map(|t| self.constant(t));
-                if found.clone().any(|t| t == Some(true)) { Some(true) } else { found.all(|t| t == Some(false)).then_some(false) }
+                if found.clone().any(|t| t == Some(true)) {
+                    Some(true)
+                } else {
+                    found.all(|t| t == Some(false)).then_some(false)
+                }
             }
             "inverted" => v.get("term").and_then(|t| self.constant(t)).map(|c| !c),
             "survives_explosion" if !self.has("explosion_radius") => Some(true),
@@ -291,7 +301,8 @@ mod tests {
     fn an_element_may_ask_only_for_what_the_context_has() {
         let data = data();
         let tool = json!({ "type": "minecraft:apply_bonus", "enchantment": "minecraft:fortune", "formula": "minecraft:ore_drops" });
-        let attacker = json!({ "type": "minecraft:enchanted_count_increase", "enchantment": "minecraft:looting", "count": 1 });
+        let attacker =
+            json!({ "type": "minecraft:enchanted_count_increase", "enchantment": "minecraft:looting", "count": 1 });
         let level = json!({ "type": "minecraft:enchantment_level", "amount": 1.0 });
         let set = json!({ "type": "minecraft:set_count", "count": { "type": "minecraft:from_float", "input": level } });
         for (kind, v, asks) in [
@@ -300,7 +311,11 @@ mod tests {
             (Element::Modifier, attacker, "attacker"),
             (Element::Modifier, set, "enchantment_level"),
             (Element::Modifier, json!({ "type": "minecraft:copy_name", "source": "block_entity" }), "block_entity"),
-            (Element::Int, json!({ "type": "minecraft:score", "target": "target_entity", "score": "a" }), "target_entity"),
+            (
+                Element::Int,
+                json!({ "type": "minecraft:score", "target": "target_entity", "score": "a" }),
+                "target_entity",
+            ),
         ] {
             assert!(!fits(&data, kind, &v, &[]), "{v}");
             assert!(fits(&data, kind, &v, &[asks]), "{v}");
@@ -312,9 +327,7 @@ mod tests {
     #[test]
     fn what_a_condition_never_lets_through_is_not_looked_at() {
         let data = data();
-        let bonus = |condition: Value| {
-            json!({ "type": "minecraft:apply_bonus", "enchantment": "minecraft:fortune", "formula": "minecraft:ore_drops", "condition": condition })
-        };
+        let bonus = |condition: Value| json!({ "type": "minecraft:apply_bonus", "enchantment": "minecraft:fortune", "formula": "minecraft:ore_drops", "condition": condition });
         let by_player = json!({ "type": "minecraft:killed_by_player" });
         let not = |c: &Value| json!({ "type": "minecraft:inverted", "term": c });
         let any = |c: &[&Value]| json!({ "type": "minecraft:any_of", "terms": c });

@@ -268,7 +268,11 @@ pub(super) fn register(t: &mut Tree) {
             return Err(CommandError::failed("commands.scoreboard.players.enable.invalid"));
         }
         let count = who.iter().filter(|w| std::mem::take(&mut s.scoreboard.entry(w, &what).locked)).count();
-        if count == 0 { Err(CommandError::failed("commands.scoreboard.players.enable.failed")) } else { Ok(count as i32) }
+        if count == 0 {
+            Err(CommandError::failed("commands.scoreboard.players.enable.failed"))
+        } else {
+            Ok(count as i32)
+        }
     });
     t.unsupported(players, "display");
     let operation = t.literal(players, "operation");
@@ -292,7 +296,10 @@ fn add_objective(sim: &mut Sim, c: &Context) -> Parsed<i32> {
         return Err(CommandError::failed("commands.scoreboard.objectives.add.duplicate"));
     }
     if !crate::statistics::follows(&criteria) {
-        sim.note(c.source.noted_at, format!("the objective `{name}` counts `{criteria}`, which the simulator does not follow"));
+        sim.note(
+            c.source.noted_at,
+            format!("the objective `{name}` counts `{criteria}`, which the simulator does not follow"),
+        );
     }
     sim.scoreboard.objectives.push(Objective { name, criteria });
     Ok(sim.scoreboard.objectives.len() as i32)
@@ -317,7 +324,10 @@ fn operate(sim: &mut Sim, c: &Context) -> Parsed<i32> {
     let which = sim.objective_arg(c, "sourceObjective")?;
     let all = |name: &str| matches!(c.arg(name), Some(Value::Holders(Holders::All)));
     if all("targets") && who.len() > 1 || all("source") && from.len() > 1 {
-        sim.note(c.source.noted_at, "takes the holders of `*` by name; the game takes them in the order of a hash table");
+        sim.note(
+            c.source.noted_at,
+            "takes the holders of `*` by name; the game takes them in the order of a hash table",
+        );
     }
     let mut total = 0i32;
     for w in &who {
@@ -359,8 +369,22 @@ fn operate(sim: &mut Sim, c: &Context) -> Parsed<i32> {
 }
 
 pub(super) const COLOURS: [&str; 16] = [
-    "black", "dark_blue", "dark_green", "dark_aqua", "dark_red", "dark_purple", "gold", "gray", "dark_gray", "blue",
-    "green", "aqua", "red", "light_purple", "yellow", "white",
+    "black",
+    "dark_blue",
+    "dark_green",
+    "dark_aqua",
+    "dark_red",
+    "dark_purple",
+    "gold",
+    "gray",
+    "dark_gray",
+    "blue",
+    "green",
+    "aqua",
+    "red",
+    "light_purple",
+    "yellow",
+    "white",
 ];
 
 /// A criterion is one of the game's own, a team's kills, or a statistic such as

@@ -99,7 +99,9 @@ fn place_template(sim: &mut Sim, c: &Context, strict: bool) -> Parsed<i32> {
     match sim.place_named_template(id, at, (rotation, mirror), (integrity, c.int("seed")), strict) {
         Some(true) => Ok(1),
         Some(false) => Err(CommandError::failed("commands.place.template.failed")),
-        None => Err(CommandError::unsupported(format!("this world has not saved the structure {id}; the game may have it"))),
+        None => {
+            Err(CommandError::unsupported(format!("this world has not saved the structure {id}; the game may have it")))
+        }
     }
 }
 

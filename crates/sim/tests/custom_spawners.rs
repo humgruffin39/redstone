@@ -57,10 +57,7 @@ fn world(on: &[&str], biome: &str, clock: i64, seed: u64) -> (Sim, u64) {
 
 fn of(s: &Sim, id: &str) -> Vec<(u64, [f64; 3])> {
     let alive = s.entities().iter().filter(|e| e.alive);
-    alive
-        .filter(|e| s.living_by_id(e.uid).is_some_and(|l| l.type_id() == id))
-        .map(|e| (e.uid, e.pos))
-        .collect()
+    alive.filter(|e| s.living_by_id(e.uid).is_some_and(|l| l.type_id() == id)).map(|e| (e.uid, e.pos)).collect()
 }
 
 /// `PhantomSpawner`: `nextInt(value) >= 72000` never holds up to 72000 ticks since rest, and nearly
@@ -147,7 +144,8 @@ fn patrols_come_by_day() {
             s.tick();
             let all = of(&s, "minecraft:pillager");
             if !all.is_empty() {
-                let leaders = all.iter().filter(|(u, _)| s.raider(s.entity_index(*u).unwrap()).unwrap().patrol_leader).count();
+                let leaders =
+                    all.iter().filter(|(u, _)| s.raider(s.entity_index(*u).unwrap()).unwrap().patrol_leader).count();
                 assert_eq!(leaders, 1);
                 assert!(all.iter().all(|(u, _)| s.raider(s.entity_index(*u).unwrap()).unwrap().patrolling));
                 out.push(all.into_iter().map(|a| a.1).collect::<Vec<_>>());

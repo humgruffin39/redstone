@@ -214,7 +214,15 @@ fn a_zombie_leader_breaks_doors() {
             assert_eq!(l.attributes.value("minecraft:max_health"), 20.0 * (1.0 + h));
             assert_eq!(l.health, l.max_health());
             assert!(t.zombie_ext(z).can_break_doors);
-            assert!(t.sim.mob_by_id(z).unwrap().goals.goals.iter().any(|g| g.goal.name() == "BreakDoorGoal" && g.priority == 1));
+            assert!(
+                t.sim
+                    .mob_by_id(z)
+                    .unwrap()
+                    .goals
+                    .goals
+                    .iter()
+                    .any(|g| g.goal.name() == "BreakDoorGoal" && g.priority == 1)
+            );
             found = true;
             break;
         }
@@ -286,7 +294,10 @@ fn a_zombie_under_water_becomes_a_drowned() {
     }
     let opts = MobOptions {
         reason: None,
-        living: LivingOptions { equipment: vec![(Slot::MainHand, stack("minecraft:iron_sword"))], ..Default::default() },
+        living: LivingOptions {
+            equipment: vec![(Slot::MainHand, stack("minecraft:iron_sword"))],
+            ..Default::default()
+        },
         ..Default::default()
     };
     let z = t.summon("zombie", [0.5, -2.0, 0.5], opts);
@@ -488,7 +499,9 @@ fn a_drowned_throws_its_trident() {
 fn a_spawned_skeleton_gets_a_bow() {
     let mut t = T::new();
     let s = t.create("skeleton", [0.5, 1.0, 0.5]);
-    assert!(t.sim.mob_by_id(s).unwrap().goals.goals.iter().any(|g| g.goal.name() == "MeleeAttackGoal" && g.priority == 4));
+    assert!(
+        t.sim.mob_by_id(s).unwrap().goals.goals.iter().any(|g| g.goal.name() == "MeleeAttackGoal" && g.priority == 4)
+    );
     t.sim.seed_level_random(9);
     let mut level = LegacyRandom::new(9);
     let i = t.index(s);
@@ -604,7 +617,8 @@ fn frozen(id: &str, worn: Option<&str>, ticks: u64) -> (T, u64) {
     t.put((0, 0, 0), "stone");
     let mut equipment = vec![(Slot::MainHand, stack("minecraft:iron_sword"))];
     equipment.extend(worn.map(|w| (Slot::Feet, stack(w))));
-    let opts = MobOptions { reason: None, living: LivingOptions { equipment, ..Default::default() }, ..Default::default() };
+    let opts =
+        MobOptions { reason: None, living: LivingOptions { equipment, ..Default::default() }, ..Default::default() };
     let z = t.summon(id, [0.5, 1.0, 0.5], opts);
     t.sim.run(ticks);
     (t, z)
@@ -714,7 +728,11 @@ fn a_frostbite_throws_ice_balls_from_afar() {
             }
         }
         let equipment = item.map(|i| (Slot::MainHand, stack(i))).into_iter().collect();
-        let opts = MobOptions { reason: None, living: LivingOptions { equipment, ..Default::default() }, ..Default::default() };
+        let opts = MobOptions {
+            reason: None,
+            living: LivingOptions { equipment, ..Default::default() },
+            ..Default::default()
+        };
         let f = t.summon("frostbite", [0.5, 1.0, 0.5], opts);
         let p = t.sim.add_player([8.5, 1.0, 0.5], &PlayerOptions::default());
         let (i, j) = (t.index(f), t.index(p));
@@ -723,7 +741,13 @@ fn a_frostbite_throws_ice_balls_from_afar() {
         let mut at = Vec::new();
         for tick in 0..200 {
             t.sim.run(1);
-            let balls: Vec<u64> = t.sim.entities().iter().filter(|e| t.sim.entity_type(e.uid).as_deref() == Some("minecraft:ice_ball")).map(|e| e.uid).collect();
+            let balls: Vec<u64> = t
+                .sim
+                .entities()
+                .iter()
+                .filter(|e| t.sim.entity_type(e.uid).as_deref() == Some("minecraft:ice_ball"))
+                .map(|e| e.uid)
+                .collect();
             for b in balls {
                 if seen.insert(b) {
                     at.push(tick);
@@ -863,10 +887,13 @@ fn a_hurt_zombie_calls_reinforcements_on_hard_at_night() {
     let r = others[0];
     assert_eq!(t.sim.mob_by_id(r).unwrap().target, Some(p));
     let caller = t.sim.living_by_id(z).unwrap();
-    let m = caller.attributes.modifier("minecraft:spawn_reinforcements", "minecraft:reinforcement_caller_charge").unwrap();
+    let m =
+        caller.attributes.modifier("minecraft:spawn_reinforcements", "minecraft:reinforcement_caller_charge").unwrap();
     assert_eq!(m.amount, -0.05);
     let callee = t.sim.living_by_id(r).unwrap();
-    assert!(callee.attributes.modifier("minecraft:spawn_reinforcements", "minecraft:reinforcement_callee_charge").is_some());
+    assert!(
+        callee.attributes.modifier("minecraft:spawn_reinforcements", "minecraft:reinforcement_callee_charge").is_some()
+    );
 }
 
 #[test]

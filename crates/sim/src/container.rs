@@ -4,9 +4,9 @@
 
 use crate::blocks::P;
 use crate::enchant::{Rng, intern};
+use crate::entity::EntityKind;
 use crate::loot::LootParams;
 use crate::menu::{ContainerInput, Kind, Menu};
-use crate::entity::EntityKind;
 use crate::mob::kinds::{HorseExt, NautilusExt};
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::{Data, Stack};
@@ -218,7 +218,11 @@ impl Sim {
         let boat = matches!(self.entities[v].kind, EntityKind::Boat(_));
         // `Player.interactOn`: a spectator only opens the menu. It takes no seat, makes no game
         // event and angers no piglin.
-        if boat && !self.is_spectator(i) && !self.player_state(i).is_some_and(|p| p.crouching) && self.can_add_passenger(v, i) {
+        if boat
+            && !self.is_spectator(i)
+            && !self.player_state(i).is_some_and(|p| p.crouching)
+            && self.can_add_passenger(v, i)
+        {
             return false;
         }
         self.vehicle_open(i, v, kind)

@@ -298,7 +298,9 @@ impl Sim {
         let mut out = Vec::new();
         for x in -8..=8 {
             for z in -8..=8 {
-                out.extend(self.bes.in_chunk(x, z).into_iter().filter(|&p| self.id_is(self.get(p), "minecraft:end_portal")));
+                out.extend(
+                    self.bes.in_chunk(x, z).into_iter().filter(|&p| self.id_is(self.get(p), "minecraft:end_portal")),
+                );
             }
         }
         out

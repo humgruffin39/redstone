@@ -286,7 +286,9 @@ fn an_explosion_destroys_items_unless_they_resist_it() {
         .iter()
         .filter_map(|e| match &e.kind {
             // The broken floor also drops items, so only the two summoned kinds count.
-            EntityKind::Item { stack, .. } if ["minecraft:stone", "minecraft:nether_star"].contains(&stack.item.as_str()) => {
+            EntityKind::Item { stack, .. }
+                if ["minecraft:stone", "minecraft:nether_star"].contains(&stack.item.as_str()) =>
+            {
                 Some((stack.item.clone(), e.vel))
             }
             _ => None,

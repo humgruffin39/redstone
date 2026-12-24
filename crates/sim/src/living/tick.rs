@@ -554,11 +554,8 @@ impl Sim {
         }
         if l.ticks_frozen > 0 {
             let slow = -0.05f32 * (l.ticks_frozen.min(140) as f32 / 140.0);
-            let m = super::Modifier {
-                id: POWDER_SNOW_SLOW.into(),
-                amount: slow as f64,
-                op: super::Operation::AddValue,
-            };
+            let m =
+                super::Modifier { id: POWDER_SNOW_SLOW.into(), amount: slow as f64, op: super::Operation::AddValue };
             l.attributes.add_or_update_modifier("minecraft:movement_speed", m);
         } else {
             l.attributes.remove_modifier("minecraft:movement_speed", POWDER_SNOW_SLOW);
@@ -652,12 +649,15 @@ impl Sim {
             }
             return;
         }
-        let found: Vec<usize> = self.entities_in(&b, |e| self.pushable(e)).into_iter().filter(|&j| j != i && self.teams_push(i, j)).collect();
+        let found: Vec<usize> = self
+            .entities_in(&b, |e| self.pushable(e))
+            .into_iter()
+            .filter(|&j| j != i && self.teams_push(i, j))
+            .collect();
         if found.is_empty() {
             return;
         }
-        let max =
-            self.game_rule("max_entity_cramming").and_then(|v| v.parse::<i32>().ok()).unwrap_or(24);
+        let max = self.game_rule("max_entity_cramming").and_then(|v| v.parse::<i32>().ok()).unwrap_or(24);
         if max > 0 && found.len() as i32 > max - 1 {
             let roll = self.entities[i].random.next_int(4);
             let p = self.entities[i].block_pos();
@@ -687,7 +687,6 @@ impl Sim {
             }
         }
     }
-
 }
 
 fn gear_modifiers(item: &str, slot: Slot) -> Vec<(String, String, f64, String)> {

@@ -26,8 +26,10 @@ pub fn charge_attack(
     max_charge_distance: f64,
     max_target_detection_distance: f64,
 ) -> Box<dyn BehaviorControl> {
-    let entry =
-        vec![(Memory::ChargeCooldownTicks, MemoryStatus::ValueAbsent), (Memory::AttackTarget, MemoryStatus::ValuePresent)];
+    let entry = vec![
+        (Memory::ChargeCooldownTicks, MemoryStatus::ValueAbsent),
+        (Memory::AttackTarget, MemoryStatus::ValuePresent),
+    ];
     let t = ChargeAttack {
         time_between_attacks,
         targeting,

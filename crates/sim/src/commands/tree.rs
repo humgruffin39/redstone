@@ -54,7 +54,16 @@ pub(crate) struct Context {
 
 impl Context {
     fn new(source: Source) -> Context {
-        Context { source, args: Vec::new(), run: None, modify: None, forks: false, special: None, read_any: false, child: None }
+        Context {
+            source,
+            args: Vec::new(),
+            run: None,
+            modify: None,
+            forks: false,
+            special: None,
+            read_any: false,
+            child: None,
+        }
     }
 
     pub(crate) fn with_source(&self, source: Source) -> Context {

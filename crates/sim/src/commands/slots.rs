@@ -258,9 +258,7 @@ pub(super) fn run(sim: &mut Sim, slots: &Slots, select: Select, act: &mut Act) -
             set
         }
         Slots::Concat(terms) => terms.iter().map(|t| run(sim, t, select, act)).sum(),
-        Slots::Filtered(of, want) => {
-            run(sim, of, &mut |sim, st| sim.item_predicate(want, st) && select(sim, st), act)
-        }
+        Slots::Filtered(of, want) => run(sim, of, &mut |sim, st| sim.item_predicate(want, st) && select(sim, st), act),
         Slots::Limited(of, limit) => {
             let mut met = 0;
             let mut first = |sim: &mut Sim, st: &Stack| {

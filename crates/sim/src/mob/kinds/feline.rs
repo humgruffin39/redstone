@@ -692,7 +692,9 @@ mod tests {
 
     fn swimmer(id: &str) -> (Sim, usize) {
         let mut sim = super::super::test_sim();
-        for (at, block) in [((0, 1), "water[level=0]"), ((0, 2), "water[level=0]"), ((1, 1), "stone"), ((1, 2), "stone")] {
+        for (at, block) in
+            [((0, 1), "water[level=0]"), ((0, 2), "water[level=0]"), ((1, 1), "stone"), ((1, 2), "stone")]
+        {
             let s = sim.p.data.id_of(&rdk_core::BlockState::parse(block).unwrap()).unwrap();
             sim.put(Pos::new(at.0, at.1, 0), s);
         }
@@ -720,7 +722,9 @@ mod tests {
     #[test]
     fn a_cat_swims_on_until_it_leaves_the_water() {
         let (mut sim, i) = swimmer("cat");
-        for (y, sprints, swims) in [(2.8, true, false), (2.2, true, true), (2.8, true, true), (2.8, false, false), (2.8, true, false)] {
+        for (y, sprints, swims) in
+            [(2.8, true, false), (2.2, true, true), (2.8, true, true), (2.8, false, false), (2.8, true, false)]
+        {
             sim.entities[i].pos[1] = y;
             ext_mut(&mut sim, i).sprinting = sprints;
             sim.fluid_interaction(i);

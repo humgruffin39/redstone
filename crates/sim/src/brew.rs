@@ -132,7 +132,8 @@ mod tests {
         sim.random = LegacyRandom::new(7);
         let mut r = LegacyRandom::new(7);
         sim.drop_remainder(Pos::new(2, 1, 3), "minecraft:glass_bottle");
-        let at = [2.0 + r.next_double() * 0.75 + 0.125, 1.0 + r.next_double() * 0.75, 3.0 + r.next_double() * 0.75 + 0.125];
+        let at =
+            [2.0 + r.next_double() * 0.75 + 0.125, 1.0 + r.next_double() * 0.75, 3.0 + r.next_double() * 0.75 + 0.125];
         r.next_int(21);
         let spread = 0.11485000171139836;
         let vel = [r.triangle(0.0, spread), r.triangle(0.2, spread), r.triangle(0.0, spread)];

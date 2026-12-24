@@ -150,11 +150,7 @@ impl MobKind for Turtle {
 
     fn walk_target_value(&self, sim: &Sim, i: usize, pos: Pos) -> f32 {
         let water = sim.fluid_at(pos).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water);
-        if !ext(sim, i).going_home && water || on_sand(sim, pos) {
-            10.0
-        } else {
-            sim.pathfinding_cost_from_light(pos)
-        }
+        if !ext(sim, i).going_home && water || on_sand(sim, pos) { 10.0 } else { sim.pathfinding_cost_from_light(pos) }
     }
 
     /// The navigation is made before the turtle's state, which may be missing here.
@@ -388,7 +384,9 @@ impl Goal for TurtleLayEggGoal {
     }
 
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        self.base.can_continue_to_use(sim, &TurtleLayEggGoal::valid) && ext(sim, me).has_egg && home_within(sim, me, 9.0)
+        self.base.can_continue_to_use(sim, &TurtleLayEggGoal::valid)
+            && ext(sim, me).has_egg
+            && home_within(sim, me, 9.0)
     }
 
     fn start(&mut self, sim: &mut Sim, me: usize) {

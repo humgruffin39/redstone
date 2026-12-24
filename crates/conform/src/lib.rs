@@ -179,7 +179,8 @@ fn held(p: Pos, tag: &Nbt) -> Option<String> {
     };
     let mut parts = Vec::new();
     if let Some(Nbt::List(items)) = m.get("Items") {
-        let slot = |t: &Nbt| if let Nbt::Compound(s) = t { s.get("Slot").map(to_snbt) } else { None }.unwrap_or_default();
+        let slot =
+            |t: &Nbt| if let Nbt::Compound(s) = t { s.get("Slot").map(to_snbt) } else { None }.unwrap_or_default();
         let mut items: Vec<String> = items.iter().map(|t| format!("{} {}", slot(t), stack(t))).collect();
         items.sort();
         parts.push(format!("[{}]", items.join(", ")));
@@ -918,7 +919,10 @@ mod tests {
         let back = Case::load(&path);
         std::fs::remove_file(&path).unwrap();
         let back = back.unwrap();
-        assert_eq!((back.start, back.dimension, back.random_tick_speed), (c.start, Some(Dimension::TheNether), Some(0)));
+        assert_eq!(
+            (back.start, back.dimension, back.random_tick_speed),
+            (c.start, Some(Dimension::TheNether), Some(0))
+        );
         assert_eq!(back.experiments, c.experiments);
         let [end] = &back.elsewhere[..] else { panic!("{:?}", back.elsewhere) };
         assert_eq!((end.dimension, &end.setup), (Dimension::TheEnd, &c.elsewhere[0].setup));

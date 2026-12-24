@@ -109,7 +109,11 @@ fn a_hopper_fills_a_bookshelf_a_book_to_a_slot() {
 fn a_hopper_empties_a_bookshelf_while_it_has_room() {
     let mut sim = sim();
     put(&mut sim, AT, "chiseled_bookshelf[facing=north,slot_1_occupied=true,slot_4_occupied=true]");
-    load(&mut sim, AT, r#"{Items:[{Slot:1b,id:"minecraft:book",count:1},{Slot:4b,id:"minecraft:enchanted_book",count:1}]}"#);
+    load(
+        &mut sim,
+        AT,
+        r#"{Items:[{Slot:1b,id:"minecraft:book",count:1},{Slot:4b,id:"minecraft:enchanted_book",count:1}]}"#,
+    );
     comparator(&mut sim);
     hopper(&mut sim, BELOW, &[(0, "stone", 1), (1, "stone", 1), (2, "stone", 1), (3, "stone", 1), (4, "book", 63)]);
     put(&mut sim, Pos::new(0, 1, 0), "stone");
@@ -290,7 +294,11 @@ fn a_double_chest_is_summed_slot_by_slot() {
     for (pos, side, count) in [(AT, "left", 1), (right, "right", 4)] {
         put(&mut sim, pos, &format!("chest[facing=north,type={side}]"));
         let items: Vec<String> = (0..27)
-            .map(|n| format!(r#"{{Slot:{n}b,id:"minecraft:stone",count:{count},components:{{"minecraft:max_stack_size":5}}}}"#))
+            .map(|n| {
+                format!(
+                    r#"{{Slot:{n}b,id:"minecraft:stone",count:{count},components:{{"minecraft:max_stack_size":5}}}}"#
+                )
+            })
             .collect();
         load(&mut sim, pos, &format!("{{Items:[{}]}}", items.join(",")));
     }
@@ -358,7 +366,8 @@ fn a_jukebox_under_a_chest_plays_its_records_in_turn() {
 /// `tryToAdvancePlaylist` replays the record when the chest has none.
 #[test]
 fn a_jukebox_under_an_empty_chest_plays_its_record_again() {
-    for (above, ticks) in [(CHEST, true), ("barrel", false), ("chest[facing=north,type=left,waterlogged=false]", false)] {
+    for (above, ticks) in [(CHEST, true), ("barrel", false), ("chest[facing=north,type=left,waterlogged=false]", false)]
+    {
         let mut sim = sim();
         place(&mut sim, AT, "jukebox[has_record=true]");
         put(&mut sim, ABOVE, above);

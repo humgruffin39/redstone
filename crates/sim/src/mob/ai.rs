@@ -354,7 +354,8 @@ impl Sim {
             return;
         }
         let kind = self.mob_kind(i);
-        let wanted = if kind.nav_ticks(self, i) { self.with_nav(i, |sim, nav, pm, r| nav.tick(sim, pm, r)) } else { None };
+        let wanted =
+            if kind.nav_ticks(self, i) { self.with_nav(i, |sim, nav, pm, r| nav.tick(sim, pm, r)) } else { None };
         if let Some(w) = wanted {
             self.mob_set_wanted_position(i, [w.x, w.y, w.z], w.speed);
         }
@@ -467,7 +468,15 @@ impl Sim {
             } / 2.0;
             if knockback > 0.0 && self.index_of(self.entities[j].uid).is_some() && self.is_living(j) {
                 let y = self.living(i).y_rot * (std::f32::consts::PI / 180.0);
-                self.living_knockback(j, knockback as f64, sin(y as f64) as f64, -cos(y as f64) as f64, &src, dmg, true);
+                self.living_knockback(
+                    j,
+                    knockback as f64,
+                    sin(y as f64) as f64,
+                    -cos(y as f64) as f64,
+                    &src,
+                    dmg,
+                    true,
+                );
                 let v = &mut self.entities[i].vel;
                 v[0] *= 0.6;
                 v[2] *= 0.6;
@@ -492,12 +501,13 @@ impl Sim {
     /// `ItemStack.getDamageSource(attacker)`.
     pub(crate) fn weapon_damage_source(&mut self, i: usize, weapon: Option<&crate::world::Stack>) -> DamageSource {
         let uid = self.entities[i].uid;
-        let own = weapon.and_then(|w| w.components.as_deref()).and_then(|c| rdk_core::nbt::from_snbt(c).ok()).and_then(|c| {
-            match rdk_core::nbt::path(&c, &["minecraft:damage_type"]) {
-                Some(rdk_core::nbt::Nbt::String(t)) => Some(crate::enchant::intern(t)),
-                _ => None,
-            }
-        });
+        let own =
+            weapon.and_then(|w| w.components.as_deref()).and_then(|c| rdk_core::nbt::from_snbt(c).ok()).and_then(|c| {
+                match rdk_core::nbt::path(&c, &["minecraft:damage_type"]) {
+                    Some(rdk_core::nbt::Nbt::String(t)) => Some(crate::enchant::intern(t)),
+                    _ => None,
+                }
+            });
         let kind = match own {
             Some(k) => k,
             None if weapon.is_some_and(|w| w.item == "minecraft:mace") && self.can_smash(i) => "minecraft:mace_smash",

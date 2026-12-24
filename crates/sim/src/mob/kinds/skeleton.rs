@@ -126,7 +126,11 @@ impl Sim {
         let bow = take_goal::<RangedBowAttackGoal>(self, i, "RangedBowAttackGoal")
             .unwrap_or_else(|| RangedBowAttackGoal::new(1.0, 20, 15.0));
         let l = self.living(i);
-        let hand = if l.item(Slot::MainHand).is_some_and(|s| s.item == "minecraft:bow") { Slot::MainHand } else { Slot::OffHand };
+        let hand = if l.item(Slot::MainHand).is_some_and(|s| s.item == "minecraft:bow") {
+            Slot::MainHand
+        } else {
+            Slot::OffHand
+        };
         if l.item(hand).is_some_and(|s| s.item == "minecraft:bow") {
             let (hard, normal) = attack_intervals(variant(self, i));
             let mut bow = bow;

@@ -4,8 +4,8 @@ use super::reader::{CommandError, Parsed, Reader};
 use super::snbt::{matches, read_compound};
 use super::source::Source;
 use crate::Sim;
-use crate::mob::kinds::villager::Profession;
 use crate::minecart::wrap_degrees;
+use crate::mob::kinds::villager::Profession;
 use rdk_core::nbt::Nbt;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -513,7 +513,10 @@ impl Selector {
             if !self.predicates.is_empty() {
                 let parts = sim.dragon_parts(sim.entities[i].uid);
                 if parts.iter().any(|p| crate::entity::intersects(area, &p.aabb()) && self.in_distance(p.pos, pos)) {
-                    sim.note(source.noted_at, "a selector asks a predicate of the parts of an ender dragon, which are left out");
+                    sim.note(
+                        source.noted_at,
+                        "a selector asks a predicate of the parts of an ender dragon, which are left out",
+                    );
                 }
                 continue;
             }
@@ -536,18 +539,20 @@ impl Selector {
             if parts.is_empty() {
                 continue;
             }
-            let after = found.iter().position(|f| near.iter().position(|&n| n == f.0) > near.iter().position(|&n| n == i));
+            let after =
+                found.iter().position(|f| near.iter().position(|&n| n == f.0) > near.iter().position(|&n| n == i));
             let at = after.unwrap_or(found.len());
             found.splice(at..at, parts.into_iter().map(|p| (i, p.pos)));
-            sim.note(source.noted_at, "a selector finds parts of an ender dragon, for which the dragon itself is taken");
+            sim.note(
+                source.noted_at,
+                "a selector finds parts of an ender dragon, for which the dragon itself is taken",
+            );
         }
     }
 
     fn in_distance(&self, at: [f64; 3], pos: [f64; 3]) -> bool {
         let d = crate::entity::len_sqr([at[0] - pos[0], at[1] - pos[1], at[2] - pos[2]]);
-        self.distance.as_ref().is_none_or(|r| {
-            r.min.is_none_or(|m| m * m <= d) && r.max.is_none_or(|m| m * m >= d)
-        })
+        self.distance.as_ref().is_none_or(|r| r.min.is_none_or(|m| m * m <= d) && r.max.is_none_or(|m| m * m >= d))
     }
 
     /// `createAabb`, or the box around `distance`.
@@ -599,8 +604,27 @@ impl Selector {
 }
 
 const OPTIONS: &[&str] = &[
-    "name", "distance", "level", "x", "y", "z", "dx", "dy", "dz", "x_rotation", "y_rotation", "limit", "sort",
-    "gamemode", "team", "type", "tag", "nbt", "scores", "advancements", "predicate",
+    "name",
+    "distance",
+    "level",
+    "x",
+    "y",
+    "z",
+    "dx",
+    "dy",
+    "dz",
+    "x_rotation",
+    "y_rotation",
+    "limit",
+    "sort",
+    "gamemode",
+    "team",
+    "type",
+    "tag",
+    "nbt",
+    "scores",
+    "advancements",
+    "predicate",
 ];
 
 fn invert(r: &mut Reader) -> bool {
@@ -629,9 +653,7 @@ impl Test {
             Test::XRot(min, max) => turned(sim.entity_rot(i).1, *min, *max),
             Test::YRot(min, max) => turned(sim.entity_y_rot(i), *min, *max),
             Test::Level(range) => sim.player_experience(e.uid).is_some_and(|x| range.holds(x.level)),
-            Test::GameMode(mode, not) => sim.player_state(i).is_some_and(|p| {
-                (p.game_mode() == mode) != *not
-            }),
+            Test::GameMode(mode, not) => sim.player_state(i).is_some_and(|p| (p.game_mode() == mode) != *not),
             Test::Team(name, not) => {
                 let team = sim.team_of(i).map_or("", |t| t.name.as_str());
                 (team == name) != *not
@@ -640,9 +662,7 @@ impl Test {
             Test::Type(id, not) => (sim.entity_type_id(i) == *id) != *not,
             Test::Tag(tag, not) if tag.is_empty() => e.tags.is_empty() != *not,
             Test::Tag(tag, not) => e.tags.contains(tag) != *not,
-            Test::Nbt(want, not) => {
-                matches(want, &sim.entity_tag_to_compare(i)) != *not
-            }
+            Test::Nbt(want, not) => matches(want, &sim.entity_tag_to_compare(i)) != *not,
             Test::Scores(scores) => {
                 let who = sim.scoreboard_name(i);
                 scores.iter().all(|(o, range)| sim.scoreboard.score(&who, o).is_some_and(|v| range.holds(v)))

@@ -1,8 +1,8 @@
 use rdk_core::nbt::from_snbt;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::menu::{ContainerInput as Input, SLOT_CLICKED_OUTSIDE as OUTSIDE};
-use rdk_sim::world::Stack;
 use rdk_sim::mob::kinds::HorseExt;
+use rdk_sim::world::Stack;
 use rdk_sim::{EntityKind, MobOptions, PlayerOptions, Rules, Sim, Slot};
 
 const AT: Pos = Pos::new(0, 1, 0);
@@ -214,7 +214,8 @@ fn a_furnace_sorts_shift_clicks_and_gives_its_experience() {
 #[test]
 fn a_brewing_stand_sorts_shift_clicks() {
     let mut sim = sim();
-    let p = open(&mut sim, "brewing_stand", false, &[("blaze_powder", 3), ("nether_wart", 4), ("potion", 1), ("dirt", 2)]);
+    let p =
+        open(&mut sim, "brewing_stand", false, &[("blaze_powder", 3), ("nether_wart", 4), ("potion", 1), ("dirt", 2)]);
     for slot in [32, 33, 34, 35] {
         sim.player_quick_move(p, slot);
     }
@@ -328,7 +329,8 @@ fn a_crafting_table_crafts_and_keeps_buckets() {
 fn the_inventory_screen_wears_and_crafts() {
     let mut sim = sim();
     let p = sim.add_player([1.5, 1.0, 1.5], &PlayerOptions::default());
-    for (slot, item) in [(0, "iron_helmet"), (1, "shield"), (2, "carved_pumpkin"), (3, "oak_planks"), (4, "iron_boots")] {
+    for (slot, item) in [(0, "iron_helmet"), (1, "shield"), (2, "carved_pumpkin"), (3, "oak_planks"), (4, "iron_boots")]
+    {
         let mut st = stack(&sim, item, if slot == 3 { 5 } else { 1 });
         if slot == 4 {
             st.components = Some(r#"{"minecraft:enchantments":{"minecraft:binding_curse":1}}"#.into());

@@ -126,26 +126,96 @@ pub(crate) fn block_pos(v: &Nbt) -> Option<Pos> {
 }
 
 const COMMON: &[&str] = &[
-    "id", "Pos", "Motion", "Rotation", "fall_distance", "Fire", "Air", "OnGround", "Invulnerable", "invulnerable_time",
-    "PortalCooldown", "Silent", "NoGravity", "TicksFrozen", "Tags", "Passengers",
+    "id",
+    "Pos",
+    "Motion",
+    "Rotation",
+    "fall_distance",
+    "Fire",
+    "Air",
+    "OnGround",
+    "Invulnerable",
+    "invulnerable_time",
+    "PortalCooldown",
+    "Silent",
+    "NoGravity",
+    "TicksFrozen",
+    "Tags",
+    "Passengers",
 ];
 
 /// Keys that do not change what the simulator does.
 const SHOWN: &[&str] = &[
-    "UUID", "CustomName", "CustomNameVisible", "Glowing", "HasVisualFire", "data", "LeftHanded",
-    "transformation", "interpolation_duration", "start_interpolation", "teleport_duration", "billboard", "view_range",
-    "shadow_radius", "shadow_strength", "glow_color_override", "brightness", "item_display", "line_width",
-    "text_opacity", "background", "shadow", "see_through", "default_background", "alignment",
-    "Pose", "profile", "hidden_layers", "main_hand", "hide_description", "description", "DisplayState", "DisplayOffset",
-    "block_state", "Item", "width", "height", "custom_particle", "beam_target", "SoundEvent", "TrackOutput", "LastOutput",
+    "UUID",
+    "CustomName",
+    "CustomNameVisible",
+    "Glowing",
+    "HasVisualFire",
+    "data",
+    "LeftHanded",
+    "transformation",
+    "interpolation_duration",
+    "start_interpolation",
+    "teleport_duration",
+    "billboard",
+    "view_range",
+    "shadow_radius",
+    "shadow_strength",
+    "glow_color_override",
+    "brightness",
+    "item_display",
+    "line_width",
+    "text_opacity",
+    "background",
+    "shadow",
+    "see_through",
+    "default_background",
+    "alignment",
+    "Pose",
+    "profile",
+    "hidden_layers",
+    "main_hand",
+    "hide_description",
+    "description",
+    "DisplayState",
+    "DisplayOffset",
+    "block_state",
+    "Item",
+    "width",
+    "height",
+    "custom_particle",
+    "beam_target",
+    "SoundEvent",
+    "TrackOutput",
+    "LastOutput",
 ];
 
 /// Keys of older versions, Forge, NeoForge, Paper and Litematica. Neither the game nor its data
 /// fixers read them.
 const GONE: &[&str] = &[
-    "HurtByTimestamp", "TransferCooldown", "Leashed", "AngryAt", "Anger", "Angry", "AttackTime", "Dimension",
-    "ShotFromCrossbow", "PlayerSpawned", "Riches", "Willing", "WorldUUIDLeast", "WorldUUIDMost", "RideCount",
-    "ForgeCaps", "ForgeData", "NeoForgeData", "CanUpdate", "UpdateBlocked", "Lifespan", "LastEntityID", "entityId",
+    "HurtByTimestamp",
+    "TransferCooldown",
+    "Leashed",
+    "AngryAt",
+    "Anger",
+    "Angry",
+    "AttackTime",
+    "Dimension",
+    "ShotFromCrossbow",
+    "PlayerSpawned",
+    "Riches",
+    "Willing",
+    "WorldUUIDLeast",
+    "WorldUUIDMost",
+    "RideCount",
+    "ForgeCaps",
+    "ForgeData",
+    "NeoForgeData",
+    "CanUpdate",
+    "UpdateBlocked",
+    "Lifespan",
+    "LastEntityID",
+    "entityId",
     "AABB",
 ];
 
@@ -167,7 +237,8 @@ impl Sim {
     /// data.
     pub(crate) fn entity_by_uuid(&self, v: &Nbt) -> Option<u64> {
         let levels = std::iter::once(self).chain(self.other_levels());
-        let own = levels.flat_map(|s| s.entities.iter()).find(|e| e.alive && e.rest.get("UUID") == Some(v)).map(|e| e.uid);
+        let own =
+            levels.flat_map(|s| s.entities.iter()).find(|e| e.alive && e.rest.get("UUID") == Some(v)).map(|e| e.uid);
         own.or_else(|| crate::trial_spawner::uuid_uid(v)).or_else(|| self.uuids.get(&uuid(v)?).copied())
     }
 
@@ -338,13 +409,9 @@ impl Sim {
             "evoker_fangs" => EntityKind::EvokerFangs { warmup: 0, life: 22, sent_spike: false, owner: None },
             "ominous_item_spawner" => EntityKind::OminousItemSpawner { stack: None, spawn_after: 0 },
             "marker" => EntityKind::Marker,
-            "interaction" => EntityKind::Interaction {
-                width: 1.0,
-                height: 1.0,
-                response: false,
-                attack: None,
-                interaction: None,
-            },
+            "interaction" => {
+                EntityKind::Interaction { width: 1.0, height: 1.0, response: false, attack: None, interaction: None }
+            }
             "block_display" => EntityKind::Display(Shown::Block(self.default_by_id("minecraft:air")?)),
             "item_display" => EntityKind::Display(Shown::Item(None)),
             "text_display" => EntityKind::Display(Shown::Text(String::new())),
@@ -381,7 +448,9 @@ impl Sim {
             }
         };
         let i = self.add_entity(kind, at, still);
-        if matches!(id, "area_effect_cloud" | "ominous_item_spawner" | "marker" | "interaction") || id.ends_with("_display") {
+        if matches!(id, "area_effect_cloud" | "ominous_item_spawner" | "marker" | "interaction")
+            || id.ends_with("_display")
+        {
             self.entities[i].no_physics = true;
         }
         Some(i)
@@ -446,15 +515,26 @@ impl Sim {
             self.read_leash(i, m.get("leash"));
             read.push("leash");
         }
-        let mut rest: Map = m.iter().filter(|(k, _)| !read.contains(&k.as_str()) && !is_gone(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
-        let mut odd: Vec<&String> =
-            rest.iter().filter(|(k, v)| !SHOWN.contains(&k.as_str()) && !is_default(k, v) && self.entities[i].rest.get(*k) != Some(v)).map(|(k, _)| k).collect();
+        let mut rest: Map = m
+            .iter()
+            .filter(|(k, _)| !read.contains(&k.as_str()) && !is_gone(k))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let mut odd: Vec<&String> = rest
+            .iter()
+            .filter(|(k, v)| {
+                !SHOWN.contains(&k.as_str()) && !is_default(k, v) && self.entities[i].rest.get(*k) != Some(v)
+            })
+            .map(|(k, _)| k)
+            .collect();
         odd.sort();
         for k in odd {
             self.note_unread(i, k);
         }
         // A killer bunny names itself as it is read.
-        if self.is_mob(i) && let Some(name) = self.entities[i].rest.remove("CustomName") {
+        if self.is_mob(i)
+            && let Some(name) = self.entities[i].rest.remove("CustomName")
+        {
             rest.insert("CustomName".into(), name);
         }
         self.entities[i].rest = rest;
@@ -516,10 +596,22 @@ impl Sim {
     fn read_living(&mut self, i: usize, m: &Map) -> Vec<&'static str> {
         let input = Input(m);
         let mut read = vec![
-            "Health", "HurtTime", "DeathTime", "AbsorptionAmount", "sleeping_pos", "active_effects", "equipment",
-            "attributes", "last_hurt_by_player", "last_hurt_by_player_memory_time", "last_hurt_by_mob",
-            "ticks_since_last_hurt_by_mob", "Brain", "current_impulse_context_reset_grace_time",
-            "current_explosion_impact_pos", "locator_bar_icon",
+            "Health",
+            "HurtTime",
+            "DeathTime",
+            "AbsorptionAmount",
+            "sleeping_pos",
+            "active_effects",
+            "equipment",
+            "attributes",
+            "last_hurt_by_player",
+            "last_hurt_by_player_memory_time",
+            "last_hurt_by_mob",
+            "ticks_since_last_hurt_by_mob",
+            "Brain",
+            "current_impulse_context_reset_grace_time",
+            "current_explosion_impact_pos",
+            "locator_bar_icon",
         ];
         let by = |k: &str| m.get(k).and_then(|v| self.entity_by_uuid(v));
         let (by_player, by_mob) = (by("last_hurt_by_player"), by("last_hurt_by_mob"));
@@ -532,10 +624,9 @@ impl Sim {
         }
         let max_air = if is_mob { self.mob_kind(i).max_air_supply() } else { 300 };
         let equipment: Vec<(Slot, Stack)> = match m.get("equipment") {
-            Some(Nbt::Compound(worn)) => worn
-                .iter()
-                .filter_map(|(k, v)| Some((Slot::parse(k)?, self.stack_from_nbt(v)?)))
-                .collect(),
+            Some(Nbt::Compound(worn)) => {
+                worn.iter().filter_map(|(k, v)| Some((Slot::parse(k)?, self.stack_from_nbt(v)?))).collect()
+            }
             _ => Vec::new(),
         };
         let mut effects = match m.get("active_effects") {
@@ -600,7 +691,8 @@ impl Sim {
             self.settle_sleeper(i);
         }
         // The sensors of a new brain draw their delays again.
-        if is_mob && let Some(Nbt::Compound(b)) = m.get("Brain")
+        if is_mob
+            && let Some(Nbt::Compound(b)) = m.get("Brain")
             && b.contains_key("memories")
         {
             let at = self.entities[i].block_pos();
@@ -634,7 +726,17 @@ impl Sim {
     /// Returns the keys read.
     fn read_mob(&mut self, i: usize, m: &Map) -> Vec<&'static str> {
         let input = Input(m);
-        let mut read = vec!["CanPickUpLoot", "PersistenceRequired", "NoAI", "drop_chances", "home_radius", "home_pos", "LeftHanded", "DeathLootTable", "DeathLootTableSeed"];
+        let mut read = vec![
+            "CanPickUpLoot",
+            "PersistenceRequired",
+            "NoAI",
+            "drop_chances",
+            "home_radius",
+            "home_pos",
+            "LeftHanded",
+            "DeathLootTable",
+            "DeathLootTableSeed",
+        ];
         // `Entity.load` calls `setCustomName` even for a tag without a name.
         self.mob_mut(i).named = false;
         self.entities[i].rest.remove("CustomName");
@@ -665,7 +767,8 @@ impl Sim {
                 }
             }
         }
-        mob.death_loot = input.text("DeathLootTable").map(|t| (t.to_string(), input.long("DeathLootTableSeed").unwrap_or(0)));
+        mob.death_loot =
+            input.text("DeathLootTable").map(|t| (t.to_string(), input.long("DeathLootTableSeed").unwrap_or(0)));
         mob.home_radius = input.int_or("home_radius", -1);
         if mob.home_radius >= 0 {
             mob.home = input.block_pos("home_pos").unwrap_or(Pos::new(0, 0, 0));
@@ -821,7 +924,12 @@ impl Sim {
                     read.push("DropItem");
                 }
                 projectile = false;
-                EntityKind::FallingBlock { state, time: input.int_or("Time", 0), cancel_drop: input.flag("CancelDrop"), hurts }
+                EntityKind::FallingBlock {
+                    state,
+                    time: input.int_or("Time", 0),
+                    cancel_drop: input.flag("CancelDrop"),
+                    hurts,
+                }
             }
             EntityKind::ExperienceOrb { following, .. } => {
                 read.extend(["Health", "Age", "Value", "Count"]);
@@ -836,8 +944,25 @@ impl Sim {
                 kind
             }
             EntityKind::Arrow { spectral, trident, extra, in_ground_time, .. } => {
-                read.extend(["life", "inBlockState", "shake", "inGround", "damage", "pickup", "crit", "PierceLevel", "item", "weapon"]);
-                let default = if trident.is_some() { "trident" } else if *spectral { "spectral_arrow" } else { "arrow" };
+                read.extend([
+                    "life",
+                    "inBlockState",
+                    "shake",
+                    "inGround",
+                    "damage",
+                    "pickup",
+                    "crit",
+                    "PierceLevel",
+                    "item",
+                    "weapon",
+                ]);
+                let default = if trident.is_some() {
+                    "trident"
+                } else if *spectral {
+                    "spectral_arrow"
+                } else {
+                    "arrow"
+                };
                 let item = stack("item").unwrap_or_else(|| default_item(&format!("minecraft:{default}")));
                 let mut extra = extra.clone();
                 extra.base_damage = input.double_or("damage", 2.0);
@@ -940,8 +1065,17 @@ impl Sim {
             }
             EntityKind::AreaEffectCloud(c) => {
                 read.extend([
-                    "Age", "Duration", "WaitTime", "ReapplicationDelay", "DurationOnUse", "RadiusOnUse", "RadiusPerTick",
-                    "Radius", "Owner", "potion_contents", "potion_duration_scale",
+                    "Age",
+                    "Duration",
+                    "WaitTime",
+                    "ReapplicationDelay",
+                    "DurationOnUse",
+                    "RadiusOnUse",
+                    "RadiusPerTick",
+                    "Radius",
+                    "Owner",
+                    "potion_contents",
+                    "potion_duration_scale",
                 ]);
                 projectile = false;
                 let cloud = Cloud {
@@ -979,7 +1113,12 @@ impl Sim {
             EntityKind::EvokerFangs { life, sent_spike, .. } => {
                 read.extend(["Warmup", "Owner"]);
                 projectile = false;
-                EntityKind::EvokerFangs { warmup: input.int_or("Warmup", 0), life: *life, sent_spike: *sent_spike, owner }
+                EntityKind::EvokerFangs {
+                    warmup: input.int_or("Warmup", 0),
+                    life: *life,
+                    sent_spike: *sent_spike,
+                    owner,
+                }
             }
             EntityKind::OminousItemSpawner { .. } => {
                 read.extend(["item", "spawn_item_after_ticks"]);
@@ -991,7 +1130,9 @@ impl Sim {
                 read.extend(["width", "height", "response", "attack", "interaction"]);
                 projectile = false;
                 let action = |k: &str| match m.get(k) {
-                    Some(Nbt::Compound(a)) => Some((self.entity_by_uuid(a.get("player")?)?, Input(a).long("timestamp")?)),
+                    Some(Nbt::Compound(a)) => {
+                        Some((self.entity_by_uuid(a.get("player")?)?, Input(a).long("timestamp")?))
+                    }
                     _ => None,
                 };
                 EntityKind::Interaction {
@@ -1027,7 +1168,15 @@ impl Sim {
             EntityKind::Attached(_) => {
                 self.read_attached(i, m);
                 return vec![
-                    "block_pos", "Item", "ItemRotation", "ItemDropChance", "Facing", "Fixed", "Invisible", "facing", "variant",
+                    "block_pos",
+                    "Item",
+                    "ItemRotation",
+                    "ItemDropChance",
+                    "Facing",
+                    "Fixed",
+                    "Invisible",
+                    "facing",
+                    "variant",
                     "color",
                 ];
             }
@@ -1049,8 +1198,22 @@ impl Sim {
 
 /// In the order of the `DyeColor` ids.
 const COLORS: [&str; 16] = [
-    "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue",
-    "brown", "green", "red", "black",
+    "white",
+    "orange",
+    "magenta",
+    "light_blue",
+    "yellow",
+    "lime",
+    "pink",
+    "gray",
+    "light_gray",
+    "cyan",
+    "purple",
+    "blue",
+    "brown",
+    "green",
+    "red",
+    "black",
 ];
 
 pub(crate) fn color_id(name: &str) -> usize {

@@ -533,7 +533,10 @@ impl Sim {
                 match self.env_equals(id, c.get("value").unwrap_or(&Value::Null), at) {
                     Some(ok) => ok,
                     None => {
-                        self.note(at, format!("a condition asks for the environment attribute {id}, which is not copied"));
+                        self.note(
+                            at,
+                            format!("a condition asks for the environment attribute {id}, which is not copied"),
+                        );
                         false
                     }
                 }
@@ -618,7 +621,9 @@ impl Sim {
                     let all = v.get("all_of").and_then(Value::as_array).is_some_and(|a| !a.is_empty());
                     !any && !all
                 }
-                "periodic_tick" => v.as_u64().is_some_and(|n| n != 0 && (self.entities[j].ticks as u64).is_multiple_of(n)),
+                "periodic_tick" => {
+                    v.as_u64().is_some_and(|n| n != 0 && (self.entities[j].ticks as u64).is_multiple_of(n))
+                }
                 "flags" => self.flags_predicate(v, j),
                 "location" => self.location_predicate(v, at),
                 "stepping_on" => {
@@ -685,7 +690,8 @@ impl Sim {
                 "team" => self.team_of(j).is_some_and(|t| v.as_str() == Some(t.name.as_str())),
                 "type_specific/sheep" => {
                     let data = if self.is_mob(j) { self.mob_kind(j).loot_entity_data(self, j) } else { None };
-                    let sheared = data.as_ref().and_then(|d| d.get("minecraft:type_specific/sheep")?.get("sheared")?.as_bool());
+                    let sheared =
+                        data.as_ref().and_then(|d| d.get("minecraft:type_specific/sheep")?.get("sheared")?.as_bool());
                     sheared.is_some_and(|s| v.get("sheared").and_then(Value::as_bool).is_none_or(|w| w == s))
                 }
                 "type_specific/cube_mob" => {
@@ -708,7 +714,8 @@ impl Sim {
                     v.get("blocks_set_on_fire").is_none_or(|w| in_range(w, fires as f64))
                         && v.get("entity_struck").is_none_or(|w| {
                             struck.iter().any(|&u| {
-                                self.index_of(u).is_some_and(|k| self.is_alive(k) && self.entity_predicate(w, k, origin))
+                                self.index_of(u)
+                                    .is_some_and(|k| self.is_alive(k) && self.entity_predicate(w, k, origin))
                             })
                         })
                 }
@@ -782,7 +789,9 @@ impl Sim {
             rdk_core::nbt::Nbt::Compound(m) => m,
             _ => return false,
         };
-        if let Some(st) = self.is_player(j).then(|| self.living(j).item(Slot::MainHand)).flatten().filter(|s| s.count > 0) {
+        if let Some(st) =
+            self.is_player(j).then(|| self.living(j).item(Slot::MainHand)).flatten().filter(|s| s.count > 0)
+        {
             have.insert("SelectedItem".into(), crate::held::stack_to_nbt(st));
         }
         // What the simulator does not write out cannot be told from what the entity lacks.
@@ -814,7 +823,13 @@ impl Sim {
             let is_tag = set.as_str().is_some_and(|s| s.starts_with('#'));
             let biomes = self.holder_list(Some(set), "minecraft:worldgen/biome");
             if is_tag && biomes.is_empty() {
-                self.note(p, format!("a condition asks for the biome tag {}, which the game data does not have", set.as_str().unwrap_or("")));
+                self.note(
+                    p,
+                    format!(
+                        "a condition asks for the biome tag {}, which the game data does not have",
+                        set.as_str().unwrap_or("")
+                    ),
+                );
             }
             if !biomes.contains(&self.rules.biome_id) {
                 return false;
@@ -2274,8 +2289,11 @@ mod tests {
         let v = sim.summon_mob("minecraft:zombie", [2.5, 1.0, 0.5], &opts).unwrap();
         let vi = sim.index_of(v).unwrap();
         let src = DamageSource { kind: "minecraft:mob_attack", direct: Some(a), causing: Some(a), at: None };
-        for (enchantments, noted) in [(r#""minecraft:sharpness":1"#, false), (r#""minecraft:sharpness":1,"minecraft:smite":1"#, true)] {
-            let sword = stack("minecraft:iron_sword", Some(&format!(r#"{{"minecraft:enchantments":{{{enchantments}}}}}"#)));
+        for (enchantments, noted) in
+            [(r#""minecraft:sharpness":1"#, false), (r#""minecraft:sharpness":1,"minecraft:smite":1"#, true)]
+        {
+            let sword =
+                stack("minecraft:iron_sword", Some(&format!(r#"{{"minecraft:enchantments":{{{enchantments}}}}}"#)));
             sim.ench_damage_value(&sword, "minecraft:damage", vi, &src, 1.0);
             assert_eq!(sim.notes().iter().any(|n| n.what.contains("identity hash")), noted, "{enchantments}");
         }

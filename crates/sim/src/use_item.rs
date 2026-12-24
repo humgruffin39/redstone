@@ -70,7 +70,16 @@ fn counts_at_once(st: &Stack, result: UseResult) -> bool {
     }
     let late = matches!(
         st.item.trim_start_matches("minecraft:"),
-        "bow" | "crossbow" | "trident" | "shield" | "brush" | "powder_snow_bucket" | "ender_eye" | "fishing_rod" | "carrot_on_a_stick" | "warped_fungus_on_a_stick"
+        "bow"
+            | "crossbow"
+            | "trident"
+            | "shield"
+            | "brush"
+            | "powder_snow_bucket"
+            | "ender_eye"
+            | "fishing_rod"
+            | "carrot_on_a_stick"
+            | "warped_fungus_on_a_stick"
     );
     !late && !st.item.ends_with("bundle") && !consumable(st) && !st.item.ends_with("_spear")
 }
@@ -296,7 +305,9 @@ impl Sim {
         let worn = self.living(i).item(slot).cloned().filter(|s| s.count > 0);
         let creative = self.is_creative(i);
         let bound = worn.as_ref().is_some_and(|w| self.ench_has(w, "minecraft:prevent_armor_change"));
-        if bound && !creative || worn.as_ref().is_some_and(|w| crate::mob::inventory::same_item_same_components(w, held)) {
+        if bound && !creative
+            || worn.as_ref().is_some_and(|w| crate::mob::inventory::same_item_same_components(w, held))
+        {
             return UseResult::Fail;
         }
         let one = Stack { count: 1, ..held.clone() };
@@ -324,7 +335,8 @@ impl Sim {
 
     /// `content` is `None` for a bucket without a fluid.
     fn use_bucket(&mut self, i: usize, held: &Stack, content: Option<FluidKind>) -> UseResult {
-        let hit = self.player_pov_hit(i, if held.item == "minecraft:bucket" { PickFluid::SourceOnly } else { PickFluid::None });
+        let hit = self
+            .player_pov_hit(i, if held.item == "minecraft:bucket" { PickFluid::SourceOnly } else { PickFluid::None });
         if hit.miss {
             return UseResult::Pass;
         }
@@ -401,9 +413,8 @@ impl Sim {
         let eye = [x, self.eye_y(i), z];
         let v = view_vector(x_rot, y_rot).map(|c| c * 5.0);
         let b = self.entities[i].aabb();
-        let area = std::array::from_fn(|k| {
-            if k < 3 { b[k] + v[k].min(0.0) - 1.0 } else { b[k] + v[k - 3].max(0.0) + 1.0 }
-        });
+        let area =
+            std::array::from_fn(|k| if k < 3 { b[k] + v[k].min(0.0) - 1.0 } else { b[k] + v[k - 3].max(0.0) + 1.0 });
         let near = self.entities_in(&area, |_| true);
         // `getPickRadius` is 1 for hurting projectiles and 0 for everything else.
         let in_the_way = near.into_iter().filter(|&j| j != i && self.pickable(j)).any(|j| {
@@ -623,7 +634,8 @@ impl Sim {
     pub(crate) fn drop_from_bundle(&mut self, i: usize, hand: Slot) {
         const KEY: &str = "minecraft:bundle_contents";
         let Some(mut bundle) = self.living(i).item(hand).cloned() else { return };
-        let Some(Nbt::List(mut items)) = crate::loot::component(&bundle, KEY).filter(|l| matches!(l, Nbt::List(l) if !l.is_empty()))
+        let Some(Nbt::List(mut items)) =
+            crate::loot::component(&bundle, KEY).filter(|l| matches!(l, Nbt::List(l) if !l.is_empty()))
         else {
             return;
         };

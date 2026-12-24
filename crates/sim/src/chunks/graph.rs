@@ -77,12 +77,19 @@ impl Graph {
         self.update(m.chunk, m.level, m.only_decreased, at);
     }
 
-    fn check_edge(&mut self, from: Option<Chunk>, to: Chunk, new: i32, own: i32, only_decreased: bool, at: &impl Levels) {
+    fn check_edge(
+        &mut self,
+        from: Option<Chunk>,
+        to: Chunk,
+        new: i32,
+        own: i32,
+        only_decreased: bool,
+        at: &impl Levels,
+    ) {
         let (new, own) = (self.clamp(new), self.clamp(own));
         let queued = self.computed.get(&to).copied();
         let old = queued.unwrap_or(own);
-        let computed =
-            if only_decreased { old.min(new) } else { self.clamp(self.computed_level(to, from, new, at)) };
+        let computed = if only_decreased { old.min(new) } else { self.clamp(self.computed_level(to, from, new, at)) };
         let old_priority = self.priority(own, old);
         if own != computed {
             let priority = self.priority(own, computed);

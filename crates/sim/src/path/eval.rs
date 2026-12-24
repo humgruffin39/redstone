@@ -166,7 +166,13 @@ impl<'a> Search<'a> {
                 get_path_type_static(&self.ctx, x, y, z)
             }
             EvaluatorKind::Amphibious { frog: true, .. }
-                if self.ctx.view.sim.p.info(self.ctx.state(Pos::new(x, y - 1, z))).has_tag("minecraft:frog_prefer_jump_to") =>
+                if self
+                    .ctx
+                    .view
+                    .sim
+                    .p
+                    .info(self.ctx.state(Pos::new(x, y - 1, z)))
+                    .has_tag("minecraft:frog_prefer_jump_to") =>
             {
                 PathType::Open
             }

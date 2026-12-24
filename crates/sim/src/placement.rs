@@ -260,10 +260,14 @@ impl Sim {
             })
         };
         let s = match class {
-            "AbstractFurnaceBlock" | "BeehiveBlock" | "CarvedPumpkinBlock" | "ChiseledBookShelfBlock"
-            | "GlazedTerracottaBlock" | "LoomBlock" | "StonecutterBlock" | "VaultBlock" => {
-                facing(base, ctx.horizontal().opposite())
-            }
+            "AbstractFurnaceBlock"
+            | "BeehiveBlock"
+            | "CarvedPumpkinBlock"
+            | "ChiseledBookShelfBlock"
+            | "GlazedTerracottaBlock"
+            | "LoomBlock"
+            | "StonecutterBlock"
+            | "VaultBlock" => facing(base, ctx.horizontal().opposite()),
             "AbstractBedBlock" => {
                 let f = ctx.horizontal();
                 if !self.replaceable_by(self.get(pos.offset(f)), ctx) || !self.border.contains_block(pos.offset(f)) {
@@ -297,7 +301,9 @@ impl Sim {
             "ShulkerBoxBlock" => facing(base, ctx.face()),
             "LightningRodBlock" => wl(facing(base, ctx.face())),
             "AbstractCrystalClusterBlock" => facing(wl(base), ctx.face()),
-            "RotatedPillarBlock" | "InfestedRotatedPillarBlock" => self.with_prop(base, "axis", axis_name(ctx.face().axis())),
+            "RotatedPillarBlock" | "InfestedRotatedPillarBlock" => {
+                self.with_prop(base, "axis", axis_name(ctx.face().axis()))
+            }
             "ChainBlock" | "MangroveRootsBlock" | "WaterloggedTransparentBlock" | "HangingRootsBlock" => wl(sup()?),
             "BarrierBlock" | "HeavyCoreBlock" | "SculkSensorBlock" | "SculkShriekerBlock" => wl(base),
             "CalibratedSculkSensorBlock" => facing(sup()?, ctx.horizontal()),
@@ -313,7 +319,11 @@ impl Sim {
                 }
                 let s = wl(self.with_prop(base, "type", "bottom"));
                 let face = ctx.face();
-                if face != Dir::Down && (face == Dir::Up || ctx.hit_y() <= 0.5) { s } else { self.with_prop(s, "type", "top") }
+                if face != Dir::Down && (face == Dir::Up || ctx.hit_y() <= 0.5) {
+                    s
+                } else {
+                    self.with_prop(s, "type", "top")
+                }
             }
             "BambooStalkBlock" => {
                 if self.fluid_at(pos).is_some() {
@@ -386,7 +396,8 @@ impl Sim {
             "BellBlock" => return self.bell_placement(base, ctx),
             "BigDripleafBlock" => {
                 let below = self.get(pos.below());
-                let part = self.is_id(below, "minecraft:big_dripleaf") || self.is_id(below, "minecraft:big_dripleaf_stem");
+                let part =
+                    self.is_id(below, "minecraft:big_dripleaf") || self.is_id(below, "minecraft:big_dripleaf_stem");
                 let d = if part { self.p.dir(below, P::Facing) } else { ctx.horizontal().opposite() };
                 facing(wl(base), d)
             }
@@ -436,7 +447,11 @@ impl Sim {
             "ChorusPlantBlock" => {
                 let plant = |q: StateId| self.block(q) == me || self.is_id(q, "minecraft:chorus_flower");
                 let down = self.get(pos.below());
-                let s = self.set_bool(base, "down", plant(down) || self.p.info(down).has_tag("minecraft:supports_chorus_plant"));
+                let s = self.set_bool(
+                    base,
+                    "down",
+                    plant(down) || self.p.info(down).has_tag("minecraft:supports_chorus_plant"),
+                );
                 [Dir::Up, Dir::North, Dir::East, Dir::South, Dir::West]
                     .into_iter()
                     .fold(s, |s, d| self.set_bool(s, d.name(), plant(self.get(pos.offset(d)))))
@@ -616,7 +631,8 @@ impl Sim {
         let above = self.get(pos.above());
         let below_sign = self.p.info(above).has_tag("minecraft:all_hanging_signs");
         let yaw = ctx.rotation();
-        let direction = [Dir::South, Dir::West, Dir::North, Dir::East][((yaw as f64 / 90.0 + 0.5).floor() as i64 & 3) as usize];
+        let direction =
+            [Dir::South, Dir::West, Dir::North, Dir::East][((yaw as f64 / 90.0 + 0.5).floor() as i64 & 3) as usize];
         let mut middle = !self.collision_face_full(pos.above(), Dir::Down) || ctx.sneak();
         if below_sign && !ctx.sneak() {
             if let Some(f) = self.p.data.get(above, "facing").and_then(Dir::parse) {
@@ -637,8 +653,7 @@ impl Sim {
                 }
             }
         }
-        let segment =
-            if !middle { direction_segment(direction.opposite()) } else { rotation_segment(yaw + 180.0) };
+        let segment = if !middle { direction_segment(direction.opposite()) } else { rotation_segment(yaw + 180.0) };
         let s = self.set_bool(base, "attached", middle);
         let s = self.set_int(s, "rotation", segment as i64);
         self.set_bool(s, "waterlogged", self.water_source_at(pos))
@@ -654,11 +669,16 @@ impl Sim {
                 self.sturdy_at(at, face)
             }
         };
-        attach(pos.offset(f.clockwise()), f.counter_clockwise()) || attach(pos.offset(f.counter_clockwise()), f.clockwise())
+        attach(pos.offset(f.clockwise()), f.counter_clockwise())
+            || attach(pos.offset(f.counter_clockwise()), f.clockwise())
     }
 
     pub(crate) fn copy_waterlogged_from(&self, pos: Pos, s: StateId) -> StateId {
-        if self.p.data.get(s, "waterlogged").is_some() { self.set_bool(s, "waterlogged", self.water_at(pos)) } else { s }
+        if self.p.data.get(s, "waterlogged").is_some() {
+            self.set_bool(s, "waterlogged", self.water_at(pos))
+        } else {
+            s
+        }
     }
 
     pub(crate) fn multiface_placement(&self, base: StateId, old: StateId, pos: Pos, d: Dir) -> Option<StateId> {
@@ -698,8 +718,7 @@ impl Sim {
         let above = pos.above();
         let prev = self.get(above);
         let on_carpet = self.is_id(prev, "minecraft:pale_moss_carpet");
-        if on_carpet && self.prop(prev, "bottom") == "true"
-            || !on_carpet && !self.p.has_flag(prev, flags::REPLACEABLE)
+        if on_carpet && self.prop(prev, "bottom") == "true" || !on_carpet && !self.p.has_flag(prev, flags::REPLACEABLE)
         {
             return None;
         }
@@ -844,7 +863,10 @@ impl Sim {
             Some("CoralBlock") => {
                 if !Dir::ALL.iter().any(|&d| self.water_at(pos.offset(d))) {
                     let delay = 60 + self.random.next_int(40);
-                    self.chance(pos, "a coral block out of water checks again after a wait drawn by chance, 60 to 99 ticks");
+                    self.chance(
+                        pos,
+                        "a coral block out of water checks again after a wait drawn by chance, 60 to 99 ticks",
+                    );
                     self.schedule(pos, self.block(s), delay, crate::ticks::priority::NORMAL);
                 }
                 s

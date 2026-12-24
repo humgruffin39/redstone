@@ -9,9 +9,18 @@ const EDGE: f64 = 1.0e-5f32 as f64;
 
 #[derive(Clone, Debug)]
 enum Extent {
-    Static { size: f64 },
+    Static {
+        size: f64,
+    },
     /// The edges are those of `previous`, a tick behind the size.
-    Moving { from: f64, to: f64, duration: f64, progress: i64, size: f64, previous: f64 },
+    Moving {
+        from: f64,
+        to: f64,
+        duration: f64,
+        progress: i64,
+        size: f64,
+        previous: f64,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -177,9 +186,8 @@ impl WorldBorder {
         let [x0, z0, x1, z1] = self.edges();
         let xs = [f64::NEG_INFINITY, x0.floor(), x1.ceil(), f64::INFINITY];
         let zs = [f64::NEG_INFINITY, z0.floor(), z1.ceil(), f64::INFINITY];
-        [(0, 0), (0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1), (2, 2)].map(|(i, k)| {
-            [xs[i], f64::NEG_INFINITY, zs[k], xs[i + 1], f64::INFINITY, zs[k + 1]]
-        })
+        [(0, 0), (0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1), (2, 2)]
+            .map(|(i, k)| [xs[i], f64::NEG_INFINITY, zs[k], xs[i + 1], f64::INFINITY, zs[k + 1]])
     }
 }
 

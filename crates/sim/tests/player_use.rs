@@ -297,7 +297,8 @@ fn a_water_bottle_makes_mud_and_leaves_glass() {
 fn an_item_used_on_a_block_rests() {
     for creative in [false, true] {
         let mut t = T::new(creative);
-        let stone = Stack { components: Some("{\"minecraft:use_cooldown\":{seconds:0.29f}}".into()), ..t.stack("stone", 1) };
+        let stone =
+            Stack { components: Some("{\"minecraft:use_cooldown\":{seconds:0.29f}}".into()), ..t.stack("stone", 1) };
         let give = |t: &mut T| t.sim.set_player_inventory_slot(t.player, 0, Some(stone.clone()));
         give(&mut t);
         // The player stands there, so there is no room.
@@ -522,7 +523,8 @@ fn a_worn_out_tool_is_lost_from_what_a_player_uses() {
     let axe = |damage: i32| format!("{{id:iron_axe,components:{{damage:{damage}}}}}");
     let mut t = T::new(false);
     let mut st = t.stack("shulker_box", 1);
-    st.components = Some(format!("{{'minecraft:container':[{{slot:4,item:{}}},{{slot:5,item:{}}}]}}", axe(250), axe(249)));
+    st.components =
+        Some(format!("{{'minecraft:container':[{{slot:4,item:{}}},{{slot:5,item:{}}}]}}", axe(250), axe(249)));
     t.sim.set_player_inventory_slot(t.player, 0, Some(st));
     assert_eq!(t.click(FLOOR, Dir::Up), UseResult::Success);
     let Data::Container(inv) = &t.sim.block_entity(AT).expect("the box").data else { panic!("no container") };
@@ -985,7 +987,8 @@ fn a_knowledge_book_is_used_up() {
 fn a_creative_player_s_bottles_are_used_up_on_a_hive() {
     let mut t = T::new(true);
     t.hold("glass_bottle", 2);
-    for want in [[some("glass_bottle", 1), some("honey_bottle", 1)], [some("honey_bottle", 1), some("honey_bottle", 1)]] {
+    for want in [[some("glass_bottle", 1), some("honey_bottle", 1)], [some("honey_bottle", 1), some("honey_bottle", 1)]]
+    {
         t.put(AT, "beehive[honey_level=5]");
         assert_eq!(t.click(AT, Dir::Up), UseResult::Success);
         assert_eq!([t.slot(0), t.slot(1)], want);
@@ -998,7 +1001,8 @@ fn a_creative_player_s_bottles_are_used_up_on_a_hive() {
 fn harvests_give_what_their_loot_tables_say() {
     let mut t = T::new(false);
     t.sim.set_player_inventory_slot(t.player, 0, None);
-    let more = t.sim.with_random_sequence("minecraft:harvest/sweet_berry_bush", |next| [(); 12].map(|_| 1 + next(2) as u32));
+    let more =
+        t.sim.with_random_sequence("minecraft:harvest/sweet_berry_bush", |next| [(); 12].map(|_| 1 + next(2) as u32));
     let mut before = 0;
     let mut given = |t: &T| {
         let all: u32 = t.items().iter().map(|i| i.1).sum();
@@ -1032,7 +1036,11 @@ fn an_adventurer_touches_only_what_its_items_allow() {
     assert_eq!(t.click(FLOOR, Dir::Up), UseResult::Pass);
     give(&mut t, "stone", "{\"minecraft:can_place_on\":{blocks:\"minecraft:dirt\"}}");
     assert_eq!(t.click(FLOOR, Dir::Up), UseResult::Pass);
-    give(&mut t, "stone", "{\"minecraft:can_place_on\":[{blocks:\"minecraft:dirt\"},{blocks:\"#minecraft:base_stone_overworld\"}]}");
+    give(
+        &mut t,
+        "stone",
+        "{\"minecraft:can_place_on\":[{blocks:\"minecraft:dirt\"},{blocks:\"#minecraft:base_stone_overworld\"}]}",
+    );
     assert_eq!(t.click(FLOOR, Dir::Up), UseResult::Success);
     assert_eq!(t.name(AT), "stone");
     assert!(!t.sim.player_destroy_block(t.player, AT));
@@ -1084,7 +1092,8 @@ fn a_cushion_aimed_into_a_cauldron_lies_on_its_bottom() {
     let held = Some(t.stack("white_cushion", 2));
     let above = t.sim.add_player([2.5, 3.0, 0.5], &PlayerOptions { main_hand: held, ..Default::default() });
     let used = t.sim.player_use_item_on(above, Slot::MainHand, AT, Dir::North, [2.5, y, 0.5]);
-    let at: Vec<_> = t.sim.entities().iter().filter(|e| matches!(e.kind, EntityKind::Attached(_))).map(|e| e.pos).collect();
+    let at: Vec<_> =
+        t.sim.entities().iter().filter(|e| matches!(e.kind, EntityKind::Attached(_))).map(|e| e.pos).collect();
     assert_eq!((used, at), (UseResult::Success, vec![[2.5, y, 0.5]]));
 }
 
@@ -1094,7 +1103,8 @@ fn blocks_count_the_items_they_use() {
     let used = |creative: bool, block: &str, item: &str, count: u32, of: &[&str]| {
         let mut t = T::new(creative);
         t.put(AT, block);
-        let water = (item == "potion").then(|| "{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}".to_string());
+        let water =
+            (item == "potion").then(|| "{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}".to_string());
         let st = Stack { components: water, ..t.stack(item, count) };
         t.sim.set_player_inventory_slot(t.player, 0, Some(st));
         assert_eq!(t.click(AT, Dir::Up), UseResult::Success, "{block} {item}");

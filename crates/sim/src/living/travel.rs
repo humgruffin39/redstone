@@ -1,7 +1,7 @@
 use crate::Sim;
 use crate::entity::{Aabb, EntityKind, cell};
-use crate::solid::{Solid, collide_with};
 use crate::placing::{cos, sin};
+use crate::solid::{Solid, collide_with};
 use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::Pos;
 
@@ -170,12 +170,13 @@ impl Sim {
 
     /// For a type whose own `travel` calls `super.travel`.
     pub(crate) fn living_travel_base(&mut self, i: usize, input: [f64; 3]) {
-        let in_liquid =
-            self.entities[i].in_water > 0.0 || self.entities[i].in_lava > 0.0;
+        let in_liquid = self.entities[i].in_water > 0.0 || self.entities[i].in_lava > 0.0;
         let in_liquid = in_liquid
             && !self.is_flying(i)
             && !(self.stands_on_lava(i)
-                && self.fluid_at(self.entities[i].block_pos()).is_some_and(|f| f.kind == crate::fluids::FluidKind::Lava));
+                && self
+                    .fluid_at(self.entities[i].block_pos())
+                    .is_some_and(|f| f.kind == crate::fluids::FluidKind::Lava));
         if in_liquid {
             self.travel_in_fluid(i, input);
         } else if self.is_gliding(i) {
@@ -381,7 +382,11 @@ impl Sim {
         }
         if lean < 0.0 && look_across > 0.0 {
             let convert = move_across * -sin(lean as f64) as f64 * 0.04;
-            m = [m[0] + -look[0] * convert / look_across, m[1] + convert * 3.2, m[2] + -look[2] * convert / look_across];
+            m = [
+                m[0] + -look[0] * convert / look_across,
+                m[1] + convert * 3.2,
+                m[2] + -look[2] * convert / look_across,
+            ];
         }
         if look_across > 0.0 {
             m[0] += (look[0] / look_across * move_across - m[0]) * 0.1;
@@ -572,14 +577,7 @@ impl Sim {
         }
     }
 
-    pub(crate) fn emit_movement(
-        &mut self,
-        i: usize,
-        moved: [f64; 3],
-        effect_pos: Pos,
-        sounds: bool,
-        events: bool,
-    ) {
+    pub(crate) fn emit_movement(&mut self, i: usize, moved: [f64; 3], effect_pos: Pos, sounds: bool, events: bool) {
         let moved_dist = ((len_sqr(moved)).sqrt() * 0.6f32 as f64) as f32;
         let horizontal = ((moved[0] * moved[0] + moved[2] * moved[2]).sqrt() * 0.6f32 as f64) as f32;
         let support = self.on_pos(i, 1.0e-5f32 as f64);

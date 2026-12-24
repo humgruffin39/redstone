@@ -1,5 +1,5 @@
-use rdk_bench::format::{Formatted, Options, Script, differs, format};
 use rdk_bench::Op;
+use rdk_bench::format::{Formatted, Options, Script, differs, format};
 use rdk_core::nbt::from_snbt;
 use rdk_core::standard::data;
 use rdk_core::{Area, BlockState, Entity, Pos, Volume};

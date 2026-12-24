@@ -1,5 +1,5 @@
-use super::farm_util::{mob_loot_params, one_of};
 use super::cow::cow_mob_interact;
+use super::farm_util::{mob_loot_params, one_of};
 use crate::Sim;
 use crate::living::Slot;
 use crate::mob::goals::{
@@ -222,9 +222,12 @@ impl Sim {
                     .into_iter()
                     .map(|(id, duration)| {
                         Nbt::Compound(
-                            [("id".to_string(), Nbt::String(id.to_string())), ("duration".to_string(), Nbt::Int(duration))]
-                                .into_iter()
-                                .collect(),
+                            [
+                                ("id".to_string(), Nbt::String(id.to_string())),
+                                ("duration".to_string(), Nbt::Int(duration)),
+                            ]
+                            .into_iter()
+                            .collect(),
                         )
                     })
                     .collect();

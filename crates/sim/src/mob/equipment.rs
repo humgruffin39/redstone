@@ -413,7 +413,13 @@ impl Sim {
             return;
         }
         if self.random.next_float() < chance * diff.special_multiplier() {
-            self.mob_enchant_from_provider(i, slot, "minecraft:mob_spawn_equipment", diff.special_multiplier(), Rng::Level);
+            self.mob_enchant_from_provider(
+                i,
+                slot,
+                "minecraft:mob_spawn_equipment",
+                diff.special_multiplier(),
+                Rng::Level,
+            );
         }
     }
 
@@ -617,7 +623,8 @@ impl Sim {
         if nd != cd {
             return nd < cd;
         }
-        components(new).contains_key("minecraft:custom_name") && !components(current).contains_key("minecraft:custom_name")
+        components(new).contains_key("minecraft:custom_name")
+            && !components(current).contains_key("minecraft:custom_name")
     }
 
     /// `Mob.convertTo` with `ConversionType.SINGLE`, up to `afterConversion`. Returns the index of

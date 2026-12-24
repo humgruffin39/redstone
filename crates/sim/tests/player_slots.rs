@@ -83,7 +83,8 @@ fn the_recipe_book_fills_a_crafting_table() {
 #[test]
 fn the_recipe_book_shares_items_between_ingredients() {
     let mut sim = sim();
-    let p = open(&mut sim, "crafting_table", false, &[("oak_planks", 1), ("birch_planks", 1), ("stone", 1), ("stick", 1)]);
+    let p =
+        open(&mut sim, "crafting_table", false, &[("oak_planks", 1), ("birch_planks", 1), ("stone", 1), ("stick", 1)]);
     let named = Stack { components: Some(r#"{"minecraft:custom_name":"a"}"#.into()), ..stack(&sim, "charcoal", 5) };
     sim.set_player_inventory_slot(p, 4, Some(named));
     assert!(sim.player_place_recipe(p, "minecraft:stick", true));
@@ -138,7 +139,10 @@ fn the_middle_button_picks_items() {
     assert!(sim.player_pick_item(p, gravel.clone()));
     assert_eq!(hand(&sim, p), Some(gravel));
     let inventory = sim.player_inventory(p);
-    assert_eq!((inventory[1].clone(), inventory[2].as_ref().unwrap().count, inventory[20].clone()), (Some(dirt), 7, None));
+    assert_eq!(
+        (inventory[1].clone(), inventory[2].as_ref().unwrap().count, inventory[20].clone()),
+        (Some(dirt), 7, None)
+    );
     let sand = stack(&sim, "sand", 1);
     assert!(!sim.player_pick_item(p, sand.clone()));
     let q = sim.add_player([0.5, 1.0, 2.5], &PlayerOptions { creative: true, ..Default::default() });

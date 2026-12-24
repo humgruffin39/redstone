@@ -153,7 +153,12 @@ fn a_cube_with_tnt_on_a_powered_place_explodes_after_its_fuse() {
     }
     t.sim.tick();
     assert!(t.sim.living_by_id(c).is_none());
-    let cubes = t.sim.entities().iter().filter(|e| t.sim.living_by_id(e.uid).is_some_and(|l| l.id == "minecraft:sulfur_cube")).count();
+    let cubes = t
+        .sim
+        .entities()
+        .iter()
+        .filter(|e| t.sim.living_by_id(e.uid).is_some_and(|l| l.id == "minecraft:sulfur_cube"))
+        .count();
     assert_eq!(cubes, 0);
     let hole = Pos::new(at[0].floor() as i32, 0, at[2].floor() as i32);
     assert_eq!(t.sim.data().block_of(t.sim.get(hole)).id, "minecraft:air");
@@ -252,7 +257,12 @@ fn an_ownerless_arrow_throws_a_cube_aside() {
         t.sim.tick();
     }
     let at = t.sim.entities()[t.idx(c)].pos;
-    let tag = format!("{{id:arrow,Motion:[1.0d,0.0d,0.0d],Rotation:[90f,0f],NoGravity:1b,Pos:[{}d,{}d,{}d]}}", at[0] - 1.5, at[1] + 0.49, at[2]);
+    let tag = format!(
+        "{{id:arrow,Motion:[1.0d,0.0d,0.0d],Rotation:[90f,0f],NoGravity:1b,Pos:[{}d,{}d,{}d]}}",
+        at[0] - 1.5,
+        at[1] + 0.49,
+        at[2]
+    );
     let before = t.vel(c);
     t.sim.load_entity(&rdk_core::nbt::from_snbt(&tag).unwrap(), None).unwrap();
     t.sim.tick();
@@ -466,8 +476,19 @@ fn the_games_archetypes_are_the_vanilla_ones() {
     old.sulfur_cube_archetypes.clear();
     let old = Arc::new(old);
     let names = [
-        "regular", "bouncy", "slow_bouncy", "slow_flat", "fast_flat", "light", "fast_sliding", "slow_sliding", "sticky",
-        "high_resistance", "explosive", "hot", "cold",
+        "regular",
+        "bouncy",
+        "slow_bouncy",
+        "slow_flat",
+        "fast_flat",
+        "light",
+        "fast_sliding",
+        "slow_sliding",
+        "sticky",
+        "high_resistance",
+        "explosive",
+        "hot",
+        "cold",
     ];
     assert_eq!(d.sulfur_cube_archetypes.len(), names.len());
     for name in names {
@@ -478,7 +499,11 @@ fn the_games_archetypes_are_the_vanilla_ones() {
             let c = t.cube([0.5, 1.0, 0.5], &block);
             assert_eq!(t.sim.notes().iter().any(|n| n.what.contains("sulfur cube archetypes")), Arc::ptr_eq(d, &old));
             let attributes = [
-                "knockback_resistance", "explosion_knockback_resistance", "bounciness", "friction_modifier", "air_drag_modifier",
+                "knockback_resistance",
+                "explosion_knockback_resistance",
+                "bounciness",
+                "friction_modifier",
+                "air_drag_modifier",
             ];
             let s = t.state(c);
             let gifts = (s.floats, s.explosion, s.contact, s.knockback, s.push_sound);

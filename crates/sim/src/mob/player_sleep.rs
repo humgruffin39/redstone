@@ -1,9 +1,9 @@
 use crate::Sim;
+use crate::actor::UseResult;
 use crate::dimension::{BedRule, When};
+use crate::entity::EntityKind;
 use crate::explosion::Interaction;
 use crate::level::flag;
-use crate::entity::EntityKind;
-use crate::actor::UseResult;
 use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 
@@ -63,7 +63,8 @@ impl Sim {
     pub(crate) fn player_use_bed(&mut self, i: usize, pos: Pos, s: StateId) -> UseResult {
         let Some(facing) = self.p.data.get(s, "facing").and_then(Dir::parse) else { return UseResult::Consume };
         let is_head = self.p.data.get(s, "part") == Some("head");
-        let (other, part) = if is_head { (pos.offset(facing.opposite()), "foot") } else { (pos.offset(facing), "head") };
+        let (other, part) =
+            if is_head { (pos.offset(facing.opposite()), "foot") } else { (pos.offset(facing), "head") };
         let counterpart = self.get(other);
         if self.block(counterpart) != self.block(s) || self.p.data.get(counterpart, "part") != Some(part) {
             return UseResult::Consume;
@@ -179,7 +180,8 @@ impl Sim {
     }
 
     pub(crate) fn skip_night(&mut self) {
-        let players: Vec<usize> = (0..self.entities.len()).filter(|&i| self.entities[i].alive && self.is_player(i)).collect();
+        let players: Vec<usize> =
+            (0..self.entities.len()).filter(|&i| self.entities[i].alive && self.is_player(i)).collect();
         let sleepers: Vec<usize> = players.iter().copied().filter(|&i| self.is_sleeping(i)).collect();
         if sleepers.is_empty() {
             return;

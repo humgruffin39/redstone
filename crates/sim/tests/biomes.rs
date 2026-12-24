@@ -170,7 +170,10 @@ fn mobs_take_the_variant_of_the_biome() {
         no_note(&s, "variant");
         s.frog_state(f).unwrap().0
     };
-    assert_eq!([frog("plains"), frog("desert"), frog("snowy_plains")], ["temperate", "warm", "cold"].map(|v| format!("minecraft:{v}")));
+    assert_eq!(
+        [frog("plains"), frog("desert"), frog("snowy_plains")],
+        ["temperate", "warm", "cold"].map(|v| format!("minecraft:{v}"))
+    );
     let wolf = |biome: &str| {
         let mut s = sim(biome, "stone");
         let w = spawn(&mut s, "minecraft:wolf");
@@ -186,7 +189,12 @@ fn mobs_take_the_variant_of_the_biome() {
     assert_eq!([fox("plains"), fox("snowy_plains")], ["red", "snow"]);
     let rabbits = |biome: &str| {
         let mut s = sim(biome, "stone");
-        (0..60).map(|_| spawn(&mut s, "minecraft:rabbit")).collect::<Vec<_>>().iter().map(|&r| s.rabbit_variant(r).unwrap()).collect::<Vec<_>>()
+        (0..60)
+            .map(|_| spawn(&mut s, "minecraft:rabbit"))
+            .collect::<Vec<_>>()
+            .iter()
+            .map(|&r| s.rabbit_variant(r).unwrap())
+            .collect::<Vec<_>>()
     };
     assert!(rabbits("desert").iter().all(|v| *v == RabbitVariant::Gold));
     let white = rabbits("snowy_plains");
@@ -283,13 +291,25 @@ fn mobs_take_the_variant_of_the_games_biome() {
         no_note(&s, "the game data");
         (s, uid)
     };
-    for (biome, variant) in [("plains", "temperate"), ("desert", "warm"), ("mangrove_swamp", "warm"), ("taiga", "temperate"), ("grove", "cold")] {
+    for (biome, variant) in [
+        ("plains", "temperate"),
+        ("desert", "warm"),
+        ("mangrove_swamp", "warm"),
+        ("taiga", "temperate"),
+        ("grove", "cold"),
+    ] {
         let (s, f) = spawned(biome, "minecraft:frog");
         assert_eq!(s.frog_state(f).unwrap().0, format!("minecraft:{variant}"), "{biome}");
     }
     for (biome, variant) in [
-        ("snowy_taiga", "ashen"), ("old_growth_pine_taiga", "black"), ("old_growth_spruce_taiga", "chestnut"), ("taiga", "pale"),
-        ("sparse_jungle", "rusty"), ("grove", "snowy"), ("savanna_plateau", "spotted"), ("wooded_badlands", "striped"),
+        ("snowy_taiga", "ashen"),
+        ("old_growth_pine_taiga", "black"),
+        ("old_growth_spruce_taiga", "chestnut"),
+        ("taiga", "pale"),
+        ("sparse_jungle", "rusty"),
+        ("grove", "snowy"),
+        ("savanna_plateau", "spotted"),
+        ("wooded_badlands", "striped"),
         ("forest", "woods"),
     ] {
         let (s, w) = spawned(biome, "minecraft:wolf");

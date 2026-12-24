@@ -1,11 +1,11 @@
 use crate::Sim;
 use crate::living::EffectInstance;
-use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{
     AvoidEntityGoal, FloatGoal, HurtByTargetGoal, LeapAtTargetGoal, LookAtPlayerGoal, MeleeAttackGoal,
     NearestAttackableTargetGoal, RandomLookAroundGoal, RandomStrollGoal, no_creative_or_spectator,
 };
+use crate::mob::group::{GroupData, GroupKind};
 use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, SpawnReason};
 use crate::path::NavKind;
 use std::any::Any;
@@ -102,7 +102,10 @@ macro_rules! spider_kind {
                 m.targets.add(2, SpiderTargetGoal(NearestAttackableTargetGoal::new(EntityFilter::Player, true)));
                 m.targets.add(
                     3,
-                    SpiderTargetGoal(NearestAttackableTargetGoal::new(EntityFilter::Type("minecraft:iron_golem"), true)),
+                    SpiderTargetGoal(NearestAttackableTargetGoal::new(
+                        EntityFilter::Type("minecraft:iron_golem"),
+                        true,
+                    )),
                 );
             }
 

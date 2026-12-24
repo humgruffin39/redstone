@@ -3,7 +3,6 @@
 
 use super::TargetGoal;
 use crate::Sim;
-use rdk_core::data::flags;
 use crate::goal_basics;
 use crate::living::Slot;
 use crate::mob::goal::{Flags, Goal};
@@ -11,6 +10,7 @@ use crate::mob::sensing::{EntityFilter, Targeting, inflate};
 use crate::mob::util::{adjusted_tick_delay, reduced_tick_delay};
 use crate::path::{Path, closer_to_center_than, containing};
 use rdk_core::Pos;
+use rdk_core::data::flags;
 
 /// The Chebyshev distance to the nearest section with an occupied village point of interest, or 7
 /// for none within 6.
@@ -444,7 +444,12 @@ impl Goal for DefendVillageTargetGoal {
             .into_iter()
             .filter(|&p| {
                 let q = sim.entities[p].pos;
-                q[0] >= grow[0] && q[0] < grow[3] && q[1] >= grow[1] && q[1] < grow[4] && q[2] >= grow[2] && q[2] < grow[5]
+                q[0] >= grow[0]
+                    && q[0] < grow[3]
+                    && q[1] >= grow[1]
+                    && q[1] < grow[4]
+                    && q[2] >= grow[2]
+                    && q[2] < grow[5]
             })
             .collect();
         let players: Vec<usize> = players.into_iter().filter(|&p| sim.targeting_test(&t, Some(me), p)).collect();

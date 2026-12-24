@@ -194,7 +194,9 @@ fn the_drop_key_throws_from_the_selected_slot() {
         .entities()
         .iter()
         .filter_map(|e| match &e.kind {
-            rdk_sim::EntityKind::Item { stack, pickup_delay, .. } => Some((stack.count, *pickup_delay, e.pos[1], e.vel)),
+            rdk_sim::EntityKind::Item { stack, pickup_delay, .. } => {
+                Some((stack.count, *pickup_delay, e.pos[1], e.vel))
+            }
             _ => None,
         })
         .collect();

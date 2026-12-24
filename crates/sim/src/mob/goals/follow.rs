@@ -132,7 +132,10 @@ pub struct FollowFlockLeaderGoal {
 impl FollowFlockLeaderGoal {
     /// This draws the first wait.
     pub fn new(sim: &mut Sim, i: usize) -> FollowFlockLeaderGoal {
-        FollowFlockLeaderGoal { time_to_recalc_path: 0, next_start_tick: FollowFlockLeaderGoal::next_start_tick(sim, i) }
+        FollowFlockLeaderGoal {
+            time_to_recalc_path: 0,
+            next_start_tick: FollowFlockLeaderGoal::next_start_tick(sim, i),
+        }
     }
 
     fn next_start_tick(sim: &mut Sim, i: usize) -> i32 {
@@ -351,7 +354,11 @@ impl LlamaFollowCaravanGoal {
             return false;
         }
         let Some(h) = sim.llama_caravan_head(current) else { return false };
-        if sim.mob(h).leash_holder.is_some() { true } else { LlamaFollowCaravanGoal::first_is_leashed(sim, h, counter + 1) }
+        if sim.mob(h).leash_holder.is_some() {
+            true
+        } else {
+            LlamaFollowCaravanGoal::first_is_leashed(sim, h, counter + 1)
+        }
     }
 }
 

@@ -99,7 +99,8 @@ impl EntityList {
 
     fn resort(&mut self, i: usize) {
         self.sorted = self.sorted.min(i);
-        while self.sorted < self.uids.len() && (self.sorted == 0 || self.uids[self.sorted - 1] < self.uids[self.sorted]) {
+        while self.sorted < self.uids.len() && (self.sorted == 0 || self.uids[self.sorted - 1] < self.uids[self.sorted])
+        {
             self.sorted += 1;
         }
     }

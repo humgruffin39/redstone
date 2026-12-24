@@ -7,7 +7,6 @@ use serde::Serialize;
 use serde_json::Value;
 use std::sync::OnceLock;
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TemperatureModifier {
@@ -271,7 +270,8 @@ fn bool_attribute(v: &Value, base: bool) -> bool {
 
 /// Leaks each distinct id: variant ids live as long as the program, and there are few.
 fn intern(s: &str) -> &'static str {
-    static SEEN: std::sync::Mutex<std::collections::BTreeSet<&'static str>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    static SEEN: std::sync::Mutex<std::collections::BTreeSet<&'static str>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(&known) = seen.get(s) {
         return known;
@@ -290,7 +290,12 @@ impl Sim {
         match self.p.data.registry_tags.get("minecraft:worldgen/biome") {
             Some(tags) => tags.get(tag).is_some_and(|ids| ids.contains(&self.rules.biome_id)),
             None => {
-                self.note(pos, format!("{what} depends on the biome tag {tag}, which the game data does not have: taken not to hold"));
+                self.note(
+                    pos,
+                    format!(
+                        "{what} depends on the biome tag {tag}, which the game data does not have: taken not to hold"
+                    ),
+                );
                 false
             }
         }
@@ -329,7 +334,10 @@ impl Sim {
         }
         // The draw the fallback alone takes.
         self.random.next_int(1);
-        self.note(pos, format!("the game data has no {registry} registry: the variant is taken to be the one for any biome"));
+        self.note(
+            pos,
+            format!("the game data has no {registry} registry: the variant is taken to be the one for any biome"),
+        );
         None
     }
 
@@ -348,12 +356,13 @@ impl Sim {
                     None => true,
                 }
             }
-            "structure" => {
-                self.in_structure_of(c.get("structures"), pos, "a mob's variant")
-            }
+            "structure" => self.in_structure_of(c.get("structures"), pos, "a mob's variant"),
             other => {
                 let other = other.to_string();
-                self.note(pos, format!("a mob's variant depends on the condition {other}, which the simulator does not copy"));
+                self.note(
+                    pos,
+                    format!("a mob's variant depends on the condition {other}, which the simulator does not copy"),
+                );
                 false
             }
         }

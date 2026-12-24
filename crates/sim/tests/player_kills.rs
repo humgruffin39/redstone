@@ -3,8 +3,8 @@
 use rdk_core::nbt::{Nbt, from_snbt};
 use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
-use rdk_sim::{EntityKind, MobOptions, PlayerOptions, Rules, Sim, Slot};
 use rdk_sim::world::Stack;
+use rdk_sim::{EntityKind, MobOptions, PlayerOptions, Rules, Sim, Slot};
 use std::sync::Arc;
 
 /// The player is out of reach of the orbs at the origin.
@@ -186,7 +186,8 @@ fn burning_pigs_and_fire_aspect_drop_cooked_porkchops() {
         (false, Some("{\"minecraft:enchantments\":{\"minecraft:sharpness\":1}}"), false),
     ] {
         let (mut sim, _) = sim();
-        let sword = weapon.map(|c| Stack { item: "minecraft:iron_sword".into(), count: 1, max: 1, components: Some(c.into()) });
+        let sword =
+            weapon.map(|c| Stack { item: "minecraft:iron_sword".into(), count: 1, max: 1, components: Some(c.into()) });
         let p = sim.add_player([3.5, 1.0, 0.5], &PlayerOptions { main_hand: sword, ..Default::default() });
         let pig = mob(&mut sim, "pig", [0.5, 1.0, 0.5], None);
         if burning {

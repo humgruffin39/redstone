@@ -275,9 +275,12 @@ fn a_mobs_burning_arrow_lights_tnt_only_when_mobs_may_grief() {
 /// arrow with no owner always may.
 #[test]
 fn a_mobs_arrow_breaks_a_chorus_flower_only_when_mobs_may_grief() {
-    for (owned, can_break, griefing, breaks) in
-        [(false, false, false, true), (true, false, true, true), (true, false, false, false), (true, true, false, false)]
-    {
+    for (owned, can_break, griefing, breaks) in [
+        (false, false, false, true),
+        (true, false, true, true),
+        (true, false, false, false),
+        (true, true, false, false),
+    ] {
         let mut t = T::new(Wires::Vanilla);
         t.put((0, 1, 0), "chorus_flower[age=5]");
         let sim = &mut t.sim;

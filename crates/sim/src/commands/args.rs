@@ -23,11 +23,22 @@ pub(crate) enum ArgType {
     Nbt,
     NbtPath,
     Double,
-    Int { min: i32, max: i32 },
-    DoubleIn { min: f64, max: f64 },
-    Float { min: f32, max: f32 },
+    Int {
+        min: i32,
+        max: i32,
+    },
+    DoubleIn {
+        min: f64,
+        max: f64,
+    },
+    Float {
+        min: f32,
+        max: f32,
+    },
     /// In ticks.
-    Time { min: i32 },
+    Time {
+        min: i32,
+    },
     Bool,
     /// The registry's name and whether it holds an id.
     Resource(&'static str, fn(&Sim, &str) -> bool),
@@ -41,10 +52,14 @@ pub(crate) enum ArgType {
     Column,
     Axes,
     Anchor,
-    Entities { single: bool },
+    Entities {
+        single: bool,
+    },
     Players,
     Player,
-    Holders { many: bool },
+    Holders {
+        many: bool,
+    },
     IntRange,
     Operation,
     Criteria,
@@ -578,7 +593,8 @@ impl ArgType {
                 Value::Text(if tag { format!("#{id}") } else { id })
             }
             ArgType::FloatProvider(gives) => {
-                let v = read_or_id(r, "context_float_provider", |id| sim.p.data.context_float_providers.contains_key(id))?;
+                let v =
+                    read_or_id(r, "context_float_provider", |id| sim.p.data.context_float_providers.contains_key(id))?;
                 validated(sim, Element::Float, v, gives)?
             }
             ArgType::IntProvider(gives) => {

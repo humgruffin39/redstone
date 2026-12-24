@@ -65,7 +65,11 @@ impl Sim {
 
     fn trader_update_trades(&mut self, i: usize) {
         let mut offers = Vec::new();
-        for set in ["minecraft:wandering_trader/buying", "minecraft:wandering_trader/uncommon", "minecraft:wandering_trader/common"] {
+        for set in [
+            "minecraft:wandering_trader/buying",
+            "minecraft:wandering_trader/uncommon",
+            "minecraft:wandering_trader/common",
+        ] {
             self.add_offers_from_trade_set(&mut offers, set, i);
         }
         if let Some(t) = self.mob_ext_mut::<TraderExt>(i) {
@@ -154,7 +158,8 @@ impl MobKind for WanderingTrader {
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);
         let mut invisibility = sim.stack_of("minecraft:potion");
-        invisibility.components = Some("{\"minecraft:potion_contents\":{potion:\"minecraft:invisibility\"}}".to_string());
+        invisibility.components =
+            Some("{\"minecraft:potion_contents\":{potion:\"minecraft:invisibility\"}}".to_string());
         let milk = sim.stack_of("minecraft:milk_bucket");
         let m = sim.mob_mut(i);
         m.goals.add(0, float);

@@ -43,7 +43,9 @@ fn spectate(sim: &mut Sim, target: Option<u64>, player: u64) -> Parsed<i32> {
         return Err(CommandError::failed("commands.spectate.not_spectator"));
     }
     // A marker is the only type with a `clientTrackingRange` of 0.
-    if target.and_then(|uid| sim.with_entity(uid, |sim, i| sim.entity_type_id(i))).as_deref() == Some("minecraft:marker") {
+    if target.and_then(|uid| sim.with_entity(uid, |sim, i| sim.entity_type_id(i))).as_deref()
+        == Some("minecraft:marker")
+    {
         return Err(CommandError::failed("commands.spectate.cannot_spectate"));
     }
     sim.with_entity(player, |sim, i| sim.set_camera(i, target));

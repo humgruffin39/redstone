@@ -613,8 +613,8 @@ impl Sim {
     fn hopper_suck(&mut self, pos: Pos) -> bool {
         let Some(from) = self.container_at(pos.above()) else {
             let above = self.get(pos.above());
-            let blocked = self.full_collision_at(pos.above())
-                && !self.p.info(above).has_tag("minecraft:does_not_block_hoppers");
+            let blocked =
+                self.full_collision_at(pos.above()) && !self.p.info(above).has_tag("minecraft:does_not_block_hoppers");
             if blocked {
                 return false;
             }
@@ -814,14 +814,7 @@ impl Sim {
     /// Notes a ticking block entity the simulator does not copy, when its ticking can matter.
     pub(crate) fn idle_ticker(&mut self, pos: Pos, s: StateId) {
         let info = self.p.info(s);
-        if ![
-            "ChestBlock",
-            "AbstractSkullBlock",
-            "EnderChestBlock",
-            "EnchantingTableBlock",
-        ]
-        .iter()
-        .any(|c| info.is_a(c))
+        if !["ChestBlock", "AbstractSkullBlock", "EnderChestBlock", "EnchantingTableBlock"].iter().any(|c| info.is_a(c))
         {
             self.note(pos, "its block entity ticks in a way the simulator does not copy");
         }

@@ -227,7 +227,10 @@ fn a_gateway_reads_its_exact_teleport_as_a_byte() {
         let mut t = T::new();
         gateway(&mut t, [100, 70, 100], true);
         let exit = Nbt::IntArray(IntArray::new(vec![100, 70, 100]));
-        t.sim.load_block_entity(p((0, 1, 0)), tag(vec![("Age", Nbt::Long(300)), ("exit_portal", exit), ("ExactTeleport", value)]));
+        t.sim.load_block_entity(
+            p((0, 1, 0)),
+            tag(vec![("Age", Nbt::Long(300)), ("exit_portal", exit), ("ExactTeleport", value)]),
+        );
         t.item("minecraft:stone", [0.5, 1.0, 0.5], 1000);
         t.sim.run(2);
         assert_eq!(t.sim.entities()[0].pos[1] == 70.0, exact);

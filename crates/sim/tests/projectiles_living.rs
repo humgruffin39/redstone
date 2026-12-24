@@ -138,7 +138,8 @@ fn an_ice_ball_hurts_by_its_speed() {
 fn an_arrow_hurts_and_pushes_a_cow() {
     let mut t = T::new();
     let cow = t.still("minecraft:cow", [0.0, 1.0, 0.0]);
-    let arrow = t.sim.summon_projectile(T::stack("minecraft:arrow", None), [-1.5, 1.5, 0.0], [3.0, 0.0, 0.0], None).unwrap();
+    let arrow =
+        t.sim.summon_projectile(T::stack("minecraft:arrow", None), [-1.5, 1.5, 0.0], [3.0, 0.0, 0.0], None).unwrap();
     t.sim.run(1);
     assert!(!t.alive(arrow), "the arrow is gone after it hurts");
     assert_eq!(t.health(cow), 4.0);
@@ -152,7 +153,8 @@ fn a_piercing_arrow_goes_through_two_cows() {
     let mut t = T::new();
     let a = t.still("minecraft:cow", [0.0, 1.0, 0.0]);
     let b = t.still("minecraft:cow", [1.5, 1.0, 0.0]);
-    let arrow = t.sim.summon_projectile(T::stack("minecraft:arrow", None), [-1.5, 1.5, 0.0], [4.0, 0.0, 0.0], None).unwrap();
+    let arrow =
+        t.sim.summon_projectile(T::stack("minecraft:arrow", None), [-1.5, 1.5, 0.0], [4.0, 0.0, 0.0], None).unwrap();
     assert!(t.sim.set_arrow_state(arrow, 2.0, false, 1));
     t.sim.run(1);
     // Each takes ceil(4 * 2) = 8.
@@ -184,7 +186,9 @@ fn a_snowball_hurts_a_blaze_for_its_owner() {
     let mut t = T::new();
     let cow = t.still("minecraft:cow", [-6.0, 1.0, 0.0]);
     let blaze = t.still("minecraft:blaze", [0.0, 1.0, 0.0]);
-    t.sim.summon_projectile(T::stack("minecraft:snowball", None), [-1.0, 1.8, 0.0], [1.0, 0.0, 0.0], Some(cow)).unwrap();
+    t.sim
+        .summon_projectile(T::stack("minecraft:snowball", None), [-1.0, 1.8, 0.0], [1.0, 0.0, 0.0], Some(cow))
+        .unwrap();
     t.sim.run(1);
     assert_eq!(t.health(blaze), 17.0);
     assert_eq!(t.sim.living_by_id(blaze).unwrap().last_hurt_by_mob, Some(cow));
@@ -196,7 +200,8 @@ fn a_snowball_hurts_a_blaze_for_its_owner() {
 fn a_splash_potion_of_harming_hurts_a_cow() {
     let mut t = T::new();
     let cow = t.still("minecraft:cow", [0.0, 1.0, 0.0]);
-    let potion = T::stack("minecraft:splash_potion", Some("{\"minecraft:potion_contents\":{potion:\"minecraft:harming\"}}"));
+    let potion =
+        T::stack("minecraft:splash_potion", Some("{\"minecraft:potion_contents\":{potion:\"minecraft:harming\"}}"));
     t.sim.summon_projectile(potion, [-1.0, 1.5, 0.0], [1.0, 0.0, 0.0], None).unwrap();
     t.sim.run(1);
     assert_eq!(t.health(cow), 4.0);
@@ -207,7 +212,8 @@ fn a_splash_potion_of_harming_hurts_a_cow() {
 fn a_splash_potion_of_poison_poisons_a_cow() {
     let mut t = T::new();
     let cow = t.still("minecraft:cow", [0.0, 1.0, 0.0]);
-    let potion = T::stack("minecraft:splash_potion", Some("{\"minecraft:potion_contents\":{potion:\"minecraft:poison\"}}"));
+    let potion =
+        T::stack("minecraft:splash_potion", Some("{\"minecraft:potion_contents\":{potion:\"minecraft:poison\"}}"));
     t.sim.summon_projectile(potion, [-1.0, 1.5, 0.0], [1.0, 0.0, 0.0], None).unwrap();
     t.sim.run(1);
     let e = t.sim.living_by_id(cow).unwrap().effect("minecraft:poison").expect("poisoned").clone();
@@ -233,7 +239,8 @@ fn a_splash_potion_of_freezing_freezes_a_cow() {
 fn a_splash_water_bottle_hurts_a_blaze() {
     let mut t = T::new();
     let blaze = t.still("minecraft:blaze", [0.0, 1.0, 0.0]);
-    let potion = T::stack("minecraft:splash_potion", Some("{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}"));
+    let potion =
+        T::stack("minecraft:splash_potion", Some("{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}"));
     t.sim.summon_projectile(potion, [-1.0, 1.8, 0.0], [1.0, 0.0, 0.0], None).unwrap();
     t.sim.run(1);
     assert_eq!(t.health(blaze), 19.0);
@@ -244,7 +251,8 @@ fn a_splash_water_bottle_hurts_a_blaze() {
 fn a_tipped_arrow_poisons() {
     let mut t = T::new();
     let cow = t.still("minecraft:cow", [0.0, 1.0, 0.0]);
-    let arrow = T::stack("minecraft:tipped_arrow", Some("{\"minecraft:potion_contents\":{potion:\"minecraft:poison\"}}"));
+    let arrow =
+        T::stack("minecraft:tipped_arrow", Some("{\"minecraft:potion_contents\":{potion:\"minecraft:poison\"}}"));
     t.sim.summon_projectile(arrow, [-1.5, 1.5, 0.0], [3.0, 0.0, 0.0], None).unwrap();
     t.sim.run(1);
     assert_eq!(t.health(cow), 4.0);
@@ -290,7 +298,8 @@ fn a_wither_skull_withers_on_normal() {
 fn an_arrow_passes_through_the_dragon_body() {
     let mut t = T::new();
     let dragon = t.still("minecraft:ender_dragon", [0.0, 3.0, 0.0]);
-    let arrow = t.sim.summon_projectile(T::stack("minecraft:arrow", None), [-6.0, 5.0, 0.0], [3.0, 0.0, 0.0], None).unwrap();
+    let arrow =
+        t.sim.summon_projectile(T::stack("minecraft:arrow", None), [-6.0, 5.0, 0.0], [3.0, 0.0, 0.0], None).unwrap();
     t.sim.run(1);
     assert!(t.alive(arrow));
     assert_eq!(t.health(dragon), 200.0);
@@ -346,7 +355,8 @@ fn a_players_pearl_on_portal_cooldown_gives_them_ten_ticks_of_cooldown() {
 #[test]
 fn blast_protection_resists_explosion_knockback() {
     let mut t = T::new();
-    let plate = T::stack("minecraft:iron_chestplate", Some("{\"minecraft:enchantments\":{\"minecraft:blast_protection\":4}}"));
+    let plate =
+        T::stack("minecraft:iron_chestplate", Some("{\"minecraft:enchantments\":{\"minecraft:blast_protection\":4}}"));
     let living = LivingOptions { equipment: vec![(Slot::Chest, plate)], ..Default::default() };
     let zombie = t.still_with("minecraft:zombie", [0.0, 1.0, 0.0], living);
     t.sim.run(1);
@@ -490,7 +500,8 @@ fn an_item_kept_for_a_player_is_left_by_the_others() {
 /// `ThrownEnderpearl.onHit`: 1 pearl in 20 brings an endermite, if `isSpawningMonsters`.
 #[test]
 fn a_pearl_brings_an_endermite_only_where_monsters_spawn() {
-    let cases = [("true", "true", "easy"), ("false", "true", "easy"), ("true", "false", "easy"), ("true", "true", "peaceful")];
+    let cases =
+        [("true", "true", "easy"), ("false", "true", "easy"), ("true", "false", "easy"), ("true", "true", "peaceful")];
     let came = cases.map(|(mobs, monsters, difficulty)| {
         let mut d = rdk_core::standard::fresh();
         d.settings.difficulty = difficulty.into();
@@ -508,9 +519,16 @@ fn a_pearl_brings_an_endermite_only_where_monsters_spawn() {
             let pearl = pearl_at_wall(&mut t, p);
             t.sim.run(1);
             assert!(!t.alive(pearl));
-            let mite = |e: &rdk_sim::Entity| t.sim.living_by_id(e.uid).is_some_and(|l| l.type_id() == "minecraft:endermite");
+            let mite =
+                |e: &rdk_sim::Entity| t.sim.living_by_id(e.uid).is_some_and(|l| l.type_id() == "minecraft:endermite");
             // `endermite.snapTo(..., owner.getYRot(), owner.getXRot())`.
-            let looks = t.sim.entities().iter().find(|e| mite(e)).map(|e| t.sim.living_by_id(e.uid).unwrap()).map(|l| (l.y_rot, l.x_rot));
+            let looks = t
+                .sim
+                .entities()
+                .iter()
+                .find(|e| mite(e))
+                .map(|e| t.sim.living_by_id(e.uid).unwrap())
+                .map(|l| (l.y_rot, l.x_rot));
             let l = t.sim.living_by_id(p).unwrap();
             assert!(came || looks.is_none_or(|r| r == (l.y_rot, l.x_rot)), "{looks:?}");
             came |= looks.is_some();
@@ -530,10 +548,12 @@ fn water_putting_out_a_flame_is_heard() {
         t.put((0, 1, 0), "sculk_sensor");
         t.put((0, 1, 1), "comparator[facing=north]");
         t.put((0, 1, 2), "redstone_wire[north=side,south=side]");
-        let water = T::stack("minecraft:splash_potion", Some("{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}"));
+        let water =
+            T::stack("minecraft:splash_potion", Some("{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}"));
         t.sim.summon_projectile(water, [3.5, 2.0, 0.5], [0.0, -1.5, 0.0], None).unwrap();
         t.sim.run(10);
-        let get = |at: (i32, i32, i32), key: &str| t.sim.data().get(t.sim.get(Pos::new(at.0, at.1, at.2)), key).unwrap();
+        let get =
+            |at: (i32, i32, i32), key: &str| t.sim.data().get(t.sim.get(Pos::new(at.0, at.1, at.2)), key).unwrap();
         assert_eq!(get((3, 1, 0), "lit"), "false", "{lit}");
         get((0, 1, 2), "power").to_string()
     });

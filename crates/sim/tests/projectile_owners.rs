@@ -81,7 +81,10 @@ fn a_dragon_fireball_leaves_its_breath_on_its_owner() {
     assert!(sim.set_owner(shot, Some(owner)));
     sim.run(10);
     assert!(!sim.entities().iter().any(|e| e.uid == shot && e.alive));
-    assert_eq!(sim.entities().iter().filter(|e| e.alive && matches!(e.kind, EntityKind::AreaEffectCloud(_))).count(), 1);
+    assert_eq!(
+        sim.entities().iter().filter(|e| e.alive && matches!(e.kind, EntityKind::AreaEffectCloud(_))).count(),
+        1
+    );
 }
 
 /// `Projectile.isOutsideOwnerCollisionRange` counts an owner that nothing can point at, such as an
@@ -102,7 +105,8 @@ fn a_projectile_has_not_left_an_owner_that_cannot_be_picked() {
 fn a_projectile_passes_the_parts_of_the_dragon_that_shot_it() {
     for owned in [false, true] {
         let mut sim = sim();
-        let dragon = sim.summon_mob("minecraft:ender_dragon", [0.5, 80.0, 0.5], &MobOptions::default()).expect("a dragon");
+        let dragon =
+            sim.summon_mob("minecraft:ender_dragon", [0.5, 80.0, 0.5], &MobOptions::default()).expect("a dragon");
         sim.run(2);
         let body = sim.dragon_parts(dragon).into_iter().find(|p| p.name == "body").expect("a body").aabb();
         let middle = |k: usize| (body[k] + body[k + 3]) / 2.0;
@@ -115,7 +119,10 @@ fn a_projectile_passes_the_parts_of_the_dragon_that_shot_it() {
 }
 
 fn dropped(sim: &Sim, id: &str) -> usize {
-    sim.entities().iter().filter(|e| e.alive && matches!(&e.kind, EntityKind::Item { stack, .. } if stack.item == id)).count()
+    sim.entities()
+        .iter()
+        .filter(|e| e.alive && matches!(&e.kind, EntityKind::Item { stack, .. } if stack.item == id))
+        .count()
 }
 
 fn arrows(sim: &Sim) -> usize {

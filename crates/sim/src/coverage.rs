@@ -59,8 +59,15 @@ pub fn cause(method: &str) -> Option<Cause> {
             Cause::Entities
         }
         "onExplosionHit" | "wasExploded" | "dropFromExplosion" => Cause::Explosions,
-        "useWithoutItem" | "useItemOn" | "attack" | "playerWillDestroy" | "playerDestroy" | "getStateForPlacement"
-        | "setPlacedBy" | "canBeReplaced" | "destroy" => Cause::Players,
+        "useWithoutItem"
+        | "useItemOn"
+        | "attack"
+        | "playerWillDestroy"
+        | "playerDestroy"
+        | "getStateForPlacement"
+        | "setPlacedBy"
+        | "canBeReplaced"
+        | "destroy" => Cause::Players,
         "randomTick" | "handlePrecipitation" => Cause::Chance,
         _ => Cause::World,
     })
@@ -100,7 +107,10 @@ const COPIED: &[(&str, &str)] = &[
     ("BaseTorchBlock", "canSurvive updateShape"),
     ("WallTorchBlock", "canSurvive getStateForPlacement updateShape"),
     ("LeverBlock", "affectNeighborsAfterRemoval getDirectSignal isSignalSource ownSignal useWithoutItem"),
-    ("ButtonBlock", "affectNeighborsAfterRemoval entityInside getDirectSignal isSignalSource ownSignal tick useWithoutItem"),
+    (
+        "ButtonBlock",
+        "affectNeighborsAfterRemoval entityInside getDirectSignal isSignalSource ownSignal tick useWithoutItem",
+    ),
     ("FaceAttachedHorizontalDirectionalBlock", "canSurvive getStateForPlacement updateShape"),
     (
         "BasePressurePlateBlock",
@@ -135,7 +145,10 @@ const COPIED: &[(&str, &str)] = &[
          tick",
     ),
     ("CopperBulbBlock", "getAnalogOutputSignal hasAnalogOutputSignal neighborChanged onPlace"),
-    ("BaseRailBlock", "affectNeighborsAfterRemoval canSurvive getStateForPlacement neighborChanged onPlace updateShape"),
+    (
+        "BaseRailBlock",
+        "affectNeighborsAfterRemoval canSurvive getStateForPlacement neighborChanged onPlace updateShape",
+    ),
     ("DetectorRailBlock", "getDirectSignal isSignalSource onPlace ownSignal tick"),
     ("TntBlock", "neighborChanged onPlace"),
     ("DaylightDetectorBlock", "isSignalSource ownSignal useWithoutItem"),
@@ -162,7 +175,10 @@ const COPIED: &[(&str, &str)] = &[
     ("StandingSignBlock", "canSurvive updateShape"),
     ("CakeBlock", "canSurvive updateShape"),
     ("TripWireHookBlock", "affectNeighborsAfterRemoval canSurvive setPlacedBy tick updateShape"),
-    ("TripWireBlock", "affectNeighborsAfterRemoval entityInside getEntityInsideCollisionShape onPlace tick updateShape"),
+    (
+        "TripWireBlock",
+        "affectNeighborsAfterRemoval entityInside getEntityInsideCollisionShape onPlace tick updateShape",
+    ),
     ("BaseCoralWallFanBlock", "canSurvive updateShape"),
     ("BaseCoralPlantTypeBlock", "canSurvive updateShape"),
     ("LanternBlock", "canSurvive updateShape"),
@@ -321,10 +337,7 @@ const COPIED: &[(&str, &str)] = &[
     ("LecternBlock", "affectNeighborsAfterRemoval tick"),
     ("ChiseledBookShelfBlock", "affectNeighborsAfterRemoval"),
     ("DecoratedPotBlock", "affectNeighborsAfterRemoval"),
-    (
-        "CreakingHeartBlock",
-        "affectNeighborsAfterRemoval getAnalogOutputSignal hasAnalogOutputSignal tick updateShape",
-    ),
+    ("CreakingHeartBlock", "affectNeighborsAfterRemoval getAnalogOutputSignal hasAnalogOutputSignal tick updateShape"),
     ("CommandBlock", "neighborChanged tick"),
     // A test block's power; what a triggered one does beside it is noted.
     ("TestBlock", "neighborChanged ownSignal tick"),
@@ -642,9 +655,8 @@ pub fn ticker_lines(data: &GameData) -> Vec<(String, bool, Vec<String>)> {
     }
     by.into_iter()
         .map(|(c, ids)| {
-            let ok = ticks(&c) || data.block_index(&ids[0]).is_some_and(|i| {
-                data.blocks[i as usize].classes.iter().any(|k| ticks(k))
-            });
+            let ok = ticks(&c)
+                || data.block_index(&ids[0]).is_some_and(|i| data.blocks[i as usize].classes.iter().any(|k| ticks(k)));
             (c, ok, ids)
         })
         .collect()
@@ -747,7 +759,11 @@ pub fn report(data: &GameData) -> String {
     let _ = writeln!(out, "\nmissing ticking block entities:");
     for (c, ok, ids) in &ticks {
         if !ok {
-            let _ = writeln!(out, "  {c} ({})", ids.iter().take(4).map(|b| b.trim_start_matches("minecraft:")).collect::<Vec<_>>().join(", "));
+            let _ = writeln!(
+                out,
+                "  {c} ({})",
+                ids.iter().take(4).map(|b| b.trim_start_matches("minecraft:")).collect::<Vec<_>>().join(", ")
+            );
         }
     }
     let _ = writeln!(out, "\nmissing entity types:");

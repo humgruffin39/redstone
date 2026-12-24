@@ -106,7 +106,10 @@ fn blocks_mirror_as_their_classes_do() {
     load(&mut sim, "mirrored", ",mirror:\"FRONT_BACK\",strict:1b");
     assert_eq!((prop(&sim, (20, 1, 0), "facing"), prop(&sim, (20, 1, 0), "type")), ("west".into(), "left".into()));
     assert_eq!(prop(&sim, (20, 1, 1), "facing"), "east");
-    assert_eq!((prop(&sim, (20, 1, 3), "facing"), prop(&sim, (20, 1, 3), "shape")), ("west".into(), "inner_left".into()));
+    assert_eq!(
+        (prop(&sim, (20, 1, 3), "facing"), prop(&sim, (20, 1, 3), "shape")),
+        ("west".into(), "inner_left".into())
+    );
     assert_eq!(prop(&sim, (20, 1, 5), "shape"), "outer_right");
     assert_eq!((prop(&sim, (20, 1, 7), "facing"), prop(&sim, (20, 1, 7), "hinge")), ("north".into(), "right".into()));
 }
@@ -253,7 +256,10 @@ fn a_structure_file_is_read_and_written() {
     assert!(sim.add_structure("my:slab", &snbt(file)));
     let back = sim.structure("my:slab").unwrap();
     // Whole blocks come first.
-    assert_eq!(path(&back, &["blocks"]).map(to_snbt), Some(to_snbt(&snbt("[{pos:[1,0,0],state:0},{pos:[0,0,0],state:1}]"))));
+    assert_eq!(
+        path(&back, &["blocks"]).map(to_snbt),
+        Some(to_snbt(&snbt("[{pos:[1,0,0],state:0},{pos:[0,0,0],state:1}]")))
+    );
     load(&mut sim, "my:slab", "");
     assert_eq!(state(&sim, (20, 1, 0)), "oak_slab[type=top,waterlogged=false]");
 }
@@ -518,14 +524,17 @@ fn homes_babies_and_attackers_are_loaded() {
 #[test]
 fn only_what_is_not_followed_is_noted() {
     let mut sim = sim();
-    let plain = r#"{id:"minecraft:armor_stand",FallFlying:0b,Brain:{memories:{}},current_impulse_context_reset_grace_time:0}"#;
+    let plain =
+        r#"{id:"minecraft:armor_stand",FallFlying:0b,Brain:{memories:{}},current_impulse_context_reset_grace_time:0}"#;
     sim.load_entity(&snbt(plain), Some([0.5, 1.0, 0.5])).unwrap();
-    sim.load_entity(&snbt(r#"{id:"minecraft:tnt",fuse:80s,block_state:"minecraft:stone"}"#), Some([0.5, 1.0, 0.5])).unwrap();
+    sim.load_entity(&snbt(r#"{id:"minecraft:tnt",fuse:80s,block_state:"minecraft:stone"}"#), Some([0.5, 1.0, 0.5]))
+        .unwrap();
     let ball = r#"{id:"minecraft:fireball",Item:{id:"minecraft:stick",count:1}}"#;
     let ball = sim.load_entity(&snbt(ball), Some([0.5, 1.0, 0.5])).unwrap();
     let shown = sim.load_entity(&snbt(r#"{id:"minecraft:block_display",width:2.0f}"#), Some([0.5, 1.0, 0.5])).unwrap();
     // The game's entity classes read none of this, which older versions and mods left.
-    let old = r#"{id:"minecraft:frog",HurtByTimestamp:7,Leashed:1b,LastEntityID:3,"forge:spawn_type":"NATURAL",Age:-50}"#;
+    let old =
+        r#"{id:"minecraft:frog",HurtByTimestamp:7,Leashed:1b,LastEntityID:3,"forge:spawn_type":"NATURAL",Age:-50}"#;
     let old = sim.load_entity(&snbt(old), Some([0.5, 1.0, 0.5])).unwrap();
     let kept = sim.entity_data(old).unwrap();
     for k in ["HurtByTimestamp", "Leashed", "LastEntityID", "forge:spawn_type", "Age"] {

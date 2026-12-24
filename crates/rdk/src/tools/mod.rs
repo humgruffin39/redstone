@@ -176,7 +176,8 @@ fn series(what: &str) -> Value {
 
 fn with() -> Value {
     let range = range();
-    let group = json!({ "type": "object", "additionalProperties": { "anyOf": [{ "type": "array", "minItems": 1 }, range] } });
+    let group =
+        json!({ "type": "object", "additionalProperties": { "anyOf": [{ "type": "array", "minItems": 1 }, range] } });
     json!({
         "anyOf": [group, { "type": "array", "items": group, "minItems": 1 }],
         "description": "name -> its values, one for each round: a list or {from, to, step}; \"$name\" stands for it. \

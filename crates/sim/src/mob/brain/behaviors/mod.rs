@@ -13,8 +13,7 @@ pub mod spear;
 mod stroll;
 
 pub use basic::{
-    AnimalPanic, CountDownCooldownTicks, LookAtTargetSink, MoveToTargetSink, Swim, animal_panic,
-    animal_panic_flying,
+    AnimalPanic, CountDownCooldownTicks, LookAtTargetSink, MoveToTargetSink, Swim, animal_panic, animal_panic_flying,
     count_down_cooldown_ticks, look_at_target_sink, move_to_target_sink, move_to_target_sink_timed, swim,
 };
 pub use idle::{
@@ -26,8 +25,8 @@ pub use idle::{
 };
 
 pub use charge::{ChargeAttack, charge_attack};
-pub use idle::sample;
 pub(crate) use idle::direction_from_rotation;
+pub use idle::sample;
 pub use stroll::{RandomFlyOrSwim, StrollIn, random_stroll_fly, random_stroll_swim, target_fly_pos, target_swim_pos};
 
 use super::memory::{Memory, MemoryValue, PositionTracker, WalkTarget};

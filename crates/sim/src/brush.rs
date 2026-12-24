@@ -1,8 +1,8 @@
 use crate::Sim;
+use crate::actor::UseResult;
 use crate::level::flag;
 use crate::loot::LootParams;
 use crate::projectile::{add, scale};
-use crate::actor::UseResult;
 use crate::world::Stack;
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
@@ -95,7 +95,13 @@ impl Sim {
         !(info.is_a("AirBlock")
             || matches!(
                 info.id.trim_start_matches("minecraft:"),
-                "barrier" | "light" | "structure_void" | "moving_piston" | "end_portal" | "end_gateway" | "bubble_column"
+                "barrier"
+                    | "light"
+                    | "structure_void"
+                    | "moving_piston"
+                    | "end_portal"
+                    | "end_gateway"
+                    | "bubble_column"
             )
             || self.p.kind(s) == crate::blocks::Kind::Liquid)
     }
@@ -131,7 +137,8 @@ impl Sim {
             let k = self.spawn_item(at, st, 0);
             self.entities[k].vel = [0.0; 3];
         }
-        let into = if self.p.info(s).id == "minecraft:suspicious_gravel" { "minecraft:gravel" } else { "minecraft:sand" };
+        let into =
+            if self.p.info(s).id == "minecraft:suspicious_gravel" { "minecraft:gravel" } else { "minecraft:sand" };
         if let Some(b) = self.p.data.block_index(into) {
             self.set_block(pos, self.p.default_of(b), flag::ALL);
         }

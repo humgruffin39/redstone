@@ -1,5 +1,5 @@
-use crate::vibration::{Context, GameEvent};
 use crate::Sim;
+use crate::vibration::{Context, GameEvent};
 use crate::world::{Data, Stack};
 use rdk_core::Pos;
 use rdk_core::data::StateId;
@@ -172,7 +172,8 @@ impl Sim {
     fn fuel_burn(&mut self, pos: Pos, s: StateId, item: &str) -> (i32, f32) {
         let Some(info) = self.p.data.item(item) else { return (0, 1.0) };
         let Some(c) = info.cooking_fuel_component.clone() else { return info.cooking_fuel.unwrap_or((0, 1.0)) };
-        let params = crate::loot::LootParams { be: self.bes.get(pos).cloned(), ..crate::loot::LootParams::block(pos, s) };
+        let params =
+            crate::loot::LootParams { be: self.bes.get(pos).cloned(), ..crate::loot::LootParams::block(pos, s) };
         let mut cx = Sim::loot_context(&params, None);
         let burn = c.get("burn_time").map_or(0, |v| self.context_int(v, &mut cx));
         let speed = c.get("speed_multiplier").map_or(1.0, |v| self.context_float(v, &mut cx));

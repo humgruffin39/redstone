@@ -1,5 +1,7 @@
-use super::raider::{raider_finalize_spawn, raider_ai_step, raider_hurt, raider_loot_data, raider_pick_up_item,
-    raider_removes_when_far_away, raider_requires_custom_persistence, register_raider_goals};
+use super::raider::{
+    raider_ai_step, raider_finalize_spawn, raider_hurt, raider_loot_data, raider_pick_up_item,
+    raider_removes_when_far_away, raider_requires_custom_persistence, register_raider_goals,
+};
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::living::{DamageSource, EffectInstance, Modifier, Operation, Slot, damage_in_tag};
@@ -82,8 +84,7 @@ fn witch_ai_step(sim: &mut Sim, i: usize) {
     } else {
         let l = sim.living(i);
         let eye_in_water = sim.entities[i].eye_in_water;
-        let fire = sim.on_fire(i)
-            || last_damage_kind(sim, i).is_some_and(|k| damage_in_tag(&k, "minecraft:is_fire"));
+        let fire = sim.on_fire(i) || last_damage_kind(sim, i).is_some_and(|k| damage_in_tag(&k, "minecraft:is_fire"));
         let hurt = l.health < l.max_health();
         let target_far = sim.mob_target(i).is_some_and(|t| sim.dist_sqr_between(t, i) > 121.0);
         let (no_breathing, no_fire_res, no_speed) = (

@@ -91,7 +91,9 @@ fn a_named_item_makes_a_named_entity_that_drops_a_named_item() {
         let hitter = s.add_player([2.5, 1.0, 1.5], &Default::default());
         s.run(20);
         if item == "minecart" {
-            assert!(s.run_command(Pos::new(0, 1, 0), "damage @e[type=minecart,limit=1] 10 minecraft:generic").is_empty());
+            assert!(
+                s.run_command(Pos::new(0, 1, 0), "damage @e[type=minecart,limit=1] 10 minecraft:generic").is_empty()
+            );
         }
         // An armour stand breaks at the second hit within five ticks.
         for _ in 0..2 {
@@ -109,14 +111,21 @@ fn the_entity_data_of_an_item_is_loaded_into_what_it_places() {
     for (id, takes) in [("item_frame", true), ("glow_item_frame", false)] {
         let mut s = sim();
         put(&mut s, (0, 2, 0), "stone");
-        let held = stack("item_frame", &format!("{{\"minecraft:entity_data\":{{id:\"minecraft:{id}\",Fixed:1b,Invisible:1b}}}}"));
+        let held = stack(
+            "item_frame",
+            &format!("{{\"minecraft:entity_data\":{{id:\"minecraft:{id}\",Fixed:1b,Invisible:1b}}}}"),
+        );
         assert!(place(&mut s, &held, Dir::South));
         let uid = newest(&s).uid;
         assert_eq!(field(&s, uid, "Fixed"), Some(Nbt::Byte(takes.into())), "{id}");
         assert_eq!(s.entities()[0].pos[2], 1.0 + 1.0 / 32.0, "{id}");
     }
     let mut s = sim();
-    assert!(place(&mut s, &stack("armor_stand", "{\"minecraft:entity_data\":{id:armor_stand,Small:1b,NoGravity:1b}}"), Dir::Up));
+    assert!(place(
+        &mut s,
+        &stack("armor_stand", "{\"minecraft:entity_data\":{id:armor_stand,Small:1b,NoGravity:1b}}"),
+        Dir::Up
+    ));
     let uid = newest(&s).uid;
     assert_eq!(field(&s, uid, "Small"), Some(Nbt::Byte(1)));
     assert_eq!(field(&s, uid, "NoGravity"), Some(Nbt::Byte(1)));
@@ -180,7 +189,8 @@ fn an_operators_egg_gives_a_spawner_its_data() {
             s.living_by_id_mut(p).unwrap().player.as_mut().unwrap().operator = operator;
             let at = Pos::new(0, 1, 0);
             assert!(s.player_use_item_on(p, Slot::MainHand, at, Dir::East, [1.0, 1.5, 0.5]).consumes_action());
-            let from = if block == "spawner" { "SpawnData.entity" } else { "normal_config.spawn_potentials[0].data.entity" };
+            let from =
+                if block == "spawner" { "SpawnData.entity" } else { "normal_config.spawn_potentials[0].data.entity" };
             let said = s.run_command(at, &format!("data modify storage rdk:s got set from block 0 1 0 {from}"));
             assert!(said.is_empty(), "{block}: {said:?}");
             let got = rdk_core::nbt::path(s.command_storage("rdk:s").unwrap(), &["got"]).cloned();
@@ -217,13 +227,16 @@ fn a_named_block_keeps_its_name_where_the_game_does() {
 #[test]
 fn a_mob_bucket_gives_its_entity_data() {
     let mut s = sim();
-    let bucket =
-        stack("cod_bucket", "{\"minecraft:custom_name\":\"Coddy\",\"minecraft:entity_data\":{id:\"minecraft:cod\",Tags:[\"t\"]}}");
+    let bucket = stack(
+        "cod_bucket",
+        "{\"minecraft:custom_name\":\"Coddy\",\"minecraft:entity_data\":{id:\"minecraft:cod\",Tags:[\"t\"]}}",
+    );
     let p = s.add_player([2.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(bucket), ..Default::default() });
     s.set_player_rotation(p, 90.0, 50.0);
     s.run(1);
     assert!(s.player_use_item(p, Slot::MainHand).consumes_action());
-    let cod = s.entities().iter().find(|e| matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:cod")).unwrap();
+    let cod =
+        s.entities().iter().find(|e| matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:cod")).unwrap();
     assert_eq!(cod.tags, ["t"]);
     assert_eq!(field(&s, cod.uid, "CustomName"), Some(Nbt::String("Coddy".into())));
 }
@@ -284,7 +297,10 @@ fn a_condition_can_ask_what_lightning_struck() {
         let test = format!(
             "{{type:\"entity_properties\",entity:\"this\",predicate:{{\"type_specific/lightning\":{{entity_struck:{{\"entity_type\":\"minecraft:{id}\"}}}}}}}}"
         );
-        let errors = s.run_command(Pos::new(0, 1, 0), &format!("execute as @e[type=lightning_bolt] if predicate {test} run tag @s add {id}"));
+        let errors = s.run_command(
+            Pos::new(0, 1, 0),
+            &format!("execute as @e[type=lightning_bolt] if predicate {test} run tag @s add {id}"),
+        );
         assert!(errors.is_empty(), "{errors:?}");
         let tags = &s.entities().iter().find(|e| e.uid == bolt).unwrap().tags;
         assert_eq!(tags.iter().any(|t| t == id), struck, "{id}");

@@ -222,7 +222,8 @@ impl Sim {
             if !self.pred(&allowed, next) {
                 // `truncate`.
                 let mut remove = total - y;
-                let order: Vec<usize> = if tip_first { (0..heights.len()).collect() } else { (0..heights.len()).rev().collect() };
+                let order: Vec<usize> =
+                    if tip_first { (0..heights.len()).collect() } else { (0..heights.len()).rev().collect() };
                 for i in order {
                     if remove <= 0 {
                         break;
@@ -302,7 +303,14 @@ impl Sim {
     }
 
     /// As in the game, a block already of the ground's kind uses up depth without moving on.
-    fn place_ground(&mut self, replaceable: &Blocks, ground: &crate::tree::Provider, start: Pos, inward: Dir, depth: i32) -> bool {
+    fn place_ground(
+        &mut self,
+        replaceable: &Blocks,
+        ground: &crate::tree::Provider,
+        start: Pos,
+        inward: Dir,
+        depth: i32,
+    ) -> bool {
         let mut pos = start;
         for i in 0..depth {
             let s = self.provide(ground, pos);
@@ -523,7 +531,8 @@ impl Sim {
         if self.random.next_int(7) == 0 {
             goal *= 2;
         }
-        let (Some(head), Some(body)) = (self.default_by_id("minecraft:weeping_vines"), self.default_by_id("minecraft:weeping_vines_plant"))
+        let (Some(head), Some(body)) =
+            (self.default_by_id("minecraft:weeping_vines"), self.default_by_id("minecraft:weeping_vines_plant"))
         else {
             return;
         };

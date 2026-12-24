@@ -632,7 +632,8 @@ mod tests {
         let tag = from_snbt("{id:\"\",Items:[{Slot:0b,id:\"minecraft:diamond\",Count:41b}]}").unwrap();
         v.block_entities.insert(Pos::new(0, 0, 0), tag);
         upgrade_volume(&mut v, 2584);
-        let expected = from_snbt("{id:\"minecraft:hopper\",Items:[{Slot:0b,id:\"minecraft:diamond\",count:41}]}").unwrap();
+        let expected =
+            from_snbt("{id:\"minecraft:hopper\",Items:[{Slot:0b,id:\"minecraft:diamond\",count:41}]}").unwrap();
         assert_eq!(v.block_entities[&Pos::new(0, 0, 0)], expected);
     }
 

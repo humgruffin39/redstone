@@ -8,7 +8,8 @@ use rdk_core::data::StateId;
 impl Sim {
     /// With `visual_only` it neither burns nor hurts. Its first tick is the next one.
     pub fn summon_lightning(&mut self, at: [f64; 3], visual_only: bool) -> u64 {
-        let kind = EntityKind::LightningBolt { life: 2, seed: 0, flashes: 0, visual_only, fires: 0, struck: Vec::new() };
+        let kind =
+            EntityKind::LightningBolt { life: 2, seed: 0, flashes: 0, visual_only, fires: 0, struck: Vec::new() };
         let i = self.add_entity(kind, at, [0.0; 3]);
         let r = &mut self.entities[i].random;
         let s = r.next_long();

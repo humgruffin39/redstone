@@ -522,8 +522,13 @@ fn a_fish_out_of_a_bucket_stays() {
         let wild = t.summon(id, [2.5, 2.0, 0.5], MobOptions::default());
         t.sim.run(20);
         assert!(t.sim.living_by_id(wild).is_none(), "{id}");
-        let left: Vec<u64> =
-            t.sim.entities().iter().filter(|e| e.alive && t.sim.living_by_id(e.uid).is_some_and(|l| l.id.ends_with(id))).map(|e| e.uid).collect();
+        let left: Vec<u64> = t
+            .sim
+            .entities()
+            .iter()
+            .filter(|e| e.alive && t.sim.living_by_id(e.uid).is_some_and(|l| l.id.ends_with(id)))
+            .map(|e| e.uid)
+            .collect();
         assert_eq!(left.len(), 1, "{id}");
         assert!(t.fish(left[0]).from_bucket, "{id}");
     }

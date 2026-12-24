@@ -7,8 +7,7 @@ use rdk_core::Pos;
 use rdk_core::data::StateId;
 
 pub(super) const PLACE: u32 = flag::CLIENTS | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS;
-pub(super) const STRICT: u32 =
-    PLACE | flag::KNOWN_SHAPE | flag::SUPPRESS_DROPS | flag::SKIP_ON_PLACE;
+pub(super) const STRICT: u32 = PLACE | flag::KNOWN_SHAPE | flag::SUPPRESS_DROPS | flag::SKIP_ON_PLACE;
 
 type Run = fn(&mut Sim, &Context) -> Parsed<i32>;
 
@@ -197,8 +196,7 @@ fn fill_filtered(sim: &mut Sim, c: &Context, mode: Mode, filter: Filter, strict:
                 }
                 let old = sim.get(pos);
                 let destroyed = mode == Mode::Destroy && sim.destroy_block(pos, true, UPDATE_LIMIT);
-                let inside =
-                    x != min.x && x != max.x && y != min.y && y != max.y && z != min.z && z != max.z;
+                let inside = x != min.x && x != max.x && y != min.y && y != max.y && z != min.z && z != max.z;
                 let input = match mode {
                     Mode::Outline if inside => continue,
                     Mode::Hollow if inside => &air,

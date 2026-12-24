@@ -494,14 +494,7 @@ impl MobKind for Allay {
         }
     }
 
-    fn on_receive_vibration(
-        &self,
-        sim: &mut Sim,
-        i: usize,
-        at: Pos,
-        info: VibrationInfo,
-        _distance: f32,
-    ) {
+    fn on_receive_vibration(&self, sim: &mut Sim, i: usize, at: Pos, info: VibrationInfo, _distance: f32) {
         if info.event == GameEvent::NoteBlockPlay {
             hear_noteblock(sim, i, at);
         }

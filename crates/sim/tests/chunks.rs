@@ -1,10 +1,10 @@
+use ChunkSystem::{Moonrise, Vanilla};
 use rdk_core::data::StateId;
 use rdk_core::nbt::{Nbt, from_snbt};
 use rdk_core::standard::data;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::world::Stack;
 use rdk_sim::{ChunkRules, ChunkSystem, Dimension, FullStatus, Levels, PlayerOptions, Restart, Rules, Sim, TicketType};
-use ChunkSystem::{Moonrise, Vanilla};
 use std::sync::Arc;
 
 fn sim() -> Sim {
@@ -312,7 +312,8 @@ fn a_players_pearl_loads_the_chunks_it_flies_through() {
 #[test]
 fn commands_ask_whether_a_chunk_is_loaded() {
     let mut s = forced();
-    let run = |s: &mut Sim, c: &str| s.run_command(Pos::new(8, 1, 8), c).into_iter().map(|e| e.message).collect::<Vec<_>>();
+    let run =
+        |s: &mut Sim, c: &str| s.run_command(Pos::new(8, 1, 8), c).into_iter().map(|e| e.message).collect::<Vec<_>>();
     assert_eq!(run(&mut s, "setblock 200 1 8 stone"), ["argument.pos.unloaded"]);
     assert!(run(&mut s, "setblock 40 1 8 stone").is_empty());
     run(&mut s, "execute if loaded 8 1 8 run setblock 1 1 1 stone");
@@ -362,8 +363,7 @@ fn gone(system: ChunkSystem) -> u64 {
 /// The repeater is in chunk (1, 0) and its input in chunk (0, 0). Both unload while it waits to
 /// turn on, and come back. Returns whether it turned on in the end.
 fn repeater_across_the_edge(input: [&str; 2], also: Option<&str>, system: ChunkSystem) -> (bool, Sim) {
-    let mut s =
-        sim_with(ChunkRules { forced: vec![(0, 0), (1, 0)], system: Some(system), ..Default::default() });
+    let mut s = sim_with(ChunkRules { forced: vec![(0, 0), (1, 0)], system: Some(system), ..Default::default() });
     s.load_chunks();
     let p = Pos::new(16, 1, 8);
     for x in 14..=17 {
@@ -523,8 +523,7 @@ fn a_restart_loads_what_the_saved_tickets_ask_for() {
 #[test]
 fn levels_load_their_own_chunks() {
     let mut rules = Rules::detect(&data());
-    rules.chunks =
-        Some(ChunkRules { forced: vec![(0, 0)], system: Some(ChunkSystem::Vanilla), ..Default::default() });
+    rules.chunks = Some(ChunkRules { forced: vec![(0, 0)], system: Some(ChunkSystem::Vanilla), ..Default::default() });
     let mut l = Levels::new(data(), rules);
     l.level(Dimension::TheNether).place_portal_ticket(mid(20));
     l.tick();

@@ -53,14 +53,17 @@ const CLASSES: &[&str] = &[
 
 impl Sim {
     pub(crate) fn bone_meal_use_on(&mut self, pos: Pos, face: Dir) -> bool {
-        let used = self.grow_crop(pos) || self.sturdy_at(pos, face) && self.grow_water_plant(pos.offset(face), Some(face));
+        let used =
+            self.grow_crop(pos) || self.sturdy_at(pos, face) && self.grow_water_plant(pos.offset(face), Some(face));
         if used {
             match self.actor() {
                 Some(i) => {
                     let at = self.entities[i].pos;
                     self.game_event(GameEvent::ItemInteractFinish, at, Context::of(Some(self.actor_source()), None));
                 }
-                None => self.note(pos, "the vibration from using bone meal comes from the player, who stands nowhere here"),
+                None => {
+                    self.note(pos, "the vibration from using bone meal comes from the player, who stands nowhere here")
+                }
             }
         }
         used
@@ -97,7 +100,9 @@ impl Sim {
         match class {
             "CropBlock" => self.age(s) < self.max_age(s),
             "StemBlock" => self.age(s) != 7,
-            "PitcherCropBlock" => self.pitcher_lower(pos, s).is_some_and(|(lp, ls)| self.pitcher_can_grow(lp, ls, self.age(ls) + 1)),
+            "PitcherCropBlock" => {
+                self.pitcher_lower(pos, s).is_some_and(|(lp, ls)| self.pitcher_can_grow(lp, ls, self.age(ls) + 1))
+            }
             "SweetBerryBushBlock" => self.age(s) < 3,
             "CocoaBlock" => self.age(s) < 2,
             "ShelfMushroomBlock" => self.age(s) < 1,
@@ -124,7 +129,9 @@ impl Sim {
                     && air(self, to)
             }
             "BigDripleafBlock" => self.dripleaf_can_grow_into(pos.above()),
-            "BigDripleafStemBlock" => self.dripleaf_stem_head(pos, s).is_some_and(|h| self.dripleaf_can_grow_into(h.above())),
+            "BigDripleafStemBlock" => {
+                self.dripleaf_stem_head(pos, s).is_some_and(|h| self.dripleaf_can_grow_into(h.above()))
+            }
             "SmallDripleafBlock" => self.small_dripleaf_whole(pos, s),
             "TallFlowerBlock" | "FlowerBedBlock" | "ShortDryGrassBlock" => true,
             "SeaPickleBlock" => {
@@ -145,12 +152,20 @@ impl Sim {
                 let to = self.hanging_moss_tip(pos, s).below();
                 air(self, to) && self.inside(to)
             }
-            "MossyCarpetBlock" => self.p.data.get(s, "bottom") == Some("true") && self.carpet_topper(pos, false).is_some(),
-            "GlowLichenBlock" => Dir::ALL.iter().any(|&from| Dir::ALL.iter().any(|&d| self.lichen_target(s, pos, from, d).is_some())),
+            "MossyCarpetBlock" => {
+                self.p.data.get(s, "bottom") == Some("true") && self.carpet_topper(pos, false).is_some()
+            }
+            "GlowLichenBlock" => {
+                Dir::ALL.iter().any(|&from| Dir::ALL.iter().any(|&d| self.lichen_target(s, pos, from, d).is_some()))
+            }
             "GrassBlock" | "NyliumBlock" => air(self, pos.above()) && self.inside(pos.above()),
             "NetherrackBlock" => {
                 self.p.data.state(self.get(pos.above())).skylight
-                    && !self.find_blocks_in(at(pos, -1, -1, -1), at(pos, 1, 1, 1), |b| self.p.info(b).has_tag("minecraft:nylium")).is_empty()
+                    && !self
+                        .find_blocks_in(at(pos, -1, -1, -1), at(pos, 1, 1, 1), |b| {
+                            self.p.info(b).has_tag("minecraft:nylium")
+                        })
+                        .is_empty()
             }
             "RootedDirtBlock" => air(self, pos.below()) && self.inside(pos.below()),
             "BonemealableFeaturePlacerBlock" => air(self, pos.above()),
@@ -162,7 +177,8 @@ impl Sim {
             "MangrovePropaguleBlock" => self.p.data.get(s, "hanging") != Some("true") || self.age(s) != 4,
             "SaplingBlock" => {
                 let Some(grower) = self.field(s, "treeGrower") else { return false };
-                self.tree_can_grow(&grower, s, pos) && self.inside(pos.offset_n(Dir::Up, self.tree_minimum_height(&grower)))
+                self.tree_can_grow(&grower, s, pos)
+                    && self.inside(pos.offset_n(Dir::Up, self.tree_minimum_height(&grower)))
             }
             "MushroomBlock" => {
                 let feature = self.field(s, "feature").and_then(|k| self.p.data.features.get(&k).cloned());
@@ -170,7 +186,8 @@ impl Sim {
                 if !matches!(kind, Some("minecraft:huge_brown_mushroom" | "minecraft:huge_red_mushroom")) {
                     return false;
                 }
-                let radius = feature.as_ref().and_then(|f| f.get("foliage_radius")).and_then(Value::as_i64).unwrap_or(2) as i32;
+                let radius =
+                    feature.as_ref().and_then(|f| f.get("foliage_radius")).and_then(Value::as_i64).unwrap_or(2) as i32;
                 self.inside(pos.offset_n(Dir::Up, 4 + radius))
             }
             "NetherFungusBlock" => {
@@ -252,7 +269,11 @@ impl Sim {
                     let top = pos.offset_n(Dir::Up, above + i);
                     let ts = self.get(top);
                     let to = top.above();
-                    if total + i >= 16 || self.p.data.get(ts, "stage") == Some("1") || !self.is_air(self.get(to)) || !self.inside(to) {
+                    if total + i >= 16
+                        || self.p.data.get(ts, "stage") == Some("1")
+                        || !self.is_air(self.get(to))
+                        || !self.inside(to)
+                    {
                         return;
                     }
                     self.bamboo_grow(ts, top, total + i);
@@ -301,7 +322,11 @@ impl Sim {
                 }
             }
             "BushBlock" | "FireflyBushBlock" | "TallDryGrassBlock" => {
-                let place = if class == "TallDryGrassBlock" { self.default_by_id("minecraft:short_dry_grass") } else { Some(s) };
+                let place = if class == "TallDryGrassBlock" {
+                    self.default_by_id("minecraft:short_dry_grass")
+                } else {
+                    Some(s)
+                };
                 let Some(place) = place else { return };
                 let new = if class == "TallDryGrassBlock" { place } else { self.p.default_of(self.block(s)) };
                 let mut dirs = Dir::HORIZONTAL;
@@ -339,7 +364,9 @@ impl Sim {
                 }
             }
             "NetherrackBlock" => {
-                let found = self.find_blocks_in(at(pos, -1, -1, -1), at(pos, 1, 1, 1), |b| self.p.info(b).has_tag("minecraft:nylium"));
+                let found = self.find_blocks_in(at(pos, -1, -1, -1), at(pos, 1, 1, 1), |b| {
+                    self.p.info(b).has_tag("minecraft:nylium")
+                });
                 let ids: Vec<String> = found.iter().map(|&p| self.p.info(self.get(p)).id.clone()).collect();
                 let blue = ids.iter().any(|i| i == "minecraft:warped_nylium");
                 let red = ids.iter().any(|i| i == "minecraft:crimson_nylium");
@@ -480,7 +507,8 @@ impl Sim {
     }
 
     fn pitcher_lower(&self, pos: Pos, s: StateId) -> Option<(Pos, StateId)> {
-        let lower = |st: StateId| self.is_id(st, "minecraft:pitcher_crop") && self.p.data.get(st, "half") == Some("lower");
+        let lower =
+            |st: StateId| self.is_id(st, "minecraft:pitcher_crop") && self.p.data.get(st, "half") == Some("lower");
         if lower(s) {
             return Some((pos, s));
         }
@@ -500,7 +528,8 @@ impl Sim {
 
     fn dripleaf_can_grow_into(&self, pos: Pos) -> bool {
         let s = self.get(pos);
-        self.inside(pos) && (self.is_air(s) || self.is_id(s, "minecraft:water") || self.is_id(s, "minecraft:small_dripleaf"))
+        self.inside(pos)
+            && (self.is_air(s) || self.is_id(s, "minecraft:water") || self.is_id(s, "minecraft:small_dripleaf"))
     }
 
     fn dripleaf_stem_head(&self, pos: Pos, s: StateId) -> Option<Pos> {

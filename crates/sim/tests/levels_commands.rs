@@ -160,7 +160,11 @@ fn a_result_is_stored_in_the_level_of_store() {
     for d in [Overworld, TheNether] {
         run(&mut l, d, "setblock 0 5 0 command_block");
     }
-    run(&mut l, Overworld, "execute store result block 0 5 0 SuccessCount int 1 in the_nether run scoreboard players set #s n 7");
+    run(
+        &mut l,
+        Overworld,
+        "execute store result block 0 5 0 SuccessCount int 1 in the_nether run scoreboard players set #s n 7",
+    );
     let count = |l: &mut Levels, d| result(l, d, "data get block 0 5 0 SuccessCount");
     assert_eq!((count(&mut l, Overworld), count(&mut l, TheNether)), (7, 0));
 }
@@ -168,7 +172,9 @@ fn a_result_is_stored_in_the_level_of_store() {
 #[test]
 fn a_function_runs_in_the_level_of_its_source() {
     let mut l = levels();
-    l.level(Overworld).add_function("t:in", "setblock 0 1 0 stone\nexecute in the_end run setblock 0 1 0 dirt\nsetblock 0 2 0 stone").unwrap();
+    l.level(Overworld)
+        .add_function("t:in", "setblock 0 1 0 stone\nexecute in the_end run setblock 0 1 0 dirt\nsetblock 0 2 0 stone")
+        .unwrap();
     l.level(Overworld).add_function("t:out", "execute in the_nether run function t:in\nsetblock 0 3 0 stone").unwrap();
     run(&mut l, Overworld, "function t:out");
     let column = |l: &mut Levels, d| [1, 2, 3].map(|y| block(l, d, (0, y, 0)));
@@ -227,7 +233,10 @@ fn players_are_found_in_every_level() {
     assert_eq!(result(&mut l, Overworld, "execute if entity @a[distance=0..]"), 1);
     // Players come in the order they joined, not in level order.
     run(&mut l, TheEnd, "execute as @a[limit=1] at @s run setblock 9 9 9 stone");
-    assert_eq!((block(&mut l, TheNether, (9, 9, 9)), block(&mut l, Overworld, (9, 9, 9))), ("stone".into(), "air".into()));
+    assert_eq!(
+        (block(&mut l, TheNether, (9, 9, 9)), block(&mut l, Overworld, (9, 9, 9))),
+        ("stone".into(), "air".into())
+    );
     assert_eq!(result(&mut l, Overworld, "give @a stick 2"), 2);
     run(&mut l, TheEnd, "fill -3 0 -3 3 0 3 stone");
     run(&mut l, TheEnd, "spreadplayers 0 0 0 1 false @a");
@@ -267,7 +276,9 @@ fn a_map_is_of_one_level() {
     let map = l.level(Overworld).create_map(0, 0, 0, true, false);
     let opts = PlayerOptions { creative: true, main_hand: Some(map.clone()), ..Default::default() };
     l.level(Overworld).add_player([0.5, 1.0, 0.5], &opts);
-    let mark = |l: &Levels| l.current().map_data(&map).unwrap().decorations().iter().map(|(_, d)| (d.x, d.y)).collect::<Vec<_>>();
+    let mark = |l: &Levels| {
+        l.current().map_data(&map).unwrap().decorations().iter().map(|(_, d)| (d.x, d.y)).collect::<Vec<_>>()
+    };
     l.tick();
     assert_eq!(mark(&l), [(1, 1)]);
     run(&mut l, Overworld, "execute in the_nether run tp @a 5.5 1.0 5.5");

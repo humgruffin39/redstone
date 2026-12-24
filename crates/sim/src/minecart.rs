@@ -188,8 +188,15 @@ impl Cart {
             }
             CartKind::Spawner => {
                 const KEYS: [&str; 9] = [
-                    "Delay", "SpawnData", "SpawnPotentials", "MinSpawnDelay", "MaxSpawnDelay", "SpawnCount",
-                    "MaxNearbyEntities", "RequiredPlayerRange", "SpawnRange",
+                    "Delay",
+                    "SpawnData",
+                    "SpawnPotentials",
+                    "MinSpawnDelay",
+                    "MaxSpawnDelay",
+                    "SpawnCount",
+                    "MaxNearbyEntities",
+                    "RequiredPlayerRange",
+                    "SpawnRange",
                 ];
                 let kept = input.0.iter().filter(|(k, _)| KEYS.contains(&k.as_str()));
                 self.spawner = Nbt::Compound(kept.map(|(k, v)| (k.clone(), v.clone())).collect());
@@ -203,8 +210,7 @@ impl Cart {
                 self.success_count = if same { input.int_or("SuccessCount", 0) } else { 0 };
                 self.command = command;
                 self.update_last_execution = input.flag_or("UpdateLastExecution", true);
-                self.last_execution =
-                    input.long("LastExecution").filter(|_| self.update_last_execution).unwrap_or(-1);
+                self.last_execution = input.long("LastExecution").filter(|_| self.update_last_execution).unwrap_or(-1);
                 read.extend(["Command", "SuccessCount", "UpdateLastExecution", "LastExecution"]);
             }
         }

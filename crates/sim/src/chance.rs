@@ -146,7 +146,11 @@ impl Sim {
                     self.chance(pos, "a sweet berry bush grew at a random tick");
                     let grown = self.with_age(s, age + 1);
                     self.set_block(pos, grown, flag::CLIENTS);
-                    self.game_event_at(crate::vibration::GameEvent::BlockChange, pos, crate::vibration::Context::state(grown));
+                    self.game_event_at(
+                        crate::vibration::GameEvent::BlockChange,
+                        pos,
+                        crate::vibration::Context::state(grown),
+                    );
                 }
             }
             "SaplingBlock" => {
@@ -201,7 +205,11 @@ impl Sim {
                     self.chance(pos, "snow melted at a random tick");
                     self.drop_at(pos, s);
                     self.remove_block(pos, false);
-                    self.game_event_at(crate::vibration::GameEvent::BlockDestroy, pos, crate::vibration::Context::state(s));
+                    self.game_event_at(
+                        crate::vibration::GameEvent::BlockDestroy,
+                        pos,
+                        crate::vibration::Context::state(s),
+                    );
                 }
             }
             "MushroomBlock" => self.mushroom_spread(s, pos),
@@ -483,7 +491,11 @@ impl Sim {
 
     pub(crate) fn max_age(&self, s: StateId) -> i32 {
         let info = self.p.info(s);
-        info.props.iter().find(|(k, _)| k == "age").and_then(|(_, vs)| vs.iter().filter_map(|v| v.parse().ok()).max()).unwrap_or(0)
+        info.props
+            .iter()
+            .find(|(k, _)| k == "age")
+            .and_then(|(_, vs)| vs.iter().filter_map(|v| v.parse().ok()).max())
+            .unwrap_or(0)
     }
 
     pub(crate) fn growth_speed(&self, this: u32, pos: Pos) -> f32 {
@@ -506,10 +518,13 @@ impl Sim {
             }
         }
         let is = |p: Pos| self.is(self.get(p), this);
-        let (n, s, w, e) = (pos.offset(Dir::North), pos.offset(Dir::South), pos.offset(Dir::West), pos.offset(Dir::East));
+        let (n, s, w, e) =
+            (pos.offset(Dir::North), pos.offset(Dir::South), pos.offset(Dir::West), pos.offset(Dir::East));
         let horizontal = is(w) || is(e);
         let vertical = is(n) || is(s);
-        let diagonal = || is(w.offset(Dir::North)) || is(e.offset(Dir::North)) || is(e.offset(Dir::South)) || is(w.offset(Dir::South));
+        let diagonal = || {
+            is(w.offset(Dir::North)) || is(e.offset(Dir::North)) || is(e.offset(Dir::South)) || is(w.offset(Dir::South))
+        };
         if horizontal && vertical || diagonal() {
             speed /= 2.0;
         }
@@ -549,12 +564,16 @@ impl Sim {
         let at = pos.offset(dir);
         let info = self.p.info(s);
         let field = |k: &str| info.fields.get(k).and_then(|v| v.as_str()).map(str::to_string);
-        let (Some(fruit), Some(stem), Some(support)) = (field("fruit"), field("attachedStem"), field("fruitSupportBlocks")) else {
+        let (Some(fruit), Some(stem), Some(support)) =
+            (field("fruit"), field("attachedStem"), field("fruitSupportBlocks"))
+        else {
             return;
         };
         let below = self.get(at.below());
         if self.is_air(self.get(at)) && self.p.info(below).has_tag(support.trim_start_matches('#')) {
-            let (Some(fruit), Some(stem)) = (self.p.data.block_index(&fruit), self.p.data.block_index(&stem)) else { return };
+            let (Some(fruit), Some(stem)) = (self.p.data.block_index(&fruit), self.p.data.block_index(&stem)) else {
+                return;
+            };
             self.chance(at, "a stem grew its fruit at a random tick");
             self.set_block(at, self.p.default_of(fruit), flag::ALL);
             let attached = self.p.data.with(self.p.default_of(stem), "facing", dir.name());
@@ -766,11 +785,18 @@ impl Sim {
         }
         let other = if open { "minecraft:closed_eyeblossom" } else { "minecraft:open_eyeblossom" };
         let Some(other) = self.p.data.block_index(other) else { return false };
-        self.chance(pos, "an eyeblossom turned with the time of day; its neighbours follow after delays drawn by chance");
+        self.chance(
+            pos,
+            "an eyeblossom turned with the time of day; its neighbours follow after delays drawn by chance",
+        );
         self.set_block(pos, self.p.default_of(other), flag::ALL);
         self.game_event_at(crate::vibration::GameEvent::BlockChange, pos, crate::vibration::Context::state(s));
         self.eyeblossom_particle();
-        let near = self.find_blocks_in(Pos::new(pos.x - 3, pos.y - 2, pos.z - 3), Pos::new(pos.x + 3, pos.y + 2, pos.z + 3), |st| st == s);
+        let near = self.find_blocks_in(
+            Pos::new(pos.x - 3, pos.y - 2, pos.z - 3),
+            Pos::new(pos.x + 3, pos.y + 2, pos.z + 3),
+            |st| st == s,
+        );
         let block = self.block(s);
         for n in near {
             let (dx, dy, dz) = ((n.x - pos.x) as f64, (n.y - pos.y) as f64, (n.z - pos.z) as f64);
@@ -833,7 +859,11 @@ impl Sim {
     fn portal_tick(&mut self, pos: Pos) {
         let rule_on = |k: &str| self.game_rule(k) != Some("false");
         let difficulty = self.difficulty_id();
-        if !rule_on("spawn_mobs") || !rule_on("spawn_monsters") || difficulty == 0 || !self.dimension_type().nether_portal_spawns_piglins {
+        if !rule_on("spawn_mobs")
+            || !rule_on("spawn_monsters")
+            || difficulty == 0
+            || !self.dimension_type().nether_portal_spawns_piglins
+        {
             return;
         }
         if self.random.next_int(2000) < difficulty {
@@ -851,7 +881,8 @@ impl Sim {
             }
             let from = crate::mob::item_spawn::FromItem::Nothing;
             let reason = crate::SpawnReason::Structure;
-            let spawned = self.spawn_mob_from_item("minecraft:zombified_piglin", floor.above(), reason, false, false, from);
+            let spawned =
+                self.spawn_mob_from_item("minecraft:zombified_piglin", floor.above(), reason, false, false, from);
             if let Some(i) = spawned {
                 self.entities[i].portal_cooldown = self.dimension_changing_delay(i);
                 if let Some(v) = self.entities[i].vehicle.and_then(|v| self.index_of(v)) {
@@ -871,7 +902,8 @@ impl Sim {
             if chunks <= 5 && (!spectator || spectators_load) {
                 return true;
             }
-            let (x, z) = ((cx * 16 + 8) as f64 - self.entities[p].pos[0], (cz * 16 + 8) as f64 - self.entities[p].pos[2]);
+            let (x, z) =
+                ((cx * 16 + 8) as f64 - self.entities[p].pos[0], (cz * 16 + 8) as f64 - self.entities[p].pos[2]);
             !spectator && x * x + z * z < 16384.0
         })
     }
@@ -1043,9 +1075,13 @@ impl Sim {
 
     pub(crate) fn cauldron_drip(&mut self, s: StateId, pos: Pos) {
         use crate::fluids::FluidKind;
-        let Some(tip) =
-            self.find_vertical(pos, Dir::Up, |sim, p, st| sim.can_drip_through(p, st), |sim, st| sim.free_hanging(st), 11)
-        else {
+        let Some(tip) = self.find_vertical(
+            pos,
+            Dir::Up,
+            |sim, p, st| sim.can_drip_through(p, st),
+            |sim, st| sim.free_hanging(st),
+            11,
+        ) else {
             return;
         };
         let Some((_, Some(fluid), _)) = self.fluid_above_stalactite(self.get(tip), tip) else { return };
@@ -1080,7 +1116,9 @@ impl Sim {
             return;
         }
         if self.p.info(s).is_a("PointedDripstoneBlock")
-            && !self.fluid_at(pos.offset_n(Dir::Up, 2)).is_some_and(|f| f.source && f.kind == crate::fluids::FluidKind::Water)
+            && !self
+                .fluid_at(pos.offset_n(Dir::Up, 2))
+                .is_some_and(|f| f.source && f.kind == crate::fluids::FluidKind::Water)
         {
             return;
         }
@@ -1108,9 +1146,8 @@ impl Sim {
     fn icicle_melts(&self, pos: Pos) -> bool {
         self.dimension_type().water_evaporates
             || self.block_light(pos) > 4
-            || (1..=2).any(|n| {
-                self.p.info(self.get(pos.offset_n(Dir::Down, n))).has_tag("minecraft:melts_icicle_above")
-            })
+            || (1..=2)
+                .any(|n| self.p.info(self.get(pos.offset_n(Dir::Down, n))).has_tag("minecraft:melts_icicle_above"))
     }
 
     pub(crate) fn icicle_starts(&self, s: StateId, pos: Pos) -> bool {
@@ -1149,7 +1186,8 @@ impl Sim {
         let target = from.offset(to);
         let st = self.get(target);
         if self.unmerged_tip(this, st, to.opposite()) && !self.p.info(this).is_a("IcicleBlock") {
-            let (down, up) = if self.tip_dir(st) == Some(Dir::Up) { (target.above(), target) } else { (target, target.below()) };
+            let (down, up) =
+                if self.tip_dir(st) == Some(Dir::Up) { (target.above(), target) } else { (target, target.below()) };
             self.chance(target, "speleothems met at a random tick");
             self.speleothem_create(this, down, Dir::Down, "tip_merge");
             self.speleothem_create(this, up, Dir::Up, "tip_merge");

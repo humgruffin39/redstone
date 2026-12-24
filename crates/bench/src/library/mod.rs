@@ -11,7 +11,6 @@ pub use fetch::fetch;
 pub use probe::probe;
 pub use search::{Found, Query, behaviour, search};
 
-
 use anyhow::{Context, Result, bail};
 use rdk_core::data::GameData;
 use rdk_core::{Axis, Pos, Volume};
@@ -170,11 +169,41 @@ pub fn folder(profile: &str) -> Result<PathBuf> {
 /// Whether a block is part of a machine rather than of the house around it.
 pub fn is_part(name: &str) -> bool {
     const PARTS: &[&str] = &[
-        "repeater", "comparator", "observer", "hopper", "dropper", "dispenser", "crafter", "lever", "slime_block",
-        "honey_block", "note_block", "target", "tripwire", "tripwire_hook", "daylight_detector", "lectern", "tnt",
-        "brewing_stand", "furnace", "smoker", "blast_furnace", "composter", "cauldron", "spawner", "bell",
-        "bubble_column", "jukebox", "command_block", "chain_command_block", "repeating_command_block", "beehive",
-        "bee_nest", "lightning_rod", "iron_door", "iron_trapdoor",
+        "repeater",
+        "comparator",
+        "observer",
+        "hopper",
+        "dropper",
+        "dispenser",
+        "crafter",
+        "lever",
+        "slime_block",
+        "honey_block",
+        "note_block",
+        "target",
+        "tripwire",
+        "tripwire_hook",
+        "daylight_detector",
+        "lectern",
+        "tnt",
+        "brewing_stand",
+        "furnace",
+        "smoker",
+        "blast_furnace",
+        "composter",
+        "cauldron",
+        "spawner",
+        "bell",
+        "bubble_column",
+        "jukebox",
+        "command_block",
+        "chain_command_block",
+        "repeating_command_block",
+        "beehive",
+        "bee_nest",
+        "lightning_rod",
+        "iron_door",
+        "iron_trapdoor",
     ];
     PARTS.contains(&name)
         || name.starts_with("redstone_") && name != "redstone_ore"
@@ -299,7 +328,8 @@ fn describe(e: &mut Entry, v: &Volume) {
 /// Puts a stranger's text on one line, without control characters or backticks that could pass for
 /// more than text.
 fn line(text: &str, most: usize) -> String {
-    let words: Vec<&str> = text.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect();
+    let words: Vec<&str> =
+        text.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect();
     let text = words.join(" ").replace('`', "'");
     match text.char_indices().nth(most) {
         Some((end, _)) => format!("{}...", &text[..end]),

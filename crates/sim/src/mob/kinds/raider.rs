@@ -104,7 +104,8 @@ pub(super) fn populate_default_equipment_enchantments(sim: &mut Sim, i: usize, p
     let special = sim.special_multiplier(p);
     enchant_spawned_equipment(sim, i, Slot::MainHand, 0.25, special);
     if pillager {
-        if sim.random.next_int(300) == 0 && sim.living(i).item(Slot::MainHand).is_some_and(|s| s.item == "minecraft:crossbow")
+        if sim.random.next_int(300) == 0
+            && sim.living(i).item(Slot::MainHand).is_some_and(|s| s.item == "minecraft:crossbow")
         {
             sim.mob_enchant_from_provider(i, Slot::MainHand, "minecraft:pillager_spawn_crossbow", special, Rng::Level);
         }
@@ -550,9 +551,7 @@ impl Goal for RaiderCelebration {
         if !sim.living(me).silent && sim.entities[me].random.next_int(adjusted_tick_delay(false, 100)) == 0 {
             sim.voice_pitch(me);
         }
-        if sim.entities[me].vehicle.is_none()
-            && sim.entities[me].random.next_int(adjusted_tick_delay(false, 50)) == 0
-        {
+        if sim.entities[me].vehicle.is_none() && sim.entities[me].random.next_int(adjusted_tick_delay(false, 50)) == 0 {
             sim.mob_jump(me);
         }
     }

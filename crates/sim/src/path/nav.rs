@@ -411,7 +411,11 @@ impl Navigation {
                 }
             } else {
                 let here = self.temp_mob_pos(sim, mob);
-                if here[1] > pos[1] && !mob.on_ground && floor(here[0]) == floor(pos[0]) && floor(here[2]) == floor(pos[2]) {
+                if here[1] > pos[1]
+                    && !mob.on_ground
+                    && floor(here[0]) == floor(pos[0])
+                    && floor(here[2]) == floor(pos[2])
+                {
                     self.advance_path(sim, mob);
                 }
             }
@@ -598,7 +602,9 @@ impl Navigation {
 
     pub fn can_cut_corner(&self, t: PathType) -> bool {
         // `FrogPathNavigation.canCutCorner`.
-        if matches!(self.finder.evaluator.kind, EvaluatorKind::Amphibious { frog: true, .. }) && t == PathType::WaterBorder {
+        if matches!(self.finder.evaluator.kind, EvaluatorKind::Amphibious { frog: true, .. })
+            && t == PathType::WaterBorder
+        {
             return false;
         }
         t != PathType::FireInNeighbor && t != PathType::DamagingInNeighbor && t != PathType::WalkableDoor

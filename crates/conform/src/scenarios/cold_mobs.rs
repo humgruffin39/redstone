@@ -4,8 +4,8 @@ use super::{NO_SPEED, tracks};
 use crate::bench::{Act, Seen, Setup, World, abs, at, items, number, text};
 use crate::report::Report;
 use anyhow::Result;
-use rdk_core::{Area, Dir};
 use rdk_core::nbt::{path, to_snbt};
+use rdk_core::{Area, Dir};
 
 /// Midnight, so that no zombie burns.
 const NIGHT: i64 = 18000;
@@ -15,7 +15,10 @@ pub fn freezing_mobs(w: &mut World, r: &mut Report) -> Result<()> {
         ("zombie", ""),
         ("zombie", "IsBaby:1b,"),
         ("zombie", r#"equipment:{feet:{id:"minecraft:leather_boots",count:1}},"#),
-        ("zombie", r#"equipment:{mainhand:{id:"minecraft:iron_sword",count:1},head:{id:"minecraft:iron_helmet",count:1}},CanPickUpLoot:1b,"#),
+        (
+            "zombie",
+            r#"equipment:{mainhand:{id:"minecraft:iron_sword",count:1},head:{id:"minecraft:iron_helmet",count:1}},CanPickUpLoot:1b,"#,
+        ),
         ("husk", ""),
         ("zombie_villager", ""),
         ("drowned", ""),
@@ -99,7 +102,14 @@ pub fn frostbite_throws(w: &mut World, r: &mut Report) -> Result<()> {
                     s.iter()
                         .filter(|e| e.id == "ice_ball" && e.get(&["Owner"]).map(to_snbt).as_deref() == Some(id))
                         .find(|e| (0..3).map(|k| (e.pos[k] - p[k]).powi(2)).sum::<f64>() < 9.0)
-                        .map(|e| items(e.get(&["Motion"])).iter().filter_map(|m| number(Some(m))).map(|m| m * m).sum::<f64>().sqrt())
+                        .map(|e| {
+                            items(e.get(&["Motion"]))
+                                .iter()
+                                .filter_map(|m| number(Some(m)))
+                                .map(|m| m * m)
+                                .sum::<f64>()
+                                .sqrt()
+                        })
                 };
                 let thrown: Vec<(usize, f64)> = (0..samples.len())
                     .filter(|&t| t == 0 || near(&samples[t - 1]).is_none())
@@ -128,7 +138,8 @@ pub fn ways(w: &mut World, r: &mut Report) -> Result<()> {
             for i in 0..12 {
                 let n = format!("z{i}");
                 if turned {
-                    let tag = format!(r#"{{Command:"rotate @e[type=zombie,name={n},limit=1] 90 0",auto:1b,TrackOutput:0b}}"#);
+                    let tag =
+                        format!(r#"{{Command:"rotate @e[type=zombie,name={n},limit=1] 90 0",auto:1b,TrackOutput:0b}}"#);
                     w.put(&[(at(i - 12, 0, -4), "repeating_command_block[conditional=false,facing=east]", &tag)])?;
                 }
                 let tag = format!(
@@ -216,7 +227,10 @@ pub fn fed_and_ridden(w: &mut World, r: &mut Report) -> Result<()> {
         let used = w.act(Act::Use)?;
         w.command(&format!("item replace entity {SOMEONE} weapon.mainhand with carrot_on_a_stick"))?;
         let pigs = w.entities(setup.area)?;
-        let total = pigs.iter().find(|e| e.id == "pig").and_then(|p| number(p.get(&["item_based_steering", "boost_time_total"])));
+        let total = pigs
+            .iter()
+            .find(|e| e.id == "pig")
+            .and_then(|p| number(p.get(&["item_based_steering", "boost_time_total"])));
         if used {
             totals.push(total.unwrap_or(-1.0));
         }
@@ -410,7 +424,11 @@ pub fn thaw_and_flee(w: &mut World, r: &mut Report) -> Result<()> {
         w.player([-6.5, 1.0, 0.5], false)?;
         let names: Vec<String> = (0..4).map(|i| format!("c{i}")).collect();
         for (i, n) in names.iter().enumerate() {
-            w.summon("cat", [0.5, 0.0, 5.0 * i as f64 - 7.0], &format!(r#"{{CustomName:"{n}",PersistenceRequired:1b}}"#))?;
+            w.summon(
+                "cat",
+                [0.5, 0.0, 5.0 * i as f64 - 7.0],
+                &format!(r#"{{CustomName:"{n}",PersistenceRequired:1b}}"#),
+            )?;
         }
         let samples = w.sample(200, 1, setup.area, true)?;
         for n in &names {
@@ -524,9 +542,7 @@ fn foxes(w: &mut World, r: &mut Report) -> Result<()> {
             }
             for i in 0..rooms {
                 let n = format!("f{i}");
-                let sleeps = |s: &Vec<Seen>| {
-                    s.iter().any(|e| e.name == n && number(e.get(&["Sleeping"])) == Some(1.0))
-                };
+                let sleeps = |s: &Vec<Seen>| s.iter().any(|e| e.name == n && number(e.get(&["Sleeping"])) == Some(1.0));
                 waits.push(10.0 * samples.iter().position(sleeps).unwrap_or(samples.len()) as f64);
             }
         }
@@ -574,8 +590,7 @@ fn reinforcements(w: &mut World, r: &mut Report) -> Result<()> {
                     w.summon(on, [0.5, 1.0, z as f64 + 0.5], "{}")?;
                 }
             }
-            let tag =
-                r#"{Tags:[caller],PersistenceRequired:1b,Health:1000.0f,attributes:[{id:"minecraft:max_health",base:1000.0d},{id:"minecraft:spawn_reinforcements",base:50.0d},{id:"minecraft:knockback_resistance",base:1.0d},{id:"minecraft:movement_speed",base:0.0d}]}"#;
+            let tag = r#"{Tags:[caller],PersistenceRequired:1b,Health:1000.0f,attributes:[{id:"minecraft:max_health",base:1000.0d},{id:"minecraft:spawn_reinforcements",base:50.0d},{id:"minecraft:knockback_resistance",base:1.0d},{id:"minecraft:movement_speed",base:0.0d}]}"#;
             w.summon("zombie", [0.5, 1.0, 0.5], tag)?;
             w.summon("cow", [0.5, 1.0, 2.5], "{NoAI:1b,Invulnerable:1b}")?;
             w.tick(1)?;
@@ -607,7 +622,11 @@ fn traders(w: &mut World, r: &mut Report) -> Result<()> {
         w.fill(at(x - 1, 0, -1), at(x + 1, 3, 1), "glass")?;
         w.fill(at(x, 1, 0), at(x, 2, 0), "air")?;
         let name = format!("trader {i}");
-        w.summon("wandering_trader", [x as f64 + 0.5, 1.0, 0.5], &format!(r#"{{CustomName:"{name}",DespawnDelay:48000}}"#))?;
+        w.summon(
+            "wandering_trader",
+            [x as f64 + 0.5, 1.0, 0.5],
+            &format!(r#"{{CustomName:"{name}",DespawnDelay:48000}}"#),
+        )?;
         names.push(name);
     }
     for (time, what) in [(None, "at night"), (Some("time set 6000"), "by day")] {
@@ -671,7 +690,9 @@ fn picked_off(w: &mut World, r: &mut Report) -> Result<()> {
         let mut runs: Vec<(Option<Vec<String>>, usize)> = Vec::new();
         for s in &samples {
             let e = s.iter().find(|e| e.name == *n);
-            let on = e.map(|e| items(e.get(&["Passengers"])).iter().filter_map(|p| text(path(p, &["id"]))).map(String::from).collect());
+            let on = e.map(|e| {
+                items(e.get(&["Passengers"])).iter().filter_map(|p| text(path(p, &["id"]))).map(String::from).collect()
+            });
             match runs.last_mut() {
                 Some((last, count)) if *last == on => *count += 1,
                 _ => runs.push((on, 1)),

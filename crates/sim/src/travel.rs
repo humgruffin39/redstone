@@ -2,11 +2,11 @@
 //! crosses is saved, made anew in the other level and loaded, with the UUID it had and a new
 //! `Entity.getId`. A player is carried over as it is.
 
-use crate::living::look_at_yaw;
-use crate::mob::player_sleep::Respawn;
 use crate::entity::{CollCtx, Entity, EntityKind};
 use crate::level::{UPDATE_LIMIT, flag};
+use crate::living::look_at_yaw;
 use crate::load::Map;
+use crate::mob::player_sleep::Respawn;
 use crate::placing::{cos, sin};
 use crate::poi::{Occupancy, PoiType};
 use crate::portal::{Portal, Process, Ticket, Transition};
@@ -131,7 +131,10 @@ impl Sim {
             Some(axis) => {
                 let area = self.portal_rectangle(entry, axis);
                 let mut offset = relative_position(&area, axis, pos, w, h);
-                if matches!(self.entities[i].kind, EntityKind::Living(_) | EntityKind::Boat(_) | EntityKind::Minecart(_)) {
+                if matches!(
+                    self.entities[i].kind,
+                    EntityKind::Living(_) | EntityKind::Boat(_) | EntityKind::Minecart(_)
+                ) {
                     offset[2] = 0.0;
                 }
                 (axis, offset)
@@ -152,7 +155,14 @@ impl Sim {
         Some((to, transition))
     }
 
-    fn portal_transition(&self, area: &Rectangle, from: Axis, offset: [f64; 3], (w, h): (f32, f32), ctx: CollCtx) -> Transition {
+    fn portal_transition(
+        &self,
+        area: &Rectangle,
+        from: Axis,
+        offset: [f64; 3],
+        (w, h): (f32, f32),
+        ctx: CollCtx,
+    ) -> Transition {
         let axis = self.portal_axis(area.min).unwrap_or(Axis::X);
         let (wd, ht) = (w as f64, h as f64);
         let right = wd / 2.0 + (area.width as f64 - wd) * offset[0];
@@ -197,7 +207,9 @@ impl Sim {
     fn portal_rectangle(&self, center: Pos, axis: Axis) -> Rectangle {
         let state = self.get(center);
         let right = if axis == Axis::X { Dir::East } else { Dir::South };
-        let limit = |from: Pos, dir: Dir, most: i32| (1..=most).take_while(|&n| self.get(from.offset_n(dir, n)) == state).count() as i32;
+        let limit = |from: Pos, dir: Dir, most: i32| {
+            (1..=most).take_while(|&n| self.get(from.offset_n(dir, n)) == state).count() as i32
+        };
         let (left, more) = (limit(center, right.opposite(), 21), limit(center, right, 21));
         let mut bounds = vec![(0, 0); (left + 1 + more) as usize];
         bounds[left as usize] = (limit(center, Dir::Down, 21), limit(center, Dir::Up, 21));
@@ -379,7 +391,10 @@ impl Sim {
         }
         let spawn = self.world_spawn();
         if spawn.is_none() {
-            self.note(at, "the world's spawn point, where the End's portal leads, is not known: it is taken to be at 0 0");
+            self.note(
+                at,
+                "the world's spawn point, where the End's portal leads, is not known: it is taken to be at 0 0",
+            );
         }
         if player {
             self.note(at, "a player from the End comes out over the world's spawn point, not at a random spot around");
@@ -407,7 +422,8 @@ impl Sim {
         let free = |p: Pos| {
             let info = self.p.info(self.get(p));
             let always = ["BasePressurePlateBlock", "SignBlock", "AbstractBannerBlock"];
-            always.iter().any(|c| info.is_a(c)) || !self.solid(p) && !info.is_a("LiquidBlock") && !info.is_a("BubbleColumnBlock")
+            always.iter().any(|c| info.is_a(c))
+                || !self.solid(p) && !info.is_a("LiquidBlock") && !info.is_a("BubbleColumnBlock")
         };
         let [x, y, z] = [pos.x as f64 + 0.5, pos.y as f64 + 0.1, pos.z as f64 + 0.5];
         (at.forced && free(pos) && free(pos.above())).then_some(([x, y, z], at.y_rot, at.x_rot))
@@ -441,7 +457,11 @@ impl Sim {
         if !self.entities[i].alive || !self.others.iter().any(|s| s.dimension() == to) {
             return None;
         }
-        if self.is_player(i) { self.carry_player(i, to, t, as_passenger) } else { self.remake_entity(i, to, t, as_passenger) }
+        if self.is_player(i) {
+            self.carry_player(i, to, t, as_passenger)
+        } else {
+            self.remake_entity(i, to, t, as_passenger)
+        }
     }
 
     fn carry_player(&mut self, i: usize, to: Dimension, t: &Transition, as_passenger: bool) -> Option<u64> {
@@ -506,7 +526,15 @@ impl Sim {
         self.in_level(to, |s| s.arrive(&id, &tag, kept, &from, t, &crossed)).flatten()
     }
 
-    fn arrive(&mut self, id: &str, tag: &Map, kept: Kept, from: &Stance, t: &Transition, riders: &[u64]) -> Option<u64> {
+    fn arrive(
+        &mut self,
+        id: &str,
+        tag: &Map,
+        kept: Kept,
+        from: &Stance,
+        t: &Transition,
+        riders: &[u64],
+    ) -> Option<u64> {
         let uid = kept.uid;
         let j = self.restore_entity(id, tag, uid)?;
         let e = &mut self.entities[j];
@@ -527,7 +555,9 @@ impl Sim {
         match self.entities[j].kind {
             EntityKind::PrimedTnt { .. } => self.entities[j].used_portal = true,
             EntityKind::Item { .. } => self.merge_with_neighbours(j),
-            EntityKind::Thrown { what: Throwable::EnderPearl, .. } => self.place_portal_ticket(self.entities[j].block_pos()),
+            EntityKind::Thrown { what: Throwable::EnderPearl, .. } => {
+                self.place_portal_ticket(self.entities[j].block_pos())
+            }
             _ => {}
         }
         Some(uid)

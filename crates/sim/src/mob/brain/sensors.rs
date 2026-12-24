@@ -222,7 +222,8 @@ impl Sensor for NearestVisibleLivingEntitySensor {
 
     fn do_tick(&mut self, sim: &mut Sim, me: usize) {
         let f = self.matching;
-        let found = if sim.visible_entities(me).is_some() { sim.visible_find_closest(me, |s, j| f(s, me, j)) } else { None };
+        let found =
+            if sim.visible_entities(me).is_some() { sim.visible_find_closest(me, |s, j| f(s, me, j)) } else { None };
         let v = found.map(|j| MemoryValue::Entity(sim.entities[j].uid));
         sim.brain_mut(me).set_opt(self.memory, v);
     }
@@ -271,7 +272,8 @@ impl Sensor for VillagerBabiesSensor {
     }
 
     fn do_tick(&mut self, sim: &mut Sim, me: usize) {
-        let babies = sim.visible_find_all(me, |s, j| s.entity_type_id(j) == "minecraft:villager" && s.living(j).is_baby());
+        let babies =
+            sim.visible_find_all(me, |s, j| s.entity_type_id(j) == "minecraft:villager" && s.living(j).is_baby());
         let uids = babies.into_iter().map(|j| sim.entities[j].uid).collect();
         sim.brain_mut(me).set(Memory::VisibleVillagerBabies, MemoryValue::Entities(uids));
     }
@@ -291,9 +293,8 @@ impl Default for GolemSensor {
 impl Sim {
     pub fn check_for_nearby_golem(&mut self, me: usize) {
         let Some(list) = self.brain(me).get_entities(Memory::NearestLivingEntities).cloned() else { return };
-        let present = list
-            .iter()
-            .any(|&u| self.index_of(u).is_some_and(|j| self.entity_type_id(j) == "minecraft:iron_golem"));
+        let present =
+            list.iter().any(|&u| self.index_of(u).is_some_and(|j| self.entity_type_id(j) == "minecraft:iron_golem"));
         if present {
             self.golem_detected(me);
         }

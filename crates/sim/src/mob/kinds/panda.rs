@@ -1,6 +1,8 @@
 use super::farm_util::{alert_others, drop_gift};
 use crate::Sim;
+use crate::entity::EntityKind;
 use crate::goal_basics;
+use crate::living::Slot;
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::{
     AvoidEntityGoal, BreedGoal, FloatGoal, FollowParentGoal, HurtByTargetGoal, LookAtPlayerGoal, MeleeAttackGoal,
@@ -11,8 +13,6 @@ use crate::mob::util::reduced_tick_delay;
 use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, MoveKind, SpawnReason};
 use crate::placing::{cos, sin};
 use crate::vibration::GameEvent;
-use crate::entity::EntityKind;
-use crate::living::Slot;
 use crate::world::Stack;
 use rdk_core::Pos;
 use std::any::Any;
@@ -55,11 +55,7 @@ impl Gene {
     }
 
     pub fn variant(main: Gene, hidden: Gene) -> Gene {
-        if main.is_recessive() {
-            if main == hidden { main } else { Gene::Normal }
-        } else {
-            main
-        }
+        if main.is_recessive() { if main == hidden { main } else { Gene::Normal } } else { main }
     }
 
     fn random(r: &mut crate::random::LegacyRandom) -> Gene {
@@ -298,7 +294,9 @@ impl MobKind for Panda {
         let no_spectators: fn(&Sim, usize) -> bool = |sim, j| !sim.is_spectator(j);
         m.goals.add(
             6,
-            PandaAvoidGoal { base: AvoidEntityGoal::with_predicate(EntityFilter::Player, 8.0, 2.0, 2.0, no_spectators) },
+            PandaAvoidGoal {
+                base: AvoidEntityGoal::with_predicate(EntityFilter::Player, 8.0, 2.0, 2.0, no_spectators),
+            },
         );
         m.goals.add(
             6,

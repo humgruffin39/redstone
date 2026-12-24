@@ -483,8 +483,10 @@ fn java_hash_set_order(list: &[Pos]) -> Vec<Pos> {
 impl Sim {
     pub(crate) fn living_death_mob_effects(&mut self, i: usize) {
         let effects: Vec<&'static str> = self.living(i).effects.iter().map(|e| e.id).collect();
-        let acting =
-            effects.iter().filter(|id| matches!(**id, "minecraft:wind_charged" | "minecraft:weaving" | "minecraft:oozing")).count();
+        let acting = effects
+            .iter()
+            .filter(|id| matches!(**id, "minecraft:wind_charged" | "minecraft:weaving" | "minecraft:oozing"))
+            .count();
         if acting > 1 {
             let p = self.entities[i].block_pos();
             self.chance(p, "a dying entity's effects act in the order of an identity hash, which is not fixed");
@@ -571,8 +573,7 @@ impl Sim {
 
     fn oozing_slimes(&mut self, i: usize) {
         let requested = 2;
-        let cramming =
-            self.game_rule("max_entity_cramming").and_then(|v| v.parse::<i32>().ok()).unwrap_or(24);
+        let cramming = self.game_rule("max_entity_cramming").and_then(|v| v.parse::<i32>().ok()).unwrap_or(24);
         let n = if cramming < 1 {
             requested
         } else {

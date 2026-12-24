@@ -189,9 +189,8 @@ impl Sim {
     }
 
     fn inv_has_room_for(&self, slot: &Option<Stack>, new: &Stack) -> bool {
-        slot.as_ref().is_some_and(|s| {
-            same_item_same_components(s, new) && self.stackable(s) && s.count < Self::inv_max_stack(s)
-        })
+        slot.as_ref()
+            .is_some_and(|s| same_item_same_components(s, new) && self.stackable(s) && s.count < Self::inv_max_stack(s))
     }
 
     /// `getSlotWithRemainingSpace`: the selected slot, the off hand, then the 36 in order.
@@ -382,16 +381,20 @@ impl Sim {
         let area = match self.entities[i].vehicle.and_then(|v| self.index_of(v)).filter(|&v| self.entities[v].alive) {
             Some(v) => {
                 let b = self.entities[v].aabb();
-                let m = [me[0].min(b[0]), me[1].min(b[1]), me[2].min(b[2]), me[3].max(b[3]), me[4].max(b[4]), me[5].max(b[5])];
+                let m = [
+                    me[0].min(b[0]),
+                    me[1].min(b[1]),
+                    me[2].min(b[2]),
+                    me[3].max(b[3]),
+                    me[4].max(b[4]),
+                    me[5].max(b[5]),
+                ];
                 [m[0] - 1.0, m[1], m[2] - 1.0, m[3] + 1.0, m[4], m[5] + 1.0]
             }
             None => [me[0] - 1.0, me[1] - 0.5, me[2] - 1.0, me[3] + 1.0, me[4] + 0.5, me[5] + 1.0],
         };
-        let near: Vec<u64> = self
-            .entities_in(&area, |e| e.uid != uid)
-            .into_iter()
-            .map(|j| self.entities[j].uid)
-            .collect();
+        let near: Vec<u64> =
+            self.entities_in(&area, |e| e.uid != uid).into_iter().map(|j| self.entities[j].uid).collect();
         let mut orbs = Vec::new();
         for u in near {
             let Some(j) = self.index_of(u) else { continue };
@@ -454,7 +457,8 @@ impl Sim {
     /// takes a returning trident whatever its `pickup`.
     fn arrow_player_touch(&mut self, j: usize, i: usize) {
         let EntityKind::Arrow { in_ground, shake, pickup, stack, trident, .. } = &self.entities[j].kind else { return };
-        let (in_ground, shake, pickup, stack, is_trident) = (*in_ground, *shake, *pickup, stack.clone(), trident.is_some());
+        let (in_ground, shake, pickup, stack, is_trident) =
+            (*in_ground, *shake, *pickup, stack.clone(), trident.is_some());
         let player = self.entities[i].uid;
         let owner = self.entities[j].owner;
         let owned = owner == Some(player);
