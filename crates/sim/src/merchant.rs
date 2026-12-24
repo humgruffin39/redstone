@@ -67,15 +67,14 @@ impl Sim {
         if let Some(m) = self.menu_mut(i) {
             m.bench.offer = active;
         }
-        let sells = result.is_some();
         self.set_menu_result(i, result);
         if a.is_some() {
-            self.merchant_trade_updated(v, sells);
+            self.merchant_trade_updated(v);
         }
     }
 
     /// `AbstractVillager.notifyTradeUpdated`. The merchant speaks at most once a second.
-    fn merchant_trade_updated(&mut self, v: usize, _sells: bool) {
+    fn merchant_trade_updated(&mut self, v: usize) {
         // -80 is minus `getAmbientSoundInterval`.
         if self.mob(v).ambient_sound_time > -80 + 20 {
             self.mob_mut(v).ambient_sound_time = -80;

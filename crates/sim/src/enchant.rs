@@ -1114,7 +1114,7 @@ impl Sim {
                     }
                 }
             }
-            "minecraft:spawn_particles" => self.ench_particles(e, target, pos),
+            "minecraft:spawn_particles" => self.ench_particles(e, target),
             "minecraft:summon_entity" => self.ench_summon(e, item, target, pos),
             "minecraft:replace_block" => {
                 let off = vec3i(e.get("offset"));
@@ -1284,7 +1284,7 @@ impl Sim {
     }
 
     /// Only the draws of `SpawnParticlesEffect.apply`, on the entity's generator.
-    fn ench_particles(&mut self, e: &Value, target: usize, _pos: [f64; 3]) {
+    fn ench_particles(&mut self, e: &Value, target: usize) {
         let r = Rng::Entity(target);
         let in_box = |k: &str| e.get(k).and_then(|v| v.get("type")).and_then(Value::as_str) == Some("in_bounding_box");
         let (h, v) = (in_box("horizontal_position"), in_box("vertical_position"));
@@ -1477,8 +1477,7 @@ impl Sim {
             return amount;
         }
         let mut v = amount as f32;
-        for (slot, id, level) in self.ench_on_equipment(killer) {
-            let _ = slot;
+        for (_, id, level) in self.ench_on_equipment(killer) {
             let at = self.entities[killed].pos;
             let cx = Cx { level, this: Some(killed), origin: at, ..Default::default() };
             for ce in self.ench_effects(&id, "minecraft:mob_experience") {

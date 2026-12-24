@@ -206,7 +206,7 @@ fn handle_eating(sim: &mut Sim, i: usize, p: usize, st: &Stack) -> bool {
     let could_age = sim.mob(i).is_baby() && !sim.mob(i).age_locked;
     if could_age {
         // The place of the happy villager particle.
-        sim.random_xyz(i, 1.0);
+        sim.random_xyz(i);
         age_up(sim, i, 10, false);
     }
     if !could_heal && !could_love && !could_age {

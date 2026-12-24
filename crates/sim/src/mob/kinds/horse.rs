@@ -536,7 +536,7 @@ fn handle_eating(sim: &mut Sim, i: usize, p: usize, t: EquineType, st: &Stack) -
     }
     if sim.mob(i).is_baby() && age_by > 0 && !sim.mob(i).age_locked {
         // The place of the happy villager particle.
-        sim.random_xyz(i, 1.0);
+        sim.random_xyz(i);
         age_up(sim, i, age_by, false);
         used = true;
     }

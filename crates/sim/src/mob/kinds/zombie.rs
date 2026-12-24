@@ -257,7 +257,7 @@ impl Sim {
         if group.is_baby {
             self.zombie_set_baby(i, true);
             if group.can_spawn_jockey {
-                self.zombie_jockey(i, reason);
+                self.zombie_jockey(i);
             }
         }
         let i = self.index_of(uid).expect("the zombie");
@@ -280,7 +280,7 @@ impl Sim {
         self.mob_spawned_after(uid, first_new);
     }
 
-    fn zombie_jockey(&mut self, i: usize, _reason: SpawnReason) {
+    fn zombie_jockey(&mut self, i: usize) {
         // The game compares as a double here and below.
         if (self.random.next_float() as f64) < 0.05 {
             let area = crate::mob::sensing::inflate(&self.entities[i].aabb(), 5.0, 3.0, 5.0);

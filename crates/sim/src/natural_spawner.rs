@@ -728,7 +728,7 @@ impl Sim {
         if dist > (far * far) as f64 && self.mob_kind(i).removes_when_far_away(self, i, dist) {
             return false;
         }
-        self.mob_check_spawn_rules(i, SpawnReason::Natural) && self.mob_check_spawn_obstruction(i)
+        self.mob_check_spawn_rules(i) && self.mob_check_spawn_obstruction(i)
     }
 
     pub(crate) fn spawn_position_ok(&self, id: &str, pos: Pos) -> bool {

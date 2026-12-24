@@ -640,7 +640,7 @@ impl Sim {
             let origin = containing(cur.pos);
             let distance = dist_sqr(origin, pos).sqrt() as f32;
             let cur = self.resolve_vibration(cur);
-            self.receive_vibration(pos, origin, cur, distance);
+            self.receive_vibration(pos, cur, distance);
             if let Some(l) = self.listening_mut(pos) {
                 l.current = None;
                 self.block_entity_changed(pos);
@@ -648,7 +648,7 @@ impl Sim {
         }
     }
 
-    fn receive_vibration(&mut self, pos: Pos, _origin: Pos, info: VibrationInfo, distance: f32) {
+    fn receive_vibration(&mut self, pos: Pos, info: VibrationInfo, distance: f32) {
         let (event, source) = (info.event, info.source);
         let s = self.get(pos);
         match self.vibration_user(pos) {

@@ -269,7 +269,7 @@ impl Sim {
             && (self.p.info(s).has_tag("minecraft:rails") || self.p.info(self.get(pos.above())).has_tag("minecraft:rails"))
     }
 
-    fn should_block_explode(&self, b: &Boom, pos: Pos, s: StateId, _power: f32) -> bool {
+    fn should_block_explode(&self, b: &Boom, pos: Pos, s: StateId) -> bool {
         match b.calc {
             Some(Calculator::UsedPortal) => self.p.info(s).id != "minecraft:nether_portal",
             Some(Calculator::Anchor { .. } | Calculator::WindCharge) => true,
@@ -305,7 +305,7 @@ impl Sim {
                         if let Some(r) = self.block_resistance(b, pos, s) {
                             power -= (r + 0.3f32) * 0.3f32;
                         }
-                        if power > 0.0f32 && self.should_block_explode(b, pos, s, power) {
+                        if power > 0.0f32 && self.should_block_explode(b, pos, s) {
                             set.add(pos);
                         }
                         xp += xd * 0.3f32 as f64;

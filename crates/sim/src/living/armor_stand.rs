@@ -87,8 +87,7 @@ impl Sim {
         }
     }
 
-    pub(crate) fn armor_stand_hurt(&mut self, i: usize, src: &DamageSource, amount: f32) -> bool {
-        let _ = amount;
+    pub(crate) fn armor_stand_hurt(&mut self, i: usize, src: &DamageSource) -> bool {
         if !self.entities[i].alive {
             return false;
         }

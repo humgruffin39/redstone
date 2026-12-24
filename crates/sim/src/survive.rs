@@ -321,10 +321,8 @@ impl Sim {
                 let toward = if self.p.flag(s, P::Hanging) { Dir::Up } else { Dir::Down };
                 if dir == toward && !survives(self)? { air } else { s }
             }
-            "SnowLayerBlock" | "VegetationBlock" | "SeaPickleBlock" | "FrogspawnBlock" | "SeagrassBlock" => {
-                if !survives(self)? { air } else { s }
-            }
-            "MangrovePropaguleBlock" => {
+            "SnowLayerBlock" | "VegetationBlock" | "SeaPickleBlock" | "FrogspawnBlock" | "SeagrassBlock"
+            | "MangrovePropaguleBlock" => {
                 if !survives(self)? { air } else { s }
             }
             "AbstractCrystalClusterBlock" | "ShelfMushroomBlock" => {

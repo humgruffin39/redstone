@@ -883,7 +883,7 @@ pub(crate) fn tadpole_ai_step(sim: &mut Sim, i: usize) {
     if t > 0 {
         if t % 2 == 0 {
             // The place of `AgeableMob.makeAgeLockedParticle`.
-            sim.random_xyz(i, 1.0);
+            sim.random_xyz(i);
         }
         fish::ext_mut(sim, i).age_lock_particle_timer -= 1;
     }

@@ -320,7 +320,7 @@ impl Sim {
             let yaw = self.random.next_float() * 360.0;
             self.snap_new_rot(i, yaw);
             if self.is_mob(i) {
-                if custom.is_none() && !self.mob_check_spawn_rules(i, SpawnReason::Spawner) || !self.mob_check_spawn_obstruction(i) {
+                if custom.is_none() && !self.mob_check_spawn_rules(i) || !self.mob_check_spawn_obstruction(i) {
                     self.discard_new(&new);
                     continue;
                 }

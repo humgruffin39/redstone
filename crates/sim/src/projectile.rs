@@ -772,7 +772,6 @@ impl Sim {
         true
     }
 
-    /// Entities that can be stood on, such as boats and shulkers, are not considered.
     fn arrow_should_fall(&self, i: usize) -> bool {
         let p = self.entities[i].pos;
         let area = inflate(&[p[0], p[1], p[2], p[0], p[1], p[2]], 0.06);
@@ -1452,7 +1451,7 @@ impl Sim {
                 if self.entity_type_is(j, "minecraft:redirectable_projectile") {
                     self.redirected(i, j);
                 }
-                self.on_hit_entity(i, j, loc);
+                self.on_hit_entity(i, j);
                 self.game_event(GameEvent::ProjectileLand, loc, Context::source(me));
             }
             Hit::Block(b) => {
@@ -1581,7 +1580,7 @@ impl Sim {
     }
 
     /// `onHitEntity` of each kind.
-    fn on_hit_entity(&mut self, i: usize, j: usize, _loc: [f64; 3]) {
+    fn on_hit_entity(&mut self, i: usize, j: usize) {
         let owner = self.projectile_owner(i);
         match self.entities[i].kind {
             EntityKind::Arrow { trident: Some(_), .. } => self.trident_hit_entity(i, j),

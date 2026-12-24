@@ -549,11 +549,9 @@ impl Sim {
         d * d + e * e + f * f < (m.home_radius * m.home_radius) as f64
     }
 
-    /// The draws for a particle position: `getRandomX(spread)`, `getRandomY()` and
-    /// `getRandomZ(spread)`.
-    pub(crate) fn random_xyz(&mut self, i: usize, spread: f64) {
+    /// The draws for a particle position: `getRandomX`, `getRandomY` and `getRandomZ`.
+    pub(crate) fn random_xyz(&mut self, i: usize) {
         let r = &mut self.entities[i].random;
-        let _ = spread;
         r.next_double();
         r.next_double();
         r.next_double();

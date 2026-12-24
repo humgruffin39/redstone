@@ -288,7 +288,7 @@ impl Sim {
     pub(crate) fn analog(&self, s: StateId, pos: Pos, from: Dir) -> i32 {
         let info = self.p.info(s);
         if info.is_a("ChestBlock") {
-            return self.chest_signal(s, pos);
+            return self.chest_signal(pos);
         }
         if self.p.kind(s) == Kind::DetectorRail {
             return self.detector_analog(s, pos);
@@ -399,7 +399,7 @@ impl Sim {
     }
 
     /// A blocked chest reads as empty. Both halves are summed slot by slot into one `float`.
-    fn chest_signal(&self, _s: StateId, pos: Pos) -> i32 {
+    fn chest_signal(&self, pos: Pos) -> i32 {
         let Some(halves) = self.chest_halves(pos, false) else { return 0 };
         let (mut total, mut size) = (0.0f32, 0usize);
         for at in halves {

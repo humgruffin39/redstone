@@ -276,13 +276,7 @@ impl Sim {
         let old_y = self.entities[i].pos[1];
         let gravity = self.effective_gravity(i);
         if self.entities[i].in_water > 0.0 {
-            let own = self.is_mob(i) && {
-                let kind = self.mob_kind(i);
-                kind.travel_in_water(self, i, input)
-            };
-            if !own {
-                self.travel_in_water(i, input, gravity, falling, old_y);
-            }
+            self.travel_in_water(i, input, gravity, falling, old_y);
         } else {
             self.travel_in_lava(i, input, gravity, falling, old_y);
         }

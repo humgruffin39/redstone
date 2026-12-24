@@ -226,9 +226,7 @@ impl Sim {
     /// The keys that `m`, the data of entity `j`, lacks only because the simulator does not write
     /// them.
     pub(crate) fn unsaved_keys(&self, j: usize, m: &Map) -> Vec<&'static str> {
-        let of = NOT_WRITTEN.iter().filter(|(class, _)| {
-            self.entity_is_class(j, class) || self.is_player(j) && *class == "LivingEntity"
-        });
+        let of = NOT_WRITTEN.iter().filter(|(class, _)| self.entity_is_class(j, class));
         of.flat_map(|(_, keys)| *keys).copied().filter(|k| !m.contains_key(*k)).collect()
     }
 

@@ -32,7 +32,7 @@ impl Sim {
         if m.forced_age_timer > 0 {
             if m.forced_age_timer % 4 == 0 {
                 // The draws place the particle.
-                self.random_xyz(i, 1.0);
+                self.random_xyz(i);
             }
             self.mob_mut(i).forced_age_timer -= 1;
         }
@@ -50,7 +50,7 @@ impl Sim {
         if t > 0 {
             if t % 2 == 0 {
                 // The draws place the particle.
-                self.random_xyz(i, 1.0);
+                self.random_xyz(i);
             }
             self.mob_mut(i).age_lock_particle_timer -= 1;
         }
@@ -98,7 +98,7 @@ impl Sim {
                 r.next_gaussian();
                 r.next_gaussian();
                 r.next_gaussian();
-                self.random_xyz(i, 1.0);
+                self.random_xyz(i);
             }
         }
     }

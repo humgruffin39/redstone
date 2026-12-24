@@ -105,7 +105,7 @@ impl Sim {
 
     pub(crate) fn living_hurt(&mut self, i: usize, src: &DamageSource, amount: f32) -> bool {
         if self.living(i).armor_stand.is_some() {
-            return self.armor_stand_hurt(i, src, amount);
+            return self.armor_stand_hurt(i, src);
         }
         if self.is_mob(i) {
             return self.mob_hurt(i, src, amount);

@@ -54,7 +54,7 @@ impl Sim {
             r.next_gaussian();
             r.next_gaussian();
             r.next_gaussian();
-            self.random_xyz(i, 1.0);
+            self.random_xyz(i);
         }
     }
 }

@@ -75,7 +75,6 @@ impl MobKind for Bat {
         let pos = sim.entities[i].block_pos();
         let above = pos.above();
         if sim.bat_resting(i) {
-            let silent = sim.living(i).silent;
             if sim.conductor_at(above) {
                 if sim.entities[i].random.next_int(200) == 0 {
                     let r = sim.entities[i].random.next_int(360);
@@ -86,8 +85,6 @@ impl MobKind for Bat {
                 let at = sim.entities[i].pos;
                 if sim.nearest_player_targeted(&t, Some(i), at).is_some() {
                     sim.bat_set_resting(i, false);
-                    // Level event 1025, the take-off sound, draws nothing on the server.
-                    let _ = silent;
                 }
             } else {
                 sim.bat_set_resting(i, false);

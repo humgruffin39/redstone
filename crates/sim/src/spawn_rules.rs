@@ -143,7 +143,7 @@ impl Sim {
         }
     }
 
-    pub(crate) fn mob_check_spawn_rules(&mut self, i: usize, _reason: SpawnReason) -> bool {
+    pub(crate) fn mob_check_spawn_rules(&mut self, i: usize) -> bool {
         if self.entity_is_class(i, "PathfinderMob") {
             let pos = self.entities[i].block_pos();
             return self.walk_target_value(i, pos) >= 0.0;
