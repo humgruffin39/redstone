@@ -1,10 +1,5 @@
-//! Minecarts: `AbstractMinecart` with the way it moves (`OldMinecartBehavior` here, and
-//! `NewMinecartBehavior`, for worlds with the `minecart_improvements` experiment, in
-//! [`improved`]), and its subclasses: the
-//! plain minecart, chest and hopper minecarts (`AbstractMinecartContainer`, `MinecartHopper`),
-//! the furnace minecart, the TNT minecart, the spawner minecart and the command block minecart.
-//! Also how they are put on rails (`MinecartItem.useOn`, `MinecartDispenseItemBehavior`) and what
-//! detector rails read of them.
+//! [`improved`] has the movement of worlds with the `minecart_improvements` experiment;
+//! `OldMinecartBehavior` is here.
 
 mod improved;
 
@@ -18,7 +13,6 @@ use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
 
-/// Which minecart an entity is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CartKind {
     Minecart,
@@ -41,7 +35,7 @@ impl CartKind {
         CartKind::CommandBlock,
     ];
 
-    /// `VehicleEntity.getDropItem`: the spawner and command block minecarts drop a plain one.
+    /// The spawner and command block minecarts drop a plain one.
     pub fn drop_item(self) -> &'static str {
         match self {
             CartKind::Spawner | CartKind::CommandBlock => "minecraft:minecart",
@@ -49,7 +43,6 @@ impl CartKind {
         }
     }
 
-    /// The entity type's id.
     pub fn id(self) -> &'static str {
         match self {
             CartKind::Minecart => "minecraft:minecart",
@@ -62,19 +55,18 @@ impl CartKind {
         }
     }
 
-    /// The minecart an entity type id names.
+    /// `id` may lack the namespace.
     pub fn from_id(id: &str) -> Option<CartKind> {
         let full = if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") };
         CartKind::ALL.into_iter().find(|k| k.id() == full)
     }
 
-    /// The minecart a `MinecartItem` makes: each has the entity type's own id, and there is no
-    /// spawner minecart item.
+    /// There is no spawner minecart item.
     fn from_item(item: &str) -> Option<CartKind> {
         CartKind::from_id(item).filter(|&k| k != CartKind::Spawner)
     }
 
-    /// `getContainerSize` of the container minecarts.
+    /// `getContainerSize`, 0 for a minecart that holds nothing.
     fn container_size(self) -> usize {
         match self {
             CartKind::Chest => 27,
@@ -83,57 +75,50 @@ impl CartKind {
         }
     }
 
-    /// `isFurnace`.
     fn is_furnace(self) -> bool {
         self == CartKind::Furnace
     }
 }
 
-/// What a minecart keeps beside what every entity has.
 #[derive(Clone, Debug)]
 pub struct Cart {
     pub kind: CartKind,
-    /// `AbstractMinecartContainer.itemStacks`; no slots for the minecarts that hold nothing.
+    /// Has no slots for a minecart that holds nothing.
     pub items: Inventory,
-    /// `AbstractMinecartContainer.lootTable` and `lootTableSeed`, until something reads its slots.
+    /// The table and its seed, until something reads the slots.
     pub loot: Option<(String, i64)>,
-    /// `onRails`.
     pub on_rails: bool,
-    /// `flipped`.
     pub flipped: bool,
-    /// `yRot`, and `yRotO` from the start of the tick.
     pub y_rot: f32,
     y_rot_o: f32,
-    /// `MinecartHopper.enabled` and `consumedItemThisFrame`.
     pub enabled: bool,
     consumed: bool,
-    /// `MinecartFurnace.fuel`, `push` and the synced `hasFuel`.
+    /// The next three fields are for furnace minecarts.
     pub fuel: i32,
     pub push: [f64; 3],
     has_fuel: bool,
-    /// `MinecartTNT.fuse`, `explosionPowerBase` and `explosionSpeedFactor`.
+    /// The next four fields are for TNT minecarts.
     pub fuse: i32,
     pub explosion_power: f32,
     pub explosion_speed_factor: f32,
-    /// `MinecartTNT.ignitionSource`: once lit by damage, who dealt it, if anyone.
+    /// Set once damage lights it, to the entity that dealt it, if any.
     ignition: Option<Option<u64>>,
-    /// `MinecartCommandBlock`: its `BaseCommandBlock`'s command, `successCount`, `lastExecution`
-    /// and `updateLastExecution`, and the minecart's `lastActivated`.
+    /// The next five fields are for command block minecarts, as in `BaseCommandBlock`.
     pub command: String,
     pub success_count: i32,
     pub last_execution: i64,
     pub update_last_execution: bool,
     last_activated: i32,
-    /// `MinecartSpawner.spawner`: its `BaseSpawner`'s saved data (`Delay`, `SpawnData`...).
+    /// The saved data of the `BaseSpawner`.
     pub spawner: Nbt,
-    /// `VehicleEntity`'s synced `DATA_ID_DAMAGE`, `DATA_ID_HURT` and `DATA_ID_HURTDIR`.
+    /// The synced `DATA_ID_DAMAGE`, `DATA_ID_HURT` and `DATA_ID_HURTDIR`.
     pub damage: f32,
     pub hurt_time: i32,
     hurt_dir: i32,
 }
 
 impl Cart {
-    /// A minecart as its constructor leaves it.
+    /// As the constructor leaves it.
     fn new(kind: CartKind) -> Cart {
         Cart {
             kind,
@@ -164,14 +149,13 @@ impl Cart {
         }
     }
 
-    /// `setYRot` and `yRotO`, as `Entity.load` leaves them.
+    /// As `Entity.load` leaves the two yaws.
     pub(crate) fn set_y_rot(&mut self, y_rot: f32) {
         self.y_rot = y_rot;
         self.y_rot_o = y_rot;
     }
 
-    /// `readAdditionalSaveData` of each kind of minecart; `slots` fills the slots and `loot` is
-    /// the loot table saved. Returns the keys read.
+    /// `loot` is the saved loot table. Returns the keys read.
     pub(crate) fn read(
         &mut self,
         input: &crate::load::Input,
@@ -213,7 +197,8 @@ impl Cart {
             }
             CartKind::CommandBlock => {
                 let command = input.text("Command").unwrap_or_default().to_string();
-                // A command that `DATA_ID_COMMAND_NAME` did not hold goes through `setCommand`.
+                // A command that differs from the current one goes through `setCommand`, which
+                // resets the count.
                 let same = command == self.command;
                 self.success_count = if same { input.int_or("SuccessCount", 0) } else { 0 };
                 self.command = command;
@@ -226,7 +211,6 @@ impl Cart {
         read
     }
 
-    /// `addAdditionalSaveData` of each kind of minecart.
     pub(crate) fn save(&self, m: &mut crate::load::Map) {
         let mut put = |k: &str, v: Nbt| _ = m.insert(k.to_string(), v);
         put("FlippedRotation", Nbt::Byte(self.flipped as i8));
@@ -261,7 +245,7 @@ impl Cart {
                 put("Command", Nbt::String(self.command.clone()));
                 put("SuccessCount", Nbt::Int(self.success_count));
                 put("UpdateLastExecution", Nbt::Byte(self.update_last_execution as i8));
-                // `BaseCommandBlock.save`: only -1 stands for never having run.
+                // -1 stands for never having run (`BaseCommandBlock.save`).
                 if self.update_last_execution && self.last_execution != -1 {
                     put("LastExecution", Nbt::Long(self.last_execution));
                 }
@@ -270,7 +254,7 @@ impl Cart {
     }
 }
 
-/// `AbstractMinecart.EXITS`: the two ends of each rail shape, as steps from the rail's block.
+/// The two ends of a rail shape, as steps from the rail's block (`AbstractMinecart.EXITS`).
 fn exits(shape: &str) -> ([i32; 3], [i32; 3]) {
     let (w, e, n, s) = ([-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]);
     match shape {
@@ -287,28 +271,23 @@ fn exits(shape: &str) -> ([i32; 3], [i32; 3]) {
     }
 }
 
-/// `RailShape.isSlope`.
 fn is_slope(shape: &str) -> bool {
     shape.starts_with("ascending")
 }
 
-/// `Mth.clamp` for doubles.
 fn clamp(v: f64, min: f64, max: f64) -> f64 {
     if v < min { min } else { v.min(max) }
 }
 
-/// `Vec3.horizontalDistance`.
 fn horizontal(v: [f64; 3]) -> f64 {
     (v[0] * v[0] + v[2] * v[2]).sqrt()
 }
 
-/// `Vec3.normalize`.
 fn normalize(v: [f64; 3]) -> [f64; 3] {
     let d = len_sqr(v).sqrt();
     if d < 1.0e-5f32 as f64 { [0.0; 3] } else { [v[0] / d, v[1] / d, v[2] / d] }
 }
 
-/// `Mth.wrapDegrees(float)`.
 pub(crate) fn wrap_degrees(a: f32) -> f32 {
     let mut n = a % 360.0;
     if n >= 180.0 {
@@ -320,7 +299,6 @@ pub(crate) fn wrap_degrees(a: f32) -> f32 {
     n
 }
 
-/// `Mth.fastInvSqrt`.
 fn fast_inv_sqrt(x: f64) -> f64 {
     let half = 0.5 * x;
     let i = 6910469410427058090i64.wrapping_sub((x.to_bits() as i64) >> 1);
@@ -328,7 +306,7 @@ fn fast_inv_sqrt(x: f64) -> f64 {
     x * (1.5 - half * x * x)
 }
 
-/// `Mth.atan2`, the game's table-driven arctangent.
+/// The game's table-driven arctangent.
 pub(crate) fn atan2(mut y: f64, mut x: f64) -> f64 {
     let d2 = x * x + y * y;
     if d2.is_nan() {
@@ -349,7 +327,7 @@ pub(crate) fn atan2(mut y: f64, mut x: f64) -> f64 {
     let rinv = fast_inv_sqrt(d2);
     x *= rinv;
     y *= rinv;
-    // `FRAC_BIAS`: adding it leaves y's 1/256ths in the low bits.
+    // `FRAC_BIAS`: adding it leaves the 256ths of `y` in the low bits.
     let bias = f64::from_bits(4805340802404319232);
     let yp = bias + y;
     let index = yp.to_bits() as i32 as usize;
@@ -390,7 +368,6 @@ impl Sim {
         matches!(self.entities[i].kind, EntityKind::Minecart(_))
     }
 
-    /// The slots of a chest or hopper minecart.
     pub(crate) fn cart_inv(&self, i: usize) -> Option<&Inventory> {
         match &self.entities[i].kind {
             EntityKind::Minecart(c) if c.kind.container_size() > 0 => Some(&c.items),
@@ -411,20 +388,17 @@ impl Sim {
         self.p.info(s).has_tag("minecraft:rails")
     }
 
-    /// The shape of a rail as `MinecartItem` and `MinecartDispenseItemBehavior` read it: north to
-    /// south for a block in the rails tag that is no rail.
+    /// A block in the rails tag that is no rail counts as north to south.
     fn shape_or_north_south(&self, s: StateId) -> String {
         if self.p.info(s).is_a("BaseRailBlock") { self.rail_shape(s).to_string() } else { "north_south".into() }
     }
 
-    /// `AbstractMinecart.createMinecart` and `addFreshEntity`.
     fn create_minecart(&mut self, kind: CartKind, at: [f64; 3]) -> usize {
         let i = self.add_entity(EntityKind::Minecart(Box::new(Cart::new(kind))), at, [0.0; 3]);
         i
     }
 
-    /// Puts a minecart where `/summon` would, with this speed; `id` is the entity type. Returns
-    /// its entity id.
+    /// Works as `/summon` does, with a speed. Returns the entity id.
     pub fn summon_minecart(&mut self, id: &str, at: [f64; 3], vel: [f64; 3]) -> Option<u64> {
         let kind = CartKind::from_id(id)?;
         let i = self.create_minecart(kind, at);
@@ -432,7 +406,7 @@ impl Sim {
         Some(self.entities[i].uid)
     }
 
-    /// The minecart with this entity id, to read or set what it holds.
+    /// Finds the minecart by its entity id.
     pub fn minecart_mut(&mut self, uid: u64) -> Option<&mut Cart> {
         self.entities.iter_mut().find(|e| e.uid == uid && e.alive).and_then(|e| match &mut e.kind {
             EntityKind::Minecart(c) => Some(&mut **c),
@@ -440,13 +414,12 @@ impl Sim {
         })
     }
 
-    /// `MinecartItem.useOn`: a player puts a minecart of the item `item` on the rail at `pos`.
-    /// Returns whether it did.
+    /// Returns whether a minecart was placed.
     pub fn use_minecart_item(&mut self, pos: Pos, item: &str) -> bool {
         self.use_minecart_stack(pos, &self.stack_of(item))
     }
 
-    /// `MinecartItem.useOn` with the components of the stack `held`.
+    /// `MinecartItem.useOn`; the minecart takes the components of `held`.
     pub(crate) fn use_minecart_stack(&mut self, pos: Pos, held: &Stack) -> bool {
         let s = self.get(pos);
         let Some(kind) = CartKind::from_item(&held.item) else { return false };
@@ -462,7 +435,7 @@ impl Sim {
             self.adjust_to_rails_here(i);
             let b = self.entities[i].aabb();
             if self.entities_in(&b, |e| matches!(e.kind, EntityKind::Minecart(_))).iter().any(|&j| j != i) {
-                // The game finds the other minecart before it adds this one.
+                // The game looks for other minecarts before it adds this one.
                 self.entities.remove(self.entities.len() - 1);
                 return false;
             }
@@ -470,9 +443,8 @@ impl Sim {
         true
     }
 
-    /// `PlaceMinecartDispenseBehavior`: puts a minecart of the type `id` on the rail in front of the
-    /// dispenser at `pos`, or on the rail just below an empty block in front. Returns false when
-    /// there is no rail, or the type is no minecart.
+    /// `PlaceMinecartDispenseBehavior`. The rail may also be just below an empty block in front.
+    /// Returns false without a rail, or if `id` is no minecart.
     pub(crate) fn dispense_minecart(&mut self, pos: Pos, facing: Dir, id: &str, st: &Stack) -> bool {
         let Some(kind) = CartKind::from_id(id) else { return false };
         let step = Pos::new(0, 0, 0).offset(facing);
@@ -502,8 +474,8 @@ impl Sim {
         true
     }
 
-    /// `MinecartFurnace.interact` with `addFuel`: a player standing at `from` feeds the furnace
-    /// minecart one `item`, which pushes it away from the player. Returns whether it took it.
+    /// `from` is where the player stands; the minecart is pushed away from there. Returns whether
+    /// it took the fuel.
     pub fn fuel_furnace_minecart(&mut self, uid: u64, from: [f64; 3], item: &str) -> bool {
         let Some(i) = self.entities.iter().position(|e| e.uid == uid && e.alive) else { return false };
         if !self.is_cart(i) || self.cart(i).kind != CartKind::Furnace {
@@ -522,9 +494,7 @@ impl Sim {
         true
     }
 
-    /// `tick` of each minecart class, around `AbstractMinecart.tick`.
     pub(crate) fn minecart_tick(&mut self, i: usize) {
-        // `setOldPosAndRot`, which runs before `tick`.
         let c = self.cart_mut(i);
         c.y_rot_o = c.y_rot;
         let kind = c.kind;
@@ -538,19 +508,17 @@ impl Sim {
             CartKind::Furnace => self.furnace_cart_tick(i),
             CartKind::Tnt => self.tnt_cart_tick(i),
             CartKind::Hopper => self.hopper_cart_consume(i),
-            // `MinecartSpawner.tick`: its spawner at the block it is in.
             CartKind::Spawner => {
                 let (uid, pos) = (self.entities[i].uid, self.entities[i].block_pos());
                 self.base_spawner_tick(crate::spawner::Host::Cart(uid), pos);
             }
-            // A command block minecart and a plain minecart only add what players see.
+            // The ticks of the others only add client effects.
             _ => {}
         }
     }
 
-    /// `AbstractMinecart.tick`. False when the minecart fell out of the world.
+    /// Returns false when the minecart was removed.
     fn abstract_minecart_tick(&mut self, i: usize) -> bool {
-        // `hurtTime` and `damage` count down.
         let c = self.cart_mut(i);
         if c.hurt_time > 0 {
             c.hurt_time -= 1;
@@ -558,12 +526,11 @@ impl Sim {
         if c.damage > 0.0 {
             c.damage -= 1.0;
         }
-        // `checkBelowWorld`.
         if self.entities[i].pos[1] < (self.min_y() - 64) as f64 {
             self.minecart_remove(i);
             return false;
         }
-        // `computeSpeed` runs in `common_tick`.
+        // `computeSpeed` has already run in `common_tick`.
         self.handle_portal(i);
         if self.entities[i].is_gone() {
             return false;
@@ -579,10 +546,10 @@ impl Sim {
         // `updateFluidInteraction`, which splashes on entering water.
         self.fluid_interaction(i);
         if self.entities[i].in_lava > 0.0 {
-            // `lavaIgnite`: a minecart never burns down, as it never runs `baseTick`.
+            // `lavaIgnite`. A minecart never burns down, because it does not run `baseTick`.
             let e = &mut self.entities[i];
             e.fire = e.fire.max(300);
-            // `lavaHurt`, which also draws the hurt sound's pitch from the minecart's generator.
+            // `lavaHurt`, which draws the pitch of the hurt sound from the minecart's generator.
             self.hurt(i, "minecraft:lava", 4.0);
             self.entities[i].fall_distance *= 0.5;
         }
@@ -590,7 +557,6 @@ impl Sim {
         true
     }
 
-    /// `OldMinecartBehavior.tick` on the server.
     fn old_behavior_tick(&mut self, i: usize) {
         self.minecart_gravity(i);
         let pos = self.current_block_pos_or_rail_below(i);
@@ -626,7 +592,6 @@ impl Sim {
         self.push_and_pickup_entities(i);
     }
 
-    /// `Entity.applyGravity`.
     fn minecart_gravity(&mut self, i: usize) {
         let g = self.entities[i].gravity();
         if g != 0.0 {
@@ -634,12 +599,11 @@ impl Sim {
         }
     }
 
-    /// `AbstractMinecart.getCurrentBlockPosOrRailBelow`.
     fn current_block_pos_or_rail_below(&self, i: usize) -> Pos {
         let p = self.entities[i].pos;
         let (x, mut y, z) = (cell(p[0]), cell(p[1]), cell(p[2]));
         if self.rules.minecart_improvements {
-            // Only a minecart about as low as one sits on a rail takes the block below for its.
+            // Only a minecart low enough to sit on a rail takes the block below.
             let low = cell(p[1] - 0.1 - 1.0e-5f32 as f64);
             if self.rails_tag(self.get(Pos::new(x, low, z))) {
                 y = low;
@@ -650,7 +614,7 @@ impl Sim {
         Pos::new(x, y, z)
     }
 
-    /// `getMaxSpeed`: the furnace minecart's is lower.
+    /// A furnace minecart is slower.
     fn cart_max_speed(&self, i: usize) -> f64 {
         let water = self.is_in_water(i);
         let base = if self.rules.minecart_improvements {
@@ -663,15 +627,13 @@ impl Sim {
         if self.cart(i).kind.is_furnace() { if water { base * 0.75 } else { base * 0.5 } } else { base }
     }
 
-    /// `applyNaturalSlowdown` of each minecart class.
     fn natural_slowdown(&mut self, i: usize, v: [f64; 3]) -> [f64; 3] {
         let water = self.is_in_water(i);
         let vehicle = !self.entities[i].passengers.is_empty();
         let kind = self.cart(i).kind;
         let alone = if self.rules.minecart_improvements { 0.975 } else { 0.96 };
         let base = |v: [f64; 3]| {
-            // `AbstractMinecart.applyNaturalSlowdown`, slowing less with a rider
-            // (`getSlowdownFactor`).
+            // `getSlowdownFactor` is higher with a passenger.
             let f = if vehicle { 0.997 } else { alone };
             let n = [v[0] * f, v[1] * 0.0, v[2] * f];
             let w = 0.95f32 as f64;
@@ -679,8 +641,7 @@ impl Sim {
         };
         match kind {
             CartKind::Chest | CartKind::Hopper => {
-                // `AbstractMinecartContainer.applyNaturalSlowdown`: the fuller, the slower,
-                // unless its loot is not rolled yet.
+                // The fuller the container, the slower, unless its loot is not rolled yet.
                 let mut keep = 0.98f32;
                 if self.cart(i).loot.is_none() {
                     let emptiness = 15 - self.cart_signal(i);
@@ -707,8 +668,7 @@ impl Sim {
         }
     }
 
-    /// `AbstractMinecart.move`, by itself or, with `piston`, pushed by a moving block: without
-    /// the experiment `Entity.move`, then the blocks it is in act on it.
+    /// `piston` is whether a moving block pushes it.
     pub(crate) fn minecart_move(&mut self, i: usize, delta: [f64; 3], piston: bool) {
         if self.rules.minecart_improvements {
             self.new_minecart_move(i, delta, piston);
@@ -716,22 +676,21 @@ impl Sim {
             let old = self.entities[i].pos;
             self.entity_move_by(i, delta, piston);
             self.minecart_moved(i);
-            // The blocks it stands on have felt the fall up to this move already.
+            // The blocks below have already felt the fall up to this move.
             let at = self.on_pos(i, 0.2f32 as f64);
             let e = &self.entities[i];
             self.update_fall(i, e.pos[1] - old[1], e.on_ground, self.get(at), at);
         }
     }
 
-    /// `AbstractMinecart.applyEffectsFromBlocks()` without the experiment: only the blocks where
-    /// the minecart is now act on it, and its recorded moves are forgotten.
+    /// `applyEffectsFromBlocks()` without the experiment covers only the current position and
+    /// forgets the recorded moves.
     fn minecart_moved(&mut self, i: usize) {
         let at = self.entities[i].pos;
         self.apply_effects_between(i, at, at);
         self.entities[i].moves.clear();
     }
 
-    /// `OldMinecartBehavior.moveAlongTrack`.
     fn move_along_track(&mut self, i: usize) {
         let pos = self.current_block_pos_or_rail_below(i);
         let state = self.get(pos);
@@ -772,8 +731,8 @@ impl Sim {
         }
         let pow = 2.0f64.min(horizontal(m));
         *v = [pow * xd / length, m[1], pow * zd / length];
-        // `getLastClientMoveIntent` of a player in it, which gets a slow minecart going, over an
-        // unpowered powered rail too.
+        // `getLastClientMoveIntent`: a player inside starts a slow minecart, even on an unpowered
+        // powered rail.
         let rider = self.entities[i].passengers.first().and_then(|&u| self.index_of(u));
         if let Some(intent) = rider.filter(|&p| self.is_player(p)).map(|p| self.move_intent(p))
             && len_sqr(intent) > 0.0
@@ -803,7 +762,6 @@ impl Sim {
             ((x - x0) * xd + (z - z0) * zd) * 2.0
         };
         self.set_entity_pos(i, [x0 + xd * progress, y, z0 + zd * progress]);
-        // Slower with a rider.
         let scale = if self.entities[i].passengers.is_empty() { 1.0 } else { 0.75 };
         let max = self.cart_max_speed(i);
         let m = self.entities[i].vel;
@@ -865,8 +823,8 @@ impl Sim {
         }
     }
 
-    /// `OldMinecartBehavior.getPos`: the point on the rail at or below `(x, y, z)` that a
-    /// minecart there sits at, or `None` off rails.
+    /// `OldMinecartBehavior.getPos`: the point where a minecart at `(x, y, z)` sits on its rail, or
+    /// `None` off rails.
     fn track_pos(&self, x: f64, y: f64, z: f64) -> Option<[f64; 3]> {
         let (xt, mut yt, zt) = (cell(x), cell(y), cell(z));
         if self.rails_tag(self.get(Pos::new(xt, yt - 1, zt))) {
@@ -901,7 +859,6 @@ impl Sim {
         Some([x0 + xd * progress, y, z0 + zd * progress])
     }
 
-    /// `AbstractMinecart.comeOffTrack`.
     fn come_off_track(&mut self, i: usize) {
         let max = self.cart_max_speed(i);
         let v = self.entities[i].vel;
@@ -912,14 +869,12 @@ impl Sim {
         self.entities[i].vel = v;
         self.minecart_move(i, v, false);
         if !self.entities[i].on_ground {
-            // `getAirDrag`.
             let d = 0.95f32 as f64;
             let v = &mut self.entities[i].vel;
             *v = [v[0] * d, v[1] * d, v[2] * d];
         }
     }
 
-    /// `activateMinecart` of each class, run by an activator rail under the minecart.
     fn activate_minecart(&mut self, i: usize, powered: bool) {
         match self.cart(i).kind {
             CartKind::Hopper => self.cart_mut(i).enabled = !powered,
@@ -935,8 +890,7 @@ impl Sim {
                     self.cart_mut(i).last_activated = ticks;
                 }
             }
-            // `Minecart.activateMinecart` throws its riders out and shakes it, which leaves it
-            // damaged enough for the next hit to break it.
+            // The damage of 50 lets the next hit break the minecart.
             CartKind::Minecart if powered => {
                 self.eject_passengers(i);
                 let c = self.cart_mut(i);
@@ -946,14 +900,12 @@ impl Sim {
                     c.damage = 50.0;
                 }
             }
-            // The others do nothing.
             _ => {}
         }
     }
 
-    /// `OldMinecartBehavior.pushAndPickupEntities`: a plain minecart moving fast enough picks up
-    /// what it can carry (anything pushable but a player, an iron golem or a minecart, boats too)
-    /// and pushes the rest it touches; any other pushes only minecarts, whatever their team.
+    /// `OldMinecartBehavior.pushAndPickupEntities`. Only a plain minecart moving fast enough picks
+    /// up or pushes entities; any other pushes only minecarts, whatever their team.
     fn push_and_pickup_entities(&mut self, i: usize) {
         let b = self.entities[i].aabb();
         let r = 0.2f32 as f64;
@@ -986,8 +938,8 @@ impl Sim {
         }
     }
 
-    /// `AbstractMinecart.push(Entity)`: minecart `this` is pushed by entity `by`; a minecart
-    /// pushes back through `pushOtherMinecart`, anything else is shoved a quarter as hard.
+    /// `AbstractMinecart.push(Entity)`. An entity that is no minecart is pushed back a quarter as
+    /// hard.
     pub(crate) fn minecart_push(&mut self, this: usize, by: usize) {
         let by_uid = self.entities[by].uid;
         if self.entities[this].passengers.contains(&by_uid) {
@@ -1021,8 +973,8 @@ impl Sim {
         }
     }
 
-    /// `AbstractMinecart.pushOtherMinecart`: a furnace minecart takes the lead. Without the
-    /// experiment only a minecart facing the other along its length is pushed.
+    /// A furnace minecart takes the lead. Without the experiment, only a minecart that faces the
+    /// other is pushed.
     fn push_other_minecart(&mut self, this: usize, other: usize, xa: f64, za: f64) {
         let (t, o) = (self.entities[this].pos, self.entities[other].pos);
         let dir = normalize([o[0] - t[0], 0.0, o[2] - t[2]]);
@@ -1049,7 +1001,6 @@ impl Sim {
         }
     }
 
-    /// The server half of `MinecartFurnace.tick`: the fuel burns down.
     fn furnace_cart_tick(&mut self, i: usize) {
         let c = self.cart_mut(i);
         if c.fuel > 0 {
@@ -1060,14 +1011,10 @@ impl Sim {
         }
         c.has_fuel = c.fuel > 0;
         if c.has_fuel {
-            // RANDOM: `this.random.nextInt(4) == 0` in `MinecartFurnace.tick`, which only decides
-            // whether a smoke particle shows; drawn because the server draws it too.
             self.entities[i].random.next_int(4);
         }
     }
 
-    /// `MinecartTNT.tick` after `AbstractMinecart.tick`: the fuse burns, and a fast minecart
-    /// hitting a wall explodes.
     fn tnt_cart_tick(&mut self, i: usize) {
         let fuse = self.cart(i).fuse;
         if fuse > 0 {
@@ -1085,9 +1032,8 @@ impl Sim {
         }
     }
 
-    /// `VehicleEntity.hurtServer` of minecart `i`, with `MinecartTNT`'s: a burning arrow sets
-    /// off a TNT minecart first. Each hit adds ten times the damage, which wears off a point a
-    /// tick; past 40 it breaks, and a creative player's hit takes it away whatever the damage.
+    /// `VehicleEntity.hurtServer`. A burning arrow sets off a TNT minecart first. A hit adds ten
+    /// times its damage, which wears off by 1 a tick; above 40 the minecart breaks.
     pub(crate) fn minecart_hurt(&mut self, i: usize, src: &crate::living::DamageSource, amount: f32) -> bool {
         if !self.entities[i].alive {
             return true;
@@ -1101,7 +1047,7 @@ impl Sim {
             let v = self.entities[d].vel;
             self.tnt_cart_explode(i, src.causing, v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
             if self.index_of(uid).is_none_or(|k| !self.entities[k].alive) {
-                // `hurtServer` of a removed entity says it was hurt.
+                // The game reports a removed entity as hurt.
                 return true;
             }
         }
@@ -1117,11 +1063,11 @@ impl Sim {
         let by = src.causing.map(Source::Entity);
         self.game_event(GameEvent::EntityDamage, pos, Context::of(by, None));
         let creative = src.causing.and_then(|u| self.met(u)).is_some_and(|p| self.is_player(p) && self.is_creative(p));
-        // `shouldSourceDestroy`: what lights a TNT minecart destroys it, however little it hurts.
+        // `shouldSourceDestroy`: what lights a TNT minecart destroys it, whatever the damage.
         let ignites = self.cart(i).kind == CartKind::Tnt && self.ignites_tnt_cart(src);
         if (creative || damage <= 40.0) && !ignites {
             if creative {
-                // `discard`: gone without its item, though a container still spills.
+                // `discard` drops no minecart item, but a container still spills.
                 self.minecart_remove(i);
             }
         } else {
@@ -1130,7 +1076,6 @@ impl Sim {
         true
     }
 
-    /// `MinecartTNT.damageSourceIgnitesTnt`.
     fn ignites_tnt_cart(&self, src: &crate::living::DamageSource) -> bool {
         match src.direct.and_then(|u| self.met(u)) {
             Some(d) if crate::projectile::is_projectile(&self.entities[d]) => self.entities[d].fire > 0,
@@ -1138,8 +1083,7 @@ impl Sim {
         }
     }
 
-    /// `VehicleEntity.destroy(level, source)`, with `MinecartTNT`'s: a TNT minecart moving or
-    /// hit by fire or an explosion lights instead, its fuse drawn.
+    /// A TNT minecart that moves, or is hit by fire or an explosion, is lit instead.
     fn minecart_destroy(&mut self, i: usize, src: &crate::living::DamageSource) {
         let kind = self.cart(i).kind;
         if kind == CartKind::Tnt {
@@ -1148,8 +1092,6 @@ impl Sim {
             if moving || self.ignites_tnt_cart(src) {
                 if self.cart(i).fuse < 0 {
                     self.prime_fuse(i, Some(src.causing));
-                    // RANDOM: `random.nextInt(20) + random.nextInt(20)` on the minecart's own
-                    // generator, its fuse.
                     let r = &mut self.entities[i].random;
                     let fuse = r.next_int(20) + r.next_int(20);
                     self.cart_mut(i).fuse = fuse;
@@ -1159,7 +1101,7 @@ impl Sim {
                 return;
             }
         }
-        // `kill`: removed, which spills a container's slots, then `ENTITY_DIE`.
+        // `kill` removes the minecart, which spills its slots, before it sends `ENTITY_DIE`.
         let at = self.entities[i].pos;
         self.minecart_remove(i);
         let uid = self.entities[i].uid;
@@ -1175,8 +1117,7 @@ impl Sim {
         }
     }
 
-    /// `Entity.remove` with `AbstractMinecartContainer.remove`: a container spills its slots
-    /// unless `entity_drops` is off.
+    /// A container spills its slots unless `entity_drops` is off.
     pub(crate) fn minecart_remove(&mut self, i: usize) {
         let n = self.cart(i).items.items.len();
         if n > 0 && self.rule_on("entity_drops", true) {
@@ -1188,8 +1129,7 @@ impl Sim {
         self.remove_entity(i);
     }
 
-    /// `MinecartTNT.primeFuse(source)`, the source given as its `getEntity`: the first one is
-    /// remembered as the cause of the explosion.
+    /// `source` holds its `getEntity`. The first source stays the cause of the explosion.
     fn prime_fuse(&mut self, i: usize, source: Option<Option<u64>>) {
         if self.tnt_explodes() {
             let c = self.cart_mut(i);
@@ -1198,8 +1138,7 @@ impl Sim {
         }
     }
 
-    /// `MinecartTNT.explode`: the faster it goes, the stronger the blast, which is `causing`'s
-    /// doing. The minecart is gone afterwards.
+    /// The speed strengthens the explosion, whose cause is `causing`. The minecart is removed.
     fn tnt_cart_explode(&mut self, i: usize, causing: Option<u64>, speed_sqr: f64) {
         if !self.tnt_explodes() {
             if self.cart(i).fuse > -1 {
@@ -1208,8 +1147,6 @@ impl Sim {
             return;
         }
         let speed = speed_sqr.sqrt().min(5.0);
-        // RANDOM: `this.random.nextDouble()` in `MinecartTNT.explode`, from the minecart's own
-        // generator, for the explosion's power.
         let r = self.entities[i].random.next_double();
         let c = self.cart(i);
         let power = (c.explosion_power as f64 + c.explosion_speed_factor as f64 * r * 1.5 * speed) as f32;
@@ -1222,7 +1159,7 @@ impl Sim {
         self.remove_entity(i);
     }
 
-    /// `causeFallDamage` of a minecart: only a TNT minecart minds a fall of three blocks or more.
+    /// Only a TNT minecart reacts, to a fall of 3 blocks or more.
     pub(crate) fn minecart_fall_damage(&mut self, i: usize, fall: f64) {
         if self.cart(i).kind == CartKind::Tnt && fall >= 3.0 {
             let power = fall / 10.0;
@@ -1230,7 +1167,6 @@ impl Sim {
         }
     }
 
-    /// Counts one more success of the command block minecart `uid`.
     pub(crate) fn cart_add_success(&mut self, uid: u64) {
         if let Some(i) = self.index_of(uid) {
             let c = self.cart_mut(i);
@@ -1238,7 +1174,6 @@ impl Sim {
         }
     }
 
-    /// `BaseCommandBlock.performCommand` for a command block minecart.
     fn cart_perform_command(&mut self, i: usize) {
         let time = self.time as i64;
         let pos = self.entities[i].block_pos();
@@ -1267,7 +1202,6 @@ impl Sim {
         }
     }
 
-    /// `MinecartHopper.tryConsumeItems`.
     fn hopper_cart_consume(&mut self, i: usize) {
         let c = self.cart(i);
         if self.entities[i].alive && c.enabled && !c.consumed && self.hopper_cart_suck(i) {
@@ -1276,12 +1210,11 @@ impl Sim {
         }
     }
 
-    /// `MinecartHopper.suckInItems`: `HopperBlockEntity.suckInItems` from half a block above the
-    /// minecart, then any item touching the minecart's box widened by a quarter.
+    /// `HopperBlockEntity.suckInItems` from half a block above the minecart, then any item touching
+    /// its box widened by 0.25.
     fn hopper_cart_suck(&mut self, i: usize) -> bool {
         let me = Cont::Cart(i);
         let p = self.entities[i].pos;
-        // `getLevelX`, `getLevelY` and `getLevelZ`.
         let (x, y, z) = (p[0], p[1] + 0.5, p[2]);
         let above = Pos::new(cell(x), cell(y + 1.0), cell(z));
         match self.container_at_point(above, [x, y + 1.0, z]) {
@@ -1291,8 +1224,8 @@ impl Sim {
                 }
             }
             None => {
-                // Not `isGridAligned`, so a block above never stops it. `SUCK_AABB` moved to the
-                // minecart.
+                // `isGridAligned` is false, so a block above never blocks it. The area is
+                // `SUCK_AABB` moved to the minecart.
                 let area = [x - 0.5, y - 0.5 + 0.6875, z - 0.5, x + 0.5, y - 0.5 + 2.0, z + 0.5];
                 self.count_entity(crate::meter::Work::HopperSearch, i);
                 for j in self.items_in(&area) {
@@ -1313,8 +1246,8 @@ impl Sim {
         false
     }
 
-    /// `HopperBlockEntity.getEntityContainer`: a chest or hopper minecart in the block-sized box
-    /// around `at`, picked at random when there are several.
+    /// `HopperBlockEntity.getEntityContainer`: a container minecart or boat in the 1-block box
+    /// around `at`.
     pub(crate) fn entity_container_at(&mut self, pos: Pos, at: [f64; 3]) -> Option<usize> {
         let area = [at[0] - 0.5, at[1] - 0.5, at[2] - 0.5, at[0] + 0.5, at[1] + 0.5, at[2] + 0.5];
         self.count_current(crate::meter::Work::ContainerSearch, pos, 1);
@@ -1326,8 +1259,7 @@ impl Sim {
         if found.is_empty() {
             return None;
         }
-        // RANDOM: `level.getRandom().nextInt(entities.size())` in
-        // `HopperBlockEntity.getEntityContainer`, drawn even for one minecart.
+        // The game draws even for a single one.
         let k = self.random.next_int(found.len() as i32) as usize;
         if found.len() > 1 {
             self.chance(pos, "which of the container minecarts here is used is drawn by chance");
@@ -1335,7 +1267,6 @@ impl Sim {
         Some(found[k])
     }
 
-    /// `AbstractContainerMenu.getRedstoneSignalFromContainer` for a container minecart.
     pub(crate) fn cart_signal(&self, i: usize) -> i32 {
         match self.cart_inv(i) {
             Some(inv) if !inv.items.is_empty() => {
@@ -1345,8 +1276,7 @@ impl Sim {
         }
     }
 
-    /// `DetectorRailBlock.getInteractingMinecartOfType`: the minecarts in the middle of the
-    /// detector rail's block, or only the chest and hopper minecarts there.
+    /// `getInteractingMinecartOfType`; with `containers`, only chest and hopper minecarts.
     pub(crate) fn detector_carts(&self, pos: Pos, containers: bool) -> Vec<usize> {
         let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
         let area = [x + 0.2, y, z + 0.2, x + 1.0 - 0.2, y + 1.0 - 0.2, z + 1.0 - 0.2];
@@ -1356,7 +1286,7 @@ impl Sim {
         })
     }
 
-    /// Rolls the loot of the container minecart whose slots `detector_analog` is about to read.
+    /// `detector_analog` cannot roll the loot itself, so this must run before it.
     pub(crate) fn detector_unpack_loot(&mut self, pos: Pos) {
         let s = self.get(pos);
         if self.p.kind(s) != crate::blocks::Kind::DetectorRail || !self.p.flag(s, P::Powered) {
@@ -1368,8 +1298,8 @@ impl Sim {
         }
     }
 
-    /// `DetectorRailBlock.getAnalogOutputSignal`: a powered detector rail gives a command block
-    /// minecart's success count, or else how full a container minecart on it is.
+    /// A command block minecart gives its success count; otherwise the first container minecart
+    /// gives how full it is.
     pub(crate) fn detector_analog(&self, s: StateId, pos: Pos) -> i32 {
         if !self.p.flag(s, P::Powered) {
             return 0;
@@ -1385,13 +1315,12 @@ impl Sim {
     }
 }
 
-/// `MinecartFurnace.calculateNewPushAlong`: the push turns to follow the way the minecart goes.
+/// The push turns towards the direction of travel.
 fn new_push_along(push: [f64; 3], v: [f64; 3]) -> [f64; 3] {
     let hd = |a: [f64; 3]| a[0] * a[0] + a[2] * a[2];
     if !(hd(push) > 1.0e-4 && hd(v) > 0.001) {
         return push;
     }
-    // `Vec3.projectedOn`.
     let onto = len_sqr(v);
     let projected = if onto == 0.0 {
         v
@@ -1406,8 +1335,8 @@ fn new_push_along(push: [f64; 3], v: [f64; 3]) -> [f64; 3] {
     [n[0] * l, n[1] * l, n[2] * l]
 }
 
-/// `Mth.ASIN_TAB` and `Mth.COS_TAB`, as the game's `Math.asin` and `Math.cos` fill them: the
-/// platform's own functions can be a last bit off, which would move the arctangent.
+/// `Mth.ASIN_TAB` and `Mth.COS_TAB` as Java fills them. The platform's own functions can differ in
+/// the last bit.
 const ASIN_TAB: [u64; 257] = [
     0x0000000000000000,
     0x3f700002aaabdddf,
@@ -1931,7 +1860,7 @@ const COS_TAB: [u64; 257] = [
 mod tests {
     use super::atan2;
 
-    /// Values from the game's own `Mth.atan2`.
+    /// The values come from the game's own `Mth.atan2`.
     #[test]
     fn the_arctangent_is_the_game_one() {
         let cases = [

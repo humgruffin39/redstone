@@ -1,9 +1,5 @@
-//! `NewMinecartBehavior`: how a minecart moves in a world with the `minecart_improvements`
-//! experiment. It follows its rails to the end of each block and goes on into the next within the
-//! same tick, so it goes as fast as the game rule `max_minecart_speed` lets it round any corner.
-//!
-//! The steps it keeps for clients to draw between (`lerpSteps`) are left out: nothing on the
-//! server reads them.
+//! `NewMinecartBehavior`, for the `minecart_improvements` experiment. A minecart follows its rails
+//! over several blocks in one tick. The `lerpSteps` are left out, as only clients read them.
 
 use super::{CartKind, exits, horizontal, is_slope, normalize, wrap_degrees};
 use crate::Sim;
@@ -14,11 +10,11 @@ use rdk_core::{Dir, Pos};
 
 type V = [f64; 3];
 
-/// The game's `1.0E-5F`, below which it takes a distance for none.
+/// The game's `1.0E-5F`, below which a distance counts as zero.
 const TINY: f64 = 1.0e-5f32 as f64;
 
-/// `NewMinecartBehavior.TrackIteration`: what is left of a tick's way, and which changes of speed
-/// it has had, each of which comes once a tick.
+/// `TrackIteration`: the distance left in this tick, and the speed changes made, each of which
+/// happens once a tick.
 struct Way {
     left: f64,
     first: bool,
@@ -47,32 +43,28 @@ fn length(a: V) -> f64 {
     len_sqr(a).sqrt()
 }
 
-/// `Vec3.horizontal`.
 fn flat(a: V) -> V {
     [a[0], 0.0, a[2]]
 }
 
-/// `Vec3.horizontalDistanceSqr`.
 fn flat_sqr(a: V) -> f64 {
     a[0] * a[0] + a[2] * a[2]
 }
 
-/// An end of a rail, half a block from the middle of its block.
+/// The end of a rail, relative to the middle of its block.
 fn half(e: [i32; 3]) -> V {
     scale(e.map(|c| c as f64), 0.5)
 }
 
-/// `Vec3.atBottomCenterOf`.
 fn bottom_centre(p: Pos) -> V {
     [p.x as f64 + 0.5, p.y as f64 + 0.0, p.z as f64 + 0.5]
 }
 
-/// The angle of `Math.atan2(y, x)` in degrees, as the game turns it into a float.
+/// The game computes this in doubles and then casts to a float.
 fn degrees(y: f64, x: f64) -> f32 {
     (y.atan2(x) * 180.0 / std::f64::consts::PI) as f32
 }
 
-/// `isDecending`.
 fn descends(v: V, shape: &str) -> bool {
     match shape {
         "ascending_east" => v[0] < 0.0,
@@ -84,8 +76,8 @@ fn descends(v: V, shape: &str) -> bool {
 }
 
 impl Sim {
-    /// `MinecartCollisionContext.setupContext`: a minecart on a rail passes through the block
-    /// under it and, on a slope, the one the slope leads up to.
+    /// `MinecartCollisionContext.setupContext`: a minecart on a rail passes through the block below
+    /// it and the block that a slope leads up to.
     pub(crate) fn minecart_ignores(&self, i: usize) -> [Option<Pos>; 2] {
         if !self.rules.minecart_improvements || !self.is_cart(i) {
             return [None; 2];
@@ -105,7 +97,6 @@ impl Sim {
         [Some(pos.below()), up.map(|d| pos.offset(d))]
     }
 
-    /// `NewMinecartBehavior.tick` on the server.
     pub(super) fn new_behavior_tick(&mut self, i: usize) {
         if self.entities[i].first_tick {
             let state = self.get(self.current_block_pos_or_rail_below(i));
@@ -116,15 +107,12 @@ impl Sim {
         self.new_move_along_track(i);
     }
 
-    /// `adjustToRails` for the block the minecart is in, as `AbstractMinecart.createMinecart`
-    /// calls it.
     pub(super) fn adjust_to_rails_here(&mut self, i: usize) {
         let pos = self.current_block_pos_or_rail_below(i);
         self.adjust_to_rails(i, pos, self.get(pos));
     }
 
-    /// `adjustToRails`: puts the minecart on the line of the rail `state` at `pos` and turns it
-    /// along it.
+    /// Puts the minecart on the line of the rail and turns it along it.
     fn adjust_to_rails(&mut self, i: usize, pos: Pos, state: StateId) {
         if !self.is_rail(state) {
             return;
@@ -143,7 +131,7 @@ impl Sim {
         let was = self.entities[i].pos;
         let centre = bottom_centre(pos);
         let target = if exit0[0] != exit1[0] && exit0[2] != exit1[2] {
-            // A corner: the nearest place on the line between its ends.
+            // A corner uses the nearest point on the line between its ends.
             let along = minus(exit1, exit0);
             let from0 = minus(minus(was, centre), exit0);
             let travel = scale(along, dot(along, from0) / dot(along, along));
@@ -169,8 +157,7 @@ impl Sim {
         self.set_cart_rotation(i, y_rot, x_rot);
     }
 
-    /// `NewMinecartBehavior.setRotation`: a minecart sent back the way it came keeps facing as it
-    /// did, and counts as flipped.
+    /// A minecart that reverses keeps facing the same way and becomes flipped.
     fn set_cart_rotation(&mut self, i: usize, mut y_rot: f32, mut x_rot: f32) {
         let c = self.cart_mut(i);
         let diff = (y_rot - c.y_rot).abs() as f64;
@@ -183,7 +170,7 @@ impl Sim {
         self.entities[i].rot[1] = x_rot.clamp(-45.0, 45.0) % 360.0;
     }
 
-    /// `NewMinecartBehavior.moveAlongTrack`: block by block, until the tick's way is gone.
+    /// Goes on block by block until the tick's distance is used up.
     fn new_move_along_track(&mut self, i: usize) {
         let mut way = Way { left: 0.0, first: true, sloped: false, halted: false, boosted: false };
         while (way.first || way.left > TINY) && self.entities[i].alive {
@@ -210,7 +197,7 @@ impl Sim {
                 way.left = if way.first { horizontal(v) } else { way.left + (horizontal(v) - horizontal(initial)) };
                 self.entities[i].vel = v;
                 way.left = self.step_along_track(i, pos, &shape, way.left);
-                // `MinecartHopper.makeStepAlongTrack`: it looks for items at every step.
+                // `MinecartHopper.makeStepAlongTrack` looks for items at every step.
                 if self.cart(i).kind == CartKind::Hopper {
                     self.hopper_cart_consume(i);
                 }
@@ -224,8 +211,8 @@ impl Sim {
                 self.turn_along(i, step);
             }
             if far > TINY || way.first {
-                // Twice, as the game does it: first along the moves made, then along the straight
-                // line from where the step began.
+                // The game applies them twice: along the moves made, then along the straight line
+                // from the start of the step.
                 self.apply_block_effects(i);
                 self.apply_block_effects(i);
             }
@@ -233,7 +220,7 @@ impl Sim {
         }
     }
 
-    /// The part of `moveAlongTrack` that turns the minecart the way it went, by `step`.
+    /// `step` is the movement made.
     fn turn_along(&mut self, i: usize, step: V) {
         let on_rails = self.cart(i).on_rails;
         let on_ground = self.entities[i].on_ground;
@@ -246,13 +233,12 @@ impl Sim {
             }
             self.set_cart_rotation(i, y_rot, x_rot);
         } else if !on_rails {
-            // `Mth.rotLerp`: level on the ground, and slowly so in the air.
+            // `Mth.rotLerp`: level at once on the ground, slowly in the air.
             let x_rot = &mut self.entities[i].rot[1];
             *x_rot = if on_ground { 0.0 } else { *x_rot + 0.2f32 * wrap_degrees(0.0 - *x_rot) };
         }
     }
 
-    /// `calculateTrackSpeed`: what the rail `state` at `pos` makes of the speed `v`.
     fn track_speed(&mut self, i: usize, mut v: V, way: &mut Way, pos: Pos, state: StateId, shape: &str) -> V {
         if !way.sloped {
             let sloped = self.slope_speed(i, v, shape);
@@ -286,7 +272,6 @@ impl Sim {
             }
         }
         if !way.boosted && powered {
-            // `calculateBoostTrackSpeed`.
             let boosted = if length(v) > 0.01 {
                 scale(normalize(v), length(v) + 0.06)
             } else {
@@ -303,7 +288,6 @@ impl Sim {
         v
     }
 
-    /// `calculateSlopeSpeed`.
     fn slope_speed(&self, i: usize, v: V, shape: &str) -> V {
         let mut slide = 0.0078125f64.max(horizontal(v) * 0.02);
         if self.is_in_water(i) {
@@ -318,7 +302,7 @@ impl Sim {
         }
     }
 
-    /// `calculatePlayerInputSpeed`: a player in it gets a slow minecart going.
+    /// A player inside starts a slow minecart.
     fn player_input_speed(&self, i: usize, v: V) -> V {
         let rider = self.entities[i].passengers.first().and_then(|&u| self.index_of(u));
         let Some(player) = rider.filter(|&p| self.is_player(p)) else { return v };
@@ -332,8 +316,7 @@ impl Sim {
         v
     }
 
-    /// `AbstractMinecart.getRedstoneDirection` of a powered powered rail: away from the solid
-    /// block at one of its ends.
+    /// Points away from the solid block at one end of a powered rail.
     fn redstone_direction(&self, pos: Pos, shape: &str) -> Option<V> {
         let ends = match shape {
             "east_west" => [(Dir::West, [1.0, 0.0, 0.0]), (Dir::East, [-1.0, 0.0, 0.0])],
@@ -343,8 +326,7 @@ impl Sim {
         ends.into_iter().find(|(d, _)| self.conductor_at(pos.offset(*d))).map(|(_, away)| away)
     }
 
-    /// `stepAlongTrack`: goes `left` along the rail at `pos`, but no further than its end. Gives
-    /// what is left of the way.
+    /// Moves by at most `left`, up to the end of the rail. Returns the distance still left.
     fn step_along_track(&mut self, i: usize, pos: Pos, shape: &str, left: f64) -> f64 {
         if left < TINY {
             return 0.0;
@@ -361,7 +343,7 @@ impl Sim {
         if dot(movement, out) < dot(movement, inward) {
             out = inward;
         }
-        // A hair past the end, which is in the next block.
+        // Just past the end, so that the point is in the next block.
         let mut end = add(add(add(bottom_centre(pos), out), [0.0, 0.1, 0.0]), scale(normalize(out), TINY));
         if in_hill && !descends(movement, shape) {
             end = add(end, [0.0, 1.0, 0.0]);
@@ -383,7 +365,7 @@ impl Sim {
             if self.is_rail(next) && self.rests_in_dip(i, shape, next) {
                 return 0.0;
             }
-            // It never sinks below the line of the slope.
+            // The minecart must not sink below the line of the slope.
             let p = self.entities[i].pos;
             let short = length(minus(flat(p), flat(end)));
             let line = end[1] + if descends(movement, shape) { short } else { -short };
@@ -395,8 +377,8 @@ impl Sim {
             self.entities[i].vel = [0.0; 3];
             0.0
         } else {
-            // `setDeltaMovement` drops what is not finite: far out, a minecart can stand so near the
-            // end that there is no way towards it.
+            // `setDeltaMovement` ignores values that are not finite, which arise far from the
+            // origin when the minecart is too close to the end.
             if movement.iter().all(|c| c.is_finite()) {
                 self.entities[i].vel = movement;
             }
@@ -404,8 +386,7 @@ impl Sim {
         }
     }
 
-    /// `restAtVShape`: a slow minecart comes to rest where a slope down meets the rail `next`
-    /// going up.
+    /// `restAtVShape`: a slow minecart stops where a slope down meets a slope up.
     fn rests_in_dip(&mut self, i: usize, shape: &str, next: StateId) -> bool {
         let v = self.entities[i].vel;
         let next = self.rail_shape(next);
@@ -416,8 +397,8 @@ impl Sim {
         rests
     }
 
-    /// `AbstractMinecart.move` with the experiment: a minecart that picks up what stopped it goes
-    /// on to where it was going, and one a piston moves has to find its rail again.
+    /// With the experiment, a minecart that picks up what stopped it moves on, and one that a
+    /// piston moved must find its rail again.
     pub(super) fn new_minecart_move(&mut self, i: usize, delta: V, piston: bool) {
         let to = add(self.entities[i].pos, delta);
         self.entity_move_by(i, delta, piston);
@@ -430,8 +411,7 @@ impl Sim {
         }
     }
 
-    /// `NewMinecartBehavior.pushAndPickupEntities`: whether it picked something up and pushed
-    /// nothing after running into something.
+    /// Returns whether it hit something, picked an entity up and pushed none.
     fn new_push_and_pickup_entities(&mut self, i: usize) -> bool {
         let picked_up = self.cart_pickup(i);
         let e = &self.entities[i];
@@ -442,14 +422,12 @@ impl Sim {
         picked_up && !pushed
     }
 
-    /// Whether entity `j` is one no minecart picks up by itself: a player, an iron golem or
-    /// another minecart.
+    /// Players, iron golems and minecarts.
     fn never_picked_up(&self, j: usize) -> bool {
         self.is_player(j) || self.is_cart(j) || self.entity_type_id(j) == "minecraft:iron_golem"
     }
 
-    /// `pickupEntities`: an empty plain minecart takes the first thing beside it that it can,
-    /// however slow it goes.
+    /// Works at any speed, unlike the pickup of `OldMinecartBehavior`.
     fn cart_pickup(&mut self, i: usize) -> bool {
         if self.cart(i).kind != CartKind::Minecart || !self.entities[i].passengers.is_empty() {
             return false;
@@ -470,7 +448,7 @@ impl Sim {
         false
     }
 
-    /// `pushEntities`: whether it pushed anything it touches.
+    /// Returns whether it pushed anything.
     fn cart_push(&mut self, i: usize) -> bool {
         let b = self.entities[i].aabb();
         let e = 1.0e-7;

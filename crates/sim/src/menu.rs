@@ -1,6 +1,5 @@
-//! The screens a player entity clicks in, as `AbstractContainerMenu` and its subclasses: their
-//! slots, what each slot takes and gives, and every way of clicking them. Which block opens which
-//! menu, and when it closes, is in [`crate::container`].
+//! The slots of `AbstractContainerMenu` and its subclasses. [`crate::container`] opens and closes
+//! the menus.
 
 use crate::Sim;
 use crate::items::{Cont, Grid, Rules, grid_cells};
@@ -12,45 +11,41 @@ use crate::world::{Data, Stack};
 use rdk_core::Pos;
 use std::borrow::Cow;
 
-/// `ContainerInput`: how a slot is clicked.
+/// The game's `ContainerInput`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContainerInput {
-    /// A plain click: button 0 takes or puts all, button 1 half or one.
+    /// Button 0 takes or puts all, button 1 half or one.
     Pickup,
-    /// A shift-click.
     QuickMove,
-    /// A number key (button 0 to 8) or the off hand key (button 40).
+    /// Buttons 0 to 8 are the hotbar, 40 the off hand.
     Swap,
     /// The middle button in creative.
     Clone,
-    /// The drop key: button 0 throws one, button 1 all.
+    /// Button 0 throws one item, button 1 all.
     Throw,
-    /// Dragging: the button holds the header in its low two bits (0 starts, 1 adds a slot, 2
-    /// ends) and the type in the next two (0 shares out, 1 puts one each, 2 fills in creative).
+    /// Bits 0-1 of the button are the step (0 starts, 1 adds a slot, 2 ends), bits 2-3 the type (0
+    /// shares out, 1 puts one each, 2 fills in creative).
     QuickCraft,
     /// A double click, which gathers the carried item.
     PickupAll,
 }
 
-/// `AbstractContainerMenu.SLOT_CLICKED_OUTSIDE`.
 pub const SLOT_CLICKED_OUTSIDE: i32 = -999;
 
-/// The menu classes copied.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Kind {
-    /// `ChestMenu`, for a chest, barrel or ender chest.
+    /// For a chest or barrel.
     Chest,
     EnderChest,
     ShulkerBox,
     Hopper,
-    /// `DispenserMenu`, for a dropper too.
+    /// For a dispenser or dropper.
     Dispenser,
     Crafter,
-    /// `AbstractFurnaceMenu` of a furnace, blast furnace or smoker.
+    /// For a furnace, blast furnace or smoker.
     Furnace,
     BrewingStand,
     Lectern,
-    /// `CraftingMenu`.
     Crafting,
     Anvil,
     Grindstone,
@@ -60,12 +55,12 @@ pub(crate) enum Kind {
     Loom,
     Cartography,
     Beacon,
-    /// `MerchantMenu`, with the merchant as its `entity`.
+    /// The merchant is the menu's `entity`.
     Merchant,
-    /// `HorseInventoryMenu` or `NautilusInventoryMenu`: the saddle, the body armor, and what the
-    /// chests on it hold.
+    /// `HorseInventoryMenu` or `NautilusInventoryMenu`: the saddle, the body armour, then the
+    /// chests.
     Mount,
-    /// `InventoryMenu`, which is there whenever no other menu is.
+    /// Open whenever no other menu is.
     #[default]
     Inventory,
 }
@@ -87,7 +82,6 @@ impl Kind {
         })
     }
 
-    /// The slot the menu gives its result from.
     pub(crate) fn result_slot(self) -> Option<usize> {
         match self {
             Kind::Crafting | Kind::Inventory => Some(0),
@@ -98,39 +92,36 @@ impl Kind {
         }
     }
 
-    /// Whether it is one of the menus of `workstation` or `merchant`.
     fn is_bench(self) -> bool {
         self == Kind::Merchant || self.block().is_some() && self != Kind::Crafting
     }
 }
 
-/// A player's open menu: what is behind it, the stack on the cursor and the drag under way.
 #[derive(Clone, Debug, Default)]
 pub struct Menu {
     pub(crate) kind: Kind,
-    /// The block entities, in `CompoundContainer` order. A replacement at the same position is
-    /// not the container the player opened.
+    /// In `CompoundContainer` order, each with the id of its block entity, so that a replacement at
+    /// the same position does not count.
     pub(crate) halves: Vec<(Pos, u64)>,
-    /// The minecart or boat whose slots these are.
     pub(crate) entity: Option<u64>,
-    /// Where that entity was when it left the world.
+    /// Where `entity` was when it left the world.
     pub(crate) gone_at: Option<[f64; 3]>,
-    /// How many slots the chests on a mount had when it was opened.
+    /// The number of chest slots of a mount when the menu was opened.
     pub(crate) chests: usize,
-    /// `ContainerLevelAccess`: the block of a menu that keeps its own items.
+    /// The block of a menu that keeps its own items (`ContainerLevelAccess`).
     pub(crate) block: Option<Pos>,
-    /// The menu's own container, such as a crafting grid, and its `ResultContainer`.
+    /// The items in the menu's own container, such as a crafting grid.
     own: Vec<Option<Stack>>,
     result: Option<Stack>,
     pub(crate) bench: crate::workstation::Bench,
     carried: Option<Stack>,
     drag: Drag,
-    /// The slot of a bundle and `BundleContents.selectedItem` in it.
+    /// The slot of a bundle and its `BundleContents.selectedItem`.
     pub(crate) bundle_selected: Option<(usize, usize)>,
 }
 
-/// `quickcraftStatus`, `quickcraftType` and `quickcraftSlots`. The game keeps the slots in a hash
-/// set whose order is not the same from one run to the next; here they stay in the order dragged.
+/// The game keeps the slots in a hash set without a fixed order. Here they stay in the order
+/// dragged.
 #[derive(Clone, Debug, Default)]
 struct Drag {
     status: i32,
@@ -138,26 +129,22 @@ struct Drag {
     slots: Vec<usize>,
 }
 
-/// Where a slot keeps its item.
 #[derive(Clone, Copy, Debug)]
 enum Place {
     Block(Cont, usize),
     Ender(usize),
     Player(usize),
-    /// `CrafterMenu`'s `NonInteractiveResultSlot`.
+    /// `NonInteractiveResultSlot`.
     CrafterResult(Pos),
-    /// A slot of the minecart, boat or mount.
     Entity(usize),
-    /// The mount's saddle or body armor (`ArmorSlot`), and a slot of its chests, by its index.
+    /// A mount, by its index, with its saddle or body armour slot.
     Tack(usize, Slot),
     Pack(usize, usize),
     /// `LecternBlockEntity.bookAccess`.
     Book(Pos),
-    /// A slot of the menu's own container.
     Own(usize),
-    /// The menu's result slot.
     Result,
-    /// The inventory's armor slots 36 to 39 (`ArmorSlot`) and the off hand, 40.
+    /// The inventory's slots 36 to 39 (armour) and 40 (off hand).
     Worn(usize),
 }
 
@@ -178,12 +165,11 @@ impl Menu {
         Menu { kind, entity: Some(uid), ..Menu::default() }
     }
 
-    /// The width of its crafting grid.
     fn grid_width(&self) -> usize {
         if self.kind == Kind::Crafting { 3 } else { 2 }
     }
 
-    /// How many slots come before the player's own 36.
+    /// The slots before the player's own 36.
     fn size(&self) -> usize {
         match self.kind {
             Kind::Chest | Kind::EnderChest | Kind::ShulkerBox => 27 * self.halves.len().max(1),
@@ -198,7 +184,6 @@ impl Menu {
         }
     }
 
-    /// `slots.size()`.
     fn slots(&self) -> usize {
         match self.kind {
             Kind::Lectern => 1,
@@ -207,8 +192,7 @@ impl Menu {
         }
     }
 
-    /// The container's slots first, then the player's three rows, then the hotbar
-    /// (`addStandardInventorySlots`).
+    /// The menu's slots come first, then the player's three rows, then the hotbar.
     fn place(&self, n: usize) -> Place {
         if n >= self.size() && n < self.size() + 36 {
             return Place::Player((n - self.size() + 9) % 36);
@@ -248,7 +232,6 @@ impl Menu {
 }
 
 impl Sim {
-    /// `Player.containerMenu`.
     pub(crate) fn menu(&self, i: usize) -> Option<&Menu> {
         let p = self.player_state(i)?;
         Some(p.container_menu.as_ref().unwrap_or(&p.inventory_menu))
@@ -259,8 +242,8 @@ impl Sim {
         Some(p.container_menu.as_mut().unwrap_or(&mut p.inventory_menu))
     }
 
-    /// `stillValid`: each block entity must still be there and within the interaction range plus
-    /// four. A new obstruction does not close an open menu.
+    /// `stillValid`: within the interaction range plus 4. A new obstruction does not close an open
+    /// menu.
     pub(crate) fn menu_still_valid(&self, i: usize) -> bool {
         let Some(m) = self.menu(i) else { return false };
         let block = |p: Pos| {
@@ -274,7 +257,7 @@ impl Sim {
             && m.entity.is_none_or(|v| {
                 self.index_of(v).is_some_and(|v| self.entities[v].alive && self.in_entity_range(i, v, 4.0))
             })
-            // `hasInventoryChanged`: putting chests on makes the mount a new container.
+            // `hasInventoryChanged`: adding chests makes the mount a new container.
             && (m.kind != Kind::Mount
                 || m.entity.and_then(|v| self.index_of(v)).is_some_and(|v| self.mount_chests(v).len() == m.chests))
             && (m.kind != Kind::Merchant || self.merchant_trades_with(i))
@@ -300,12 +283,11 @@ impl Sim {
         }
     }
 
-    /// `inventoryMenu.getCraftSlots().getItem(slot)`.
     pub(crate) fn inventory_craft_slot(&self, i: usize, slot: usize) -> Option<Stack> {
         self.player_state(i)?.inventory_menu.own.get(slot)?.clone()
     }
 
-    /// `inventoryMenu.getCraftSlots().setItem`, and `slotsChanged` after it.
+    /// `slotsChanged` runs afterwards.
     pub(crate) fn set_inventory_craft_slot(&mut self, i: usize, slot: usize, st: Option<Stack>) {
         if let Some(p) = self.living_mut(i).player.as_mut() {
             let own = &mut p.inventory_menu.own;
@@ -315,7 +297,7 @@ impl Sim {
         self.inventory_menu_changed(i);
     }
 
-    /// `inventoryMenu.slotsChanged(inventory)`, whatever menu is open.
+    /// Works on the inventory menu even while another menu is open.
     pub(crate) fn inventory_menu_changed(&mut self, i: usize) {
         let Some(open) = self.living_mut(i).player.as_mut().map(|p| p.container_menu.take()) else { return };
         self.crafting_grid_changed(i);
@@ -323,8 +305,6 @@ impl Sim {
             p.container_menu = open;
         }
     }
-
-    // Slots.
 
     fn place_of(&self, i: usize, n: usize) -> Option<Place> {
         let m = self.menu(i).filter(|m| n < m.slots())?;
@@ -342,7 +322,6 @@ impl Sim {
         })
     }
 
-    /// `Slot.getItem`.
     pub(crate) fn menu_item(&self, i: usize, n: usize) -> Option<Stack> {
         full(match self.place_of(i, n)? {
             Place::Block(c, s) => self.item(c, s).map(Cow::into_owned),
@@ -359,7 +338,7 @@ impl Sim {
         })
     }
 
-    /// Changes the stack in a slot in place, which tells its container nothing.
+    /// Does not notify the container.
     pub(crate) fn slot_put(&mut self, i: usize, n: usize, st: Option<Stack>) {
         match self.place_of(i, n) {
             Some(Place::Block(c, s)) => self.put_stack(c, s, st),
@@ -392,7 +371,7 @@ impl Sim {
         }
     }
 
-    /// `Slot.setByPlayer(stack, previous)`: what is worn makes its sound and vibration first.
+    /// Worn items make their sound and vibration before the slot changes.
     pub(crate) fn slot_set_by_player(&mut self, i: usize, n: usize, st: Option<Stack>, previous: Option<&Stack>) {
         if let Some(Place::Worn(s)) = self.place_of(i, n) {
             let worn = [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head, Slot::OffHand][s - 36];
@@ -404,7 +383,7 @@ impl Sim {
         self.slot_set(i, n, st);
     }
 
-    /// `Slot.set`: `Container.setItem`, then `setChanged`.
+    /// `Container.setItem`, then `setChanged`.
     pub(crate) fn slot_set(&mut self, i: usize, n: usize, st: Option<Stack>) {
         match self.place_of(i, n) {
             Some(Place::Block(c, s)) => self.set_item(c, s, full(st)),
@@ -412,7 +391,7 @@ impl Sim {
                 self.slot_put(i, n, st);
                 self.menu_slots_changed(i);
             }
-            // `Mob.createEquipmentSlotContainer`: `setTheItem`.
+            // `setTheItem` of `Mob.createEquipmentSlotContainer`.
             Some(Place::Tack(v, slot)) => {
                 let st = full(st);
                 let there = st.is_some();
@@ -427,7 +406,6 @@ impl Sim {
         self.slot_changed(i, n);
     }
 
-    /// `Slot.setChanged`.
     fn slot_changed(&mut self, i: usize, n: usize) {
         match self.place_of(i, n) {
             Some(Place::Block(c, _)) => self.changed(c),
@@ -437,7 +415,6 @@ impl Sim {
         }
     }
 
-    /// `Slot.mayPlace` and its overrides.
     pub(crate) fn slot_may_place(&self, i: usize, n: usize, st: &Stack) -> bool {
         let info = self.p.data.item(&st.item);
         match self.place_of(i, n) {
@@ -472,12 +449,11 @@ impl Sim {
         }
     }
 
-    /// `Slot.mayPickup` and its overrides.
     pub(crate) fn slot_may_pickup(&self, i: usize, n: usize) -> bool {
         match self.place_of(i, n) {
             Some(Place::CrafterResult(_)) | None => false,
             Some(Place::Result) => self.bench_may_take_result(i),
-            // `ArmorSlot`: a binding curse holds, but not in creative.
+            // A binding curse holds, except in creative.
             Some(Place::Worn(36..=39) | Place::Tack(..)) => {
                 self.is_creative(i)
                     || self.menu_item(i, n).is_none_or(|st| !self.ench_has(&st, "minecraft:prevent_armor_change"))
@@ -486,7 +462,7 @@ impl Sim {
         }
     }
 
-    /// `Slot.getMaxStackSize(stack)`: a container's limit is 99.
+    /// A container's own limit is 99.
     fn slot_max(&self, i: usize, n: usize, st: &Stack) -> u32 {
         let limit = match self.place_of(i, n) {
             Some(Place::Block(Cont::One(_, Rules::Furnace), 1)) if st.item == "minecraft:bucket" => 1,
@@ -497,12 +473,11 @@ impl Sim {
         st.max.min(limit)
     }
 
-    /// `Slot.allowModification`.
     fn slot_allow_modification(&self, i: usize, n: usize) -> bool {
         self.slot_may_pickup(i, n) && self.menu_item(i, n).is_none_or(|st| self.slot_may_place(i, n, &st))
     }
 
-    /// `Slot.onTake`: a furnace's result gives the experience of what it cooked.
+    /// Taking a furnace's result gives its experience.
     fn slot_on_take(&mut self, i: usize, n: usize) {
         if let Some(Place::Result) = self.place_of(i, n) {
             return self.menu_result_taken(i);
@@ -513,14 +488,13 @@ impl Sim {
         self.slot_changed(i, n);
     }
 
-    /// `Slot.onQuickCraft(picked, original)`, once something of the slot was moved.
+    /// Called only if something was moved out of the slot.
     fn slot_on_quick_craft(&mut self, i: usize, n: usize) {
         if let Some(Place::Block(Cont::One(p, Rules::Furnace), 2)) = self.place_of(i, n) {
             self.furnace_give_experience(i, p);
         }
     }
 
-    /// `AbstractFurnaceBlockEntity.awardUsedRecipesAndPopExperience`, where the player stands.
     fn furnace_give_experience(&mut self, i: usize, pos: Pos) {
         let Some(Data::Container(inv)) = self.bes.get_mut(pos).map(|b| &mut b.data) else { return };
         let used = std::mem::take(&mut inv.cook.used);
@@ -531,12 +505,11 @@ impl Sim {
         self.change_recipes(uid, &recipes, true);
     }
 
-    /// `Slot.remove`, which is `Container.removeItem`.
     pub(crate) fn slot_remove(&mut self, i: usize, n: usize, amount: u32) -> Option<Stack> {
         let mut there = self.menu_item(i, n)?;
         let out = Stack { count: amount.min(there.count), ..there.clone() };
         match self.place_of(i, n)? {
-            // `ResultContainer.removeItem` gives all of it, however little is asked for.
+            // `ResultContainer.removeItem` gives the whole stack, whatever the amount.
             Place::Result => {
                 self.slot_put(i, n, None);
                 return Some(there);
@@ -549,8 +522,8 @@ impl Sim {
         }
         there.count -= out.count;
         self.slot_put(i, n, Some(there));
-        // The `setChanged` inside `Container.removeItem`, of the half that held the item; a hopper
-        // has none, and a minecart's does nothing.
+        // The `setChanged` inside `Container.removeItem`. A hopper's does not call it, and a
+        // minecart's does nothing.
         match self.place_of(i, n) {
             Some(Place::Block(Cont::One(_, Rules::Hopper) | Cont::Cart(_), _)) => {}
             Some(Place::Block(c, s)) => {
@@ -563,7 +536,6 @@ impl Sim {
         Some(out)
     }
 
-    /// `Slot.tryRemove`.
     fn slot_try_remove(&mut self, i: usize, n: usize, amount: u32, max: u32) -> Option<Stack> {
         if !self.slot_may_pickup(i, n) {
             return None;
@@ -580,14 +552,13 @@ impl Sim {
         Some(out)
     }
 
-    /// `Slot.safeTake`.
     pub(crate) fn slot_safe_take(&mut self, i: usize, n: usize, amount: u32, max: u32) -> Option<Stack> {
         let out = self.slot_try_remove(i, n, amount, max)?;
         self.slot_on_take(i, n);
         Some(out)
     }
 
-    /// `Slot.safeInsert(stack, amount)`: what is left of the stack.
+    /// Returns what is left of the stack.
     pub(crate) fn slot_safe_insert(&mut self, i: usize, n: usize, mut st: Stack, amount: u32) -> Option<Stack> {
         if st.count == 0 || !self.slot_may_place(i, n, &st) {
             return full(Some(st));
@@ -614,10 +585,8 @@ impl Sim {
         full(Some(st))
     }
 
-    // Shift-clicks.
-
-    /// `moveItemStackTo` of the stack in slot `from` into the slots `start..end`: onto like
-    /// stacks first, then into the first empty slot that takes it. Whether any moved.
+    /// Fills like stacks first, then the first empty slot that takes the item. Returns whether any
+    /// moved.
     pub(crate) fn move_item_stack_to(&mut self, i: usize, from: usize, start: usize, end: usize, backwards: bool) -> bool {
         let Some(mut st) = self.menu_item(i, from) else { return false };
         let order = |k: usize| if backwards { end - 1 - k } else { start + k };
@@ -660,13 +629,13 @@ impl Sim {
         any
     }
 
-    /// `quickMoveStack`: the stack that was there, or `None` for `ItemStack.EMPTY`.
+    /// Returns the stack that was there, or `None` for `ItemStack.EMPTY`.
     fn quick_move_stack(&mut self, i: usize, n: usize) -> Option<Stack> {
         let clicked = self.menu_item(i, n)?;
         let (kind, size) = self.menu(i).map(|m| (m.kind, m.size()))?;
         let end = size + 36;
         let own = n < size;
-        // `Item.onCraftedBy`, before the stack is moved: a map is made even without room for it.
+        // `Item.onCraftedBy` runs before the move, so a map is made even without room for it.
         let mut made = clicked.clone();
         self.map_post_process(i, n, &mut made);
         if made != clicked {
@@ -688,7 +657,7 @@ impl Sim {
                 Some(t) => self.move_item_stack_to(i, n, t, t + 1, false),
                 None if size > 2 && self.move_item_stack_to(i, n, 2, size, false) => true,
                 None => {
-                    // The game ends the click here even when the item has moved.
+                    // The game ends the click here even if the item has moved.
                     self.move_between_rows(i, n, size);
                     return None;
                 }
@@ -724,7 +693,7 @@ impl Sim {
             Kind::BrewingStand => {
                 let reagent = self.p.data.brewing_reagent(&clicked.item);
                 if self.p.data.item(&clicked.item).is_some_and(|i| i.brewing_fuel.is_some()) {
-                    // Moving fuel ends the click there, before the slot is told.
+                    // The game returns here once fuel has moved, without notifying the slot.
                     if self.move_item_stack_to(i, n, 4, 5, false) {
                         return None;
                     }
@@ -764,7 +733,7 @@ impl Sim {
             self.slot_on_quick_craft(i, n);
         }
         if left.is_none() {
-            // `InventoryMenu` alone tells `setByPlayer` what was there.
+            // Only `InventoryMenu` passes the previous stack to `setByPlayer`.
             let previous = (kind == Kind::Inventory).then_some(&clicked);
             self.slot_set_by_player(i, n, None, previous);
         } else {
@@ -775,7 +744,7 @@ impl Sim {
                 return None;
             }
             self.slot_on_take(i, n);
-            // What of a crafted stack did not fit is thrown.
+            // The part of a crafted stack that did not fit is thrown.
             if let Some(left) = left
                 && matches!(kind, Kind::Crafting | Kind::Inventory | Kind::Stonecutter)
                 && kind.result_slot() == Some(n)
@@ -786,7 +755,7 @@ impl Sim {
         Some(clicked)
     }
 
-    /// Between the player's three rows and its hotbar, for an item the block has no use for.
+    /// Moves between the player's three rows and the hotbar.
     fn move_between_rows(&mut self, i: usize, n: usize, size: usize) -> bool {
         if n < size + 27 {
             self.move_item_stack_to(i, n, size + 27, size + 36, false)
@@ -795,9 +764,6 @@ impl Sim {
         }
     }
 
-    // Clicks.
-
-    /// `AbstractContainerMenu.doClick`.
     fn menu_click(&mut self, i: usize, slot: i32, button: i32, input: ContainerInput) {
         let n = slot as usize;
         let status = self.menu(i).map_or(0, |m| m.drag.status);
@@ -861,13 +827,12 @@ impl Sim {
         }
     }
 
-    /// `canItemQuickReplace(slot, carried, true)`.
+    /// `canItemQuickReplace` with `ignoreSize` true.
     fn can_quick_replace(&self, i: usize, n: usize, carried: &Stack) -> bool {
         self.menu_item(i, n)
             .is_none_or(|there| same_item_same_components(carried, &there) && there.count <= carried.max)
     }
 
-    /// The `QUICK_CRAFT` branch of `doClick`.
     fn menu_drag(&mut self, i: usize, slot: i32, button: i32) {
         let carried = self.carried(i);
         let creative = self.is_creative(i);
@@ -933,7 +898,6 @@ impl Sim {
         }
     }
 
-    /// A plain click on slot `n`.
     fn menu_pickup(&mut self, i: usize, n: usize, primary: bool) {
         let (clicked, carried) = (self.menu_item(i, n), self.carried(i));
         let Some(clicked) = clicked else {
@@ -974,7 +938,7 @@ impl Sim {
         }
     }
 
-    /// The `SWAP` branch of `doClick`: slot `n` and the inventory's slot `key` trade items.
+    /// `key` is a slot of the inventory.
     fn menu_swap(&mut self, i: usize, n: usize, key: usize) {
         match (self.inv_get(i, key), self.menu_item(i, n)) {
             (None, None) => {}
@@ -1015,7 +979,7 @@ impl Sim {
         }
     }
 
-    /// The `PICKUP_ALL` branch of `doClick`: the partly filled slots first, then the full ones.
+    /// Partly filled slots come first, then full ones.
     fn menu_pickup_all(&mut self, i: usize, n: usize, button: i32) {
         let Some(mut carried) = self.carried(i) else { return };
         if self.menu_item(i, n).is_some() && self.slot_may_pickup(i, n) {
@@ -1048,11 +1012,8 @@ impl Sim {
         }
     }
 
-    // What a player's client asks for.
-
-    /// Clicks slot `slot` of player `player`'s open menu, numbered as in
-    /// [`Sim::player_menu_slots`], or [`SLOT_CLICKED_OUTSIDE`]. Whether the server took the click.
-    /// Mirrors `ServerGamePacketListenerImpl.handleContainerClick`.
+    /// `ServerGamePacketListenerImpl.handleContainerClick`. Slots are numbered as in
+    /// [`Sim::player_menu_slots`]. Returns whether the server took the click.
     pub fn player_click(&mut self, player: u64, slot: i32, button: i32, input: ContainerInput) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i)) else { return false };
         if self.is_spectator(i) || !self.is_alive(i) || !self.menu_still_valid(i) {
@@ -1069,8 +1030,8 @@ impl Sim {
         true
     }
 
-    /// Drags the carried stack over `slots` and lets go: `kind` 0 shares it out, 1 puts one in
-    /// each and 2, in creative, fills them.
+    /// `kind` 0 shares the carried stack out, 1 puts one in each slot and 2 fills them, in creative
+    /// only.
     pub fn player_drag(&mut self, player: u64, kind: i32, slots: &[i32]) -> bool {
         let mut ok = self.player_click(player, SLOT_CLICKED_OUTSIDE, kind << 2, ContainerInput::QuickCraft);
         for &s in slots {
@@ -1079,14 +1040,11 @@ impl Sim {
         ok & self.player_click(player, SLOT_CLICKED_OUTSIDE, kind << 2 | 2, ContainerInput::QuickCraft)
     }
 
-    /// The stack on player `player`'s cursor.
     pub fn player_carried(&self, player: u64) -> Option<Stack> {
         self.index_of(player).and_then(|i| self.carried(i))
     }
 
-    /// Turns slot `slot` of the crafter player `player` looks into on or off; only an empty slot
-    /// can be turned off. Mirrors `ServerGamePacketListenerImpl.handleContainerSlotStateChanged`
-    /// and `CrafterBlockEntity.setSlotState`.
+    /// `CrafterBlockEntity.setSlotState`. Only an empty slot can be turned off.
     pub fn player_set_crafter_slot(&mut self, player: u64, slot: usize, enabled: bool) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && !self.is_spectator(i)) else { return false };
         let Some(&(pos, uid)) = self.menu(i).filter(|m| m.kind == Kind::Crafter).and_then(|m| m.halves.first()) else {
@@ -1102,8 +1060,8 @@ impl Sim {
         true
     }
 
-    /// `removed`: what is on the cursor goes back into the inventory, then what the menu's own
-    /// slots hold (`clearContainer`). A player that is gone drops it.
+    /// The cursor's stack goes back first, then the menu's own items. A player that is gone drops
+    /// them all.
     pub(crate) fn menu_removed(&mut self, i: usize, menu: Menu) {
         if menu.kind == Kind::Merchant {
             self.merchant_closed(&menu);
@@ -1126,9 +1084,6 @@ impl Sim {
         }
     }
 
-    // Menus that keep their own items.
-
-    /// `slotsChanged` of the menu's own container.
     fn menu_slots_changed(&mut self, i: usize) {
         match self.menu(i).map(|m| m.kind) {
             Some(Kind::Crafting | Kind::Inventory) => self.crafting_grid_changed(i),
@@ -1137,8 +1092,8 @@ impl Sim {
         }
     }
 
-    /// `slotsChanged(player.getInventory())`: only the menus that do not ask which container
-    /// changed look at theirs again.
+    /// Reacts to a change of the player's inventory. Only these menus do not check which container
+    /// changed.
     pub(crate) fn menu_grid_changed(&mut self, i: usize) {
         match self.menu(i).map(|m| m.kind) {
             Some(Kind::Crafting | Kind::Inventory) => self.crafting_grid_changed(i),
@@ -1147,7 +1102,6 @@ impl Sim {
         }
     }
 
-    /// `onTake` of the menu's result slot.
     fn menu_result_taken(&mut self, i: usize) {
         if self.menu(i).is_some_and(|m| m.kind.is_bench()) {
             self.bench_result_taken(i);
@@ -1156,14 +1110,13 @@ impl Sim {
         }
     }
 
-    /// `ResultContainer.setItem`.
     pub(crate) fn set_menu_result(&mut self, i: usize, st: Option<Stack>) {
         if let Some(m) = self.menu_mut(i) {
             m.result = full(st);
         }
     }
 
-    /// The menu's crafting grid as the three by three cells recipes are matched on.
+    /// As a grid of three by three, whatever the size of the menu's own.
     pub(crate) fn menu_grid(&self, i: usize) -> Option<Grid> {
         let m = self.menu(i)?;
         let w = m.grid_width();
@@ -1178,10 +1131,10 @@ impl Sim {
         self.show_crafted(i, None);
     }
 
-    /// `CraftingMenu.slotChangedCraftingGrid`, with the recipe just placed as a hint.
+    /// `hint` is the recipe just placed.
     pub(crate) fn show_crafted(&mut self, i: usize, hint: Option<&str>) {
         let Some(grid) = self.menu_grid(i) else { return };
-        // `RecipeManager.getRecipeFor`: the recipe hinted at comes before the first that matches.
+        // The hinted recipe wins over the first that matches, as in `RecipeManager.getRecipeFor`.
         let hinted = hint.and_then(|id| self.p.data.recipes.iter().position(|r| r.id == id));
         let hinted = hinted.filter(|&k| self.recipe_matches(&self.p.data.recipes[k], &grid) == Ok(true));
         let made = match hinted {
@@ -1201,8 +1154,8 @@ impl Sim {
         self.set_menu_result(i, made.map(|m| m.1));
     }
 
-    /// `ResultSlot.onTake`: the recipe used is learnt (`awardUsedRecipes`), one of each ingredient
-    /// is used, and what it leaves behind stays in its slot, joins the inventory or is thrown.
+    /// `ResultSlot.onTake`. What an ingredient leaves behind stays in its slot, joins the inventory
+    /// or is thrown.
     fn crafting_result_taken(&mut self, i: usize) {
         let Some(grid) = self.menu_grid(i) else { return };
         let mut remaining = Grid::default();
@@ -1230,10 +1183,9 @@ impl Sim {
         }
     }
 
-    /// Presses button `id` of player `player`'s open menu. A lectern's are 1 and 2 to turn a page
-    /// back and forward, 3 to take the book, and 100 and up to open it at a page; an enchanting
-    /// table's are its offers, and a stonecutter's or loom's what it can make. Whether the menu
-    /// took it. Mirrors `ServerGamePacketListenerImpl.handleContainerButtonClick`.
+    /// A lectern's buttons are 1 and 2 to turn the page back and forward, 3 to take the book, and
+    /// 100 + n to open page n. Other menus take the index of an offer or result. Returns whether
+    /// the menu took it.
     pub fn player_menu_button(&mut self, player: u64, id: i32) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && !self.is_spectator(i)) else { return false };
         if !self.menu_still_valid(i) {
@@ -1249,7 +1201,6 @@ impl Sim {
         }
     }
 
-    /// `LecternMenu.clickMenuButton`.
     fn lectern_button(&mut self, i: usize, pos: Pos, id: i32) -> bool {
         let page = self.lectern_page(pos);
         match id {

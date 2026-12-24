@@ -1,13 +1,6 @@
-//! Counts of the work a world gives the server, by what does it, where and when.
-//!
-//! [`Sim::measure`] starts counting and [`Sim::take_counts`] hands over what the ticks since then
-//! did. The counts are of calls the game makes too (each [`Work`] names the method), so they
-//! compare designs whatever machine runs them; they are not times. Nothing here feeds back into
-//! the world: the light work is counted on a light engine of the meter's own. While nothing is
-//! measured, all that is left is a test of an empty option.
-//!
-//! What a mod such as Lithium or Moonrise saves is not taken off: a hopper that Lithium puts to
-//! sleep still counts as ticking here.
+//! Counts of the work that a world gives the server, by type, place and tick. They count calls the
+//! game makes, so they do not depend on the machine, and they ignore what optimisation mods save.
+//! Counting never changes the world: light is computed on an engine of the meter's own.
 
 use crate::light::Light;
 use crate::world::{Blocks, Fx, FxMap};
@@ -19,98 +12,83 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::hash::BuildHasherDefault;
 
-/// A kind of work.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Work {
-    /// `NeighborUpdater.executeUpdate`, by the block that hears it.
+    /// `NeighborUpdater.executeUpdate`, by the block updated.
     NeighborUpdate,
-    /// `NeighborUpdater.executeShapeUpdate`, by the block that hears it.
+    /// `NeighborUpdater.executeShapeUpdate`, by the block updated.
     ShapeUpdate,
-    /// A block asked for the signal it gives (`SignalGetter.getSignal` and `getDirectSignal`), by
-    /// the block that asks. An update costs a lamp or a wire far more than it costs a stone.
+    /// `SignalGetter.getSignal` and `getDirectSignal`, by the block that asks.
     SignalLook,
-    /// A wire whose power was worked out: `RedstoneWireBlock.getBlockSignal`, or, where Alternate
-    /// Current runs the wire, its `WireHandler.findPower`.
+    /// `RedstoneWireBlock.getBlockSignal`, or `WireHandler.findPower` with Alternate Current.
     WireStep,
-    /// A scheduled block tick that ran (`ServerLevel.tickBlock`).
+    /// A scheduled tick that ran.
     BlockTick,
-    /// A scheduled fluid tick that ran (`ServerLevel.tickFluid`).
     FluidTick,
-    /// `BlockState.randomTick`, or `FluidState.randomTick`.
+    /// `BlockState.randomTick` or `FluidState.randomTick`.
     RandomTick,
-    /// A block event that ran (`ServerLevel.doBlockEvent`).
+    /// `ServerLevel.doBlockEvent`.
     BlockEvent,
-    /// A block state stored (`LevelChunk.setBlockState`), by the block that was there, or the new
-    /// one where there was air.
+    /// `LevelChunk.setBlockState`, by the old block, or by the new one if the old was air.
     BlockChange,
-    /// A change that makes the light engines look again (`LightEngine.checkBlock`), by the block as
-    /// in [`Work::BlockChange`]. The game does light work on a thread of its own.
+    /// `LightEngine.checkBlock`, by the block as in [`Work::BlockChange`]. The game does light work
+    /// on another thread.
     LightCheck,
-    /// An entry the light engines took off their queues to spread or take back light. A tick's
-    /// changes are lit together, so it belongs to no block and no place.
+    /// An entry taken off the queues of the light engines. A tick's changes are lit together, so it
+    /// has no block and no place.
     LightStep,
-    /// `TickingBlockEntity.tick`.
     BlockEntityTick,
     /// A hopper's tick that only counted down its cooldown.
     HopperCooling,
-    /// A hopper's tick stopped by redstone.
     HopperLocked,
     /// A hopper's tick that moved an item out, in, or both.
     HopperMoved,
-    /// A hopper's tick that looked for something to move and moved nothing, with nothing in its way.
+    /// A hopper's tick that found nothing to move, though nothing blocked it.
     HopperIdle,
-    /// The same, but the container it points into takes none of its items, or it is full itself.
+    /// A hopper's tick that moved nothing because its target took no item or it was full itself.
     HopperBlocked,
-    /// A hopper that looked through the slots of the container above it.
+    /// A hopper's look through the slots of the container above.
     HopperPull,
-    /// A hopper or hopper minecart that looked for items lying around it (`getItemsAtAndAbove`).
+    /// `getItemsAtAndAbove`, by a hopper or hopper minecart.
     HopperSearch,
-    /// A look for a container minecart or boat where no container block is
-    /// (`HopperBlockEntity.getEntityContainer`).
+    /// `HopperBlockEntity.getEntityContainer`: a search for a container minecart or boat.
     ContainerSearch,
-    /// A slot of a container looked into: by a hopper that asks whether a container is full, takes
-    /// from it or puts into it, or by a comparator that reads it. A double chest has 54.
+    /// A slot read by a hopper or comparator. A double chest has 54.
     ContainerSlot,
-    /// An item taken out of its slot and offered to a container (`HopperBlockEntity.addItem`),
-    /// whether that takes it or it goes back.
+    /// `HopperBlockEntity.addItem`, whether the container takes the item or not.
     ItemOffer,
-    /// An item entity in a hopper's bowl that made it move something, between the hopper's own ticks
-    /// (`entityInside`).
+    /// An item entity that made a hopper move something outside its own tick (`entityInside`).
     HopperTouched,
-    /// An entity's tick, passengers included.
+    /// Includes passengers.
     EntityTick,
-    /// `Entity.move`.
     EntityMove,
-    /// `Entity.collide`: the blocks and entities around a movement gathered and tested.
+    /// `Entity.collide`.
     EntityCollide,
-    /// `Entity.push(Entity)`: one entity shoving another, by the one that shoves.
+    /// `Entity.push(Entity)`, by the entity that pushes.
     EntityPush,
-    /// An entity a search for entities passed (`EntityGetter.getEntities`): all of its kind in the
-    /// sections of 16 blocks the search touches, so that crowds cost by the square.
+    /// An entity tested by `EntityGetter.getEntities`: every one of its kind in the 16-block
+    /// sections searched, so crowds cost by the square.
     EntityLook,
     /// `ServerExplosion.explode`, by what was ticking.
     Explosion,
-    /// `Mob.serverAiStep`: a mob sensing, choosing and doing; its searches for a path are counted by
-    /// themselves. A mob without AI has none.
+    /// `Mob.serverAiStep`, without its path searches. A mob without AI has none.
     MobThink,
     /// `PathFinder.findPath`, by the entity that searches.
     PathSearch,
-    /// A node a path search took off its open set.
+    /// A node that a path search took off its open set.
     PathNode,
-    /// A block whose new state goes to each player watching: once for each time the game sends
-    /// its changes, however often it changed in between.
+    /// A changed block sent to each player watching, once per broadcast however often it changed.
     BlockSent,
-    /// A block change packet to each player watching: one for each chunk section with changes.
+    /// One packet for each chunk section with changes, to each player watching.
     BlockPacket,
-    /// `ClientboundBlockEventPacket` to each player within 64 blocks.
+    /// `ClientboundBlockEventPacket`, to each player within 64 blocks.
     EventPacket,
-    /// A movement or speed packet to each player watching the entity. An estimate from
-    /// `ServerEntity.sendChanges`: turning, entity data and syncs asked for early are left out,
-    /// and each entity's interval counts from when the meter first saw it.
+    /// A movement or speed packet to each player watching. This is an estimate: it leaves out
+    /// turning, entity data and early syncs, and an entity's interval starts when the meter first
+    /// sees it.
     EntityPacket,
-    /// A chunk with changes copied to be saved (`ChunkMap.save`), which the game does every 10
-    /// seconds for as long as something in it changes.
+    /// `ChunkMap.save`, at most every 10 seconds for a chunk that keeps changing.
     ChunkSave,
 }
 
@@ -155,7 +133,6 @@ impl Work {
         Work::ChunkSave,
     ];
 
-    /// The name it is reported by.
     pub fn name(self) -> &'static str {
         match self {
             Work::NeighborUpdate => "neighbor_update",
@@ -198,86 +175,81 @@ impl Work {
         }
     }
 
-    /// Whether a tick with this work in it is one where the machine does something: a block
-    /// changes or an item moves.
+    /// Whether this work makes a tick [`State::Active`].
     fn is_action(self) -> bool {
         matches!(self, Work::BlockChange | Work::BlockEvent | Work::HopperMoved | Work::HopperTouched)
     }
 }
 
-/// How often each [`Work`] was done, by [`Work::ALL`]'s order.
+/// Indexed in the order of [`Work::ALL`].
 pub type Totals = [u64; Work::ALL.len()];
 
-/// What a machine was at in a tick.
+/// What a machine was doing in a tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum State {
-    /// Nothing happened, and no hopper was held up.
+    /// No action, and no hopper was blocked.
     Waiting,
-    /// Nothing happened, and a hopper had items that nothing takes: the machine is full.
+    /// No action, and a hopper had items that nothing takes, so the machine is full.
     Blocked,
     /// A block changed or a hopper moved an item.
     Active,
 }
 
-/// What one game tick did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TickWork {
-    /// The tick, as [`Change::tick`](crate::Change::tick) counts.
+    /// Counted as [`Change::tick`](crate::Change::tick).
     pub tick: u64,
     pub state: State,
     pub totals: Totals,
-    /// The same by [`Counts::kinds`], those with any.
+    /// The totals by index into [`Counts::kinds`], without zeros.
     pub by: Vec<(u32, u64)>,
 }
 
-/// How often one block or entity type did one thing at one place.
+/// The work of one block or entity type at one place.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Row {
     pub work: Work,
-    /// A block or entity type, without `minecraft:`; empty where the work belongs to neither.
+    /// A block or entity type without `minecraft:`, or empty if the work belongs to neither.
     pub what: String,
-    /// Where it was; `None` where the work belongs to no place.
+    /// `None` if the work belongs to no place.
     pub pos: Option<Pos>,
-    /// How often in the ticks where the machine waited, was held up, and did something.
+    /// The counts in ticks of [`State::Waiting`], [`State::Blocked`] and [`State::Active`].
     pub idle: u64,
     pub blocked: u64,
     pub active: u64,
 }
 
 impl Row {
-    /// How often in all.
     pub fn all(&self) -> u64 {
         self.idle + self.blocked + self.active
     }
 }
 
-/// The work of the ticks measured.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
     pub ticks: Vec<TickWork>,
-    /// By work, then name, then place.
+    /// Sorted by work, then name, then place.
     pub rows: Vec<Row>,
-    /// Each work with the type that did it, as [`TickWork::by`] numbers them.
+    /// Indexed by [`TickWork::by`].
     pub kinds: Vec<(Work, String)>,
 }
 
 impl Counts {
-    /// The ticks counted in which the machine was at `state`.
     pub fn ticks_when(&self, state: State) -> u64 {
         self.ticks.iter().filter(|t| t.state == state).count() as u64
     }
 
-    /// How often `work` was done in all.
+    /// The sum over all ticks.
     pub fn total(&self, work: Work) -> u64 {
         self.ticks.iter().map(|t| t.totals[work as usize]).sum()
     }
 
-    /// How often `work` was done while the machine was at `state`.
+    /// The sum over the ticks at `state`.
     pub fn total_when(&self, work: Work, state: State) -> u64 {
         self.ticks.iter().filter(|t| t.state == state).map(|t| t.totals[work as usize]).sum()
     }
 
-    /// The most `work` one tick did, and that tick.
+    /// The most `work` in one tick, and the first tick that had it.
     pub fn peak(&self, work: Work) -> Option<(u64, u64)> {
         let most = self.ticks.iter().map(|t| t.totals[work as usize]).max()?;
         let at = self.ticks.iter().find(|t| t.totals[work as usize] == most)?;
@@ -304,36 +276,34 @@ struct Sent {
     on_ground: bool,
 }
 
-/// What a neighbour update was inside of; `None` while nothing is measured.
+/// The subject an enclosing neighbour update had; `None` while nothing is measured.
 pub(crate) type Hearer = Option<Option<(Subject, Pos)>>;
 
 #[derive(Clone)]
 pub(crate) struct Meter {
-    /// Only work done in here counts; everywhere when `None`.
+    /// Only work in here counts; `None` is everywhere.
     area: Option<Area>,
-    /// The work of the tick under way.
     now: FxMap<(Work, Subject, Option<Pos>), u64>,
-    /// The work of the ticks done, by [`State`].
+    /// Indexed by [`State`].
     done: FxMap<(Work, Subject, Option<Pos>), [u64; 3]>,
     ticks: Vec<TickWork>,
-    /// What [`TickWork::by`] numbers.
+    /// The indices used in [`TickWork::by`].
     kinds: FxMap<(Work, Subject), u32>,
     names: Vec<String>,
     ids: std::collections::HashMap<String, u32>,
-    /// What is ticking, for the work it does further down.
+    /// What is ticking, to which nested work belongs.
     who: Option<(Subject, Pos)>,
-    /// The block a neighbour update is at, for the signals and containers it looks at.
+    /// The block being updated, to which its signal and container reads belong.
     hearer: Option<(Subject, Pos)>,
-    /// Whether the container the hopper now ticking points into took none of its items.
+    /// Whether the target of the hopper now ticking took none of its items.
     refused: bool,
     light: Light,
-    /// The changes the light engine has yet to see.
+    /// The changes that the light engine has not seen yet.
     changed: Vec<(Pos, StateId, StateId)>,
     /// The blocks to send, as `ChunkHolder.changedBlocksPerSection`.
     send: HashSet<Pos, BuildHasherDefault<Fx>>,
     sent: FxMap<u64, Sent>,
-    /// The chunks with changes to save and where the first was, and when each may be saved again
-    /// (`ChunkMap.nextChunkSaveTime`).
+    /// The chunks with changes to save, each with the position of the first change.
     unsaved: BTreeMap<(i32, i32), Pos>,
     next_save: FxMap<(i32, i32), u64>,
 }
@@ -358,7 +328,7 @@ impl Meter {
         n
     }
 
-    /// Lights what the tick changed.
+    /// Lights the changes of the tick.
     fn run_light(&mut self, w: &Blocks) {
         let changes = std::mem::take(&mut self.changed);
         let steps = self.light.apply(changes, w);
@@ -395,7 +365,7 @@ impl Meter {
     }
 }
 
-/// `EntityType.updateInterval`, `None` for a type with `noUpdateInterval`, from `EntityTypes`.
+/// `EntityType.updateInterval`, or `None` for a type with `noUpdateInterval`.
 fn update_interval(id: &str) -> Option<i32> {
     Some(match id.trim_start_matches("minecraft:") {
         "area_effect_cloud" | "cushion" | "end_crystal" | "glow_item_frame" | "item_frame" | "leash_knot"
@@ -412,7 +382,7 @@ fn update_interval(id: &str) -> Option<i32> {
     })
 }
 
-/// `EntityType.trackDeltas`: false for a type with `dontTrackDeltas`.
+/// `EntityType.trackDeltas`.
 fn tracks_deltas(id: &str) -> bool {
     !matches!(
         id.trim_start_matches("minecraft:"),
@@ -435,9 +405,8 @@ fn dist_sqr(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 impl Sim {
-    /// Starts counting the work done in `area`, or everywhere, dropping what was counted before.
-    /// An entity counts where it stands, and a block's change where the block is. What a player's
-    /// action does between two ticks counts in the tick after it.
+    /// Starts counting in `area`, or everywhere, and drops earlier counts. An entity counts where
+    /// it stands. What a player does between two ticks counts in the next tick.
     pub fn measure(&mut self, area: Option<Area>) {
         let mut light = Light::new(&self.p.data, self.p.t.air, self.rules.dimension.kind().has_skylight);
         light.apply(Light::whole(&self.world, self.p.t.air), &self.world);
@@ -461,17 +430,15 @@ impl Sim {
         })));
     }
 
-    /// Stops counting.
     pub fn stop_measuring(&mut self) {
         self.meter = None;
     }
 
-    /// What the ticks since [`Sim::measure`] or the last call did; empty when nothing is measured.
+    /// The counts since [`Sim::measure`] or the last call; empty when nothing is measured.
     pub fn take_counts(&mut self) -> Counts {
         let Some(m) = self.meter.as_mut() else { return Counts::default() };
         let m = m.get_mut();
-        // Two states of one name share a block, but two entity ids may share a name only through
-        // the namespace, so rows are joined by name.
+        // Ids that differ only in their namespace share a name, so rows are joined by name.
         let mut rows: BTreeMap<(Work, String, Option<(i32, i32, i32)>), [u64; 3]> = BTreeMap::new();
         let names = &m.names;
         let name = |what: Subject| match what {
@@ -500,7 +467,6 @@ impl Sim {
         Counts { ticks: std::mem::take(&mut m.ticks), rows, kinds }
     }
 
-    /// Counts `work` of the block `s` at `pos`.
     #[inline]
     pub(crate) fn count_block(&self, work: Work, pos: Pos, s: StateId) {
         if let Some(m) = &self.meter {
@@ -508,7 +474,7 @@ impl Sim {
         }
     }
 
-    /// The same for whatever block is at `pos`, which is looked up only while something is measured.
+    /// Looks the block up only while something is measured.
     #[inline]
     pub(crate) fn count_at(&self, work: Work, pos: Pos) {
         if self.meter.is_some() {
@@ -516,7 +482,6 @@ impl Sim {
         }
     }
 
-    /// Counts `work` of entity `i`.
     #[inline]
     pub(crate) fn count_entity(&self, work: Work, i: usize) {
         if self.meter.is_some() {
@@ -536,7 +501,7 @@ impl Sim {
         m.add(work, what, pos, 1);
     }
 
-    /// Counts `work` of the block `s` at `pos`, and lays the work further down at its door.
+    /// Nested work then belongs to this block too.
     #[inline]
     pub(crate) fn count_ticker(&self, work: Work, pos: Pos, s: StateId) {
         if let Some(m) = &self.meter {
@@ -547,7 +512,7 @@ impl Sim {
         }
     }
 
-    /// The same for whatever block is at `pos`, which is looked up only while something is measured.
+    /// Looks the block up only while something is measured.
     #[inline]
     pub(crate) fn count_ticker_at(&self, work: Work, pos: Pos) {
         if self.meter.is_some() {
@@ -555,7 +520,7 @@ impl Sim {
         }
     }
 
-    /// Counts `n` of `work` done by whatever is ticking now, or by the block at `at`.
+    /// The work belongs to whatever is ticking, or else to the block at `at`.
     #[inline]
     pub(crate) fn count_current(&self, work: Work, at: Pos, n: u64) {
         if let Some(m) = &self.meter {
@@ -565,8 +530,8 @@ impl Sim {
         }
     }
 
-    /// Counts `n` of `work` done by the block a neighbour update is at, or else by whatever is
-    /// ticking. What a player or a command does by itself is no work of the machine's.
+    /// The work belongs to the block being updated, or else to whatever is ticking. What a player
+    /// or a command does by itself does not count.
     #[inline]
     pub(crate) fn count_doing(&self, work: Work, n: u64) {
         if let Some(m) = &self.meter {
@@ -577,8 +542,8 @@ impl Sim {
         }
     }
 
-    /// Lays what follows at the door of the block `s` at `pos`, which hears a neighbour update, and
-    /// returns what [`Sim::count_heard`] takes once that is over: one may lie inside another.
+    /// Nested work then belongs to the block `s`. Updates nest, so the result must be given back to
+    /// [`Sim::count_heard`] afterwards.
     #[inline]
     pub(crate) fn count_hearer(&self, pos: Pos, s: StateId) -> Hearer {
         let m = self.meter.as_ref()?;
@@ -592,7 +557,6 @@ impl Sim {
         }
     }
 
-    /// Notes whether the container a hopper points into took none of its items.
     #[inline]
     pub(crate) fn count_refused(&self, refused: bool) {
         if let Some(m) = &self.meter {
@@ -600,7 +564,6 @@ impl Sim {
         }
     }
 
-    /// `ChunkAccess.markUnsaved` of the chunk at `pos`.
     #[inline]
     pub(crate) fn count_unsaved(&mut self, pos: Pos) {
         if let Some(m) = self.meter.as_mut() {
@@ -608,8 +571,7 @@ impl Sim {
         }
     }
 
-    /// Counts how the tick of the hopper at `pos` went: whether it `moved` something, or `None`
-    /// where it only cooled down, whether redstone had it `locked` and whether it is `full`.
+    /// `moved` is `None` for a tick that only cooled down.
     #[inline]
     pub(crate) fn count_hopper(&self, pos: Pos, moved: Option<bool>, locked: bool, full: bool) {
         let Some(m) = &self.meter else { return };
@@ -624,8 +586,7 @@ impl Sim {
         self.count_at(work, pos);
     }
 
-    /// Notes that the world stored `new` over `old`; a loaded block (`counted` false) is no work,
-    /// but the light has to know of it.
+    /// A loaded block (`counted` false) is no work, but the light engine needs it.
     #[inline]
     pub(crate) fn count_change(&mut self, pos: Pos, old: StateId, new: StateId, counted: bool) {
         if self.meter.is_some() && old != new {
@@ -641,7 +602,6 @@ impl Sim {
         }
     }
 
-    /// `ServerChunkCache.blockChanged`: the block at `pos` has to be sent.
     #[inline]
     pub(crate) fn count_send(&mut self, pos: Pos) {
         if let Some(m) = self.meter.as_mut() {
@@ -649,9 +609,8 @@ impl Sim {
         }
     }
 
-    /// What `ServerChunkCache.tick` sends, after the random ticks and before the block events:
-    /// the blocks changed since the last time (`broadcastChangedChunks`), then the entities
-    /// (`ChunkMap.tick`); then the chunks it saves (`ChunkMap.saveChunksEagerly`).
+    /// `ServerChunkCache.tick`, which runs after the random ticks and before the block events:
+    /// block changes, then entities, then chunk saves.
     pub(crate) fn count_sending(&mut self) {
         let Some(mut cell) = self.meter.take() else { return };
         let m = cell.get_mut();
@@ -718,7 +677,7 @@ impl Sim {
         self.meter = Some(cell);
     }
 
-    /// Notes that what ticked last is done, so that nothing after it counts as its work.
+    /// Later work must not count for what ticked last.
     #[inline]
     pub(crate) fn count_nobody(&self) {
         if let Some(m) = &self.meter {
@@ -726,7 +685,6 @@ impl Sim {
         }
     }
 
-    /// Ends the tick for the meter.
     pub(crate) fn count_tick_done(&mut self) {
         let tick = self.ran;
         debug_assert!(self.phase != Phase::Action);

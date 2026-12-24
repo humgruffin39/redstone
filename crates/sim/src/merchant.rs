@@ -1,6 +1,3 @@
-//! Trading with a player: `MerchantMenu`, `MerchantContainer` and `MerchantResultSlot`, and what
-//! `Villager` and `WanderingTrader` do when used, when a trade is made and when it ends.
-
 use crate::Sim;
 use crate::living::Slot;
 use crate::menu::{Kind, Menu};
@@ -10,7 +7,7 @@ use crate::mob::kinds::villager::{ItemCost, MerchantOffer, VillagerExt};
 use crate::world::Stack;
 use rdk_core::nbt::{Nbt, from_snbt};
 
-/// `ItemCost.test`: the item, with each component the cost names.
+/// `ItemCost.test`: other components of the stack do not matter.
 fn cost_takes(cost: &ItemCost, st: &Stack) -> bool {
     if cost.item != st.item {
         return false;
@@ -22,7 +19,6 @@ fn cost_takes(cost: &ItemCost, st: &Stack) -> bool {
 }
 
 impl Sim {
-    /// `MerchantOffer.satisfiedBy`.
     fn offer_satisfied(&self, o: &MerchantOffer, a: Option<&Stack>, b: Option<&Stack>) -> bool {
         let Some(a) = a.filter(|a| cost_takes(&o.cost_a, a)) else { return false };
         a.count as i32 >= o.modified_cost_count(self.held(&o.cost_a.item).max as i32)
@@ -32,7 +28,6 @@ impl Sim {
             }
     }
 
-    /// `getOffers` of the merchant `i`.
     fn merchant_offers(&mut self, i: usize) -> Vec<MerchantOffer> {
         if self.mob_ext::<VillagerExt>(i).is_some() {
             self.villager_offers(i)
@@ -41,7 +36,7 @@ impl Sim {
         }
     }
 
-    /// `MerchantOffers.getRecipeFor`. A hint of the first offer looks through them all.
+    /// As in `MerchantOffers.getRecipeFor`, a hint of 0 searches all offers.
     fn offer_for(&self, offers: &[MerchantOffer], a: Option<&Stack>, b: Option<&Stack>, hint: i32) -> Option<usize> {
         match usize::try_from(hint).ok().filter(|&h| h > 0 && h < offers.len()) {
             Some(h) => self.offer_satisfied(&offers[h], a, b).then_some(h),
@@ -49,7 +44,6 @@ impl Sim {
         }
     }
 
-    /// `MerchantContainer.updateSellItem`.
     pub(crate) fn merchant_update(&mut self, i: usize) {
         let Some((v, hint)) = self.menu(i).and_then(|m| Some((self.index_of(m.entity?)?, m.bench.hint))) else {
             return;
@@ -80,17 +74,15 @@ impl Sim {
         }
     }
 
-    /// `AbstractVillager.notifyTradeUpdated`: yes or no, a second after it last spoke at least.
+    /// `AbstractVillager.notifyTradeUpdated`. The merchant speaks at most once a second.
     fn merchant_trade_updated(&mut self, v: usize, _sells: bool) {
-        // `getAmbientSoundInterval` is 80 ticks.
+        // -80 is minus `getAmbientSoundInterval`.
         if self.mob(v).ambient_sound_time > -80 + 20 {
             self.mob_mut(v).ambient_sound_time = -80;
-            // RANDOM: `makeSound`: the voice's pitch, from the merchant's generator.
             self.voice_pitch(v);
         }
     }
 
-    /// `MerchantResultSlot.mayPickup`.
     pub(crate) fn merchant_may_take(&self, i: usize) -> bool {
         let Some(m) = self.menu(i) else { return false };
         let Some(v) = m.entity.and_then(|v| self.index_of(v)) else { return false };
@@ -103,7 +95,6 @@ impl Sim {
         self.offer_satisfied(offer, a.as_ref(), b.as_ref()) || self.offer_satisfied(offer, b.as_ref(), a.as_ref())
     }
 
-    /// `MerchantResultSlot.onTake`: the price is paid and the merchant told (`notifyTrade`).
     pub(crate) fn merchant_taken(&mut self, i: usize) {
         let Some((v, n)) = self.menu(i).and_then(|m| Some((self.index_of(m.entity?)?, m.bench.offer?))) else { return };
         let Some(offer) = self.merchant_offers(v).get(n).cloned() else { return };
@@ -134,7 +125,6 @@ impl Sim {
         if self.mob_ext::<VillagerExt>(v).is_some() {
             self.villager_reward_trade_xp(v, &offer);
         } else if offer.reward_exp {
-            // RANDOM: `3 + this.random.nextInt(4)` experience, from the trader's generator.
             let experience = 3 + self.entities[v].random.next_int(4);
             let [x, y, z] = self.entities[v].pos;
             self.new_orb([x, y + 0.5, z], [x, y + 0.5, z], experience);
@@ -145,9 +135,8 @@ impl Sim {
         self.merchant_update(i);
     }
 
-    /// Player `player` chooses offer `offer` of the merchant it trades with: what was paid goes
-    /// back and the offer's price comes out of the inventory. Mirrors
-    /// `ServerGamePacketListenerImpl.handleSelectTrade`.
+    /// `ServerGamePacketListenerImpl.handleSelectTrade`: the old payment goes back and the price of
+    /// `offer` comes out of the inventory.
     pub fn player_select_trade(&mut self, player: u64, offer: i32) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i)) else { return false };
         let Some(v) = self.menu(i).filter(|m| m.kind == Kind::Merchant).and_then(|m| m.entity) else { return false };
@@ -179,7 +168,6 @@ impl Sim {
         true
     }
 
-    /// `moveFromInventoryToPaymentSlot`.
     fn merchant_pay(&mut self, i: usize, slot: usize, cost: &ItemCost) {
         for n in 3..39 {
             let Some(st) = self.menu_item(i, n).filter(|st| cost_takes(cost, st)) else { continue };
@@ -198,13 +186,13 @@ impl Sim {
         }
     }
 
-    /// `Merchant.getTradingPlayer() == player`, for the merchant whose menu player `i` has open.
+    /// Checks `Merchant.getTradingPlayer` of the merchant whose menu player `i` has open.
     pub(crate) fn merchant_trades_with(&self, i: usize) -> bool {
         let merchant = self.menu(i).and_then(|m| self.index_of(m.entity?));
         merchant.is_some_and(|v| self.mob_kind(v).trading_player(self, v) == Some(self.entities[i].uid))
     }
 
-    /// The `setTradingPlayer(null)` of `MerchantMenu.removed`.
+    /// `MerchantMenu.removed` calls `setTradingPlayer(null)`.
     pub(crate) fn merchant_closed(&mut self, menu: &Menu) {
         if let Some(v) = menu.entity.and_then(|v| self.index_of(v)) {
             let kind = self.mob_kind(v);
@@ -212,7 +200,6 @@ impl Sim {
         }
     }
 
-    /// `Merchant.openTradingScreen`, once the merchant has its trading player.
     pub(crate) fn merchant_open(&mut self, v: usize, player: usize) {
         let (merchant, uid) = (self.entities[v].uid, self.entities[player].uid);
         self.player_close_container(uid);
@@ -221,7 +208,6 @@ impl Sim {
         }
     }
 
-    /// `Villager.mobInteract`.
     pub(crate) fn villager_mob_interact(&mut self, v: usize, player: usize, hand: Slot) -> bool {
         let egg = self.living(player).item(hand).is_some_and(|s| s.item == "minecraft:villager_spawn_egg");
         let trading = self.mob_ext::<VillagerExt>(v).is_none_or(|e| e.trading_player.is_some());
@@ -238,7 +224,6 @@ impl Sim {
             }
             return true;
         }
-        // `startTrading`.
         let uid = self.entities[player].uid;
         self.villager_special_prices(v, player);
         self.villager_ext_mut(v).trading_player = Some(uid);
@@ -246,14 +231,13 @@ impl Sim {
         true
     }
 
-    /// `setUnhappy`: it shakes its head for two seconds.
+    /// `setUnhappy`: 40 ticks of head shaking.
     fn villager_set_unhappy(&mut self, v: usize) {
         self.villager_ext_mut(v).unhappy_counter = 40;
-        // RANDOM: `makeSound`: the voice's pitch, from the villager's generator.
         self.voice_pitch(v);
     }
 
-    /// `updateSpecialPrices`: what the player's reputation and `HERO_OF_THE_VILLAGE` take off.
+    /// `updateSpecialPrices`: reputation and `HERO_OF_THE_VILLAGE` lower the prices.
     fn villager_special_prices(&mut self, v: usize, player: usize) {
         let uid = self.entities[player].uid;
         let reputation = self.villager_reputation(v, uid);
@@ -268,8 +252,7 @@ impl Sim {
         }
     }
 
-    /// Reckons the prices again for the player trading with villager `v`, if there is one and it is
-    /// `by` or that is none.
+    /// Does nothing unless a player is trading with the villager, and that player is `by` if given.
     pub(crate) fn villager_prices_changed(&mut self, v: usize, by: Option<u64>) {
         let Some(uid) = self.mob_ext::<VillagerExt>(v).and_then(|e| e.trading_player) else { return };
         let Some(player) = self.index_of(uid).filter(|_| by.is_none_or(|by| by == uid)) else { return };
@@ -280,7 +263,7 @@ impl Sim {
         }
     }
 
-    /// `Villager.setTradingPlayer(null)`: the special prices end with the trade.
+    /// `Villager.setTradingPlayer(null)` resets the special prices.
     pub(crate) fn villager_stop_trading(&mut self, v: usize) {
         let Some(e) = self.mob_ext_mut::<VillagerExt>(v) else { return };
         if e.trading_player.take().is_some() {

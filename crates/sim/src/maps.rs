@@ -1,7 +1,4 @@
-//! Maps (`MapItem`, `MapItemSavedData`, `MapBanner`, `MapFrame`, `EmptyMapItem`): the picture a
-//! player holding one draws around itself, and the markers of players, item frames and banners.
-//!
-//! What the server sends its clients about them (`MapPatch`, the update packets) is not kept.
+//! The map packets for clients (`MapPatch`) are not modelled.
 
 use crate::Sim;
 use crate::attached::AttachedKind;
@@ -14,7 +11,7 @@ use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
 use std::collections::{BTreeMap, HashMap};
 
-/// `MapColor`'s colours, by id.
+/// The index is the id of the `MapColor`.
 const MAP_COLORS: [u32; 62] = [
     0x000000, 0x7fb238, 0xf7e9a3, 0xc7c7c7, 0xff0000, 0xa0a0ff, 0xa7a7a7, 0x007c00,
     0xffffff, 0xa4a8b8, 0x976d4d, 0x707070, 0x4040ff, 0x8f7748, 0xfffcf5, 0xd87f33,
@@ -30,12 +27,11 @@ const DIRT: u8 = 10;
 const STONE: u8 = 11;
 const WATER: u8 = 12;
 
-/// `MapColor.Brightness`' ids.
 const LOW: u8 = 0;
 const NORMAL: u8 = 1;
 const HIGH: u8 = 2;
 
-/// `MapDecoration`, whose type is an id of `MapDecorationTypes`.
+/// `kind` is an id of `MapDecorationTypes`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MapDecoration {
     pub kind: String,
@@ -45,7 +41,6 @@ pub struct MapDecoration {
     pub name: Option<Nbt>,
 }
 
-/// `MapBanner`.
 #[derive(Clone, Debug, PartialEq)]
 struct MapBanner {
     pos: Pos,
@@ -54,20 +49,17 @@ struct MapBanner {
     name: Option<Nbt>,
 }
 
-/// `MapFrame`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct MapFrame {
     entity: u64,
 }
 
-/// `MapItemSavedData.HoldingPlayer`.
 #[derive(Clone, Copy, Debug)]
 struct HoldingPlayer {
     uid: u64,
     step: i32,
 }
 
-/// `MapItemSavedData`.
 #[derive(Clone, Debug)]
 pub struct MapData {
     pub dimension: Dimension,
@@ -77,17 +69,16 @@ pub struct MapData {
     pub tracking_position: bool,
     pub unlimited_tracking: bool,
     pub locked: bool,
-    /// 128 rows of 128 `MapColor.getPackedId`s.
+    /// 128 rows of 128 `MapColor.getPackedId` values.
     pub colors: Vec<u8>,
     carried_by: Vec<HoldingPlayer>,
     banners: HashMap<Pos, MapBanner>,
-    /// In the order put, as the game's linked map keeps them.
+    /// In insertion order, as in the game's linked map.
     decorations: Vec<(String, MapDecoration)>,
     frames: HashMap<Pos, MapFrame>,
     tracked: i32,
 }
 
-/// The maps of a server (`MapIndex` and its `MapItemSavedData`s).
 #[derive(Clone, Default)]
 pub(crate) struct Maps {
     data: BTreeMap<i32, MapData>,
@@ -95,7 +86,7 @@ pub(crate) struct Maps {
     next: i32,
 }
 
-/// `Player.getPlainTextName`, which a player entity here has none of: a name of its own.
+/// Stands in for `Player.getPlainTextName`, as players here have no unique name.
 fn player_key(uid: u64) -> String {
     format!("Player{uid}")
 }
@@ -108,38 +99,33 @@ fn banner_key(pos: Pos) -> String {
     format!("banner-{},{},{}", pos.x, pos.y, pos.z)
 }
 
-/// `MapDecorationType.trackCount`.
 fn track_count(kind: &str) -> bool {
     let k = kind.trim_start_matches("minecraft:");
     k.starts_with("banner_")
         || matches!(k, "player" | "frame" | "red_marker" | "blue_marker" | "player_off_map" | "player_off_limits")
 }
 
-/// `MapItemSavedData.clampMapCoordinate`.
 fn clamp_map_coordinate(d: f32) -> i8 {
     if d <= -63.0 {
         -128
     } else if d >= 63.0 {
         127
     } else {
-        // `(byte)(d * 2.0F + 0.5)`.
         ((d * 2.0) as f64 + 0.5) as i32 as i8
     }
 }
 
-/// `MapItemSavedData.isInsideMap`.
 fn is_inside_map(x: f32, y: f32) -> bool {
     x >= -63.0 && y >= -63.0 && x <= 63.0 && y <= 63.0
 }
 
-/// `calculateRotation`, outside the Nether.
+/// `calculateRotation` outside the Nether.
 fn map_rotation(y_rot: f64) -> i8 {
     let adjusted = if y_rot < 0.0 { y_rot - 8.0 } else { y_rot + 8.0 };
     (adjusted * 16.0 / 360.0) as i32 as i8
 }
 
 impl MapData {
-    /// `MapItemSavedData.createFresh`.
     fn fresh(dimension: Dimension, origin: [f64; 2], scale: u8, tracking_position: bool, unlimited_tracking: bool) -> MapData {
         let [origin_x, origin_z] = origin;
         let size = 128 * (1 << scale);
@@ -161,25 +147,22 @@ impl MapData {
         }
     }
 
-    /// `locked`: a copy that no longer changes. The frames' records stay behind; their markers
-    /// do not.
+    /// Drops the records of the frames but keeps their markers, as the game does.
     fn locked(&self) -> MapData {
         MapData { locked: true, carried_by: Vec::new(), frames: HashMap::new(), ..self.clone() }
     }
 
-    /// `scaled`: an empty map a scale larger.
+    /// The new map is empty.
     fn scaled(&self) -> MapData {
         let scale = (self.scale + 1).min(4);
         let center = [self.center_x as f64, self.center_z as f64];
         MapData::fresh(self.dimension, center, scale, self.tracking_position, self.unlimited_tracking)
     }
 
-    /// `getDecorations`, with the key of each.
     pub fn decorations(&self) -> &[(String, MapDecoration)] {
         &self.decorations
     }
 
-    /// `isTrackedCountOverLimit(256)`.
     pub(crate) fn tracked_over_limit(&self) -> bool {
         self.tracked > 256
     }
@@ -197,11 +180,9 @@ impl MapData {
         let scaling = (1 << self.scale) as f32;
         let dx = (x - self.center_x as f64) as f32 / scaling;
         let dy = (z - self.center_z as f64) as f32 / scaling;
-        // `calculateDecorationLocationAndType`.
         let kind = if is_inside_map(dx, dy) {
             kind
         } else if kind == "minecraft:player" {
-            // `decorationTypeForPlayerOutsideMap`.
             if dx.abs() < 320.0 && dy.abs() < 320.0 {
                 "minecraft:player_off_map"
             } else if self.unlimited_tracking {
@@ -235,7 +216,7 @@ impl MapData {
         }
     }
 
-    /// `getHoldingPlayer`, by its place in `carriedBy`.
+    /// Returns the index in `carried_by`.
     fn holding_player(&mut self, uid: u64) -> usize {
         self.carried_by.iter().position(|h| h.uid == uid).unwrap_or_else(|| {
             self.carried_by.push(HoldingPlayer { uid, step: 0 });
@@ -243,7 +224,6 @@ impl MapData {
         })
     }
 
-    /// `removedFromFrame`.
     pub(crate) fn removed_from_frame(&mut self, pos: Pos, uid: u64) {
         self.remove_decoration(&frame_key(uid));
         self.frames.remove(&pos);
@@ -251,8 +231,7 @@ impl MapData {
 }
 
 impl Sim {
-    /// `MapItemSavedData.calculateRotation`: on a map of the Nether a marker spins with the
-    /// game time.
+    /// On a map of the Nether, markers spin with the game time.
     fn map_rotation(&self, map: Dimension, y_rot: f64) -> i8 {
         if map != Dimension::TheNether {
             return map_rotation(y_rot);
@@ -262,12 +241,10 @@ impl Sim {
         (n >> 15 & 15) as i8
     }
 
-    /// The id in a stack's `minecraft:map_id`.
     pub(crate) fn map_id(st: &Stack) -> Option<i32> {
         component(st, "minecraft:map_id").as_ref().and_then(nbt_int)
     }
 
-    /// `MapItem.getSavedData(stack, level)`.
     pub fn map_data(&self, st: &Stack) -> Option<&MapData> {
         self.maps.data.get(&Self::map_id(st)?)
     }
@@ -276,7 +253,6 @@ impl Sim {
         self.maps.data.get_mut(&Self::map_id(st)?)
     }
 
-    /// `getFreeMapId` and `setMapData`.
     fn add_map_data(&mut self, data: MapData) -> i32 {
         let id = self.maps.next;
         self.maps.next += 1;
@@ -284,7 +260,7 @@ impl Sim {
         id
     }
 
-    /// `MapItem.create`: a filled map of the area around `x`, `z`.
+    /// `MapItem.create`.
     pub fn create_map(&mut self, x: i32, z: i32, scale: u8, track_position: bool, unlimited_tracking: bool) -> Stack {
         let data = MapData::fresh(self.dimension(), [x as f64, z as f64], scale, track_position, unlimited_tracking);
         let id = self.add_map_data(data);
@@ -293,7 +269,7 @@ impl Sim {
         st
     }
 
-    /// `MapItem.scaleMap`: the stack becomes a map a scale larger.
+    /// `MapItem.scaleMap`.
     pub fn scale_map(&mut self, st: &mut Stack) {
         if let Some(new) = self.map_data(st).map(MapData::scaled) {
             let id = self.add_map_data(new);
@@ -301,7 +277,6 @@ impl Sim {
         }
     }
 
-    /// `MapItem.lockMap`: the stack becomes a copy that no longer changes.
     pub fn lock_map(&mut self, st: &mut Stack) {
         if let Some(new) = self.map_data(st).map(MapData::locked) {
             let id = self.add_map_data(new);
@@ -309,20 +284,17 @@ impl Sim {
         }
     }
 
-    /// Player `i`'s `Inventory.contains(mapMatcher(stack))`.
     fn carries_map(&self, i: usize, st: &Stack) -> bool {
         let id = Self::map_id(st);
         (0..43).any(|s| self.inv_get(i, s).is_some_and(|x| x.item == st.item && Self::map_id(&x) == id))
     }
 
-    /// `hasMapInvisibilityItemEquipped`.
     fn hides_from_maps(&self, i: usize) -> bool {
         [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head, Slot::Body, Slot::Saddle].into_iter().any(|s| {
             self.living(i).item(s).filter(|x| x.count > 0).and_then(|x| self.p.data.item(&x.item)).is_some_and(|x| x.has_tag("minecraft:map_invisibility_equipment"))
         })
     }
 
-    /// `MapItemSavedData.tickCarriedBy(player, stack, frame)`.
     fn map_tick_carried_by(&mut self, i: usize, st: &Stack, frame: Option<usize>) {
         let Some(id) = Self::map_id(st) else { return };
         let Some(mut data) = self.maps.data.remove(&id) else { return };
@@ -334,7 +306,8 @@ impl Sim {
         let mut n = 0;
         while n < data.carried_by.len() {
             let other = data.carried_by[n].uid;
-            // A player in another level is still there, but only marked on a map of its own.
+            // A player in another level still counts as found, but is marked only on a map of that
+            // level.
             let found = self.with_found(|s| s.index_of(other), |s, j| {
                 let at = s.entities[j].pos;
                 let marked = frame.is_none() && s.dimension() == data.dimension && data.tracking_position;
@@ -355,7 +328,7 @@ impl Sim {
             if other != uid && found.is_some_and(|f| f.2) {
                 data.remove_decoration(&player_key(other));
             }
-            // The game steps on even after taking one out, and so passes over the next.
+            // The game also steps on after a removal, which skips the next player.
             n += 1;
         }
         if let Some(f) = frame.filter(|_| data.tracking_position) {
@@ -366,7 +339,7 @@ impl Sim {
             {
                 data.remove_decoration(&frame_key(old.entity));
             }
-            // `Direction.get2DDataValue`, -1 for up and down.
+            // `Direction.get2DDataValue`, which is -1 for up and down.
             let turn = match facing {
                 Dir::South => 0,
                 Dir::West => 1,
@@ -378,7 +351,7 @@ impl Sim {
             data.frames.insert(pos, MapFrame { entity: me });
         }
         if let Some(Nbt::Compound(given)) = component(st, "minecraft:map_decorations") {
-            // The game goes through a hash map; by key here.
+            // The game iterates a hash map here; sorting by key makes the order fixed.
             let mut given: Vec<_> = given.into_iter().filter(|(k, _)| data.decorations.iter().all(|d| d.0 != *k)).collect();
             given.sort_by(|a, b| a.0.cmp(&b.0));
             for (key, v) in given {
@@ -397,7 +370,7 @@ impl Sim {
         self.maps.data.insert(id, data);
     }
 
-    /// `MapItem.inventoryTick` of the stack `st` player `i` carries, in `hand` or not.
+    /// `hand` is whether the player holds the stack.
     fn map_inventory_tick(&mut self, i: usize, st: &Stack, hand: bool) {
         if st.item != "minecraft:filled_map" || self.map_data(st).is_none() {
             return;
@@ -408,8 +381,7 @@ impl Sim {
         }
     }
 
-    /// `Inventory.tick` of player `i`: `inventoryTick` of the 36 slots, which only a map has
-    /// something to do in for a player.
+    /// `Inventory.tick`. Only maps do anything in a player's `inventoryTick`.
     pub(crate) fn player_inventory_tick(&mut self, i: usize) {
         if self.maps.data.is_empty() {
             return;
@@ -422,13 +394,11 @@ impl Sim {
         }
     }
 
-    /// `EntityEquipment.tick` of player `i`: `inventoryTick` of what it wears and holds in the
-    /// off hand. The main hand's item is the inventory's.
+    /// `EntityEquipment.tick`. The inventory's tick covers the main hand.
     pub(crate) fn player_equipment_tick(&mut self, i: usize) {
         if self.maps.data.is_empty() {
             return;
         }
-        // `EquipmentSlot`'s order.
         for slot in [Slot::OffHand, Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head, Slot::Body, Slot::Saddle] {
             if let Some(st) = self.living(i).item(slot).filter(|s| s.count > 0).cloned() {
                 self.map_inventory_tick(i, &st, slot == Slot::OffHand);
@@ -436,8 +406,7 @@ impl Sim {
         }
     }
 
-    /// `ServerEntity.sendChanges` of each item frame, which every ten ticks marks the frame on
-    /// the map it holds.
+    /// `ServerEntity.sendChanges` marks a framed map every 10 ticks.
     pub(crate) fn track_framed_maps(&mut self) {
         for f in 0..self.entities.len() {
             if !self.entities[f].alive || !matches!(self.entities[f].kind, EntityKind::Attached(_)) {
@@ -457,7 +426,6 @@ impl Sim {
         }
     }
 
-    /// `MapBanner.fromWorld`.
     fn map_banner(&self, pos: Pos) -> Option<MapBanner> {
         let info = self.p.info(self.get(pos));
         if !info.is_a("AbstractBannerBlock") || self.bes.get(pos).is_none() {
@@ -468,8 +436,8 @@ impl Sim {
         Some(MapBanner { pos, color, name: self.be_tag(pos, "CustomName") })
     }
 
-    /// `MapItemSavedData.toggleBanner`: marks the banner at `pos` on the map, or takes its mark
-    /// off again. `None` for a stack without map data.
+    /// Adds or removes the mark of the banner at `pos`. Returns `None` for a stack without map
+    /// data.
     pub(crate) fn map_toggle_banner(&mut self, st: &Stack, pos: Pos) -> Option<bool> {
         let banner = self.map_banner(pos);
         let rot = self.map_rotation(self.map_data(st)?.dimension, 180.0);
@@ -495,7 +463,6 @@ impl Sim {
         Some(true)
     }
 
-    /// `checkBanners`: a mark goes when its banner is no longer what it was.
     fn map_check_banners(&self, data: &mut MapData, x: i32, z: i32) {
         if data.banners.is_empty() {
             return;
@@ -509,13 +476,12 @@ impl Sim {
         }
     }
 
-    /// `BlockState.getMapColor`, by its id.
     fn map_color(&self, s: rdk_core::data::StateId) -> u8 {
         let color = self.p.data.state(s).color;
         MAP_COLORS.iter().position(|&c| c == color).unwrap_or(0) as u8
     }
 
-    /// `MapItem.update`: player `i` draws a sixteenth of the columns around it.
+    /// `MapItem.update`: each call covers one column in 16.
     fn map_update(&mut self, i: usize, st: &Stack) {
         let Some(id) = Self::map_id(st) else { return };
         if self.maps.data.get(&id).is_none_or(|d| d.dimension != self.dimension()) {
@@ -547,12 +513,12 @@ impl Sim {
                 let dither = dist > (radius - 2) * (radius - 2);
                 let min_x = (cx / scale + x - 64) * scale;
                 let min_z = (cz / scale + y - 64) * scale;
-                // `LinkedHashMultiset`: counts in the order first added.
+                // In insertion order, as in the game's `LinkedHashMultiset`.
                 let mut counts: Vec<(u8, i32)> = Vec::new();
                 let mut depth = 0;
                 let mut height = 0.0f64;
                 if ceiling {
-                    // Under a roof the map shows noise of dirt and stone.
+                    // Under a ceiling the map shows noise of dirt and stone.
                     let n = min_x.wrapping_add(min_z.wrapping_mul(231871));
                     let n = n.wrapping_mul(n).wrapping_mul(31287121).wrapping_add(n.wrapping_mul(11));
                     counts.push(if n >> 20 & 1 == 0 { (DIRT, 10) } else { (STONE, 100) });
@@ -571,7 +537,7 @@ impl Sim {
                     }
                 }
                 depth /= scale * scale;
-                // `copyHighestCountFirst`: of equal counts, the first added.
+                // Of equal counts, the first added wins (`copyHighestCountFirst`).
                 let mut color = (0, 0);
                 for c in counts {
                     if c.1 > color.1 {
@@ -595,7 +561,6 @@ impl Sim {
                 };
                 previous = height;
                 if y >= 0 && dist < radius * radius && (!dither || odd != 0.0) {
-                    // `updateColor`.
                     let packed = color << 2 | brightness;
                     let c = &mut data.colors[(x + y * 128) as usize];
                     changed |= *c != packed;
@@ -606,8 +571,7 @@ impl Sim {
         self.maps.data.insert(id, data);
     }
 
-    /// The highest block of a column with a map colour: its height, colour, and how deep the
-    /// fluid it holds is.
+    /// The height and colour of the highest block with a map colour, and the depth of its fluid.
     fn map_column(&self, x: i32, z: i32) -> (i32, u8, i32) {
         let min_y = self.rules.dimension.kind().min_y;
         let mut y = self.heightmap_world_surface(x, z).max(min_y);
@@ -642,8 +606,8 @@ impl Sim {
         (y, self.map_color(s), depth)
     }
 
-    /// `EmptyMapItem.use` by the player entity `player`: a new map around it, in its hand if that
-    /// was the last empty one, else in the inventory or dropped.
+    /// The new map goes into the hand if that was the last empty one, otherwise into the inventory
+    /// or onto the ground.
     pub fn use_empty_map(&mut self, player: u64, hand: Slot) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i)) else { return false };
         self.acting_as(player, hand, |sim| {

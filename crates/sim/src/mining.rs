@@ -1,7 +1,3 @@
-//! A player entity breaking blocks with its left hand: `ServerPlayerGameMode.handleBlockBreakAction`
-//! and its tick, how fast a block gives (`Player.getDestroySpeed` with the held item's `Tool`), and
-//! the wear on the tool.
-
 use crate::Sim;
 use crate::breaking::material_of;
 use crate::living::Slot;
@@ -9,22 +5,19 @@ use crate::world::Stack;
 use rdk_core::Pos;
 use rdk_core::data::StateId;
 
-/// What `ServerPlayerGameMode` keeps of a block being broken.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Digging {
-    /// `gameTicks`.
     ticks: i32,
-    /// `isDestroyingBlock` and `destroyPos`, which stays set once the breaking stops.
+    /// `destroyPos` stays set after the breaking stops.
     destroying: bool,
     pos: Option<Pos>,
-    /// `destroyProgressStart`.
     start: i32,
-    /// `delayedDestroyPos` and `delayedTickStart` while `hasDelayedDestroy`: a block let go of too
-    /// early, which breaks by itself once all of the work would be done.
+    /// `delayedDestroyPos` and `delayedTickStart`: a block released too early, which breaks by
+    /// itself once enough time has passed.
     delayed: Option<(Pos, i32)>,
 }
 
-/// `Tool.damagePerBlock` and `canDestroyBlocksInCreative` of the vanilla items with a `Tool`.
+/// `Tool.damagePerBlock` and `canDestroyBlocksInCreative`.
 fn tool_of(item: &str) -> Option<(i32, bool)> {
     let id = item.trim_start_matches("minecraft:");
     let ends = |l: &[&str]| l.iter().any(|e| id.ends_with(e));
@@ -38,13 +31,12 @@ fn tool_of(item: &str) -> Option<(i32, bool)> {
 }
 
 impl Sim {
-    /// `ItemStack.canDestroyBlock`: swords, tridents and maces break nothing in creative.
+    /// Swords, tridents and maces break nothing in creative.
     fn can_destroy_block(&self, tool: Option<&Stack>) -> bool {
         !self.actor_creative() || tool.and_then(|t| tool_of(&t.item)).is_none_or(|t| t.1)
     }
 
-    /// `ItemStack.getDestroySpeed`: the first rule of the vanilla item's `Tool` that names the
-    /// block and a speed.
+    /// The first rule of the item's `Tool` that names the block and a speed wins.
     fn tool_speed(&self, s: StateId, tool: Option<&Stack>) -> f32 {
         let Some(t) = tool else { return 1.0 };
         let info = self.p.info(s);
@@ -86,7 +78,6 @@ impl Sim {
         }
     }
 
-    /// `Player.getDestroySpeed`.
     fn player_destroy_speed(&self, i: usize, s: StateId) -> f32 {
         let l = self.living(i);
         let mut speed = self.tool_speed(s, l.item(Slot::MainHand));
@@ -110,9 +101,9 @@ impl Sim {
         speed
     }
 
-    /// `BlockState.getDestroyProgress`: how much of the block goes each tick.
+    /// The share of the block broken in each tick.
     pub(crate) fn destroy_progress(&self, i: usize, s: StateId) -> f32 {
-        // A hardness of -1 never breaks.
+        // A hardness of -1 is unbreakable.
         let hardness = self.p.info(s).hardness;
         if hardness == -1.0 {
             return 0.0;
@@ -121,8 +112,7 @@ impl Sim {
         self.player_destroy_speed(i, s) / hardness / if correct { 30.0 } else { 100.0 }
     }
 
-    /// A player entity breaks the block at `pos` at once with what its main hand holds, as
-    /// `ServerPlayerGameMode.destroyBlock`. Returns false when it may not.
+    /// `ServerPlayerGameMode.destroyBlock`. Returns false when the player may not break the block.
     pub fn player_destroy_block(&mut self, player: u64, pos: Pos) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i)) else { return false };
         if self.is_spectator(i) {
@@ -140,8 +130,7 @@ impl Sim {
         })
     }
 
-    /// `ItemStack.mineBlock`: the tool in use wears, but for most not on a block of no
-    /// hardness.
+    /// Most tools do not wear on a block with a hardness of 0.
     pub(crate) fn hand_mine_block(&mut self, s: StateId, tool: Option<&Stack>) {
         let Some(t) = tool else { return };
         let info = self.p.info(s);
@@ -151,25 +140,24 @@ impl Sim {
             if wears {
                 self.hand_hurt(damage);
             }
-            // `Item.mineBlock` says a tool was used, worn or not.
+            // `Item.mineBlock` counts the use even without wear.
             if let Some(i) = self.actor() {
                 self.award_used(i, &t.item);
             }
         }
     }
 
-    /// Whether `handleBlockBreakAction` acts on the block at all: within a block more than the
-    /// player's reach and not above the world.
+    /// The checks at the start of `handleBlockBreakAction`: 1 block more than the player's reach,
+    /// and not above the world.
     fn may_dig(&self, i: usize, pos: Pos) -> bool {
         self.in_container_range(i, pos, 1.0) && pos.y <= self.max_y()
     }
 
-    /// A player entity starts to break the block at `pos` (`START_DESTROY_BLOCK`): a creative
-    /// player, or one fast enough, breaks it now. [`Sim::player_stop_digging`] finishes it.
-    /// Returns whether it broke.
+    /// `START_DESTROY_BLOCK`. Returns whether the block broke at once; otherwise
+    /// [`Sim::player_stop_digging`] finishes it.
     pub fn player_start_digging(&mut self, player: u64, pos: Pos) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && self.is_alive(i)) else { return false };
-        // `may_dig`, then `Level.mayInteract`.
+        // `Level.mayInteract` checks the border.
         if !self.may_dig(i, pos) || !self.border.contains_block(pos) {
             return false;
         }
@@ -195,7 +183,7 @@ impl Sim {
             }
             self.acting_as(player, Slot::MainHand, |sim| sim.attack(pos));
             let Some(i) = self.index_of(player) else { return false };
-            // The state clicked, not the one `attack` left.
+            // The state clicked counts, not the one that `attack` left.
             if self.destroy_progress(i, s) >= 1.0 {
                 return self.player_destroy_block(player, pos);
             }
@@ -207,9 +195,8 @@ impl Sim {
         false
     }
 
-    /// A player entity's client says the block at `pos` is broken (`STOP_DESTROY_BLOCK`): with
-    /// seven tenths of the work done it breaks; before that it breaks once all of it would be.
-    /// Returns whether it broke now.
+    /// `STOP_DESTROY_BLOCK`: with 0.7 of the work done the block breaks now, otherwise once all of
+    /// it would be. Returns whether it broke now.
     pub fn player_stop_digging(&mut self, player: u64, pos: Pos) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && self.is_alive(i)) else { return false };
         let Some(d) = self.player_state(i).map(|p| p.digging) else { return false };
@@ -232,7 +219,7 @@ impl Sim {
         false
     }
 
-    /// A player entity lets go of the block it breaks (`ABORT_DESTROY_BLOCK`).
+    /// `ABORT_DESTROY_BLOCK`.
     pub fn player_abort_digging(&mut self, player: u64) {
         if let Some(d) = self.digging_mut(player) {
             d.destroying = false;
@@ -243,8 +230,7 @@ impl Sim {
         self.player_by_id_mut(player).map(|p| &mut p.digging)
     }
 
-    /// `ServerPlayerGameMode.tick`: a block let go of early may still break. The cracks
-    /// of the one being broken only show.
+    /// `ServerPlayerGameMode.tick`, without the cracks that clients see.
     pub(crate) fn digging_tick(&mut self, i: usize) {
         let uid = self.entities[i].uid;
         let Some(d) = self.digging_mut(uid) else { return };
