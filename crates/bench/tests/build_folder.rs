@@ -1,5 +1,3 @@
-//! Plans many designs from files, which takes long, so ignored by default.
-
 use rdk_bench::build::{Options, plan, replay};
 use rdk_core::data::GameData;
 use std::sync::{Arc, OnceLock};
@@ -13,9 +11,9 @@ fn data() -> &'static Arc<GameData> {
     })
 }
 
-/// Plans the designs in the folder `RDK_DESIGNS`, those of up to `RDK_MOST` blocks, `RDK_COUNT` of
-/// them spread over all, and tells how each went. `RDK_ONLY` takes only paths with one of its parts,
-/// split by `|`, and `RDK_STEPS` shows the plans.
+/// Plans `RDK_COUNT` designs of up to `RDK_MOST` blocks, spread over the folder `RDK_DESIGNS`.
+/// `RDK_ONLY` limits it to paths with one of its parts, separated by `|`; `RDK_STEPS` prints the
+/// plans. Ignored because it takes long.
 #[test]
 #[ignore]
 fn designs_of_a_folder_are_planned() {

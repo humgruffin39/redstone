@@ -1,5 +1,3 @@
-//! A build going up: the simulator, the person building in it, and what has been put where.
-
 use super::hand::{self, Access, Aim, Hand};
 use super::{Act, Options, Step, Trouble, TroubleKind};
 use crate::NOON;
@@ -16,29 +14,28 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// `DetectorRailBlock` and `BasePressurePlateBlock` look for what weighs on them every 20 ticks.
+/// `DetectorRailBlock` and `BasePressurePlateBlock` check what weighs on them every 20 ticks.
 const WEIGHED: u64 = 20;
-/// Ticks between two clicks of a person who does not hurry: the client's own delay.
+/// Ticks between two clicks: the client's own delay.
 pub(super) const PACE: u64 = 4;
-/// How long nothing has to change, once fluids flow, for them to have come to rest: lava in the
-/// overworld takes 30 ticks a block.
+/// Ticks without a change after which fluids count as at rest: lava in the overworld takes 30 ticks
+/// a block.
 const STILL: u64 = 35;
 
-/// The design, looked up by place.
 pub(super) struct Goal {
     pub data: Arc<GameData>,
     pub design: Volume,
     pub states: BTreeMap<Pos, StateId>,
     pub recipes: HashMap<Pos, Recipe>,
-    /// The places that never rest in the finished machine, such as a clock's.
+    /// Places that never rest in the finished machine, such as a clock's.
     pub restless: HashSet<Pos>,
-    /// The places where blocks change time and again as the finished machine runs by itself, too
-    /// slowly to call restless, and the containers whose items go round then.
+    /// Places that change repeatedly as the finished machine runs, but too slowly to be restless,
+    /// and the containers whose items circulate.
     pub runs: HashSet<Pos>,
     pub churn: HashSet<Pos>,
-    /// The height a person walks at around the build.
+    /// The height the player walks at around the build.
     pub floor: i32,
-    /// The world before anything is built, and where a person can stand in it.
+    /// The world before anything is built.
     pub ground: Sim,
     pub around: Access,
 }
@@ -52,33 +49,33 @@ impl Goal {
         self.data.to_state(s)
     }
 
-    /// How full the design has the composter at `p`, if there is one with anything in it.
+    /// The level of a composter that is not empty.
     fn compost(&self, p: Pos) -> Option<u32> {
         let s = self.state(p).filter(|s| self.data.block_of(*s).id == "minecraft:composter")?;
         self.data.get(s, "level")?.parse().ok().filter(|l| *l > 0)
     }
 
-    /// Whether `now` is the end of a plant that turns into what the design has at `p` once more of it
-    /// stands on it, as kelp does.
+    /// Whether `now` is the tip of a plant, such as kelp, that turns into the design's block once
+    /// more grows on it.
     fn grows_on(&self, p: Pos, now: &BlockState) -> bool {
         let first = self.recipes.get(&p).and_then(|r| r.first.as_ref());
         self.state(p).is_some_and(|s| self.data.block_of(s).id.ends_with("_plant"))
             && first.is_some_and(|f| f.name == now.name)
     }
 
-    /// Whether the bamboo at `p` is the lowest of its stalk, which goes in as a sapling and turns into
-    /// bamboo once there is more on it (`BambooStalkBlock.getStateForPlacement`).
+    /// The lowest bamboo of a stalk goes in as a sapling and turns into bamboo once there is more
+    /// on it. `BambooStalkBlock.getStateForPlacement`.
     fn sprouts(&self, p: Pos) -> bool {
         is_lowest_bamboo(&self.data, &self.states, p)
     }
 
-    /// Whether what stands at `p` can only be put where there is water beside or under it.
+    /// Whether the plant at `p` needs water beside or under it.
     pub fn drinks(&self, p: Pos) -> bool {
         self.state(p)
             .is_some_and(|s| matches!(self.data.block_of(s).id.as_str(), "minecraft:sugar_cane" | "minecraft:lily_pad"))
     }
 
-    /// Where the water is that the plant at `p` needs (`SugarCaneBlock.canSurvive`).
+    /// `SugarCaneBlock.canSurvive`.
     pub fn drinks_from(&self, p: Pos) -> Vec<Pos> {
         if self.state(p).is_some_and(|s| self.is(s).is("lily_pad")) {
             return vec![p.below()];
@@ -90,7 +87,7 @@ impl Goal {
         [Dir::North, Dir::East, Dir::South, Dir::West].map(|d| soil.offset(d)).to_vec()
     }
 
-    /// The places the fluid of the source at `p` fills in the design, its own first.
+    /// The places the source at `p` fills in the design, its own first.
     pub fn flow(&self, p: Pos) -> BTreeSet<Pos> {
         let mut out = BTreeSet::from([p]);
         let mut queue = vec![p];
@@ -106,13 +103,12 @@ impl Goal {
         out
     }
 
-    /// Whether the hopper at `p` is not held by power in the design.
     pub fn pushes(&self, p: Pos) -> bool {
         self.state(p).is_some_and(|s| self.data.get(s, "enabled") != Some("false"))
     }
 
-    /// Whether the block at `p` has to go into water that is there already: a click with a bucket
-    /// opens a chest or a trapdoor instead, and kelp grows in water only.
+    /// Whether the block at `p` has to go into water that is already there: a bucket click opens a
+    /// chest or a trapdoor instead, and kelp grows only in water.
     pub fn wet_first(&self, p: Pos) -> bool {
         let Some(s) = self.state(p).filter(|_| self.recipes[&p].water && self.recipes[&p].item.is_some()) else {
             return false;
@@ -121,7 +117,7 @@ impl Goal {
         matches!(id, "kelp" | "kelp_plant" | "seagrass") || self.ground.state_answers_clicks(s)
     }
 
-    /// What of `now` is not as designed at `p`, power and the like aside.
+    /// How `now` differs from the design at `p`, ignoring passing states such as power.
     pub fn fault(&self, p: Pos, now: StateId) -> Option<(Fault, String)> {
         let want = self.state(p).map_or_else(BlockState::air, |s| self.is(s));
         if self.sprouts(p) && self.is(now).is("bamboo_sapling") {
@@ -131,7 +127,7 @@ impl Goal {
     }
 }
 
-/// An empty world with ground under the design, at noon, where nothing happens by chance.
+/// At noon, with nothing that happens by chance.
 pub(super) fn empty(data: &Arc<GameData>, area: Area, opts: &Options) -> Sim {
     let mut rules = Rules::detect(data);
     rules.random_tick_speed = 0;
@@ -150,12 +146,10 @@ pub(super) fn empty(data: &Arc<GameData>, area: Area, opts: &Options) -> Sim {
     sim
 }
 
-/// How far the ground reaches beyond the design; pushed blocks and water stay on it.
+/// How far the ground reaches beyond the design, so that pushed blocks and water stay on it.
 const GROUND: i32 = 9;
-/// How thick the ground is.
 const DEEP: i32 = 3;
 
-/// One thing to do: usually a block to put.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 pub(super) struct Task {
     pub kind: TaskKind,
@@ -165,25 +159,22 @@ pub(super) struct Task {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 pub(super) enum TaskKind {
     Block,
-    /// Water or lava poured from a bucket.
     Fluid,
-    /// Items put into a container, or other data a block entity keeps.
+    /// Items in a container, or other data a block entity keeps.
     Fill,
     /// A lever that is on in the design.
     Switch,
 }
 
-/// Why a block that hangs in the air cannot be put.
 pub(super) const NOTHING_NEAR: &str = "there is no block to click it against";
 
-/// Why something cannot be done now.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Fail {
     /// There is nothing to click, no place to stand or no line of sight.
     NoHand(String),
     /// The click did something else.
     Refused(String),
-    /// It hangs on a block that is not there yet and falls with the helper that stood in for it.
+    /// It hangs on a block that is not there yet and falls with the helper that replaced it.
     Hangs,
 }
 
@@ -202,19 +193,17 @@ pub(super) struct Site {
     pub feet: [f64; 3],
     pub goal: Rc<Goal>,
     pub access: Access,
-    /// Where the design's blocks have been put.
     pub done: HashSet<Pos>,
     pub filled: HashSet<Pos>,
-    /// Blocks standing in for a moment, to click against.
+    /// Temporary blocks to click against.
     pub helpers: HashSet<Pos>,
-    /// Which of the design's entities a replay has put.
+    /// Indices of the design's entities that a replay has placed.
     brought: HashSet<usize>,
-    /// A bucket has been emptied since the world last rested.
+    /// Whether a bucket has been emptied since the world last rested.
     poured: bool,
     settle: u64,
 }
 
-/// What a site was before something was tried on it.
 pub(super) struct Before {
     sim: Sim,
     access: Access,
@@ -268,7 +257,6 @@ impl Site {
         self.poured = false;
     }
 
-    /// Everything there is to do for the design, blocks first.
     pub fn tasks(goal: &Goal) -> Vec<Task> {
         let mut out = Vec::new();
         for (&at, &s) in &goal.states {
@@ -292,7 +280,7 @@ impl Site {
         out
     }
 
-    /// Whether the block at `at` comes with another one, as the upper half of a door does.
+    /// The other half that places the block at `at`, as for the upper half of a door.
     fn comes_with(&self, at: Pos) -> Option<Pos> {
         let s = self.goal.state(at)?;
         let get = |k| self.goal.data.get(s, k);
@@ -305,12 +293,11 @@ impl Site {
         None
     }
 
-    /// Whether what belongs at `p` has been put there.
     pub fn is_done(&self, p: Pos) -> bool {
         self.done.contains(&p) || self.comes_with(p).is_some_and(|q| self.done.contains(&q))
     }
 
-    /// Does `task`; what it did is in the steps, and the world has not yet run on.
+    /// Does not run the world afterwards.
     pub fn attempt(&mut self, task: Task) -> Result<Vec<Step>, Fail> {
         match task.kind {
             TaskKind::Block => self.block(task.at),
@@ -331,7 +318,6 @@ impl Site {
         Step { at, act, hand, makes, helper: false, note: None }
     }
 
-    /// Does again a step that was written down, exactly as it says.
     pub fn redo(&mut self, step: &Step) -> Result<(), Fail> {
         match &step.act {
             Act::Fill { .. } => {
@@ -383,9 +369,6 @@ impl Site {
         Ok(())
     }
 
-    // Hands.
-
-    /// Goes to where `hand` says, holds `item`, looks and clicks.
     fn click(&mut self, hand: &Hand, item: Option<&str>) -> Result<(), Fail> {
         self.feet = hand.feet;
         self.sim.move_player(self.player, hand.feet);
@@ -407,14 +390,13 @@ impl Site {
         if used.consumes_action() { Ok(()) } else { Err(Fail::Refused("the click does nothing".into())) }
     }
 
-    /// A click on the block at `at` itself.
     fn reach(&self, at: Pos, faces: &[Dir], item: Option<&str>) -> Result<Hand, Fail> {
         hand::find(&self.sim, &self.access, self.feet, &Aim::Use { at, faces, item })
             .ok_or_else(|| Fail::NoHand("no place to stand from which it can be seen and reached".into()))
     }
 
-    /// Puts the item for `block` at `at` with a click that gives a state that `fits`, and takes what
-    /// its neighbours then make of it when that is one to `accept`.
+    /// `fits` chooses the click by the state it gives; `accept` checks the state after the
+    /// neighbours have updated it.
     fn put(
         &mut self,
         at: Pos,
@@ -435,7 +417,6 @@ impl Site {
         Ok(hand)
     }
 
-    /// What keeps the item for `block` from being put at `at`.
     fn why_no_hand(&self, at: Pos, block: u32, item: &str) -> String {
         if Dir::ALL.iter().all(|d| self.is_free(at.offset(*d))) && self.is_free(at) {
             return NOTHING_NEAR.into();
@@ -447,13 +428,11 @@ impl Site {
         "no place to stand from which a click puts it there".into()
     }
 
-    /// Whether nothing solid is at `p`.
     pub fn is_free(&self, p: Pos) -> bool {
         let s = self.sim.get(p);
         self.goal.data.state(s).has(flags::AIR) || self.sim.kind(s) == Kind::Liquid
     }
 
-    /// Puts the block of the design at `at` and sets it as designed.
     fn block(&mut self, at: Pos) -> Result<Vec<Step>, Fail> {
         let goal = self.goal.clone();
         let data = &goal.data;
@@ -467,7 +446,7 @@ impl Site {
         }
         if let Some((item, count)) = &r.item {
             let first = r.first.as_ref().and_then(|f| data.id_of(f).ok()).unwrap_or(want);
-            // Bamboo turns into a sapling by itself where it is the first.
+            // The lowest bamboo turns into a sapling by itself.
             let block = data.state(if goal.sprouts(at) { want } else { first }).block;
             for i in 0..*count {
                 if i > 0 {
@@ -486,7 +465,7 @@ impl Site {
             }
         }
         for (item, times) in &r.then {
-            // Fire goes on top of the block under it.
+            // Fire is lit on top of the block below.
             let on = if r.item.is_none() { at.below() } else { at };
             for _ in 0..*times {
                 self.sim.run(PACE);
@@ -501,7 +480,8 @@ impl Site {
         Ok(steps)
     }
 
-    /// Right-clicks the block with an empty hand until it is set as designed: a repeater's delay.
+    /// Right-clicks the block with an empty hand until it is set as designed, such as a repeater's
+    /// delay.
     fn adjust(&mut self, at: Pos, want: StateId) -> Result<Option<Step>, Fail> {
         let goal = self.goal.clone();
         let adjusts = match self.sim.kind(want) {
@@ -518,7 +498,8 @@ impl Site {
         if !adjusts || !wrong(&self.sim) {
             return Ok(None);
         }
-        // A wire that will yet be joined to others is no dot in the design, so this is one alone.
+        // A wire that will be joined to others later never reaches this, since the design has no
+        // dot there.
         let hand = self.reach(at, &Dir::ALL, None)?;
         let mut times = 0;
         while wrong(&self.sim) {
@@ -557,12 +538,11 @@ impl Site {
         Ok(vec![self.step(at, Act::Pour { item: item.into() }, Some(hand))])
     }
 
-    /// Puts the design's items into the block at `at`, slot by slot, and gives it its other data.
     fn fill(&mut self, at: Pos) -> Result<Vec<Step>, Fail> {
         let goal = self.goal.clone();
         if let Some(level) = goal.compost(at) {
             let hand = self.reach(at, &Dir::ALL, None)?;
-            // How much it takes is up to chance, one level at a time.
+            // How much compost it accepts is random, so the level is set directly.
             for l in 1..=level {
                 let now = self.sim.get(at);
                 self.sim.set(at, goal.data.with(now, "level", &l.to_string()));
@@ -592,7 +572,7 @@ impl Site {
             {
                 m.insert("Items".into(), Nbt::List(all[..n.min(all.len())].to_vec()));
             }
-            // In a clock some items are on their way already, and the others join them.
+            // In a clock some items are already moving, so the others join them.
             if churns
                 && let Some(tag) = self.sim.block_entity_data(at)
                 && let Nbt::Compound(m) = &mut part
@@ -600,7 +580,7 @@ impl Site {
                 m.insert("Items".into(), Nbt::List(joined(&tag, &all[n - 1])));
             }
             self.sim.load_block_entity(at, part);
-            // A book or a record put in shows on the block.
+            // A book or a record shows in the block state.
             let now = self.sim.get(at);
             let full = goal.state(at).map_or(now, |want| with_contents(&goal.data, want, now));
             if n >= all.len() && full != now {
@@ -623,9 +603,7 @@ impl Site {
         Ok(vec![step])
     }
 
-    // Helpers.
-
-    /// Does the block at `at` with what it takes: a helper block, a hole in the ground to look up
+    /// Places the block with whatever it takes: helper blocks, a hole in the ground to look up
     /// from, or both.
     pub fn block_somehow(&mut self, at: Pos, item: &str) -> Result<Vec<Step>, Fail> {
         let mut fail = match self.block_with_help(at, item) {
@@ -635,7 +613,6 @@ impl Site {
         if fail == Fail::Hangs || at.y > self.goal.floor + 1 || self.goal.floor != self.goal.design.area.min.y {
             return Err(fail);
         }
-        // The nearest holes first, a few.
         let around = Area::new(at - Pos::new(2, 0, 2), at + Pos::new(2, 0, 2));
         let mut holes: Vec<Pos> = around.iter().map(|p| Pos::new(p.x, self.goal.floor - 1, p.z)).collect();
         holes.retain(|p| {
@@ -683,7 +660,6 @@ impl Site {
         Ok(vec![step])
     }
 
-    /// Breaks a part that did not come out as designed.
     pub fn take_out(&mut self, at: Pos) -> Step {
         self.sim.run(PACE);
         self.sim.mine(at);
@@ -695,8 +671,7 @@ impl Site {
         step
     }
 
-    /// Does the block at `at` with helper blocks beside it to click against, on the side that takes
-    /// the fewest, and takes them away again.
+    /// Tries the side that needs the fewest helper blocks first.
     fn block_with_help(&mut self, at: Pos, item: &str) -> Result<Vec<Step>, Fail> {
         let mut ways: Vec<Vec<Pos>> = Dir::ALL.iter().filter_map(|d| self.way(at, at.offset(*d))).collect();
         ways.sort_by_key(Vec::len);
@@ -708,7 +683,7 @@ impl Site {
                 steps.extend(self.block(at)?);
                 let stood = !self.is_free(at);
                 steps.extend(self.unhelp(&helpers));
-                // Sand falls whatever stands beside it, and is told of when it does.
+                // Sand falls whatever stands beside it, and `settle` reports that.
                 let falls = self.goal.data.block_of(self.goal.state(at).unwrap_or_default()).is_a("FallingBlock");
                 if stood && self.is_free(at) && !falls { Err(Fail::Hangs) } else { Ok(steps) }
             });
@@ -722,7 +697,8 @@ impl Site {
         Err(fail)
     }
 
-    /// The shortest row of free places from one that touches something to `to`, beside `at`.
+    /// The shortest row of free places from one that touches something to `to`, a neighbour of
+    /// `at`.
     fn way(&self, at: Pos, to: Pos) -> Option<Vec<Pos>> {
         const LONGEST: i32 = 64;
         let free = |p: Pos| self.is_free(p) && p.y >= self.goal.floor;
@@ -760,7 +736,6 @@ impl Site {
         Ok(steps)
     }
 
-    /// Takes the helper blocks away again, the last first.
     fn unhelp(&mut self, steps: &[Step]) -> Vec<Step> {
         let mut out = Vec::new();
         for s in steps.iter().rev() {
@@ -776,7 +751,6 @@ impl Site {
         out
     }
 
-    /// The person steps back to where it started.
     pub fn leave(&mut self) {
         let min = self.goal.design.area.min;
         self.feet = flat(Pos::new(min.x - 2, self.goal.floor, min.z - 2));
@@ -784,20 +758,16 @@ impl Site {
         self.sim.take_changes();
     }
 
-    // Watching.
-
-    /// Whether every block of the design stands.
     fn complete(&self) -> bool {
         self.goal.states.keys().all(|&p| self.is_done(p))
     }
 
-    /// Lets the world run until it rests, and tells what went wrong meanwhile with what stands.
+    /// Runs the world until it rests, and returns what went wrong with the blocks that stand.
     pub fn settle(&mut self) -> Vec<Trouble> {
         let mut changes = Vec::new();
         let (mut ran, mut last, mut flows) = (0, 0, std::mem::take(&mut self.poured));
         let mut moving: HashSet<Pos> = HashSet::new();
         let goal = self.goal.clone();
-        // A finished machine may do what it does by itself.
         let runs = !goal.runs.is_empty() && self.complete();
         let restless = |p: &Pos| goal.restless.contains(p) || runs && goal.runs.contains(p);
         let moving_id = goal.data.block_index("minecraft:moving_piston");
@@ -815,7 +785,7 @@ impl Site {
                 }
             }
             changes.extend(new);
-            // A rail or a plate that something rests on looks again every so often, for ever.
+            // A rail or plate with something on it reschedules its check forever.
             let held = |p: Pos| {
                 let s = self.sim.get(p);
                 let weighs = matches!(self.sim.kind(s), Kind::DetectorRail | Kind::PressurePlate);
@@ -889,7 +859,6 @@ impl Site {
         let mut seen = HashSet::new();
         out.retain(|t| seen.insert((t.at, t.kind)));
         for t in &mut out {
-            // When causes are traced, tell how it came to this.
             let Some(id) = changes.iter().find(|c| c.pos == t.at).and_then(|c| c.cause) else { continue };
             let chain = self.sim.why_upto(id, 5);
             t.why = Some(chain.iter().map(|s| format!("{} at {}", s.what, s.pos)).collect::<Vec<_>>().join(", from "));
@@ -898,7 +867,6 @@ impl Site {
         out
     }
 
-    /// Puts the design's minecarts, frames and other entities.
     pub fn entities(&mut self) -> Vec<Step> {
         let goal = self.goal.clone();
         let mut out = Vec::new();
@@ -917,14 +885,14 @@ fn cell_of(p: [f64; 3]) -> Pos {
     Pos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32)
 }
 
-/// Makes an entity of a design; whether the simulator can.
+/// Returns whether the simulator can make the entity.
 pub(super) fn load_entity(sim: &mut Sim, e: &rdk_core::Entity) -> bool {
     let mut m = match &e.nbt {
         Some(Nbt::Compound(m)) => m.clone(),
         _ => HashMap::new(),
     };
     m.insert("id".into(), Nbt::String(rdk_core::full_name(&e.id)));
-    // A copy is an entity of its own, and hangs on the block where it is put.
+    // A copy needs its own UUID, and hangs on the block where it is placed.
     m.remove("UUID");
     if m.contains_key("block_pos") {
         let q = e.pos.map(|v| v.floor() as i32);
@@ -933,7 +901,7 @@ pub(super) fn load_entity(sim: &mut Sim, e: &rdk_core::Entity) -> bool {
     sim.load_entity(&Nbt::Compound(m), Some(e.pos)).is_some()
 }
 
-/// The items of the container `tag` with the stack `more` put in, into its own slot if that is free.
+/// The items of `tag` with the stack `more` added, in its own slot if that is free.
 fn joined(tag: &Nbt, more: &Nbt) -> Vec<Nbt> {
     let mut all = match tag {
         Nbt::Compound(m) => match m.get("Items") {
@@ -954,7 +922,7 @@ fn joined(tag: &Nbt, more: &Nbt) -> Vec<Nbt> {
     all
 }
 
-/// What a tag holds: items by slot, or the one item of a lectern, a jukebox or a pot.
+/// Items by slot, or the single item of a lectern, a jukebox or a pot.
 fn inside(tag: &Nbt) -> Vec<Held> {
     let mut out = items(tag);
     if let Nbt::Compound(m) = tag {
@@ -963,7 +931,7 @@ fn inside(tag: &Nbt) -> Vec<Held> {
     out
 }
 
-/// `now` with what the design's state `want` shows of its contents.
+/// `now` with the properties of `want` that show contents.
 fn with_contents(data: &GameData, want: StateId, now: StateId) -> StateId {
     if data.state(want).block != data.state(now).block {
         return now;
@@ -972,7 +940,7 @@ fn with_contents(data: &GameData, want: StateId, now: StateId) -> StateId {
     data.to_state(want).props.iter().filter(|(k, _)| shows(k)).fold(now, |s, (k, v)| data.with(s, k, v))
 }
 
-/// Whether a block entity's tag has anything a person must put there.
+/// Whether the tag has anything a player must put there.
 fn holds_something(tag: &Nbt) -> bool {
     if !items(tag).is_empty() {
         return true;
@@ -995,13 +963,11 @@ fn blank(v: &Nbt) -> bool {
     }
 }
 
-/// Whether a block just put is what the design has there, as far as the click decides it.
-///
-/// `last` is false while more of the same item is to go there, and `loose` lets a chest be single
-/// that will find its other half.
+/// Whether `got` matches `want` as far as the click decides it. `last` is false while more of the
+/// same item is to go there; `loose` accepts a chest that is still single.
 fn fits(data: &GameData, want: StateId, got: StateId, last: bool, loose: bool) -> bool {
     if data.state(want).block != data.state(got).block {
-        // A wall torch and a standing one come from the same item, but are not the same.
+        // A wall torch and a standing one come from the same item but are not the same block.
         return false;
     }
     let (w, g) = (data.to_state(want), data.to_state(got));
@@ -1026,13 +992,11 @@ fn fits(data: &GameData, want: StateId, got: StateId, last: bool, loose: bool) -
     })
 }
 
-/// See [`Goal::sprouts`].
 fn is_lowest_bamboo(data: &GameData, states: &BTreeMap<Pos, StateId>, p: Pos) -> bool {
     let id = |p: Pos| states.get(&p).map_or("", |s| data.block_of(*s).id.as_str());
     id(p) == "minecraft:bamboo" && !id(p.below()).starts_with("minecraft:bamboo")
 }
 
-/// Works out how each block of the design is made.
 pub(super) fn recipes(data: &GameData, states: &BTreeMap<Pos, StateId>) -> HashMap<Pos, Recipe> {
     let mut known: HashMap<StateId, Recipe> = HashMap::new();
     let mut of = |p: Pos, s: StateId| {

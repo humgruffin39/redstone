@@ -1,33 +1,26 @@
-//! What led to each block change, asked of either side the same way, and where the two part.
-
 use crate::{Done, Op, Setup, World};
 use anyhow::{Result, bail};
 use rdk_real::{CauseRecord, Ended};
 use rdk_sim::Split;
 use serde::Serialize;
 
-/// What came of a list of [`Op`]s, with what led to each change.
 #[derive(Clone, Debug, Serialize)]
 pub struct Recorded {
-    /// One for each op that ran.
     pub done: Vec<Done>,
-    /// Placed from [`World::origin`], its ticks counted from the start.
+    /// Relative to the origin of [`World`], with ticks counted from the start.
     pub causes: CauseRecord,
 }
 
-/// Where the two sides part on the same ops.
 #[derive(Clone, Debug, Serialize)]
 pub struct Parted {
-    /// `None` when every change and what led to it is the same.
+    /// `None` when every change and its causes are the same.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub split: Option<Split>,
     pub game: Recorded,
     pub sim: Recorded,
 }
 
-/// Starts `w` as `setup` says and runs `ops`, recording what led to each change in its area for at
-/// most `ticks` game ticks. The causes in it answer [`why_changed`](rdk_sim::History::why_changed)
-/// and [`chain`](rdk_sim::History::chain).
+/// Records the causes of the changes in the area of `setup`, for at most `ticks` game ticks.
 pub fn record(w: &mut World, setup: &Setup, ops: &[Op], ticks: u64) -> Result<Recorded> {
     w.reset(&Setup { causes: true, ..setup.clone() })?;
     let area = [setup.area.min + setup.origin, setup.area.max + setup.origin];
@@ -35,7 +28,7 @@ pub fn record(w: &mut World, setup: &Setup, ops: &[Op], ticks: u64) -> Result<Re
         server.start_causes(&[area], ticks, None)?;
     }
     let done = ops.iter().map(|op| w.run(op)).collect::<Result<Vec<_>>>();
-    // Taken even after an op that makes no sense, so that the game does not go on recording.
+    // Taken even after an op that fails, so that the game does not go on recording.
     let causes = take(w, ticks);
     let (done, mut causes) = (done?, causes?);
     causes.history = std::mem::take(&mut causes.history).relative_to(setup.origin);
@@ -55,8 +48,8 @@ fn take(w: &mut World, ticks: u64) -> Result<CauseRecord> {
     Ok(CauseRecord { history, ended: if over { Ended::Ticks } else { Ended::Taken }, gaps: Vec::new() })
 }
 
-/// Runs `ops` on the game and then on the simulator, started alike, and tells where they part.
-/// Look at the game's [`gaps`](CauseRecord::gaps) before believing that causes differ.
+/// Runs `ops` on the game and then on the simulator with the same start. Gaps in the game's record
+/// ([`CauseRecord::gaps`]) can look like differences.
 pub fn compare_causes(game: &mut World, setup: &Setup, ops: &[Op], ticks: u64) -> Result<Parted> {
     if game.is_sim() {
         bail!("the first world must be the real game");
@@ -101,7 +94,7 @@ mod tests {
         assert!(why.iter().any(|s| s.what == "scheduled tick of repeater"), "{why:?}");
         assert_eq!(why.last().unwrap().pos, Pos::new(0, 1, 0), "{why:?}");
         assert_eq!((r.causes.ended, r.causes.history.cut), (Ended::Taken, None));
-        // A slower repeater is another block, so the two part where it is set.
+        // A slower repeater is another block state, so the two part where it is set.
         let first = rdk_sim::split(&r.causes.history, &run(3, 100).causes.history).unwrap();
         assert!(first.first().unwrap().1.what.starts_with("air -> repeater"), "{first}");
         assert_eq!(rdk_sim::split(&r.causes.history, &run(2, 100).causes.history), None);

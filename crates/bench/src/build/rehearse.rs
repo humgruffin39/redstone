@@ -1,5 +1,3 @@
-//! Building in a given order without taking anything back, and comparing what comes of it.
-
 use super::hand::Access;
 use super::site::{Fail, Goal, PACE, Site, Task, TaskKind, empty, load_entity, recipes};
 use super::{Act, Options, Step, Trouble, TroubleKind};
@@ -16,34 +14,29 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// How long a design just put down gets to come to rest, and how long it is then watched for parts
-/// that never do.
+/// Ticks a pasted design gets to come to rest, then ticks it is watched for parts that never do.
 const WARM_UP: u64 = 200;
 const RESTLESS: u64 = 120;
 
-/// What building in some order came to.
 #[derive(Clone, Debug, Serialize)]
 pub struct Rehearsal {
     pub steps: Vec<Step>,
-    /// What went wrong on the way.
     pub troubles: Vec<Trouble>,
-    /// How the outcome differs from the design at rest, power included.
+    /// Compared with the design at rest, power included.
     pub outcome: Comparison,
-    /// What each lever and button does, against the design at rest.
     pub inputs: Vec<InputRun>,
-    /// Parts that hang on a block which comes after them in the order, and were put once it stood.
+    /// Parts that hang on a block later in the order, placed right after it.
     pub waited: Vec<Pos>,
-    /// Blocks that never rest, which are left out of every comparison.
+    /// Blocks that never rest, left out of every comparison.
     pub restless: usize,
     /// Blocks drawn with power or a shape they do not keep; the outcome is compared with what they
-    /// turn to.
+    /// turn into.
     pub stale: usize,
-    /// Places that rest as drawn only until a neighbour changes, so that building by hand cannot
-    /// give them.
+    /// Places that rest as drawn only until a neighbour changes, so building by hand cannot produce
+    /// them.
     pub unstable: Vec<Pos>,
 }
 
-/// One lever or button used on the finished build and on the design.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct InputRun {
     pub at: Pos,
@@ -52,14 +45,11 @@ pub struct InputRun {
     pub same: bool,
     /// Whether only the order within a tick differs.
     pub order_only: bool,
-    /// The first difference, in words.
     pub first: Option<String>,
-    /// How many changes the design makes.
     pub changes: usize,
 }
 
 impl Rehearsal {
-    /// Whether nothing went wrong and the outcome is and works as designed.
     pub fn is_same(&self) -> bool {
         self.troubles.is_empty() && self.outcome.is_same() && self.inputs.iter().all(|i| i.same)
     }
@@ -106,7 +96,6 @@ impl Rehearsal {
     }
 }
 
-/// Reads the design and finds which parts of it never rest.
 pub(super) fn prepare(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Rc<Goal>> {
     let mut states = BTreeMap::new();
     for (p, s) in design.solid() {
@@ -138,7 +127,7 @@ pub(super) fn prepare(data: &Arc<GameData>, design: &Volume, opts: &Options) -> 
     Ok(Rc::new(Goal { data: data.clone(), design, states, recipes, restless, runs, churn, floor, ground, around }))
 }
 
-/// The design put down whole with no updates, as pasting does.
+/// Places the design with no updates, as pasting does.
 fn put_down(data: &Arc<GameData>, design: &Volume, ground: &Sim) -> Result<Sim> {
     let mut sim = ground.clone();
     for (p, s) in design.solid() {
@@ -154,10 +143,9 @@ fn put_down(data: &Arc<GameData>, design: &Volume, ground: &Sim) -> Result<Sim> 
     Ok(sim)
 }
 
-/// What time or chance makes of a plant or a field, whoever put it there.
+/// Properties that time or chance changes, however the block was placed.
 const GROWS: [&str; 6] = ["age", "stage", "moisture", "leaves", "hatch", "bloom"];
 
-/// The blocks of an area and what they hold.
 fn volume(sim: &Sim, area: Area) -> Volume {
     let mut palette = vec![BlockState::air()];
     let mut ids: BTreeMap<StateId, u32> = BTreeMap::new();
@@ -179,7 +167,7 @@ fn volume(sim: &Sim, area: Area) -> Volume {
     }
     let mut v = Volume::from_parts(area, palette, blocks);
     v.block_entities = area.iter().filter_map(|p| Some((p, sim.block_entity_data(p)?))).collect();
-    // Mobs walk about by chance, so only what stays where it is put is told apart.
+    // Mobs move by chance, so only entities that stay in place are compared.
     let stays = |id: &str| {
         ["minecart", "_boat", "_raft", "item_frame"].iter().any(|t| id.ends_with(t))
             || matches!(id, "armor_stand" | "painting" | "end_crystal")
@@ -192,8 +180,8 @@ fn volume(sim: &Sim, area: Area) -> Volume {
     v
 }
 
-/// Which places change time and again when the machine is left alone for long, and which containers
-/// have their items go round: a clock of hoppers takes minutes for a turn.
+/// The places that change repeatedly when the machine is left alone, and the hoppers whose items
+/// circulate. A clock of hoppers takes minutes per turn.
 fn by_itself(mut sim: Sim, design: &Volume, restless: &HashSet<Pos>) -> (HashSet<Pos>, HashSet<Pos>) {
     let tag = |sim: &Sim, p: Pos| sim.block_entity_data(p).map(|t| compare::items(&t)).unwrap_or_default();
     let holds: Vec<Pos> = design.solid().map(|s| s.0).filter(|&p| sim.kind(sim.get(p)) == Kind::Hopper).collect();
@@ -216,7 +204,8 @@ fn by_itself(mut sim: Sim, design: &Volume, restless: &HashSet<Pos>) -> (HashSet
                 *was = now;
             }
         }
-        // The hoppers of a clock pass something on every 8 ticks.
+        // The hoppers of a clock pass something on every 8 ticks, so one period shows whether there
+        // is one.
         if turned.is_empty() {
             return Default::default();
         }
@@ -226,11 +215,11 @@ fn by_itself(mut sim: Sim, design: &Volume, restless: &HashSet<Pos>) -> (HashSet
 }
 
 /// How often `TIME_PERIOD` fits into a turn of a clock of two full hoppers: 320 items there and
-/// back, each taking 8 ticks.
+/// back, 8 ticks each.
 const TURNS: u64 = 22;
 
-/// Runs until nothing but the restless parts changes, and on to where the clocks of two worlds
-/// agree.
+/// Runs until only the restless parts change, then on to a multiple of `TIME_PERIOD`, where the
+/// clocks of two worlds agree.
 fn rest(sim: &mut Sim, restless: &HashSet<Pos>, most: u64) {
     let (mut quiet, mut ran) = (0, 0);
     while quiet < 40 && ran < most {
@@ -243,13 +232,11 @@ fn rest(sim: &mut Sim, restless: &HashSet<Pos>, most: u64) {
     sim.take_changes();
 }
 
-/// The design at rest: updated once where that changes nothing else, else as it was pasted.
+/// The design at rest: updated once if it keeps its drawn state, else as pasted.
 struct Reference {
     sim: Sim,
     /// How many of its blocks were drawn in a passing state they do not keep.
     stale: usize,
-    /// The places that rest as drawn only until a neighbour changes, as one does when the design
-    /// is built by hand.
     unstable: Vec<Pos>,
 }
 
@@ -278,13 +265,12 @@ fn reference(goal: &Goal) -> Result<Reference> {
     Ok(Reference { sim: pasted, stale: 0, unstable })
 }
 
-/// Compares the two worlds at rest, then uses each lever and button on both.
 fn judge(goal: &Goal, mut design: Sim, mut built: Sim, opts: &Options) -> (Comparison, Vec<InputRun>) {
     let most = WARM_UP * 2;
     let still: HashSet<Pos> = goal.restless.union(&goal.runs).copied().collect();
     rest(&mut design, &still, most);
     rest(&mut built, &still, most);
-    // What was pushed out of the design's box counts too.
+    // Includes what was pushed out of the design's box.
     let area = goal.design.area.grow(1);
     let look = |sim: &Sim| {
         let mut v = volume(sim, area);
@@ -297,7 +283,7 @@ fn judge(goal: &Goal, mut design: Sim, mut built: Sim, opts: &Options) -> (Compa
     let how = compare::Options { align: false, passing: true, ..compare::Options::default() };
     let a = look(&design);
     let mut outcome = compare::compare(&a, &look(&built), &how);
-    // A machine that runs by itself is met at the same point of its turn.
+    // A machine that runs by itself is compared at the same point of its turn.
     let off = |c: &Comparison| c.differences().any(|d| goal.runs.contains(&d.at) && d.fault != Fault::Contents);
     for _ in 0..if off(&outcome) { TURNS } else { 0 } {
         built.run(TIME_PERIOD);
@@ -325,7 +311,7 @@ fn judge(goal: &Goal, mut design: Sim, mut built: Sim, opts: &Options) -> (Compa
         let twice = design.kind(s) == Kind::Lever;
         let run = |from: &Sim| {
             let mut sim = from.clone();
-            // Both draw the same chances.
+            // Both draw the same random numbers.
             sim.seed(1);
             let start = sim.game_time();
             for _ in 0..if twice { 2 } else { 1 } {
@@ -335,7 +321,6 @@ fn judge(goal: &Goal, mut design: Sim, mut built: Sim, opts: &Options) -> (Compa
             let changes = sim.take_changes().into_iter().filter(|c| !still.contains(&c.pos));
             changes.map(|c| (c.tick, c.pos, c.from, c.to)).map(move |c| (c, start)).collect::<Vec<_>>()
         };
-        // Ticks count from the first click on.
         let level = |v: Vec<((u64, Pos, StateId, StateId), u64)>, ran: u64| -> Vec<Change> {
             v.into_iter().map(|((t, p, from, to), _)| (t.saturating_sub(ran), p, from, to)).collect()
         };
@@ -359,7 +344,7 @@ fn judge(goal: &Goal, mut design: Sim, mut built: Sim, opts: &Options) -> (Compa
     (outcome, inputs)
 }
 
-/// A change: ticks after the click, where, from what and to what.
+/// Ticks after the click, place, old state, new state.
 type Change = (u64, Pos, StateId, StateId);
 
 fn differ(data: &GameData, want: &[Change], got: &[Change]) -> Option<String> {
@@ -388,7 +373,6 @@ fn finish(goal: &Goal, mut site: Site, steps: Vec<Step>, troubles: Vec<Trouble>,
     })
 }
 
-/// Builds by the steps of a plan, from nothing and exactly as they say.
 pub fn replay(data: &Arc<GameData>, design: &Volume, steps: &[Step], opts: &Options) -> Result<Rehearsal> {
     again(&prepare(data, design, opts)?, steps, opts)
 }
@@ -403,7 +387,7 @@ pub(super) fn again(goal: &Rc<Goal>, steps: &[Step], opts: &Options) -> Result<R
             let what = f.why().to_string();
             troubles.push(Trouble { at: s.at, kind: TroubleKind::Differs, what, step: Some(i), why: None });
         }
-        // Clicks that belong together follow each other sooner.
+        // Clicks that belong together follow each other at `PACE`, without settling.
         let same = steps.get(i + 1).is_some_and(|n| n.at == s.at && !matches!(n.act, Act::Fill { .. }));
         if same {
             site.sim.run(PACE);
@@ -414,8 +398,8 @@ pub(super) fn again(goal: &Rc<Goal>, steps: &[Step], opts: &Options) -> Result<R
     finish(goal, site, steps.to_vec(), troubles, opts)
 }
 
-/// Builds in the order given, whatever it sets off, and goes on. Blocks of the design that `order`
-/// leaves out come last, layer by layer, and what hangs on a block still to come waits for it.
+/// Builds in the given order, whatever it sets off. Blocks that `order` leaves out come last, layer
+/// by layer; what hangs on a block still to come waits for it.
 pub fn rehearse(data: &Arc<GameData>, design: &Volume, order: &[Pos], opts: &Options) -> Result<Rehearsal> {
     let goal = prepare(data, design, opts)?;
     let mut site = Site::new(goal.clone(), opts);
@@ -471,15 +455,14 @@ pub fn rehearse(data: &Arc<GameData>, design: &Volume, order: &[Pos], opts: &Opt
     Ok(Rehearsal { waited, ..finish(&goal, site, steps, troubles, opts)? })
 }
 
-/// Every place of the design from the ground up, row by row, as a layer view shows them.
 pub fn by_layer(design: &Volume) -> Vec<Pos> {
     let mut all: Vec<Pos> = design.solid().map(|(p, _)| p).collect();
     all.sort_by_key(|p| (p.y, p.z, p.x));
     all
 }
 
-/// Puts the design down with no updates, as a paste does, and tells what then changes: on its own,
-/// and once each block hears of its neighbours, as it does when it is built by hand.
+/// Pastes the design with no updates and tells what then changes: on its own, and once each block
+/// is updated, as when built by hand.
 pub fn paste(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Rehearsal> {
     let goal = prepare(data, design, opts)?;
     let mut sim = put_down(data, design, &goal.ground)?;

@@ -1,9 +1,5 @@
-//! Points at the places of a design that are likely to fail, before it is tried or where trying it
-//! rarely shows them, each with its position and a way to make sure.
-//!
-//! Whether a design does what it should is for tests and [`crate::robust`] to find. The rules here
-//! know nothing of what it is for, so each speaks only where the game's own code, or a short run
-//! of the simulator, shows that the place can fail.
+//! Finds places in a design that are likely to fail. The rules do not know what the design is for,
+//! so each reports only what the game's code or a short simulator run shows can fail.
 
 mod border;
 mod carts;
@@ -29,7 +25,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// What a finding is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Rule {
@@ -37,13 +32,13 @@ pub enum Rule {
     StickyGround,
     /// A comparator reads a container through a block that other parts power.
     CoveredReading,
-    /// Somebody standing by an input is hurt or shut in a block.
+    /// A person standing by an input is hurt or ends inside a block.
     MovingFloor,
-    /// A piston or dispenser stays otherwise than its power asks.
+    /// A piston or dispenser does not match its power.
     MissedUpdate,
-    /// A chunk border through what the pistons move breaks it.
+    /// A chunk border through what the pistons move breaks the machine.
     ChunkBorder,
-    /// A press that lasts longer ends otherwise.
+    /// A press that lasts longer ends differently.
     ButtonHeld,
     /// A touch moves a waiting cart away for good.
     LooseCart,
@@ -66,22 +61,19 @@ impl Rule {
     }
 }
 
-/// One weak point.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Finding {
     pub rule: Rule,
-    /// Whether it fails whenever what it tells of happens; else it is a place to look at.
+    /// Whether it always fails in the described situation; otherwise it is only a place to check.
     pub sure: bool,
     pub at: Vec<Pos>,
     pub says: String,
-    /// How to make sure.
+    /// How to confirm it.
     pub check: String,
 }
 
-/// The most threads that run a design at a time.
 pub(crate) const THREADS: usize = 8;
 
-/// The most positions a finding lists.
 const SHOWN: usize = 6;
 
 impl fmt::Display for Finding {
@@ -91,7 +83,7 @@ impl fmt::Display for Finding {
     }
 }
 
-/// Positions as `[x,y,z]`, the way the tools take them.
+/// The format the tools accept.
 pub(crate) fn place(p: Pos) -> String {
     format!("[{},{},{}]", p.x, p.y, p.z)
 }
@@ -108,9 +100,9 @@ fn places(at: &[Pos]) -> String {
 pub struct Options {
     /// Set from another thread to give up.
     pub stop: Option<Arc<AtomicBool>>,
-    /// How long it may take in all; the rules that had no time are told as skipped.
+    /// The time limit for all rules; those left without time are reported as skipped.
     pub time: Duration,
-    /// Whether its positions are those it will stand at; else it may be put anywhere.
+    /// Whether its positions are final; otherwise it may be placed anywhere.
     pub placed: bool,
 }
 
@@ -120,7 +112,6 @@ impl Default for Options {
     }
 }
 
-/// No time was left for a rule.
 #[derive(Debug)]
 pub(crate) struct Late;
 
@@ -132,7 +123,6 @@ impl fmt::Display for Late {
 
 impl std::error::Error for Late {}
 
-/// The design standing in the simulator, as pasted.
 pub(crate) struct Machine<'a> {
     pub(crate) data: &'a Arc<GameData>,
     pub(crate) design: &'a Volume,
@@ -141,7 +131,6 @@ pub(crate) struct Machine<'a> {
     pub(crate) placed: bool,
 }
 
-/// When to give up.
 #[derive(Clone)]
 pub(crate) struct Clock {
     pub(crate) stop: Option<Arc<AtomicBool>>,
@@ -149,7 +138,6 @@ pub(crate) struct Clock {
 }
 
 impl Clock {
-    /// One that lets a run take as long as it does.
     pub(crate) fn long() -> Clock {
         Clock { stop: None, end: Instant::now() + Duration::from_secs(86_400) }
     }
@@ -175,12 +163,11 @@ impl Machine<'_> {
     }
 }
 
-/// The design in a world of its own, as pasted.
 pub(crate) fn standing(data: &Arc<GameData>, design: &Volume) -> Result<World<'static>> {
     let (low, high) = (design.area.min, design.area.max);
     let mut setup = Setup::new((low.x, low.y, low.z), (high.x, high.y, high.z));
     setup.area = design.area.grow(AROUND);
-    // The same chunks as in the design's own positions, and as low as it goes.
+    // Keeps the chunks of the design's own positions, and moves its lowest layer to y 0.
     setup.origin = Pos::new(0, -low.y, 0);
     let mut world = World::sim(data.clone(), 0, Vec::new());
     world.reset(&setup)?;
@@ -188,14 +175,12 @@ pub(crate) fn standing(data: &Arc<GameData>, design: &Volume) -> Result<World<'s
     Ok(world)
 }
 
-/// What was found, and which rules could not be asked.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Report {
     pub findings: Vec<Finding>,
     pub skipped: Vec<String>,
 }
 
-/// Looks a design over. Its positions are those of the findings.
 pub fn lint(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Report> {
     if design.count_solid() == 0 {
         bail!("there is nothing in the design");
@@ -204,7 +189,6 @@ pub fn lint(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Rep
     let clock = Clock { stop: opts.stop.clone(), end: Instant::now() + opts.time };
     let m = Machine { data, design, world, clock, placed: opts.placed };
     let mut out = Report::default();
-    // What is found, or that there was no time to look.
     let mut told = |what: &str, found: Result<Vec<Finding>>| -> Result<()> {
         match found {
             Ok(f) => out.findings.extend(f),

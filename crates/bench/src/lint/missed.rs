@@ -1,4 +1,4 @@
-//! Pistons, dispensers and droppers take power from beside the block above them, but hear of it only
+//! Pistons, dispensers and droppers take power from beside the block above them, but notice it only
 //! when a block next to them is updated.
 
 use super::runs::Runs;

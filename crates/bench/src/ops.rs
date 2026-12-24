@@ -1,4 +1,4 @@
-//! What is done to a world and what is asked of it, written down so it runs the same on either side.
+//! Operations and checks as data, so that they run the same on the game and on the simulator.
 
 use crate::{Seen, World, items, number, short, text};
 use anyhow::{Result, bail};
@@ -11,18 +11,17 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// One thing done to a world.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Op {
-    /// Sets a block as `/setblock` does; `strict` sends no updates.
+    /// As `/setblock` does; `strict` sends no updates.
     Set {
         at: Pos,
         state: String,
         #[serde(default)]
         strict: bool,
     },
-    /// Fills a box as `/fill` does, or only where the block `only` is.
+    /// As `/fill` does, limited to blocks that match `only`.
     Fill {
         from: Pos,
         to: Pos,
@@ -32,10 +31,9 @@ pub enum Op {
         #[serde(default)]
         strict: bool,
     },
-    /// Sets the blocks of a drawing whose lowest north-west corner is `at`: `layers` go up, their
-    /// rows south, their characters east, and `legend` tells the block each character stands for.
-    /// `.` and a space leave what is there. Whole blocks go first, so what hangs on them stays, and
-    /// `redstone_wire` with no properties is placed as a player does, so it connects.
+    /// `at` is the lowest north-west corner: layers go up, rows south, characters east. `.` and a
+    /// space leave what is there. Whole blocks go first, so that attached blocks stay, and
+    /// `redstone_wire` with no properties connects as when placed by a player.
     Build {
         at: Pos,
         legend: BTreeMap<char, String>,
@@ -48,18 +46,17 @@ pub enum Op {
         at: Pos,
         state: String,
     },
-    /// Right-clicks a block with an empty hand or `item`.
     Use {
         at: Pos,
         #[serde(default)]
         face: Option<Dir>,
         #[serde(default)]
         item: Option<String>,
-        /// Whether the player sneaks, so that an item in hand is used on the block itself.
+        /// While sneaking, the item is used on the block instead of the block answering the click.
         #[serde(default)]
         sneak: bool,
     },
-    /// Right-clicks the entity of a type nearest to the middle of an area.
+    /// Right-clicks the entity of the type nearest to the middle of the area.
     Interact {
         entity: String,
         #[serde(rename = "in")]
@@ -69,7 +66,8 @@ pub enum Op {
         #[serde(default)]
         sneak: bool,
     },
-    /// Hits the entity of a type nearest to the middle of an area, at full strength, standing south of it.
+    /// Hits the entity of the type nearest to the middle of the area at full strength, from the
+    /// south.
     Attack {
         entity: String,
         #[serde(rename = "in")]
@@ -77,13 +75,13 @@ pub enum Op {
         #[serde(default)]
         item: Option<String>,
     },
-    /// Breaks a block as a survival player.
+    /// As a survival player.
     Mine {
         at: Pos,
         #[serde(default)]
         tool: Option<String>,
     },
-    /// Puts items into a container, by `slot` or wherever they fit.
+    /// Without `slot`, wherever the items fit.
     Insert {
         at: Pos,
         item: String,
@@ -92,7 +90,7 @@ pub enum Op {
         #[serde(default)]
         slot: Option<u32>,
     },
-    /// Takes items out of a container: those of `item`, from `slot`, or everything.
+    /// Without `item` or `slot`, everything.
     Take {
         at: Pos,
         #[serde(default)]
@@ -102,57 +100,52 @@ pub enum Op {
         #[serde(default)]
         slot: Option<u32>,
     },
-    /// Summons an entity with its feet at `pos`; `nbt` is SNBT.
+    /// `pos` is where the feet are; `nbt` is SNBT.
     Summon {
         entity: String,
         pos: [f64; 3],
         #[serde(default)]
         nbt: Option<String>,
     },
-    /// Removes every entity but players that is partly in an area.
+    /// Removes every entity but players that is partly in the area.
     Remove {
         #[serde(rename = "in")]
         area: Area,
     },
-    /// Puts the one bystander there is at `pos`, whom mobs and spawners look for.
+    /// There is only one such player; mobs and spawners notice it.
     Player {
         pos: [f64; 3],
         #[serde(default)]
         creative: bool,
     },
-    /// Opens a container's lid, as a player at its menu does.
+    /// As a player at the container's menu does.
     Open {
         at: Pos,
     },
     Close {
         at: Pos,
     },
-    /// Runs a command with no relative place.
+    /// The command must not contain relative coordinates.
     Command {
         cmd: String,
     },
-    /// Lets the game run.
     Tick {
         n: u32,
     },
-    /// Lets the game run until `check` holds, for at most `max` ticks.
     Until {
         check: Check,
         max: u32,
     },
-    /// Pastes a volume with no updates.
+    /// Sends no updates.
     #[serde(skip)]
     Paste(Arc<Volume>),
-    /// Goes to another dimension of the world; see [`World::enter`].
     #[serde(skip)]
     Enter(Dimension),
 }
 
-/// Something that holds in a world or does not.
-///
-/// `at` with `is`, `not`, `changed` or `item` asks about a block, and `in` with `is` or `not` about
-/// each block of a box; `entity` with `in` counts entities, or with `item` the items lying there, and
-/// with `health`, `feet` or `stuck` only those of which that holds; `all` and `any` join others.
+/// A condition on a world. `at` asks about a block, `in` about each block of a box, `entity` with
+/// `in` counts entities, or with `item` the items lying there. `health`, `feet` and `stuck` narrow
+/// which entities count; `all` and `any` join checks.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Check {
@@ -162,7 +155,7 @@ pub struct Check {
     pub is: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not: Option<String>,
-    /// Whether the block differs from when the wait began, or must not.
+    /// Whether the block must differ from when the wait began, or must not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -171,10 +164,10 @@ pub struct Check {
     pub entity: Option<String>,
     #[serde(rename = "in", skip_serializing_if = "Option::is_none")]
     pub area: Option<Area>,
-    /// The least health an entity has.
+    /// The least health an entity must have.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub health: Option<f64>,
-    /// The lowest its feet are.
+    /// The lowest its feet may be.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub feet: Option<f64>,
     /// Whether its eyes are in a block that suffocates it.
@@ -192,7 +185,6 @@ pub struct Check {
     pub any: Vec<Check>,
 }
 
-/// What one [`Op`] came to.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Done {
     /// Game ticks that ran.
@@ -212,7 +204,6 @@ impl Done {
     }
 }
 
-/// The box around every place some operations name.
 pub fn bounds<'a>(ops: impl IntoIterator<Item = &'a Op>) -> Option<Area> {
     let cell = |p: &[f64; 3]| Area::point(Pos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32));
     ops.into_iter()
@@ -240,7 +231,7 @@ pub fn bounds<'a>(ops: impl IntoIterator<Item = &'a Op>) -> Option<Area> {
         .reduce(|a, b| a.union(&b))
 }
 
-/// Up to three names of `known` that look like `name`.
+/// Up to three of `known` that resemble `name`.
 fn alike<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> Vec<String> {
     let name = name.strip_prefix("minecraft:").unwrap_or(name);
     let mut near: Vec<(usize, &str)> = known
@@ -255,7 +246,6 @@ fn alike<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> Vec<String> {
     near.into_iter().take(3).map(|(_, k)| k.to_string()).collect()
 }
 
-/// The Levenshtein distance.
 fn distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut row: Vec<usize> = (0..=b.len()).collect();
@@ -277,7 +267,7 @@ fn unknown<'a>(what: &str, name: &str, known: impl Iterator<Item = &'a str>) -> 
     anyhow::anyhow!("there is no {what} `{name}`{hint}")
 }
 
-/// Checks that the game has a block state, and tells what is close when it has not.
+/// Fails with similar names if the game does not have the block state.
 pub(crate) fn name_help(data: &GameData, state: &BlockState) -> Result<()> {
     if data.block_index(&state.name).is_none() {
         return Err(unknown("block", state.short_name(), data.blocks.iter().map(|b| b.id.as_str())));
@@ -285,12 +275,12 @@ pub(crate) fn name_help(data: &GameData, state: &BlockState) -> Result<()> {
     data.id_of(state).map(|_| ())
 }
 
-/// The block state in text that may end in a block entity's tag.
+/// The text may end in a block entity's tag.
 fn state_help(data: &GameData, state: &str) -> Result<()> {
     name_help(data, &BlockState::parse(state.split('{').next().unwrap_or(state))?)
 }
 
-/// The entity type's id, without `minecraft:`.
+/// Returns the id without `minecraft:`.
 fn entity_help(data: &GameData, id: &str) -> Result<String> {
     let id = short(id);
     if !data.entities.iter().any(|(e, _)| short(e) == id) {
@@ -304,7 +294,7 @@ fn entity_help(data: &GameData, id: &str) -> Result<String> {
     Ok(id)
 }
 
-/// Refuses a place no entity can be put at (`Level.isInSpawnableBounds`).
+/// `Level.isInSpawnableBounds`.
 fn spawnable(pos: &[f64; 3]) -> Result<()> {
     let [x, y, z] = *pos;
     if x.abs() < 3e7 && z.abs() < 3e7 && y.abs() < 2e7 {
@@ -313,7 +303,7 @@ fn spawnable(pos: &[f64; 3]) -> Result<()> {
     bail!("{x} {y} {z} is outside the world")
 }
 
-/// The item id in text that may go on with components, in full.
+/// The text may continue with components; returns the full id.
 fn item_help(data: &GameData, item: &str) -> Result<String> {
     let id = rdk_core::full_name(item.split('[').next().unwrap_or(item).trim());
     if data.item(&id).is_none() {
@@ -322,7 +312,7 @@ fn item_help(data: &GameData, item: &str) -> Result<String> {
     Ok(id)
 }
 
-/// The item a player holds, in full.
+/// Returns the full id.
 fn held_help(data: &GameData, item: &str) -> Result<String> {
     if item.contains('[') {
         bail!("`{item}`: what a player holds here is the plain item, so its components would be left out");
@@ -330,17 +320,17 @@ fn held_help(data: &GameData, item: &str) -> Result<String> {
     item_help(data, item)
 }
 
-/// Which items are meant.
 #[derive(Clone, Debug)]
 struct Wanted {
-    /// As it was asked for, an id without `minecraft:`.
+    /// The text asked for, or an id without `minecraft:`.
     told: String,
-    /// Where more than the id is asked.
+    /// `None` where only the id matters.
     test: Option<ItemTest>,
 }
 
 impl Wanted {
-    /// Reads an id, or what `/clear` takes: `potion[potion_contents={potion:"minecraft:water"}]`, `#logs`.
+    /// Reads an id, or an item predicate as in `/clear`:
+    /// `potion[potion_contents={potion:"minecraft:water"}]`, `#logs`.
     fn read(w: &mut World, text: &str, at: Pos) -> Result<Wanted> {
         let text = text.trim();
         let more = text.contains('[');
@@ -371,10 +361,10 @@ impl Wanted {
     }
 }
 
-/// How many items of each kind there are, those with other components apart and written as a check
-/// takes them: `3 potion[potion_contents={potion:"minecraft:water"}], 1 stone`.
+/// Counts items by kind and components, written the way a check accepts them: `3
+/// potion[potion_contents={potion:"minecraft:water"}], 1 stone`.
 pub fn kinds_of(slots: &[Slot]) -> String {
-    /// The most kinds, and characters of one, that are told.
+    /// The most kinds listed, and the most characters of the components of one.
     const MOST: (usize, usize) = (8, 160);
     let mut kinds: BTreeMap<(&str, Option<&str>), u32> = BTreeMap::new();
     for s in slots {
@@ -405,18 +395,17 @@ pub fn kinds_of(slots: &[Slot]) -> String {
     told.join(", ") + &if more > 0 { format!(" and {more} more kinds") } else { String::new() }
 }
 
-/// One filled slot of a container.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Slot {
     pub slot: u32,
-    /// The item, without `minecraft:`.
+    /// Without `minecraft:`.
     pub item: String,
     pub count: u32,
-    /// Its components as SNBT, where it has any.
+    /// As SNBT.
     pub components: Option<String>,
 }
 
-/// The stack an `ItemStack` tag holds, in the slot it names or else in `slot`.
+/// `slot` is used where the tag names none.
 fn slot_of(n: &Nbt, slot: u32) -> Option<Slot> {
     Some(Slot {
         slot: number(path(n, &["Slot"])).map_or(slot, |s| s as u32),
@@ -426,17 +415,15 @@ fn slot_of(n: &Nbt, slot: u32) -> Option<Slot> {
     })
 }
 
-/// The items a block entity's tag saves.
 pub fn slots_of(tag: &Nbt) -> Vec<Slot> {
     let mut out: Vec<Slot> =
         items(path(tag, &["Items"])).iter().enumerate().filter_map(|(i, n)| slot_of(n, i as u32)).collect();
-    // Blocks that hold a single stack: decorated pots, jukeboxes and lecterns.
+    // Decorated pots, jukeboxes and lecterns hold a single stack.
     out.extend(["item", "RecordItem", "Book"].iter().filter_map(|k| slot_of(path(tag, &[k])?, 0)));
     out.sort_by_key(|s| s.slot);
     out
 }
 
-/// How many slots a container block has; none for other blocks.
 pub fn container_size(name: &str) -> Option<u32> {
     let name = name.split('[').next().unwrap_or(name);
     Some(match name {
@@ -452,15 +439,15 @@ pub fn container_size(name: &str) -> Option<u32> {
     })
 }
 
-/// The slots of a chest, or of one half of a double one.
+/// The slots of a single chest, which is one half of a double one.
 const CHEST_SIZE: u32 = 27;
 
 fn short_of(state: &str) -> &str {
     state.split('[').next().unwrap_or(state)
 }
 
-/// Where the other half of a double chest is, as `ChestBlock.getConnectedDirection` tells, and
-/// whether the block at `p` holds the first slots: the right half does (`getBlockType`).
+/// The other half of a double chest (`ChestBlock.getConnectedDirection`), and whether the block at
+/// `p` holds the first slots, which the right half does (`ChestBlock.getBlockType`).
 pub fn other_half(block: &str, p: Pos) -> Option<(Pos, bool)> {
     let state = BlockState::parse(block).ok().filter(|s| s.short_name().ends_with("chest"))?;
     let facing: Dir = serde_json::from_value(state.get("facing")?.into()).ok()?;
@@ -474,13 +461,12 @@ pub fn other_half(block: &str, p: Pos) -> Option<(Pos, bool)> {
     Some((p.offset(way), right))
 }
 
-/// The largest box a check looks through, each tick.
+/// The largest box a check may cover, since it is read every tick.
 const MOST_CHECKED: usize = 32_768;
 
 const ASKS_NOTHING: &str = "a check asks nothing: give `at` with `is`, `not`, `changed`, `item` or `count`; `in` with `is` or `not`; \
     `entity` with `in`; or `all` or `any`";
 
-/// What is asked of the body of an entity.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Body {
     health: Option<f64>,
@@ -492,20 +478,19 @@ impl Body {
     fn fits(&self, e: &Seen) -> bool {
         let health = number(e.get(&["Health"]));
         self.health.is_none_or(|least| health.is_some_and(|h| h >= least))
-            // A block a little lower than it was drawn is no hole.
+            // A floor slightly lower than drawn still counts.
             && self.feet.is_none_or(|least| e.pos[1] >= least - 1e-4)
             && self.stuck.is_none_or(|s| s == e.in_wall)
     }
 }
 
-/// Where an entity is and how it fares.
 fn fares(e: &Seen) -> String {
     let [x, y, z] = e.pos;
     let health = number(e.get(&["Health"])).map_or(String::new(), |h| format!(", health {h}"));
     format!("feet at {x:.3} {y:.3} {z:.3}{health}{}", if e.in_wall { ", eyes in a block" } else { "" })
 }
 
-/// A [`Check`] made ready: names checked and what to compare with looked up.
+/// A [`Check`] with its names validated and the values to compare with looked up.
 #[derive(Clone, Debug)]
 pub struct Watch(Kind);
 
@@ -526,7 +511,7 @@ enum Kind {
         before: String,
         want: bool,
     },
-    /// Items in a container, those of every kind without `item`.
+    /// Items in a container; of every kind without `item`.
     Items {
         at: Pos,
         item: Option<Wanted>,
@@ -548,18 +533,17 @@ enum Kind {
 }
 
 impl Check {
-    /// The box around every place it asks about.
     pub fn bounds(&self) -> Option<Area> {
         let own = self.at.map(Area::point).into_iter().chain(self.area);
         own.chain(self.all.iter().chain(&self.any).filter_map(Check::bounds)).reduce(|a, b| a.union(&b))
     }
 
-    /// Makes the check ready to ask of `w`; `changed` compares with how `w` is now.
+    /// `changed` compares with the state of `w` at this call.
     pub fn watch(&self, w: &mut World) -> Result<Watch> {
         Ok(Watch(self.kind(w)?))
     }
 
-    /// Refuses a question of which a part would go unasked, or whose answer is known before.
+    /// Rejects a check of which a part would be ignored, or whose answer is already known.
     fn sound(&self) -> Result<()> {
         let block = self.is.is_some() || self.not.is_some();
         let amount = self.item.is_some() || self.count.is_some() || self.most.is_some();
@@ -660,12 +644,12 @@ impl Watch {
         self.0.holds(w)
     }
 
-    /// What it finds now, whether it holds or not.
+    /// Describes the current state, whether the check holds or not.
     pub fn found(&self, w: &mut World) -> Result<String> {
         self.0.found(w)
     }
 
-    /// Which items it counts now, where they have components that it does not ask about.
+    /// The counted items, if they have components that the check does not ask about.
     pub fn counted(&self, w: &mut World) -> Result<Option<String>> {
         self.0.counted(w)
     }
@@ -714,7 +698,7 @@ impl Kind {
         Ok(items.iter().any(|s| s.components.is_some()).then(|| kinds_of(&items)))
     }
 
-    /// Of which kinds the items it counts are, or which are there where it counts none.
+    /// The kinds of the counted items, or those present if it counts none.
     fn told_kinds(&self, w: &mut World) -> Result<String> {
         let (items, others) = self.items(w)?;
         let kinds: BTreeSet<_> = items.iter().map(|s| (&s.item, &s.components)).collect();
@@ -738,7 +722,7 @@ impl Kind {
                 true
             }
             Kind::Changed { at, before, want } => (w.block(*at)? != *before) == *want,
-            // What holds no items does not answer how many of them there are.
+            // A block that holds no items fails even a check for zero items.
             Kind::Items { at, .. } if !w.holds_items(*at)? => false,
             Kind::Items { min, max, .. } | Kind::Entities { min, max, .. } => (*min..=*max).contains(&self.count(w)?),
             Kind::Join { all, parts } => {
@@ -788,7 +772,7 @@ impl Kind {
                 let mut seen = w.entities(*area)?;
                 seen.retain(|e| e.id == *id);
                 let good = seen.iter().filter(|e| body.fits(e)).count();
-                // Those that do not fit are what is asked about.
+                // Those that do not fit come first, since they are what is asked about.
                 seen.sort_by_key(|e| body.fits(e));
                 let more = if seen.len() > 3 { format!("; and {} more", seen.len() - 3) } else { String::new() };
                 let told: Vec<String> = seen.iter().take(3).map(fares).collect();
@@ -799,7 +783,7 @@ impl Kind {
                 format!("{} {what} in {area:?}{}", self.count(w)?, self.told_kinds(w)?)
             }
             Kind::Join { all, parts } => {
-                // Of those that must all hold, the ones that do are not worth telling next to one that does not.
+                // If some parts of an `all` fail, only those are worth reporting.
                 let failed = parts.iter().map(|p| Ok(!p.holds(w)?)).collect::<Result<Vec<bool>>>()?;
                 let some = *all && failed.contains(&true);
                 let told = parts.iter().zip(failed).filter(|(_, failed)| !some || *failed);
@@ -809,7 +793,7 @@ impl Kind {
     }
 }
 
-/// `/setblock` and `/fill` say this where the block was there already, which is no failure.
+/// `/setblock` and `/fill` answer this where the block was already there, which is no failure.
 fn unchanged(said: &str) -> bool {
     ["commands.setblock.failed", "commands.fill.failed", "Could not set the block", "No blocks were filled"]
         .iter()
@@ -821,8 +805,8 @@ impl World<'_> {
         (p + self.origin()).to_string()
     }
 
-    /// Does one thing. What the game refuses is told in the result; an error is something that makes
-    /// no sense, such as a block that does not exist, or a side that broke down.
+    /// What the game refuses is reported in the result. An error means an invalid operation, such
+    /// as an unknown block, or a broken server.
     pub fn run(&mut self, op: &Op) -> Result<Done> {
         if let Some(sim) = self.simulator_mut() {
             sim.end_action();
@@ -903,7 +887,7 @@ impl World<'_> {
             Op::Mine { at, tool } => {
                 let tool = tool.as_deref().map(|t| held_help(&data, t)).transpose()?;
                 let before = self.block(*at)?;
-                // The game breaks air too, as after a block that went a tick before, but no one means to.
+                // The game breaks air too, but no caller means to.
                 if self.mine(*at, tool.as_deref())? && !BlockState::parse(&before)?.is_air() {
                     Done::say(format!("broke {before}"))
                 } else {
@@ -1022,8 +1006,7 @@ impl World<'_> {
         })
     }
 
-    /// Runs until `watch` holds, for at most `max` ticks. Returns how many ran, or `None` when it
-    /// never held.
+    /// Returns how many ticks ran, or `None` if `watch` did not hold within `max` ticks.
     pub fn until(&mut self, watch: &Watch, max: u32) -> Result<Option<u32>> {
         for ran in 0..=max {
             if watch.holds(self)? {
@@ -1036,9 +1019,8 @@ impl World<'_> {
         Ok(None)
     }
 
-    /// Refuses an area that is partly where no block can be.
     fn inside(&self, area: Area) -> Result<()> {
-        // The game is only asked what the simulator was asked before.
+        // The game is only asked what the simulator was already asked.
         let Some(sim) = self.simulator() else { return Ok(()) };
         let (low, high) = (sim.min_y() - self.origin().y, sim.max_y() - self.origin().y);
         let far = [area.min, area.max].iter().any(|p| p.x.abs() > 30_000_000 || p.z.abs() > 30_000_000);
@@ -1048,20 +1030,19 @@ impl World<'_> {
         Ok(())
     }
 
-    /// Whether the block at `p` is one that can hold items.
     fn holds_items(&mut self, p: Pos) -> Result<bool> {
         Ok(container_size(&self.block(p)?).is_some()
             || self.block_tag(p)?.is_some_and(|t| path(&t, &["Items"]).is_some() || !slots_of(&t).is_empty()))
     }
 
-    /// The size of the container at `p` and its filled slots, those of both halves of a double chest.
+    /// A double chest counts as one container.
     pub fn container(&mut self, p: Pos) -> Result<(u32, Vec<Slot>)> {
         let block = self.block(p)?;
         let Some(size) = container_size(&block) else { bail!("{p} is {block}, which holds no items") };
         Ok((size * self.halves(p)?.len() as u32, self.slots(p)?))
     }
 
-    /// The blocks of the container at `p` in the order of their slots.
+    /// The blocks of the container at `p`, in the order of their slots.
     fn halves(&mut self, p: Pos) -> Result<Vec<Pos>> {
         let block = self.block(p)?;
         let Some((other, first)) = other_half(&block, p) else { return Ok(vec![p]) };
@@ -1078,7 +1059,6 @@ impl World<'_> {
         })
     }
 
-    /// The filled slots of the block at `p`, those of both halves of a double chest.
     fn slots(&mut self, p: Pos) -> Result<Vec<Slot>> {
         let mut out = Vec::new();
         for (i, half) in self.halves(p)?.into_iter().enumerate() {
@@ -1088,7 +1068,7 @@ impl World<'_> {
         Ok(out)
     }
 
-    /// The block that holds a slot of the container at `p`, and which one of its own it is.
+    /// The block that holds a slot of the container at `p`, and the slot's index there.
     fn slot_place(&mut self, p: Pos, slot: u32) -> Result<(Pos, u32)> {
         Ok(match self.halves(p)?[..] {
             [first, second] => (if slot < CHEST_SIZE { first } else { second }, slot % CHEST_SIZE),
@@ -1096,10 +1076,10 @@ impl World<'_> {
         })
     }
 
-    /// What a click on a slot of the menu of the container at `p` ends with: `Slot.setChanged`, which
-    /// tells comparators even of a hopper, whose own `setItem` does not. `/item` leaves it out.
+    /// `Slot.setChanged`, which ends a click on a menu slot. It notifies comparators even of a
+    /// hopper, whose own `setItem` does not. `/item` leaves it out.
     fn slot_changed(&mut self, p: Pos) -> Result<()> {
-        // These have no menu and tell of an item themselves, a shelf with a vibration.
+        // These have no menu and send the updates themselves.
         if short_of(&self.block(p)?).ends_with("shelf") {
             return Ok(());
         }
@@ -1172,7 +1152,7 @@ impl World<'_> {
             if n == h.count {
                 self.set_slot(p, h.slot, "air", 1)?;
             } else {
-                // The stack keeps its components, which only its own slot knows as they are.
+                // Modified in place, as only the slot itself has the exact components.
                 let (half, slot) = self.slot_place(p, h.slot)?;
                 let place = self.placed_at(half);
                 self.tell(&format!(
@@ -1250,8 +1230,8 @@ mod tests {
         assert_eq!(slots[1..2], want[1..].iter().map(|(a, b, c)| (*a, b.to_string(), *c)).collect::<Vec<_>>()[..]);
     }
 
-    /// `Slot.set` and `Slot.setChanged`: a comparator learns of what a player puts into a menu and takes
-    /// out of it, even of a hopper, a furnace's fuel and a pot, whose own `setItem` tells nobody.
+    /// `Slot.set` and `Slot.setChanged`: this includes a hopper, a furnace's fuel and a pot, whose
+    /// own `setItem` notifies nobody.
     #[test]
     fn a_comparator_learns_of_what_goes_in_and_out() {
         let mut w = world();
@@ -1288,7 +1268,7 @@ mod tests {
                         {{"do":"insert","at":[0,61,0],"item":"{item}","slot":{slot}}},{},
                         {{"do":"take","at":[0,61,0],"slot":{slot}}},{}]"#,
                     is(true),
-                    // A bookshelf tells the slot that was last touched.
+                    // A bookshelf outputs the slot that was last touched.
                     is(block == "chiseled_bookshelf")
                 ),
             );
@@ -1363,7 +1343,6 @@ mod tests {
         assert!(found.contains(kinds) && found.contains("5 stone, 1 stone[custom_name=\"a\"]"), "{found}");
         let lying = |kind: &str| format!(r#"{{"entity":"item","item":"{}","in":[[2,58,2],[6,62,6]]}}"#, potion(kind));
         assert!(holds(&lying("swiftness")).0 && !holds(&lying("water")).0);
-        // Only what is asked for is taken.
         let done = run(&mut w, &format!(r#"[{{"do":"take","at":[0,60,0],"item":"{}"}}]"#, potion("water")));
         assert_eq!(done[0].said.as_deref(), Some(r#"took 2 potion[potion_contents={potion:"minecraft:water"}]"#));
         for wrong in ["potion[potion_content=1]", "potion[potion_contents=", "#no_such_tag", "potio[custom_name]"] {
@@ -1374,8 +1353,8 @@ mod tests {
         assert!(w.run(&use_it).unwrap_err().to_string().contains("components would be left out"));
     }
 
-    /// `ChestBlock.getConnectedDirection`: the left half of a chest facing north has the other to its
-    /// east, and the right half holds the first slots.
+    /// `ChestBlock.getConnectedDirection`: the left half of a chest facing north has the other to
+    /// its east, and the right half holds the first slots.
     #[test]
     fn a_double_chest_is_one_container() {
         let mut w = world();
@@ -1396,7 +1375,6 @@ mod tests {
         let left: Vec<(u32, u32)> = own(&mut w, 0).iter().map(|s| (s.slot, s.count)).collect();
         assert_eq!(left, [(0, 62), (1, 8), (26, 1)]);
         assert_eq!(w.container(Pos::new(1, 60, 0)).unwrap().0, 54);
-        // Two chests side by side that are not joined stay apart.
         run(&mut w, r#"[{"do":"set","at":[0,60,3],"state":"chest"},{"do":"set","at":[1,60,3],"state":"chest"}]"#);
         assert_eq!(w.container(Pos::new(1, 60, 3)).unwrap().0, 27);
     }
@@ -1450,7 +1428,7 @@ mod tests {
         assert_eq!(w.bystander(), Some([0.5, 61.0, 0.5]));
     }
 
-    /// A lever on the side of a stone comes before the stone in the drawing's order.
+    /// The lever comes before its stone in the drawing's order.
     #[test]
     fn a_drawing_is_built_whole_blocks_first() {
         let mut w = world();
@@ -1482,7 +1460,6 @@ mod tests {
         assert!(!ask(r#"{"in":[[0,60,0],[2,60,1]],"not":"dirt"}"#).0);
     }
 
-    /// A check that is only partly asked, or that nothing could fail, would give false comfort.
     #[test]
     fn a_check_that_would_hold_whatever_happens_is_refused() {
         let mut w = world();
@@ -1515,7 +1492,8 @@ mod tests {
         assert!(!same.holds(&mut w).unwrap());
     }
 
-    /// `ButtonBlock.useWithoutItem` takes the click while it is pressed too; stone and air pass it on.
+    /// `ButtonBlock.useWithoutItem` takes the click while it is pressed too; stone and air pass it
+    /// on.
     #[test]
     fn a_click_that_nothing_reacts_to_fails() {
         let mut w = world();

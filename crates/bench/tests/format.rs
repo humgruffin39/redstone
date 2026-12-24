@@ -1,5 +1,3 @@
-//! Designs with something to tidy, and others much like them that must stay as they are.
-
 use rdk_bench::format::{Formatted, Options, Script, differs, format};
 use rdk_bench::{Op, game_data};
 use rdk_core::data::GameData;
@@ -16,7 +14,7 @@ type Block = ((i32, i32, i32), &'static str);
 
 const WEST_EAST: &str = "redstone_wire[east=side,west=side]";
 
-/// A lever that lights a lamp over a line of dust, on a floor of stone 11 by 7 with a wall round it.
+/// A lever lights a lamp through dust, on a stone floor of 11 by 7 with a wall around it.
 fn design(blocks: &[Block]) -> Volume {
     let mut v = Volume::new(Area::new(Pos::new(0, 0, 0), Pos::new(10, 4, 6)));
     for p in Area::new(Pos::new(0, 0, 0), Pos::new(10, 1, 6)).iter() {
@@ -45,12 +43,11 @@ fn tidied(v: &Volume) -> Formatted {
     f
 }
 
-/// Places that changed, and to what.
 fn changes(v: &Volume) -> Vec<((i32, i32, i32), String)> {
     tidied(v).changed.iter().map(|(p, s)| ((p.x, p.y, p.z), s.short_name().to_string())).collect()
 }
 
-/// Dust from a second lever that ends at the wall, with a repeater in it.
+/// Dust that ends at the wall, with a repeater in it.
 const NOWHERE: [Block; 4] =
     [((4, 1, 4), WEST_EAST), ((5, 1, 4), "repeater[facing=west]"), ((6, 1, 4), WEST_EAST), ((7, 1, 4), WEST_EAST)];
 
@@ -62,7 +59,7 @@ fn dust_and_repeaters_that_lead_nowhere_go() {
 
 #[test]
 fn they_stay_with_anything_to_power_at_the_end() {
-    // Straight ahead, through the block ahead, and a piston that feels the power a block higher.
+    // Straight ahead, through the block ahead, and a piston powered from the block above it.
     for more in [
         &[((8, 1, 4), "redstone_lamp")][..],
         &[((8, 1, 4), "stone"), ((8, 2, 4), "redstone_lamp")],
@@ -87,7 +84,7 @@ fn nothing_is_swapped_near_explosives() {
 
 #[test]
 fn a_dead_end_of_a_line_in_use_goes_alone() {
-    // The line lights a second lamp on its way, too far from the last dust to hear of it.
+    // The line lights a second lamp on its way, too far from the last dust to be updated by it.
     let line = [
         ((1, 1, 4), "lever[face=floor]"),
         ((2, 1, 4), WEST_EAST),
@@ -123,13 +120,13 @@ fn dear_supports_become_the_common_block() {
 
 #[test]
 fn dear_blocks_that_mean_something_stay() {
-    // On show, sounding under a note block, and below a beacon.
+    // Visible, under a note block, and below a beacon.
     for blocks in [
         &[((2, 0, 1), "iron_block"), ((5, 1, 5), "iron_block")][..],
         &[((2, 0, 1), "iron_block"), ((5, 1, 5), "iron_block"), ((5, 1, 4), "stone_slab")],
         &[((2, 0, 1), "gold_block"), ((2, 1, 1), "note_block")],
         &[((2, 0, 1), "iron_block"), ((8, 1, 3), "beacon")],
-        // The game does something else with these: it gives power, and it slides.
+        // These behave differently in the game: one gives power, one is slippery.
         &[((2, 0, 1), "redstone_block")],
         &[((2, 0, 1), "packed_ice")],
         &[((2, 0, 1), "glass")],
@@ -142,7 +139,7 @@ fn dear_blocks_that_mean_something_stay() {
 fn empty_space_is_cut_but_not_where_something_moves() {
     let still = tidied(&design(&[]));
     assert_eq!(still.area, Some(Area::new(Pos::new(0, 0, 0), Pos::new(10, 1, 6))));
-    // The head comes up to y 3 when the lever is pulled.
+    // The head reaches y 3 when the lever is pulled.
     let piston = design(&[
         ((3, 1, 1), "stone"),
         ((3, 2, 1), "piston[facing=up]"),
@@ -160,7 +157,7 @@ fn a_design_that_never_rests_keeps_its_blocks() {
     blocks.extend([
         ((5, 1, 2), "hopper[facing=east]"),
         ((6, 1, 2), "hopper[facing=west]"),
-        // It reads the first hopper, which has the one item every other time.
+        // It reads the first hopper, which holds the only item half of the time.
         ((5, 1, 3), "comparator[facing=north]"),
         ((2, 0, 1), "iron_block"),
     ]);
@@ -202,7 +199,7 @@ fn a_comparison_sees_another_delay_and_another_content() {
     let mut slow = v.clone();
     put(&mut slow, &[((2, 1, 1), "repeater[facing=west,delay=2]")]);
     assert!(differs(&data(), &v, &slow, &script).unwrap().is_some());
-    // Dust in place of the repeater gives the lamp the same power two ticks early.
+    // Dust instead of the repeater gives the lamp the same power two ticks early.
     let mut quick = v.clone();
     put(&mut quick, &[((2, 1, 1), WEST_EAST)]);
     assert!(differs(&data(), &v, &quick, &script).unwrap().is_some());

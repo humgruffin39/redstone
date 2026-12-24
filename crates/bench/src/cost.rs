@@ -1,17 +1,6 @@
-//! What a design costs: its size and blocks, the work it gives the server, and the time that takes.
-//!
-//! Three things of different worth, kept apart:
-//! - [`count`] runs the design on the simulator and counts the work. Counts are exact and the same
-//!   on every machine, but one kind of work does not compare with another.
-//! - [`time`] measures the design on the real game. That is the time itself, on one machine, with
-//!   the mods it has.
-//! - [`Rates`] turns counts into time. They come from nothing but designs both counted and timed
-//!   ([`Sample`]); work that no sample did has no rate and is reported as such. Other designs, which
-//!   no rate was made from, tell how far they are off ([`Rates::prove`]). They hold for the machine
-//!   and the mods they were made with ([`Rates::unfit`]). With no rates there are only counts.
-//!
-//! Which of two designs is lighter is answered by [`Comparison::verdict`], and only as far as the
-//! counts or the rates carry it.
+//! What a design costs. [`count`] is exact and the same on every machine, but different kinds of
+//! work do not compare. [`time`] is real, but for one machine and its mods. [`Rates`] turn counts
+//! into time, and hold only for the machine and mods they were made with.
 
 use crate::{Op, Setup, World, short};
 use anyhow::{Context, Result, bail};
@@ -27,21 +16,20 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// A design and how to run it, the same way on either side.
 #[derive(Clone, Debug)]
 pub struct Job {
-    /// The world; its area holds the design and all it moves, and is what is measured.
+    /// Its area holds the design and all it moves, and is what is measured.
     pub setup: Setup,
     /// Pasted with no updates.
     pub design: Option<Volume>,
-    /// Done next, to build it or to set it going.
+    /// Done next, to build the design or to start it.
     pub start: Vec<Op>,
-    /// Ticks run before measuring, so that what happens only once is over.
+    /// Ticks run before measuring, so that one-off work is over.
     pub settle: u32,
-    /// Done as measuring starts, its ticks being measured too: the input of a machine that works
-    /// only when used.
+    /// Done as measuring starts, its ticks included: the input of a machine that works only when
+    /// used.
     pub during: Vec<Op>,
-    /// Ticks measured after that: a multiple of the machine's cycle, if it has one.
+    /// Ticks measured after that; should be a multiple of the machine's cycle, if it has one.
     pub ticks: u32,
 }
 
@@ -50,7 +38,6 @@ impl Job {
         Job { setup, design: None, start: Vec::new(), settle: 100, during: Vec::new(), ticks: 1000 }
     }
 
-    /// Starts `w` with the design standing in it.
     fn put(&self, w: &mut World) -> Result<()> {
         w.reset(&self.setup)?;
         if let Some(v) = &self.design {
@@ -65,7 +52,7 @@ impl Job {
         Ok(())
     }
 
-    /// Runs what is measured, or, where the design is not there to be worked, as many ticks.
+    /// Without the design, runs only the ticks.
     fn work(&self, w: &mut World, design: bool) -> Result<()> {
         for op in &self.during {
             match op {
@@ -83,22 +70,19 @@ impl Job {
         w.tick(self.ticks)
     }
 
-    /// The ticks measured in all.
     pub fn measured(&self) -> u32 {
         let n = |op: &Op| if let Op::Tick { n } = op { *n } else { 0 };
         self.ticks + self.during.iter().map(n).sum::<u32>()
     }
 }
 
-/// How big a design is and what it takes to build.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Bulk {
     /// The box around its blocks: east, up, south.
     pub size: [i32; 3],
-    /// Blocks other than air.
     pub blocks: usize,
     pub materials: Materials,
-    /// By type, most first.
+    /// By type, most frequent first.
     pub entities: Vec<(String, usize)>,
 }
 
@@ -120,22 +104,19 @@ impl Bulk {
     }
 }
 
-/// One kind of work, as a mean over ticks.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Amount {
     pub work: Work,
     pub per_tick: f64,
-    /// In a tick where the machine waits, in one where it is held up with items nothing takes, and
-    /// in one where it does something.
+    /// Means over the ticks in one [`State`]: waiting, blocked, active.
     pub idle: f64,
     pub blocked: f64,
     pub active: f64,
-    /// The most in one tick, and which of the ticks measured that was, from 0.
+    /// The most in one tick, and which measured tick that was, from 0.
     pub peak: u64,
     pub peak_tick: u64,
 }
 
-/// What does a kind of work, and how much of it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Cause {
     pub work: Work,
@@ -144,39 +125,36 @@ pub struct Cause {
     pub per_tick: f64,
     /// Its part of all the work of this kind.
     pub share: f64,
-    /// In how many places it does it, and the one that does the most.
+    /// In how many places it happens, and the place with the most.
     pub places: usize,
     pub worst: Option<Pos>,
 }
 
-/// The work of a design, from the simulator.
 #[derive(Clone, Debug, Serialize)]
 pub struct Load {
     pub bulk: Bulk,
     pub ticks: u64,
-    /// The ticks in which a block changed or a hopper moved an item, and of the others those in
-    /// which a hopper had items that nothing took.
+    /// Ticks in which a block changed or a hopper moved an item, and of the others those in which a
+    /// hopper had items that nothing took.
     pub active_ticks: u64,
     pub blocked_ticks: u64,
-    /// Every kind of work it did.
     pub work: Vec<Amount>,
     /// What the simulator does not copy, so what the counts may lack.
     pub notes: Vec<String>,
     /// By place, in the design's own positions.
     #[serde(skip)]
     pub rows: Vec<Row>,
-    /// Each tick's work, by its place in `kinds`.
+    /// Each tick's work, as an index into `kinds` and an amount.
     #[serde(skip)]
     pub each: Vec<Vec<(u32, u64)>>,
     #[serde(skip)]
     pub kinds: Vec<(Work, String)>,
-    /// The updates that a type hears without doing anything (`BlockBehaviour.neighborChanged` and
-    /// `updateShape`).
+    /// Updates that a type ignores, as it overrides neither `BlockBehaviour.neighborChanged` nor
+    /// `updateShape`.
     #[serde(skip)]
     pub inert: BTreeSet<(Work, String)>,
 }
 
-/// Runs a job on the simulator and counts the work done in its area.
 pub fn count(w: &mut World, job: &Job) -> Result<Load> {
     if !w.is_sim() {
         bail!("only the simulator counts work; the game can be timed instead");
@@ -188,8 +166,8 @@ pub fn count(w: &mut World, job: &Job) -> Result<Load> {
     counted(w, bulk, Some(job.setup.area), |w| job.work(w, true))
 }
 
-/// Counts the work done while `run` goes on in a world that stands already. Its size and blocks are
-/// those of `area`; the work is that done there if `only`, and all there is if not.
+/// Counts the work done while `run` goes on in an existing world: that in `area` if `only`, else
+/// all of it. The bulk is always that of `area`.
 pub fn measure(
     w: &mut World,
     area: Area,
@@ -263,12 +241,11 @@ impl Load {
         Load { bulk, ticks, active_ticks, blocked_ticks, work, notes, rows, each, kinds: counts.kinds, inert }
     }
 
-    /// The ticks in which nothing happened and nothing was held up.
     pub fn idle_ticks(&self) -> u64 {
         self.ticks - self.active_ticks - self.blocked_ticks
     }
 
-    /// The states the design was never seen in, which these counts say nothing of.
+    /// The states the design was never seen in, which these counts do not cover.
     pub fn unseen(&self) -> Vec<&'static str> {
         let holds_items = self.rows.iter().any(|r| r.work == Work::BlockEntityTick && r.what == "hopper");
         let mut out = Vec::new();
@@ -284,15 +261,12 @@ impl Load {
         out
     }
 
-    /// How often a tick does `work`, on average.
     pub fn per_tick(&self, work: Work) -> f64 {
         self.work.iter().find(|a| a.work == work).map_or(0.0, |a| a.per_tick)
     }
 
-    /// What does each kind of work, the `top` of each that do the most, in the whole design or in
-    /// one part of it.
+    /// The `top` types that do the most of each kind of work, in the whole design or in `part`.
     pub fn causes(&self, part: Option<Area>, top: usize) -> Vec<Cause> {
-        /// Of one type: its work, the places it is in, and the most in one of them.
         #[derive(Default)]
         struct Sum {
             n: u64,
@@ -336,14 +310,12 @@ fn ratio(a: u64, b: u64) -> f64 {
     if b == 0 { 0.0 } else { a as f64 / b as f64 }
 }
 
-/// A number of two designs.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Both {
     pub a: f64,
     pub b: f64,
 }
 
-/// How the work of one type differs between two designs, per tick.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Shift {
     pub work: Work,
@@ -352,53 +324,44 @@ pub struct Shift {
     pub b: f64,
 }
 
-/// Which of two designs is lighter on the server thread, and what says so.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {
-    /// Both do the same work.
     Same,
     /// This one, 0 or 1, does no more of anything than the other and less of something, so no
-    /// weights could turn it round.
+    /// weights could reverse it.
     Less(usize),
-    /// This one takes less time by the rates, by more than they are off.
+    /// This one takes less time by the rates, by more than their error.
     Quicker(usize),
-    /// Neither, and why.
     Open(String),
 }
 
-/// Two designs side by side.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Comparison {
     pub size: [[i32; 3]; 2],
     pub blocks: Both,
-    /// Items to place that one needs more of than the other: how many each needs.
+    /// Items of which the two need different numbers, with both numbers.
     pub items: Vec<(String, u64, u64)>,
     pub active_share: Both,
     pub blocked_share: Both,
-    /// Every kind of work either does, per tick.
     pub work: Vec<(Work, Both)>,
-    /// The most of it either does in one tick.
     pub peaks: Vec<(Work, u64, u64)>,
     /// For each kind of work, the types that differ the most.
     pub shifts: Vec<Shift>,
-    /// Nanoseconds a tick, where there are rates.
+    /// Nanoseconds per tick, where there are rates.
     pub time: Option<[Estimate; 2]>,
     pub verdict: Verdict,
 }
 
-/// The work of the server thread, per tick, by kind and, where one type's costs more than
-/// another's, by type as well. An update costs the same to send whoever hears it, and more where
-/// that block does something about it; what it then asks for is counted by itself.
-///
-/// A hopper's tick goes on from its cooldown to its lock and then to its tries
-/// (`HopperBlockEntity.pushItemsTick`, `tryMoveItems`), so one that gets further also counts as
-/// each shorter one: a locked hopper is then no more than an idle one.
+/// Work on the server thread per tick, by kind and, where the cost depends on the type, by type as
+/// well. An update costs more only where the block reacts to it.
+/// A hopper's tick goes from cooldown to lock to its tries (`HopperBlockEntity.pushItemsTick`,
+/// `tryMoveItems`), so one that gets further also counts as each shorter one.
 fn weights(l: &Load) -> BTreeMap<(Work, &str), f64> {
     let mut out = BTreeMap::new();
     for r in l.rows.iter().filter(|r| on_thread(r.work)) {
         let as_far_as: &[Work] = match r.work {
-            // Every tick of a hopper is a block entity's.
+            // Every hopper tick is already counted as a block entity tick.
             Work::HopperCooling => &[],
             Work::HopperLocked => &[Work::HopperLocked],
             Work::HopperIdle | Work::HopperBlocked => &[Work::HopperLocked, Work::HopperIdle],
@@ -445,7 +408,7 @@ fn verdict(a: &Load, b: &Load, time: Option<&[Estimate; 2]>) -> Verdict {
         let left: Vec<&str> = low.unrated.iter().map(|w| w.0.as_str()).collect();
         return Verdict::Open(format!("the one that seems lighter also does {}, which has no rate", left.join(", ")));
     }
-    // The one as slow and the other as quick as the worst of the proofs was.
+    // Assumes the worst error of the proofs, in opposite directions.
     if low.ns * (1.0 + miss.worst) < high.ns * (1.0 - miss.worst) {
         Verdict::Quicker(light)
     } else {
@@ -453,7 +416,6 @@ fn verdict(a: &Load, b: &Load, time: Option<&[Estimate; 2]>) -> Verdict {
     }
 }
 
-/// Compares two loads, `top` types for each kind of work.
 pub fn compare(a: &Load, b: &Load, rates: Option<&Rates>, top: usize) -> Comparison {
     let mut items: BTreeMap<String, (u64, u64)> = BTreeMap::new();
     for n in &a.bulk.materials.blocks {
@@ -503,12 +465,11 @@ pub fn compare(a: &Load, b: &Load, rates: Option<&Rates>, top: usize) -> Compari
     }
 }
 
-/// Runs a job on the real game in turn with an empty world, and tells what it adds to a tick.
+/// Runs the job on the real game in turn with an empty world, to find what it adds to a tick.
 pub fn time(server: &mut Server, data: &Arc<GameData>, job: &Job, plan: &Plan) -> Result<Timing> {
     timing::measure(server, &mut Bench { data, job, stood: false, design: false, settled: false }, plan)
 }
 
-/// How carefully to time a job, unless something else is wanted.
 pub fn plan(job: &Job) -> Plan {
     let (a, o) = (job.setup.area, job.setup.origin);
     Plan { ticks: job.measured(), settle: job.settle, ..Plan::new(Area::new(a.min + o, a.max + o)) }
@@ -517,7 +478,7 @@ pub fn plan(job: &Job) -> Plan {
 struct Bench<'a> {
     data: &'a Arc<GameData>,
     job: &'a Job,
-    /// Whether a round has put the world up before, whether the design stands now, and whether it
+    /// Whether an earlier round has set the world up, whether the design stands now, and whether it
     /// has settled.
     stood: bool,
     design: bool,
@@ -526,7 +487,8 @@ struct Bench<'a> {
 
 impl Rig for Bench<'_> {
     fn ready(&mut self, server: &mut Server, design: bool) -> Result<()> {
-        // Going on from the round before, `reset` also removes what flew far out of the area.
+        // When continuing from an earlier round, `reset` also removes what flew far out of the
+        // area.
         let mut w = match self.stood {
             true => World::standing(server, self.data.clone(), &self.job.setup),
             false => World::game(server, self.data.clone()),
@@ -537,7 +499,7 @@ impl Rig for Bench<'_> {
         } else {
             w.reset(&self.job.setup)?
         }
-        // Writing down every change would be timed along with it.
+        // Recording every change would be timed along with the work.
         server.call("watch", json!({ "areas": [] }))?;
         Ok(())
     }
@@ -551,19 +513,18 @@ impl Rig for Bench<'_> {
     }
 }
 
-/// What a design does in a tick on average, and the time that takes on the real game.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sample {
     pub name: String,
     /// Per tick, by [`term`].
     pub work: BTreeMap<String, f64>,
-    /// Nanoseconds a tick, and how far the measurements spread around it.
+    /// Nanoseconds per tick, and half the width of the measured range.
     pub ns: f64,
     pub spread: f64,
-    /// Whether the time is told from noise; where it is not, the work costs next to nothing.
+    /// Whether the time stands out from noise; if not, the work costs next to nothing.
     #[serde(default)]
     pub clear: bool,
-    /// Why not to trust the time, from [`Timing::doubts`].
+    /// From [`Timing::doubts`].
     #[serde(default)]
     pub doubts: Vec<String>,
 }
@@ -578,28 +539,28 @@ impl Sample {
     }
 }
 
-/// Whether the server thread does it, with players about or not, and the bench does it too: light
-/// has a thread of its own, packets are for players, and the bench never saves.
+/// Whether the server thread does this work on the bench, with or without players: light has its
+/// own thread, packets are for players, and the bench never saves.
 fn on_thread(w: Work) -> bool {
     use Work::{BlockPacket, BlockSent, ChunkSave, EntityPacket, EventPacket, LightCheck, LightStep};
     !matches!(w, LightCheck | LightStep | BlockSent | BlockPacket | EventPacket | EntityPacket | ChunkSave)
 }
 
-/// What the time of `what` doing `work` is reckoned by; `None` for work that is part of what another
-/// row says or that [`on_thread`] leaves out.
+/// The name of the rate for this work; `None` for work that another row covers or that
+/// [`on_thread`] leaves out.
 fn term(work: Work, what: &str) -> Option<String> {
     match work {
         w if !on_thread(w) => None,
-        // What the hopper did is counted on its own.
+        // What the hopper did is counted separately.
         Work::BlockEntityTick if what == "hopper" => None,
         Work::BlockEntityTick | Work::EntityTick | Work::MobThink => Some(format!("{} {what}", work.name())),
-        // `PistonBaseBlock.triggerEvent` looks for all it would move; a note block only plays.
+        // `PistonBaseBlock.triggerEvent` searches all it would move; a note block only plays.
         Work::BlockEvent if what.ends_with("piston") => Some("block_event piston".into()),
         w => Some(w.name().to_string()),
     }
 }
 
-/// `f` summed over the rows of each term, and the kinds of work that have no term.
+/// Also returns the kinds of work off the server thread.
 fn terms(load: &Load, f: impl Fn(&Row) -> f64) -> (BTreeMap<String, f64>, BTreeSet<Work>) {
     let (mut sums, mut left) = (BTreeMap::new(), BTreeSet::new());
     for r in &load.rows {
@@ -619,26 +580,25 @@ fn terms(load: &Load, f: impl Fn(&Row) -> f64) -> (BTreeMap<String, f64>, BTreeS
 pub struct Miss {
     pub median: f64,
     pub worst: f64,
-    /// Of how many samples; the others did work that no other sample did.
+    /// Samples doing work that no other sample did are left out.
     pub samples: usize,
 }
 
-/// A design no rate was made from, timed and reckoned.
+/// A design no rate was made from, timed and estimated.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Proof {
     pub name: String,
-    /// Nanoseconds a tick, and how far the measurements spread around it.
+    /// Nanoseconds per tick, and half the width of the measured range.
     pub timed: f64,
     pub spread: f64,
     pub reckoned: f64,
 }
 
-/// Nanoseconds for each kind of work, from designs both counted and timed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Rates {
     pub ns: BTreeMap<String, f64>,
-    /// Work the samples only did together with other work, so that how the time divides between
-    /// them is a guess, though their sum is not.
+    /// Work that the samples only did together with other work. How the time divides between them
+    /// is a guess, though their sum is not.
     pub entangled: Vec<String>,
     pub miss: Option<Miss>,
     pub samples: Vec<Sample>,
@@ -651,41 +611,37 @@ pub struct Rates {
     pub machine: String,
     #[serde(default)]
     pub when: String,
-    /// Why not to trust them; empty when nothing speaks against them.
+    /// Reasons not to trust the rates.
     #[serde(default)]
     pub doubts: Vec<String>,
 }
 
-/// Mods that change how long the same work takes, as the bench mod's `Timing.MODS` has them.
+/// Mods that change how long the same work takes. Must match `Timing.MODS` of the bench mod.
 pub const QUICKENERS: [&str; 9] = [
     "lithium", "moonrise", "alternate-current", "c2me", "vmp", "noisium", "krypton", "servercore", "letmedespawn",
 ];
 
-/// Time reckoned from counts.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Estimate {
-    /// Nanoseconds a tick on the server thread.
+    /// Nanoseconds per tick on the server thread.
     pub ns: f64,
     pub idle_ns: f64,
     pub active_ns: f64,
-    /// In a tick where the design is full.
     pub blocked_ns: f64,
-    /// The tick with the most, and which of those measured it was, from 0.
+    /// The slowest tick, and which measured tick it was, from 0.
     pub peak_ns: f64,
     pub peak_tick: u64,
-    /// By kind of work, the most first.
     pub by_work: Vec<(String, f64)>,
-    /// What the work without a rate comes to, per tick: `ns` lacks it.
+    /// Amounts per tick of work without a rate, which `ns` lacks.
     pub unrated: Vec<(String, f64)>,
     /// Work outside the server thread or for players, which no rate covers.
     pub outside: Vec<Work>,
-    /// How far such an estimate is off, as [`Rates::miss`].
     pub miss: Option<Miss>,
 }
 
 impl Rates {
-    /// Finds the rates that fit the samples best; none are below zero. Each sample counts by how
-    /// surely it was measured.
+    /// Fits rates to the samples, none below zero, weighting each sample by how surely it was
+    /// measured.
     pub fn fit(samples: Vec<(Sample, &Timing)>) -> Result<Rates> {
         let Some(&(_, first)) = samples.first() else { bail!("no samples to fit rates to") };
         let (java, mods) = (first.java.clone(), first.mods.clone());
@@ -705,9 +661,8 @@ impl Rates {
         Ok(Rates { ns, entangled, miss, samples, proofs: Vec::new(), java, mods, machine, when, doubts })
     }
 
-    /// Reckons designs the rates were not made from and keeps how far off that is as
-    /// [`Rates::miss`]. One that does work without a rate, or whose time is not told from noise,
-    /// proves nothing.
+    /// Estimates designs the rates were not made from and stores the error in [`Rates::miss`]. A
+    /// design with unrated work or an unclear time proves nothing.
     pub fn prove(&mut self, samples: &[Sample]) {
         let mut off = Vec::new();
         for s in samples {
@@ -732,8 +687,8 @@ impl Rates {
         }
     }
 
-    /// How the time of each design that both were made from or proven by differs from `before`, as a
-    /// part of the time then.
+    /// How the time of each design known to both differs from `before`, as a part of the earlier
+    /// time.
     pub fn against(&self, before: &Rates) -> Vec<(String, f64)> {
         let times = |r: &Rates| -> Vec<(String, f64)> {
             let made = r.samples.iter().map(|s| (s.name.clone(), s.ns));
@@ -744,8 +699,8 @@ impl Rates {
         times(self).into_iter().filter_map(apart).collect()
     }
 
-    /// Why the rates do not hold for a game with `data`; empty when they do. They are times on the
-    /// machine they were measured on, wherever they are used.
+    /// Mod differences that make the rates invalid for a game with `data`. The machine is not
+    /// checked.
     pub fn unfit(&self, data: &GameData) -> Vec<String> {
         let mut out = Vec::new();
         for m in QUICKENERS {
@@ -759,12 +714,11 @@ impl Rates {
         out
     }
 
-    /// Where the rates of a profile are kept.
     pub fn path(profile: &str) -> PathBuf {
         rdk_real::home().join(".rdk").join("instances").join(profile).join("rates.json")
     }
 
-    /// The rates measured for a profile, or `None` when nothing has been measured.
+    /// `None` when nothing has been measured.
     pub fn load(profile: &str) -> Result<Option<Rates>> {
         let path = Rates::path(profile);
         if !path.exists() {
@@ -778,7 +732,6 @@ impl Rates {
         Ok(std::fs::write(Rates::path(profile), serde_json::to_string_pretty(self)?)?)
     }
 
-    /// The time the work of `load` takes, as far as there are rates.
     pub fn estimate(&self, load: &Load) -> Estimate {
         let (all, outside) = terms(load, |r| ratio(r.all(), load.ticks));
         let sum = |f: &dyn Fn(&Row) -> f64| -> f64 {
@@ -806,15 +759,15 @@ impl Rates {
     }
 }
 
-/// The terms of the samples, and each sample as a row of them and a time, both divided by how
-/// unsure that time is.
+/// The terms, and each sample as a row of amounts and a time, both divided by the uncertainty of
+/// that time.
 fn weighed<'a>(samples: &[&'a Sample]) -> (Vec<&'a str>, Vec<(Vec<f64>, f64)>) {
     let names: BTreeSet<&str> = samples.iter().flat_map(|s| s.work.keys().map(String::as_str)).collect();
     let names: Vec<&str> = names.into_iter().collect();
     let rows = samples
         .iter()
         .map(|s| {
-            // The model itself is no better than a few parts in a hundred, however sure the clock.
+            // The model itself is only good to a few percent, however precise the clock.
             let unsure = s.spread.max(0.05 * s.ns.abs()).max(1.0);
             (names.iter().map(|&n| s.work.get(n).unwrap_or(&0.0) / unsure).collect(), s.ns / unsure)
         })
@@ -822,10 +775,9 @@ fn weighed<'a>(samples: &[&'a Sample]) -> (Vec<&'a str>, Vec<(Vec<f64>, f64)>) {
     (names, rows)
 }
 
-/// Least squares with no rate below zero, one rate at a time until none moves. Each round is held
-/// slightly to the one before, the first to zero: what the samples tell comes out in full after a few
-/// rounds, while kinds of work they can hardly tell apart share their time. Without that one of them
-/// would take it all by chance and be wrong wherever they come apart.
+/// Least squares with no rate below zero, by coordinate descent. Each round is pulled slightly
+/// towards the one before, the first towards zero. Terms the samples can hardly tell apart then
+/// share their time, instead of one taking it all by chance.
 fn solve(samples: &[&Sample]) -> BTreeMap<String, f64> {
     const HOLD: f64 = 0.003;
     let (names, rows) = weighed(samples);
@@ -854,15 +806,16 @@ fn solve(samples: &[&Sample]) -> BTreeMap<String, f64> {
     names.into_iter().map(str::to_string).zip(x).collect()
 }
 
-/// The terms whose amounts over the samples the other terms' amounts add up to, nearly.
+/// The terms whose amounts are nearly a linear combination of the others'.
 fn entangled(samples: &[Sample]) -> Vec<String> {
     let (names, rows) = weighed(&samples.iter().collect::<Vec<_>>());
     let column = |j: usize| rows.iter().map(|r| r.0[j]).collect::<Vec<f64>>();
     let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
-    /// Less than this part of a column's square is nothing.
+    /// The part of a column's square below which the rest counts as zero.
     const NOTHING: f64 = 1e-3;
     let on_its_own = |j: usize| {
-        // Gram-Schmidt: what is left of the column once the others are taken out of it.
+        // Gram-Schmidt: what is left of the column once the others are removed. Done twice for
+        // stability.
         let mut basis: Vec<Vec<f64>> = Vec::new();
         for k in (0..names.len()).filter(|&k| k != j).chain([j]) {
             let c = column(k);
@@ -887,7 +840,7 @@ fn entangled(samples: &[Sample]) -> Vec<String> {
     (0..names.len()).filter(|&j| !on_its_own(j)).map(|j| names[j].to_string()).collect()
 }
 
-/// Reckons each sample from rates made of the others.
+/// Estimates each sample from rates made of the others.
 fn miss(samples: &[Sample]) -> Option<Miss> {
     let mut off: Vec<f64> = Vec::new();
     for (i, s) in samples.iter().enumerate() {
@@ -904,7 +857,8 @@ fn miss(samples: &[Sample]) -> Option<Miss> {
     Some(Miss { median: *off.get(off.len() / 2)?, worst: *off.last()?, samples: off.len() })
 }
 
-/// Designs to fit rates to: each does one kind of work much, so that their times can be told apart.
+/// Designs to fit rates to: each does mainly one kind of work, so that their times can be told
+/// apart.
 pub fn rigs() -> Vec<(&'static str, Job)> {
     let builds: [(&str, i32, Build); 26] = [
         ("idle hoppers", 16, |n| vec![fill(n, 1, "hopper[facing=down]")]),
@@ -939,7 +893,7 @@ pub fn rigs() -> Vec<(&'static str, Job)> {
                 .flat_map(|(x, z)| [set(x, 1, z, "observer[facing=east]"), set(x + 1, 1, z, "observer[facing=west]")])
                 .collect()
         }),
-        // Two repeaters that pass one pulse round and round.
+        // Two repeaters that pass one pulse round.
         ("repeater clocks", 16, |n| {
             let clock = |(x, z)| {
                 let wire = [(0, 0), (2, 0), (0, 1), (2, 1)].map(|(a, b)| set(x + a, 1, z + b, "redstone_wire"));
@@ -948,7 +902,7 @@ pub fn rigs() -> Vec<(&'static str, Job)> {
             };
             cells(n).flat_map(clock).collect()
         }),
-        // A comparator that takes its own output from its input.
+        // A comparator that subtracts its own output from its input.
         ("comparator clocks", 16, |n| {
             let clock = |(x, z)| {
                 [
@@ -1015,7 +969,7 @@ pub fn rigs() -> Vec<(&'static str, Job)> {
         ("minecarts", 7, |n| penned(n, "minecart", "{}")),
         ("armor stands", 7, |n| penned(n, "armor_stand", "{}")),
         ("pigs without a mind", 7, |n| penned(n, "pig", "{NoAI:1b}")),
-        // Four in one place shove one another without end, as they do not walk.
+        // Four in one place keep pushing one another, as they do not walk.
         ("pigs in a crowd", 4, |n| (0..4).flat_map(|_| penned(n, "pig", "{NoAI:1b}")).collect()),
         ("pigs", 7, |n| penned(n, "pig", "{}")),
         ("few pigs", 3, |n| penned(n, "pig", "{}")),
@@ -1023,8 +977,7 @@ pub fn rigs() -> Vec<(&'static str, Job)> {
     jobs(builds)
 }
 
-/// Machines of several parts that go on by themselves, to try rates on that were made without them.
-/// They do no work that no rig does.
+/// Machines of several parts to test the rates on. They must do no work that no rig does.
 pub fn proofs() -> Vec<(&'static str, Job)> {
     let builds: [(&str, i32, Build); 6] = [
         ("hopper clocks by furnaces", 8, |n| {
@@ -1098,7 +1051,7 @@ pub fn proofs() -> Vec<(&'static str, Job)> {
     jobs(builds)
 }
 
-/// The blocks and entities of a rig, for a square of so many blocks a side.
+/// The blocks and entities of a rig, for a square with the given side.
 type Build = fn(i32) -> Vec<Op>;
 
 fn jobs(builds: impl IntoIterator<Item = (&'static str, i32, Build)>) -> Vec<(&'static str, Job)> {
@@ -1120,30 +1073,27 @@ fn set(x: i32, y: i32, z: i32, state: &str) -> Op {
     Op::Set { at: Pos::new(x, y, z), state: state.into(), strict: false }
 }
 
-/// A row of `n` blocks along x at `z`.
 fn row(z: i32, n: i32, state: &str) -> Op {
     let (from, to) = (Pos::new(0, 1, z), Pos::new(n - 1, 1, z));
     Op::Fill { from, to, state: state.into(), only: None, strict: false }
 }
 
-/// Hoppers in the floor's corner, which search among whatever lies around.
 fn row_of_hoppers(n: i32) -> Op {
     let (from, to) = (Pos::new(0, 3, 0), Pos::new(n - 1, 3, n - 1));
     Op::Fill { from, to, state: "hopper[facing=down]".into(), only: None, strict: false }
 }
 
-/// `block` with its first `slots` slots holding `count` of `item` each.
 fn stocked(block: &str, slots: usize, item: &str, count: u32) -> String {
     let one = |i| format!("{{Slot:{i}b,id:\"minecraft:{item}\",count:{count}}}");
     format!("{block}{{Items:[{}]}}", (0..slots).map(one).collect::<Vec<_>>().join(","))
 }
 
-/// Where cells of 3 by 2 blocks go that do not touch.
+/// Origins of cells of 3 by 2 blocks that do not touch.
 fn cells(n: i32) -> impl Iterator<Item = (i32, i32)> {
     (0..n - 1).step_by(3).flat_map(move |z| (0..n - 2).step_by(4).map(move |x| (x, z)))
 }
 
-/// The west ends of pairs of blocks with a block between a pair and the next.
+/// The west ends of pairs of blocks, with a gap between one pair and the next.
 fn pairs(n: i32) -> impl Iterator<Item = (i32, i32)> {
     (0..n).step_by(2).flat_map(move |z| (0..n - 1).step_by(3).map(move |x| (x, z)))
 }

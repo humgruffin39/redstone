@@ -1,5 +1,4 @@
-//! What a design does, found out by running it: whether it rests, what each input changes, where
-//! items go and what grows into them.
+//! What a design does, found out by running it.
 
 use super::{Flow, Input, Opening, Run};
 use crate::{Op, Setup, World, container_size, slots_of};
@@ -13,27 +12,23 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Larger designs are not run.
 pub const MOST_BLOCKS: usize = 40_000;
 const MOST_ENTITIES: usize = 400;
 const MOST_VOLUME: usize = 12_000_000;
-/// How far around a design it is watched.
+/// How far around a design changes are watched.
 const AROUND: i32 = 24;
-/// Inputs tried.
 const INPUTS: usize = 8;
-/// Places tried to put power to a design without inputs.
+/// Places tried to power a design without inputs.
 const ENDS: usize = 5;
-/// How long a design gets to come to rest, and how long nothing may change until it counts as so.
+/// Ticks a design gets to come to rest, and ticks without a change that count as rest.
 const SETTLE: u32 = 400;
 const QUIET: u32 = 40;
-/// The longest a run after an input goes on.
+/// The most ticks run after an input.
 const AFTER: u32 = 600;
-/// The longest period of a design that runs by itself.
+/// The longest period, in ticks, detected in a design that runs by itself.
 const LONGEST_PERIOD: usize = 200;
-/// The widest opening looked for.
 const WIDEST: i32 = 16;
 
-/// What sets a design off.
 #[derive(Clone, Copy)]
 enum Use {
     Input(Pos, Kind),
@@ -48,7 +43,6 @@ struct Probe {
     until: Instant,
 }
 
-/// Why a design is not run.
 fn too_much(v: &Volume) -> Option<String> {
     let (blocks, entities, tall) = (v.count_solid(), v.entities.len(), v.area.size().y);
     if blocks > MOST_BLOCKS || v.area.volume() > MOST_VOLUME {
@@ -62,7 +56,8 @@ fn too_much(v: &Volume) -> Option<String> {
     }
 }
 
-/// Runs a design whose lowest corner is `0 0 0`, or tells why not. `most` bounds the time it takes.
+/// The design's lowest corner must be `0 0 0`. The inner error says why the design is not run;
+/// `most` limits the time.
 pub fn probe(data: &Arc<GameData>, design: &Volume, most: Duration) -> Result<std::result::Result<Run, String>> {
     if let Some(why) = too_much(design) {
         return Ok(Err(why));
@@ -86,7 +81,7 @@ pub fn probe(data: &Arc<GameData>, design: &Volume, most: Duration) -> Result<st
             break;
         }
         let done = p.using(&rest, u, &mut out.uncertain)?;
-        // Power put where nothing takes it tells nothing.
+        // Power that has no effect says nothing about the design.
         if matches!(u, Use::Input(..)) || !done.moves.is_empty() || done.opens.is_some() || done.travels {
             out.inputs.push(done);
         }
@@ -101,7 +96,6 @@ pub fn probe(data: &Arc<GameData>, design: &Volume, most: Duration) -> Result<st
     Ok(Ok(out))
 }
 
-/// Blocks that random ticks make larger.
 fn grows(name: &str) -> bool {
     matches!(
         name,
@@ -111,18 +105,17 @@ fn grows(name: &str) -> bool {
     )
 }
 
-/// What came of letting a world run.
 struct Ran {
     changes: Vec<Change>,
     quiet: bool,
-    /// One number for what changed in each tick.
+    /// A hash of the changes in each tick; 0 for none.
     prints: Vec<u64>,
     /// The largest opening that stood for a moment, and the tick it was first seen.
     opening: Option<(Opening, u32)>,
 }
 
 impl Ran {
-    /// The shortest time after which the last changes repeat.
+    /// The shortest period with which the last changes repeat.
     fn period(&self) -> Option<u32> {
         let n = self.prints.len();
         (1..=LONGEST_PERIOD.min(n / 3))
@@ -155,8 +148,8 @@ impl Probe {
         w.paste(&self.design)?;
         let o = w.origin();
         let sim = w.simulator_mut().expect("a simulated world");
-        // Pasted with power, a detector rail has no tick waiting to look for its cart, so it would
-        // keep the power for good. The cart that is there turns it on again.
+        // Pasted with power, a detector rail has no scheduled tick to look for its cart and would
+        // stay powered forever. A cart on it turns it on again.
         for (p, s) in self.design.solid().filter(|(_, s)| s.short_name() == "detector_rail") {
             sim.put(p + o, self.data.id_of(&s.clone().with("powered", "false"))?);
         }
@@ -169,8 +162,8 @@ impl Probe {
         self.run_from(w, most, None)
     }
 
-    /// Runs until nothing has changed for [`QUIET`] ticks. With `rest`, looks for ways through that
-    /// are open in one and closed in the other.
+    /// Runs until nothing has changed for [`QUIET`] ticks. With `rest`, looks for passages that are
+    /// open in one world and closed in the other.
     fn run_from(&self, w: &mut World<'static>, most: u32, rest: Option<&World>) -> Result<Ran> {
         let o = w.origin();
         let mut out = Ran { changes: Vec::new(), quiet: false, prints: Vec::new(), opening: None };
@@ -210,7 +203,6 @@ impl Probe {
         Ok(out)
     }
 
-    /// The levers, buttons and pressure plates.
     fn inputs(&self, w: &World) -> Vec<(Pos, Kind)> {
         let (sim, o) = (sim_of(w), w.origin());
         let kinds = [Kind::Lever, Kind::Button, Kind::PressurePlate];
@@ -218,7 +210,7 @@ impl Probe {
         all.filter(|(_, k)| kinds.contains(k)).collect()
     }
 
-    /// Of many inputs some spread over all, levers and buttons first.
+    /// Spread over all inputs, levers and buttons first.
     fn chosen(&self, mut all: Vec<(Pos, Kind)>) -> Vec<(Pos, Kind)> {
         all.sort_by_key(|(_, k)| *k == Kind::PressurePlate);
         let step = all.len().div_ceil(INPUTS).max(1);
@@ -230,14 +222,14 @@ impl Probe {
         matches!(self.data.boxes(s), [b] if (0..3).all(|i| b[i + 3] - b[i] > 0.8))
     }
 
-    /// Whether a person can be in a block. What a piston moves is still on its way.
+    /// Whether a player can be in the block. A block that a piston is moving does not count.
     fn free(&self, sim: &Sim, p: Pos) -> bool {
         let s = sim.get(p);
         self.data.boxes(s).is_empty() && sim.kind(s) != Kind::MovingPiston
     }
 
     /// Free places beside dust and repeaters at the edge of a design without inputs, where its
-    /// maker cut the wire that sets it off.
+    /// maker cut the wire that starts it.
     fn ends(&self, rest: &World) -> Vec<Pos> {
         let (sim, o, a) = (sim_of(rest), rest.origin(), self.area);
         let out = |p: Pos| (p.x - a.min.x).min(a.max.x - p.x).min(p.z - a.min.z).min(a.max.z - p.z);
@@ -257,7 +249,6 @@ impl Probe {
         found.into_iter().map(|(_, q)| q).take(ENDS).collect()
     }
 
-    /// Sets a design off until all is quiet; a lever is turned back after that, and so on.
     fn using(&self, rest: &World<'static>, with: Use, uncertain: &mut Vec<String>) -> Result<Input> {
         let mut w = rest.fork().expect("a simulated world");
         let o = w.origin();
@@ -292,7 +283,8 @@ impl Probe {
         let mut way = ran.opening.map(|(w, _)| w);
         if way.is_some() || kind.is_none_or(|k| k == Kind::Lever) {
             let free = |w: &World, way: &Opening| way.places().filter(|p| self.free(sim_of(w), *p + o)).count();
-            // A button lets go by itself, a lever is turned back, and who stands on a plate leaves.
+            // A button releases by itself, a lever is turned back, and whoever stands on a plate
+            // leaves.
             match kind {
                 None => w.set(at, "air")?,
                 Some(Kind::Lever) => _ = click(&mut w),
@@ -308,7 +300,7 @@ impl Probe {
         }
         out.opens = way;
         out.returns = self.same(rest, &w);
-        // Many a button turns something on and, pressed again, off.
+        // Many buttons turn something on and, pressed again, off.
         if kind == Some(Kind::Button) && !out.returns && ran.quiet {
             let mut again = w.fork().expect("a simulated world");
             click(&mut again);
@@ -320,7 +312,6 @@ impl Probe {
         Ok(out)
     }
 
-    /// Whether every block of the design is as in another world.
     fn same(&self, a: &World, b: &World) -> bool {
         let o = a.origin();
         let (a, b) = (sim_of(a), sim_of(b));
@@ -332,7 +323,7 @@ impl Probe {
         let mut places: BTreeMap<String, BTreeSet<Pos>> = BTreeMap::new();
         for c in changes.iter().filter(|c| c.pos != but) {
             let (from, to) = (self.data.to_state(c.from), self.data.to_state(c.to));
-            // Wire and torches only pass on what others do.
+            // Torches only pass on what others do.
             let does = ["extended", "open", "lit", "triggered", "crafting", "note"];
             let telling = from.name == to.name && does.iter().any(|k| from.get(k) != to.get(k));
             let quiet = ["redstone_torch", "redstone_wall_torch"].contains(&to.short_name());
@@ -346,7 +337,6 @@ impl Probe {
         out
     }
 
-    /// Whether blocks went far outside the design.
     fn travels(&self, changes: &[Change]) -> bool {
         let near = self.area.grow(6);
         changes.iter().filter(|c| !near.contains(c.pos) && self.full(c.to)).take(3).count() == 3
@@ -354,7 +344,7 @@ impl Probe {
 
     fn uncertain(&self, w: &World, out: &mut Vec<String>) {
         for n in sim_of(w).notes().iter().filter(|n| n.kind == NoteKind::NotCopied) {
-            // A field of an entity's tag that is kept and matters to no machine.
+            // An unknown field of an entity's tag matters to no machine.
             if n.what.contains(" is loaded with ") {
                 continue;
             }
@@ -365,7 +355,6 @@ impl Probe {
         }
     }
 
-    /// Parts of the machine that broke off.
     fn lost(&self, w: &mut World<'static>) -> Vec<(String, usize)> {
         let mut all: BTreeMap<String, usize> = BTreeMap::new();
         for d in w.simulator_mut().expect("a simulated world").take_dropped() {
@@ -377,7 +366,6 @@ impl Probe {
         all.into_iter().collect()
     }
 
-    /// How many items each container holds, those of each kind.
     fn held(&self, w: &World) -> Held {
         let (sim, o) = (sim_of(w), w.origin());
         let mut out = BTreeMap::new();
@@ -390,7 +378,7 @@ impl Probe {
         out
     }
 
-    /// Puts items where nothing else puts any, and tells where they come to.
+    /// Puts items into a container that nothing else feeds, and tells where they arrive.
     fn feed(&self, rest: &World<'static>) -> Result<Option<Flow>> {
         let name = |p: Pos| self.design.try_get(p).map_or("air", |s| s.short_name());
         let facing = |p: Pos| self.design.try_get(p).and_then(|s| s.get("facing")).and_then(|f| Dir::parse(f));
@@ -408,7 +396,7 @@ impl Probe {
             .collect();
         from.sort_by_key(|(k, p)| (*k, std::cmp::Reverse(p.y)));
         let before = self.held(rest);
-        // A filter only lets through what it holds already.
+        // A filter only lets through what it already holds.
         let mut kinds: BTreeMap<&str, u32> = BTreeMap::new();
         for (p, n) in &before {
             if name(*p) == "hopper" {
@@ -446,11 +434,11 @@ impl Probe {
         self.design.try_get(p).is_some_and(|s| s.short_name() == "hopper")
     }
 
-    /// Whether the way items take depends on what they are: another item, put in with those of
-    /// `flow`, must come to a place of its own, and none of it to where they went. In a hopper it may only be stuck.
+    /// Whether the route depends on the item: another item, inserted with those of `flow`, must
+    /// arrive somewhere else and not where they went. In a hopper it may only be stuck.
     fn parted(&self, rest: &World<'static>, before: &Held, flow: &Flow) -> Result<Option<String>> {
         let Some(at) = flow.from else { return Ok(None) };
-        // One that stacks and one that does not, as machines part these too.
+        // One that stacks and one that does not, since machines separate these too.
         for other in ["cobblestone", "diamond_sword"].into_iter().filter(|o| *o != flow.item) {
             if self.late() {
                 break;
@@ -476,7 +464,7 @@ impl Probe {
         Ok(None)
     }
 
-    /// Lets plants grow fast and tells what of it is gathered.
+    /// Speeds up plant growth and tells what is gathered.
     fn grow(&self) -> Result<Option<Flow>> {
         let mut w = self.world(600)?;
         let before = self.held(&w);
@@ -499,7 +487,7 @@ impl Probe {
                 }
             }
         }
-        // What it held already goes round in it, and its own blocks are no harvest.
+        // Items it already held only circulate, and its own blocks are no harvest.
         let own = |item: &str| {
             before.values().any(|n| n.contains_key(item)) || self.design.solid().any(|(_, s)| s.short_name() == item && !grows(item))
         };
@@ -513,12 +501,12 @@ impl Probe {
 
     fn opening(&self, rest: &World, now: &World, touched: &HashSet<Pos>) -> Option<Opening> {
         let opened = self.way(rest, now, touched);
-        // Many a door is saved open.
+        // Many doors are saved open.
         let shut = self.way(now, rest, touched).map(|w| Opening { shuts: true, ..w });
         [opened, shut].into_iter().flatten().max_by_key(|w| (w.cells(), !w.shuts))
     }
 
-    /// The largest flat rectangle that is free in `open` and filled in `closed`, that can be gone
+    /// The largest flat rectangle that is free in `open` and filled in `closed`, that can be passed
     /// through and has a frame.
     fn way(&self, closed: &World, open: &World, touched: &HashSet<Pos>) -> Option<Opening> {
         let o = open.origin();
@@ -573,7 +561,7 @@ impl Probe {
 
 type Held = BTreeMap<Pos, BTreeMap<String, u32>>;
 
-/// How many items came into containers, and into which.
+/// How many items arrived in containers, in total and in each.
 fn gains(before: &Held, after: &Held) -> (u32, Vec<(Pos, u32)>) {
     let sum = |h: &Held, p: &Pos| h.get(p).map_or(0, |n| n.values().sum::<u32>());
     let all: Vec<(Pos, u32)> =
@@ -581,7 +569,7 @@ fn gains(before: &Held, after: &Held) -> (u32, Vec<(Pos, u32)>) {
     (all.iter().map(|(_, n)| n).sum(), all)
 }
 
-/// A design brought to this game's version, as it stands once it is loaded.
+/// Brings a design to this game's version, as it stands once loaded.
 pub fn settled(data: &Arc<GameData>, s: &mut rdk_schematic::Schematic) -> Result<()> {
     let up = rdk_schematic::upgrade(s)?;
     crate::read_states(data, &mut s.volume);
@@ -589,7 +577,7 @@ pub fn settled(data: &Arc<GameData>, s: &mut rdk_schematic::Schematic) -> Result
     if up.flattened.is_empty() || v.area.size().y > 370 {
         return Ok(());
     }
-    // What the flattening could not know from a block alone hangs on what is beside it.
+    // What the flattening could not know from a block alone depends on its neighbours.
     let corner = |p: Pos| (p.x, p.y, p.z);
     let mut setup = Setup::new(corner(v.area.min), corner(v.area.max));
     setup.origin.y = -60;
@@ -608,7 +596,6 @@ pub fn settled(data: &Arc<GameData>, s: &mut rdk_schematic::Schematic) -> Result
     Ok(())
 }
 
-/// Blocks of a design this game does not have.
 pub fn unknown(data: &GameData, v: &Volume) -> Result<()> {
     let bad: BTreeSet<String> =
         v.counts().iter().filter(|(b, _)| data.id_of(b).is_err()).map(|(b, _)| b.short_name().to_string()).collect();

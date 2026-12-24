@@ -1,11 +1,4 @@
-//! Building a design by hand: the order to put its blocks in so that nothing starts, breaks or
-//! ends up otherwise on the way, and a rehearsal of any order in the simulator.
-//!
-//! [`plan`] searches by building: a person in the simulator puts one block after another from
-//! places that can be stood at, each click as the game takes it, and what sets something off is
-//! put later. [`replay`] goes through the steps again from nothing and compares the outcome with
-//! the design. [`rehearse`] does so for an order given by hand, mistakes and all, and [`paste`] for
-//! a build put down without updates.
+//! Building a design by hand, so that nothing starts, breaks or ends up different on the way.
 
 mod hand;
 mod ops;
@@ -27,21 +20,20 @@ use std::fmt::Write;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// How to build.
 #[derive(Clone, Debug)]
 pub struct Options {
     /// The block the ground under the design is made of; `None` for a build in the air.
     pub ground: Option<String>,
-    /// The most ticks to wait after each block for things to come to rest.
+    /// The most ticks to wait after each block for the world to come to rest.
     pub settle: u32,
-    /// How many times to build from nothing again with what was learnt.
+    /// How many times to build again with what was learnt.
     pub passes: usize,
-    /// The block put for a moment where there is nothing to click against. Glass passes no power on
-    /// and drops nothing when it is broken, which a hopper below could take.
+    /// The temporary block to click against. Glass does not conduct power, and it drops nothing
+    /// when broken, which a hopper below could collect.
     pub helper: String,
-    /// How many levers and buttons to try on the finished build.
+    /// The most levers and buttons to try on the finished build.
     pub inputs: usize,
-    /// Ticks to watch after each of them.
+    /// Ticks to watch after each input.
     pub watch: u32,
     /// Set from another thread to give up.
     pub stop: Option<Arc<AtomicBool>>,
@@ -71,7 +63,6 @@ impl Default for Options {
     }
 }
 
-/// What a person does in one step.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Act {
@@ -89,17 +80,16 @@ pub enum Act {
     Entity { id: String },
 }
 
-/// One step of a plan.
 #[derive(Clone, Debug, Serialize)]
 pub struct Step {
     pub at: Pos,
     #[serde(flatten)]
     pub act: Act,
-    /// Where to stand and what to click; `None` where that does not matter.
+    /// `None` where the position and click do not matter.
     pub hand: Option<Hand>,
-    /// The state the block has right after.
+    /// The state the block has right after the step.
     pub makes: String,
-    /// The block only stands in for a moment.
+    /// Whether the block is temporary.
     pub helper: bool,
     pub note: Option<String>,
 }
@@ -107,28 +97,26 @@ pub struct Step {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TroubleKind {
-    /// It cannot be put there.
+    /// It cannot be placed there.
     Unplaced,
     /// What stood there broke, dropped or turned into something else.
     Broke,
     /// A block got where none belongs yet.
     Pushed,
-    /// A piston moved or a container threw something out, but everything stands as before.
+    /// A piston moved or a container ejected something, but everything stands as before.
     Fired,
-    /// It goes on running.
+    /// It does not come to rest.
     Running,
-    /// A step gave something else than when it was planned.
+    /// A step gave a different result than planned.
     Differs,
 }
 
-/// Something that went wrong while building.
 #[derive(Clone, Debug, Serialize)]
 pub struct Trouble {
-    /// Where it showed.
     pub at: Pos,
     pub kind: TroubleKind,
     pub what: String,
-    /// The step that set it off, counted from 0.
+    /// The step that set it off, from 0.
     pub step: Option<usize>,
     /// How the step led to it, when that was traced.
     pub why: Option<String>,
@@ -139,26 +127,21 @@ pub struct Trouble {
 pub struct Care {
     pub at: Pos,
     pub block: String,
-    /// What must stand before it.
     pub after: Pos,
     pub after_block: String,
     pub why: String,
 }
 
-/// The order found.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Plan {
     pub steps: Vec<Step>,
-    /// Parts whose turn matters.
     pub cares: Vec<Care>,
-    /// What could not be avoided or done.
     pub troubles: Vec<Trouble>,
     /// How often the design was built to find the order.
     pub passes: usize,
-    /// How a build by these steps alone differs from the design at rest. Whatever does is among the
-    /// troubles too.
+    /// How a build by these steps alone differs from the design at rest. Every difference is also
+    /// in `troubles`.
     pub outcome: Option<Comparison>,
-    /// What each lever and button does on that build, against the design.
     pub inputs: Vec<InputRun>,
     /// Blocks that never rest, which were not compared.
     pub restless: usize,
@@ -167,14 +150,10 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// Whether everything can be put with nothing going wrong, and a build by these steps came out
-    /// and worked as designed.
     pub fn is_clean(&self) -> bool {
         self.troubles.is_empty()
     }
 
-    /// The plan in words: what to watch out for, then the steps, like ones next to each other
-    /// told together.
     pub fn text(&self) -> String {
         let mut out = format!("{} steps", self.steps.len());
         let helpers = self.steps.iter().filter(|s| s.helper && s.act != Act::Remove).count();
@@ -227,7 +206,6 @@ impl Plan {
         out
     }
 
-    /// How many clicks of each item the plan takes.
     pub fn items(&self) -> BTreeMap<&str, usize> {
         let mut out = BTreeMap::new();
         for s in &self.steps {
@@ -239,7 +217,7 @@ impl Plan {
     }
 }
 
-/// Whether the way a state was put matters, so its click is told.
+/// Whether the orientation matters, so that the click has to be described.
 fn turned(state: &str) -> bool {
     ["facing=", "axis=", "half=", "type=", "rotation=", "orientation=", "face=", "shape=", "hanging=", "hinge="]
         .iter()

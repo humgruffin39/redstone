@@ -1,5 +1,3 @@
-//! Where somebody can stand and walk in a design at rest.
-
 use super::Machine;
 use super::runs::Runs;
 use rdk_core::data::flags;
@@ -22,14 +20,14 @@ impl<'a> Reach<'a> {
         s.has(flags::EMPTY_COLLISION) && s.fluid.is_empty()
     }
 
-    /// Whether there is a floor and room for a person; around the design the ground is the floor.
+    /// Around the design, the ground counts as a floor.
     fn stand(&self, p: Pos) -> bool {
         let area = self.m.design.area;
         let beside = !area.contains(Pos::new(p.x, area.min.y, p.z)) && (0..2).contains(&(p.y - area.min.y));
         (beside || (area.contains(p.below()) && !self.open(p.below()))) && self.open(p) && self.open(p.above())
     }
 
-    /// Where somebody gets in so many steps from any of these places, one block up or down at each.
+    /// Each step may go one block up or down.
     fn walk(&self, from: impl Iterator<Item = Pos>, steps: usize) -> BTreeSet<Pos> {
         let around = self.m.design.area.grow(1);
         let mut edge: Vec<Pos> = from.filter(|p| self.stand(*p)).collect();
@@ -42,7 +40,6 @@ impl<'a> Reach<'a> {
         room
     }
 
-    /// The places from which an input is worked, and those around them.
     pub fn room(&self, input: Pos, steps: usize) -> BTreeSet<Pos> {
         let by = [0, -1, -2].into_iter().flat_map(|y| {
             let sides = Dir::HORIZONTAL.map(|d| Pos::ZERO.offset(d));
@@ -51,7 +48,7 @@ impl<'a> Reach<'a> {
         self.walk(by, steps)
     }
 
-    /// Where somebody gets who comes from beside the design or works its inputs.
+    /// The places reached from beside the design or from its inputs.
     pub fn all(&self, steps: usize) -> BTreeSet<Pos> {
         let area = self.m.design.area;
         let (low, y) = (area.min, area.min.y);

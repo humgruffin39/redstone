@@ -1,7 +1,7 @@
-//! What people call the machines they look for, in English, Japanese and Chinese.
+//! Names of machines in English, Japanese and Chinese.
 
-/// Things machines are, each with the names it goes by. The first is what results call it. Names are
-/// in the form [`plain`] gives; those that are not Latin match anywhere in a text.
+/// Kinds of machines with their names, the first of which is shown in results. Names are in the
+/// form [`plain`] gives; those that are not Latin match anywhere in a text.
 const THINGS: &[&[&str]] = &[
     &["door", "doorway", "扉", "ドア", "活塞门", "暗门", "铁门", "自动门"],
     &["trapdoor", "floor door", "ground door", "hatch", "床扉", "地板门"],
@@ -99,7 +99,7 @@ const THINGS: &[&[&str]] = &[
     &["piston", "ピストン", "活塞"],
 ];
 
-/// Words that tell nothing apart.
+/// Words that do not distinguish designs.
 const IDLE: &[&str] = &[
     "a", "an", "the", "for", "with", "of", "and", "or", "to", "in", "on", "by", "from", "that", "which", "is", "it",
     "my", "automatic", "auto", "automated", "fully", "simple", "design", "machine", "build", "schematic", "minecraft",
@@ -107,14 +107,14 @@ const IDLE: &[&str] = &[
     "compact", "good", "best", "item", "array", "timer",
 ];
 
-/// A thing by its place in [`THINGS`].
+/// An index into [`THINGS`].
 pub type Thing = usize;
 
 pub fn name(t: Thing) -> &'static str {
     THINGS[t][0]
 }
 
-/// Whether a name is Latin, and so matches whole words only.
+/// Latin names match whole words only.
 fn latin(name: &str) -> bool {
     name.is_ascii()
 }
@@ -153,18 +153,17 @@ pub fn plain(text: &str) -> String {
     out
 }
 
-/// The things a text names. `text` is as [`plain`] gives it.
+/// `text` must be in the form [`plain`] gives.
 pub fn things(text: &str) -> Vec<Thing> {
     let named = |n: &&&str| if latin(n) { text.contains(&format!(" {n} ")) } else { text.contains(**n) };
     (0..THINGS.len()).filter(|t| THINGS[*t].iter().any(|n| named(&n))).collect()
 }
 
-/// One thing asked for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Term {
     Thing(Thing),
     Word(String),
-    /// An opening or a grid, `3x3`.
+    /// An opening or a grid, such as `3x3`.
     Size(u32, u32),
 }
 
@@ -178,14 +177,13 @@ impl Term {
     }
 }
 
-/// `2x3` as two numbers.
 pub fn size(word: &str) -> Option<(u32, u32)> {
     let (a, b) = word.split_once('x')?;
     let n = |s: &str| s.parse().ok().filter(|n| (1..100).contains(n));
     Some((n(a)?, n(b)?))
 }
 
-/// What a query asks for, the longest names first.
+/// Longer names match first, so that a part of one is not taken for another.
 pub fn terms(query: &str) -> Vec<Term> {
     let mut left = plain(query);
     let mut out = Vec::new();

@@ -1,9 +1,6 @@
-//! Tidies a design without changing what it does: parts that do nothing go, dear blocks give way to
-//! cheap ones, and the empty space around it is cut off.
-//!
-//! What may change is decided by the blocks alone, narrowly enough that it can matter in no state
-//! of the machine. Then the design before and after is run side by side ([`trial`]), which must do
-//! the same in every tick, and [`crate::lint`] must have nothing new to say.
+//! Tidies a design without changing what it does. Candidates are chosen from the blocks alone,
+//! narrowly enough to matter in no state of the machine. The result must then match the original in
+//! every tick of [`trial`] and give [`crate::lint`] nothing new to report.
 
 mod dead;
 mod stuff;
@@ -25,8 +22,7 @@ use std::time::{Duration, Instant};
 pub struct Options {
     /// Set from another thread to give up.
     pub stop: Option<Arc<AtomicBool>>,
-    /// How long the runs before and after may take; without an answer by then nothing that could
-    /// matter is changed.
+    /// The time limit for the runs before and after; blocks are left unchanged if it is not enough.
     pub time: Duration,
 }
 
@@ -39,33 +35,30 @@ impl Default for Options {
 /// Changes that stand or fall together.
 #[derive(Clone, Debug, Default)]
 struct Unit {
-    /// What each place becomes.
     to: BTreeMap<Pos, BlockState>,
 }
 
-/// What was done to a design.
 #[derive(Clone, Debug, Default)]
 pub struct Formatted {
-    /// What each changed place holds now.
     pub changed: BTreeMap<Pos, BlockState>,
-    /// The part of the design that is left.
+    /// The part of the design that is left; `None` if it is not cut.
     pub area: Option<Area>,
-    /// The changes that were tried and left out as the machine did otherwise with them, and why.
+    /// Changes left out because the machine behaved differently with them, and why.
     pub refused: Vec<String>,
-    /// What was not looked at, and why.
+    /// What was not checked, and why.
     pub skipped: Vec<String>,
-    /// How many ways to use the machine were run before and after.
+    /// How many scripts were run before and after.
     pub tried: usize,
 }
 
 impl Formatted {
-    /// The design with the changes, block entities without a block left out.
+    /// Drops block entities whose block is gone.
     pub fn apply(&self, data: &GameData, design: &Volume) -> Volume {
         let mut v = design.clone();
         for (p, s) in &self.changed {
             v.set(*p, s.clone());
         }
-        // This also leaves only what is used in the palette, in the order it is met.
+        // Cropping also reduces the palette to what is used, in the order it is met.
         let mut v = v.crop(self.area.unwrap_or(design.area));
         // Some files place entities outside of their blocks.
         v.entities.clone_from(&design.entities);
@@ -98,7 +91,6 @@ fn joined(units: &[&Unit]) -> BTreeMap<Pos, BlockState> {
     units.iter().flat_map(|u| u.to.clone()).collect()
 }
 
-/// `design` with blocks exchanged and nothing cut.
 fn with(design: &Volume, to: &BTreeMap<Pos, BlockState>) -> Volume {
     let mut v = design.clone();
     for (p, s) in to {
@@ -110,7 +102,7 @@ fn with(design: &Volume, to: &BTreeMap<Pos, BlockState>) -> Volume {
     v
 }
 
-/// What the lint says after that it did not say before, positions moved back by `by`.
+/// A rule that `after` breaks at a place where `before` did not, with positions moved back by `by`.
 fn worse(before: &[Finding], after: &[Finding], by: Pos) -> Option<Rule> {
     let places = |all: &[Finding], by: Pos| -> BTreeSet<(Rule, Pos)> {
         all.iter().flat_map(|f| f.at.iter().map(move |p| (f.rule, *p + by))).collect()
@@ -119,10 +111,8 @@ fn worse(before: &[Finding], after: &[Finding], by: Pos) -> Option<Rule> {
     places(after, by).into_iter().find(|f| !known.contains(f)).map(|f| f.0)
 }
 
-/// Works out what can be tidied in a design. The positions are the design's own.
-///
-/// What was refused may do no harm once the rest is tidy, so that is tried until it changes nothing
-/// more; the outcome is then left alone the next time.
+/// Repeats while changes are refused, since a refused change may be harmless once the rest is tidy.
+/// Formatting the result again then changes nothing.
 pub fn format(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Formatted> {
     let end = Instant::now() + opts.time;
     let mut out = once(data, design, opts)?;
@@ -199,7 +189,7 @@ fn once(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Formatt
             Err(e) => return Err(e),
         }
     }
-    // Room that something moves through belongs to the design.
+    // Space that something moves through belongs to the design.
     let tidy = with(design, &out.changed);
     let mut area = tidy.bounds();
     let mut take = |p: Pos| {
@@ -226,7 +216,7 @@ fn once(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Formatt
     Ok(out)
 }
 
-/// The units with which the machine does the same, halving those with which it does not.
+/// The units with which the machine behaves the same, found by halving the groups that fail.
 fn keep<'u>(
     m: &Machine,
     units: &'u [Unit],
@@ -252,7 +242,7 @@ fn keep<'u>(
     Ok(good)
 }
 
-/// Whether nothing happens to or because of a block: air, or a block with no behaviour of its own.
+/// Whether nothing happens to or because of the block.
 fn deaf(data: &GameData, sim: &rdk_sim::Sim, p: Pos) -> bool {
     use rdk_core::data::flags;
     let s = sim.get(p);

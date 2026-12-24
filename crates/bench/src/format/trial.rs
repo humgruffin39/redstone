@@ -1,9 +1,6 @@
-//! Two versions of a design side by side, used in the same ways and held against each other after
-//! every tick.
-//!
-//! All blocks must be the same but those that were changed, all entities in the same places and all
-//! containers hold the same. That asks more than what is seen of the machine from outside, so what
-//! passes does not depend on which of its parts somebody looks at.
+//! Runs two versions of a design side by side and compares them after every tick. Unchanged blocks,
+//! entity positions and container contents must all match, so a pass does not depend on which parts
+//! of the machine somebody looks at.
 
 use crate::lint::{self, Clock, LONGEST, Machine, QUIET, THREADS, place, runs::Runs};
 use crate::{Op, World, container_size, slots_of};
@@ -19,19 +16,17 @@ use std::sync::{Arc, Mutex};
 
 /// Ticks between the two clicks of an input: within its press, as it ends, and later.
 const GAPS: [u32; 5] = [2, 7, 13, 27, 60];
-/// How many containers are filled one by one, and how many kinds of items are put in.
+/// How many containers are filled one by one, and how many kinds of items are inserted.
 const CONTAINERS: usize = 16;
 const ITEMS: usize = 3;
-/// Lists of actions by chance, and how many actions each has.
+/// How many random scripts there are, and how many actions each has.
 const CHANCES: usize = 12;
 const ACTIONS: usize = 10;
 
-/// A way to use a design.
 #[derive(Clone, Debug, Default)]
 pub struct Script {
     /// `Tick` with 0 waits for rest.
     pub ops: Vec<Op>,
-    /// How the design is turned and moved first.
     pub turn: Turn,
     pub shift: Pos,
     pub seed: u64,
@@ -47,13 +42,11 @@ fn insert(at: Pos, item: &str, count: u32, slot: Option<u32>) -> Op {
     Op::Insert { at, item: item.into(), count: Some(count), slot }
 }
 
-/// Whether each slot of the container has a use of its own, so that a slot has to be named.
+/// Whether each slot has its own use, so that a slot has to be named.
 fn apart(name: &str) -> bool {
     matches!(name, "brewing_stand" | "furnace" | "blast_furnace" | "smoker")
 }
 
-/// The ways a design is used: left alone, each input once and twice, each container filled and
-/// emptied, and mixtures, some of them turned and elsewhere.
 pub fn scripts(m: &Machine, runs: &Runs) -> Vec<Script> {
     let (sim, o) = (runs.rest.simulator().expect("a simulated world"), runs.rest.origin());
     let (mut clicks, mut plates, mut boxes) = (Vec::new(), Vec::new(), Vec::new());
@@ -153,11 +146,10 @@ pub fn scripts(m: &Machine, runs: &Runs) -> Vec<Script> {
     all
 }
 
-/// Which places and states are held to be the same in both designs.
 struct Alike {
-    /// Emptied places, in the world's positions.
+    /// Removed places, in the world's positions.
     gone: BTreeSet<Pos>,
-    /// Block states that stand for each other, both as the first.
+    /// Block states that stand for each other, both compared as the first.
     swapped: Vec<(StateId, StateId)>,
 }
 
@@ -178,7 +170,7 @@ impl Alike {
         Ok(out)
     }
 
-    /// The state as it is compared: dust by its power alone, as its arms follow what is beside it.
+    /// Dust is compared by its power alone, since its arms follow what is beside it.
     fn seen(&self, data: &GameData, s: StateId, wire: bool) -> StateId {
         if wire {
             return ["north", "east", "south", "west"].iter().fold(s, |s, d| data.with(s, d, "none"));
@@ -187,7 +179,6 @@ impl Alike {
     }
 }
 
-/// Both designs, going through the same.
 struct Pair {
     a: World<'static>,
     b: World<'static>,
@@ -201,7 +192,6 @@ impl Pair {
         (self.a.simulator_mut().expect("a simulated world"), self.b.simulator_mut().expect("a simulated world"))
     }
 
-    /// How the blocks at some places differ.
     fn block(&mut self, data: &GameData, places: impl Iterator<Item = Pos>) -> Option<String> {
         let o = self.a.origin();
         let (a, b) = (self.a.simulator()?, self.b.simulator()?);
@@ -238,7 +228,7 @@ impl Pair {
         other.map(|p| format!("{ticks} ticks into a run {} holds something else", place(p - o)))
     }
 
-    /// Runs both for a tick; whether anything changed.
+    /// Returns whether anything changed.
     fn tick(&mut self, data: &GameData) -> std::result::Result<bool, String> {
         self.ticks += 1;
         let (a, b) = self.sims();
@@ -271,7 +261,7 @@ impl Pair {
                 Op::Tick { n } => (*n, u32::MAX),
                 op => {
                     let done = |w: &mut World| w.run(op).map(|d| d.failed).map_err(|e| e.to_string());
-                    // What cannot be done in either is no use of the machine.
+                    // An op that fails on both sides is skipped.
                     if done(&mut self.a) != done(&mut self.b) {
                         return Ok(Some(format!("{} ticks into a run an action does something else", self.ticks)));
                     }
@@ -299,7 +289,6 @@ impl Pair {
     }
 }
 
-/// Both designs at rest, turned and moved as a script asks.
 fn pair(data: &Arc<GameData>, before: &Volume, after: &Volume, script: &Script) -> Result<Pair> {
     let at = before.area.min + script.shift;
     let put = |v: &Volume| match (script.turn, script.shift) {
@@ -338,8 +327,7 @@ fn placed(before: &Volume, script: &Script) -> Vec<Op> {
     ops
 }
 
-/// How two versions of a design, of which one lacks blocks or has others, first differ in a run of
-/// `ops`, in the first one's positions.
+/// How the two versions first differ when `script` is run, in the positions of `before`.
 pub fn differs(data: &Arc<GameData>, before: &Volume, after: &Volume, script: &Script) -> Result<Option<String>> {
     let clock = Clock::long();
     let mut p = pair(data, before, after, script)?;
@@ -349,7 +337,6 @@ pub fn differs(data: &Arc<GameData>, before: &Volume, after: &Volume, script: &S
     }
 }
 
-/// How the machine does otherwise as `after` in one of the scripts, if it does.
 pub fn same(m: &Machine, after: &Volume, scripts: &[Script]) -> Result<Option<String>> {
     let next = Mutex::new(scripts.iter());
     let (other, stop) = (Mutex::new(None), AtomicBool::new(false));

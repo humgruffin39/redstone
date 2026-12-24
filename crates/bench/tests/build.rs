@@ -1,5 +1,3 @@
-//! Building machines by hand in the simulator: orders found, orders gone wrong.
-
 use rdk_bench::Op;
 use rdk_bench::build::{Act, Options, Plan, Rehearsal, TroubleKind, by_layer, ops, paste, plan, rehearse, replay};
 use rdk_core::data::GameData;
@@ -25,14 +23,13 @@ fn design(blocks: &[((i32, i32, i32), &str)]) -> Volume {
     let all = blocks.iter().map(|&((x, y, z), _)| Area::point(at(x, y, z)));
     let mut v = Volume::new(all.reduce(|a, b| a.union(&b)).unwrap());
     for &((x, y, z), s) in blocks {
-        // Every property is there, as in a file.
+        // A file holds every property.
         let id = data().id_of(&BlockState::parse(s).unwrap()).unwrap();
         v.set(at(x, y, z), data().to_state(id));
     }
     v
 }
 
-/// Plans the design, builds it again by the plan alone and expects both to go without a hitch.
 fn builds(v: &Volume) -> (Plan, Rehearsal) {
     let opts = Options::default();
     let p = plan(data(), v, &opts).unwrap();
@@ -69,7 +66,6 @@ fn a_lamp_circuit_is_put_and_set_as_drawn() {
     assert!(r.inputs[0].changes >= 8, "{}", r.text());
 }
 
-/// An observer that watches a wire and drives a piston that throws a block.
 #[test]
 fn an_observer_goes_in_after_what_it_watches() {
     let v = design(&[
@@ -85,7 +81,7 @@ fn an_observer_goes_in_after_what_it_watches() {
     let (p, _) = builds(&v);
     assert!(when(&p, at(0, 1, 1)) > when(&p, at(0, 1, 0)), "{}", p.text());
 
-    // The wire put last sets the observer off, which throws the glass.
+    // The wire put last triggers the observer, which pushes the glass.
     let mut order = by_layer(&v);
     order.retain(|q| *q != at(0, 1, 0));
     let r = rehearse(data(), &v, &order, &Options::default()).unwrap();
@@ -96,8 +92,8 @@ fn an_observer_goes_in_after_what_it_watches() {
     assert!(!r.is_same());
 }
 
-/// Row by row a button comes before the wall it is on, and a lantern before its ceiling. A helper block
-/// in the place of the wall would take them along when it goes.
+/// Row by row, a button comes before its wall and a lantern before its ceiling. A helper block in
+/// place of the wall would break them when it is removed.
 #[test]
 fn what_hangs_waits_for_the_block_it_hangs_on() {
     let v = design(&[
@@ -121,7 +117,6 @@ fn what_hangs_waits_for_the_block_it_hangs_on() {
     assert!(again.is_same() && again.troubles.is_empty(), "{}", again.text());
 }
 
-/// The lever being on is what keeps the TNT from being lit, so the TNT must wait for it.
 #[test]
 fn tnt_waits_for_the_lever_that_keeps_it_unlit() {
     let v = design(&[
@@ -175,7 +170,7 @@ fn water_is_poured_once_its_walls_stand() {
     assert!(r.troubles.iter().any(|t| t.at == at(3, 0, 1) && t.kind == TroubleKind::Broke), "{}", r.text());
 }
 
-/// Lava between signs, as mob killers have it: the signs are clicked, sneaking.
+/// Clicking a sign without sneaking would open it.
 #[test]
 fn lava_is_poured_between_signs() {
     let v = design(&[
@@ -214,7 +209,7 @@ fn a_block_in_the_air_gets_one_to_click_against() {
     assert_eq!(put.len(), taken.len());
 }
 
-/// An observer that watches the sky is put looking up, which on the ground takes a hole to stand in.
+/// An observer watching the sky is placed looking up, which on the ground takes a hole to stand in.
 #[test]
 fn an_observer_facing_up_is_put_from_below() {
     let v = design(&[((0, 0, 0), "observer[facing=up]"), ((2, 0, 0), "stone")]);
@@ -224,7 +219,8 @@ fn an_observer_facing_up_is_put_from_below() {
     assert!(p.steps.iter().filter(|s| s.at == at(0, -1, 0)).count() == 0, "{}", p.text());
 }
 
-/// Rails put beside each other bend to meet; the one that is to run on alone goes in once more.
+/// Rails placed beside each other bend to connect, so the one that should stay straight is placed
+/// again.
 #[test]
 fn a_rail_beside_a_track_is_put_again() {
     let v = design(&[
@@ -236,7 +232,7 @@ fn a_rail_beside_a_track_is_put_again() {
     builds(&v);
 }
 
-/// The way a lone rail runs is the way the person looks; a bend comes of the rails beside it.
+/// A lone rail follows the player's view; the rails beside it bend it.
 #[test]
 fn rails_run_as_drawn() {
     let v = design(&[
@@ -327,7 +323,6 @@ fn a_paste_hides_what_an_update_would_set_off() {
     let r = paste(data(), &v, &Options::default()).unwrap();
     let t = r.troubles.iter().find(|t| t.at == at(0, 0, 0)).unwrap_or_else(|| panic!("{}", r.text()));
     assert!(t.what.starts_with("stays only until a neighbour changes"), "{}", t.what);
-    // A design that is at rest tells nothing.
     let calm = design(&[((0, 0, 0), "redstone_block"), ((1, 0, 0), "redstone_lamp[lit=true]")]);
     let r = paste(data(), &calm, &Options::default()).unwrap();
     assert!(r.is_same(), "{}", r.text());
@@ -344,12 +339,11 @@ fn a_clock_is_built_though_it_never_rests() {
     assert!(r.is_same(), "{}", r.text());
 }
 
-/// The machines the simulator is checked with against the game.
 #[test]
 fn the_machines_of_the_corpus_are_built() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus");
     let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).collect();
-    // The random cases (`fuzz-1`, `filled-fuzz-1`) have blocks that nothing holds, or that hold something.
+    // The random cases (`fuzz-1`, `filled-fuzz-1`) have unsupported blocks.
     files.retain(|f| !f.file_stem().unwrap().to_string_lossy().contains("fuzz-"));
     assert!(files.len() >= 8);
     for f in files {
@@ -379,7 +373,6 @@ fn taken(sim: &Sim, area: Area) -> Volume {
     v
 }
 
-/// A floor of stone with parts thrown on it, at rest.
 fn random_machine(seed: u64, size: i32, layers: i32) -> Volume {
     const PARTS: &[&str] = &[
         "redstone_wire",
@@ -437,7 +430,7 @@ fn random_machine(seed: u64, size: i32, layers: i32) -> Volume {
         sim.run(2);
     }
     sim.run(200);
-    // Pistons at the edge reach out.
+    // Pistons at the edge extend beyond it.
     taken(&sim, Area::new(area.min - at(1, 0, 1), area.max + at(1, 1, 1)))
 }
 
@@ -445,7 +438,7 @@ fn with_items(v: &mut Volume, p: Pos, snbt: &str) {
     v.block_entities.insert(p, rdk_core::nbt::from_snbt(snbt).unwrap());
 }
 
-/// The block put for a moment above an open hopper drops nothing for it to take when it goes.
+/// The helper block above an open hopper must not drop anything into it when removed.
 #[test]
 fn a_helper_leaves_nothing_in_a_hopper() {
     let v = design(&[
@@ -458,7 +451,7 @@ fn a_helper_leaves_nothing_in_a_hopper() {
     assert_eq!(r.outcome.differences().count(), 0);
 }
 
-/// A book turns the lectern's state, which a comparator reads.
+/// A book changes the lectern's state, which a comparator reads.
 #[test]
 fn a_book_goes_into_its_lectern() {
     let mut v = design(&[
@@ -473,7 +466,6 @@ fn a_book_goes_into_its_lectern() {
     assert!(put.text().contains("writable_book"), "{}", put.text());
 }
 
-/// A composter is a signal strength as often as not.
 #[test]
 fn a_composter_is_filled_to_its_level() {
     let v = design(&[
@@ -487,7 +479,6 @@ fn a_composter_is_filled_to_its_level() {
     assert!(ops(&v, &p.steps, 20).iter().any(sets));
 }
 
-/// A cart on a rail holds it down, in the replay too.
 #[test]
 fn a_cart_is_put_on_its_rail() {
     let mut v = design(&[
@@ -499,16 +490,14 @@ fn a_cart_is_put_on_its_rail() {
     v.entities.push(rdk_core::Entity { id: "minecart".into(), pos: [0.5, 1.0625, 0.5], uuid: None, nbt: None });
     let (p, r) = builds(&v);
     assert!(p.steps.iter().any(|s| matches!(s.act, Act::Entity { .. })));
-    // Without the cart the build is not the design, and that is seen.
+    // Without the cart, the replay must notice the difference.
     let bare: Vec<_> = p.steps.iter().filter(|s| !matches!(s.act, Act::Entity { .. })).cloned().collect();
     let less = replay(data(), &v, &bare, &Options::default()).unwrap();
     assert!(r.is_same() && !less.is_same(), "{}", less.text());
 }
 
-/// A piston drawn out with nothing to power it goes back at the first update, and a sticky one takes
-/// what is before it along, so no plan of it is clean, and it says why.
-/// Two layers of a farm for sugar cane: water between two rows of cane under a roof, walls all
-/// around, and pistons in the walls that look inwards.
+/// Two layers of a sugar cane farm: water between two rows of cane under a roof, walls all around,
+/// and pistons in the walls that face inwards.
 fn cane_farm() -> Volume {
     let mut blocks: Vec<((i32, i32, i32), &str)> = Vec::new();
     for layer in 0..2 {
@@ -537,7 +526,7 @@ fn cane_farm() -> Volume {
     design(&blocks)
 }
 
-/// A mushroom stays in the dark only, and in the dark there is no way to it left.
+/// A mushroom survives only in the dark, and then there is no way left to reach it.
 #[test]
 fn what_needs_a_roof_first_goes_in_through_a_gap() {
     let mut blocks = Vec::new();
@@ -551,7 +540,7 @@ fn what_needs_a_roof_first_goes_in_through_a_gap() {
     builds(&design(&blocks));
 }
 
-/// Bamboo goes in as a sapling, which more bamboo on it makes a stalk.
+/// Bamboo is placed as a sapling, which becomes a stalk when more is placed on it.
 #[test]
 fn bamboo_is_planted() {
     let (p, _) = builds(&design(&[
@@ -564,7 +553,7 @@ fn bamboo_is_planted() {
     assert_eq!(p.items()["minecraft:bamboo"], 3, "{}", p.text());
 }
 
-/// Plants are put young, and what hangs in the air is put before the roof keeps the hands out.
+/// Plants are placed young, and floating parts before the roof blocks the way.
 #[test]
 fn a_farm_that_hangs_in_the_air_is_planted_too() {
     let mut blocks = vec![((0, 0, 2), "stone"), ((6, 0, 2), "stone")];
@@ -594,10 +583,10 @@ fn a_farm_is_planted_before_it_is_closed() {
     }
 }
 
-/// A clock of two hoppers that pass their items back and forth and a block of redstone that two
-/// sticky pistons throw over them, as farms are timed with.
+/// Two hoppers pass their items back and forth, and two sticky pistons move a redstone block over
+/// them, as in farm timers.
 fn hopper_clock() -> Volume {
-    // Enough for a turn to take a minute and a half.
+    // Enough for one turn to take a minute and a half.
     let stack = |slot: i32| format!(r#"{{Slot:{slot}b,id:"minecraft:cobblestone",count:64}}"#);
     let items = format!("{{Items:[{}]}}", [0, 1, 2].map(stack).join(","));
     let mut blocks = vec![
@@ -655,8 +644,8 @@ fn blocks_that_no_step_makes_are_told() {
     }
 }
 
-/// A bucket used on a trapdoor or a chest opens it, so the water is there first; kelp and the
-/// plants that hang grow from their ends.
+/// A bucket used on a trapdoor or a chest opens it, so the water comes first; kelp grows from its
+/// end.
 #[test]
 fn what_sits_in_water_goes_into_water() {
     let mut blocks: Vec<((i32, i32, i32), &str)> = Vec::new();
@@ -682,7 +671,6 @@ fn what_sits_in_water_goes_into_water() {
     builds(&within(&[(1, "kelp_plant"), (2, "kelp")]));
 }
 
-/// The words name the part of the face to click where its middle would not do.
 #[test]
 fn the_words_tell_the_part_of_a_face_that_matters() {
     let v = design(&[((0, 0, 0), "stone"), ((1, 0, 0), "smooth_stone_slab[type=top]")]);
@@ -695,7 +683,6 @@ fn the_words_tell_the_part_of_a_face_that_matters() {
     assert!(sign.text().contains(", yaw "), "{}", sign.text());
 }
 
-/// Whatever a plan calls clean goes without a hitch and gives the machine drawn.
 #[test]
 fn clean_plans_of_random_machines_hold() {
     let opts = Options::default();
@@ -727,7 +714,8 @@ fn clean_plans_of_random_machines_hold() {
     assert!(wrong.is_empty());
 }
 
-/// Plans machines of the sizes `RDK_SIZES` names, such as `14x4,28x5`, for ten minutes at most.
+/// Plans machines of the sizes in `RDK_SIZES`, such as `14x4,28x5`. Ignored because it can take ten
+/// minutes.
 #[test]
 #[ignore]
 fn how_long_a_big_machine_takes() {

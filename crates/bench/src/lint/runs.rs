@@ -1,5 +1,3 @@
-//! Short runs of the design: at rest, and each lever and button used once.
-
 use super::Machine;
 use crate::{World, slots_of};
 use anyhow::Result;
@@ -9,12 +7,12 @@ use rdk_sim::Change;
 use rdk_sim::blocks::Kind;
 use std::collections::BTreeMap;
 
-/// How long a design gets to come to rest, and how long nothing may change until it counts as so.
+/// Ticks a design gets to come to rest, and ticks without a change that count as rest.
 const SETTLE: u32 = 200;
 pub const QUIET: u32 = 60;
-/// The longest run after an input.
+/// The most ticks run after an input.
 pub const LONGEST: u32 = 1200;
-/// Inputs used, and the most blocks and entities of a design that is run.
+/// The most inputs used, and the most blocks and entities of a design that is run.
 const INPUTS: usize = 8;
 const BLOCKS: usize = 8000;
 const ENTITIES: usize = 100;
@@ -25,11 +23,10 @@ pub struct Input {
     pub kind: Kind,
 }
 
-/// What came of using one input.
 pub struct Run {
-    /// Which of [`Runs::inputs`].
+    /// An index into [`Runs::inputs`].
     pub input: usize,
-    /// Ticks count from the click on, and positions are the design's.
+    /// Ticks count from the click, and positions are the design's.
     pub changes: Vec<Change>,
     /// The world at rest after each click.
     pub rests: Vec<World<'static>>,
@@ -42,15 +39,14 @@ impl Run {
 }
 
 pub struct Runs {
-    /// The design at rest.
     pub rest: World<'static>,
     pub inputs: Vec<Input>,
-    /// One for each input after which the design came to rest again.
+    /// Only inputs after which the design came to rest again.
     pub each: Vec<Run>,
 }
 
-/// Runs until nothing has changed for [`QUIET`] ticks; what changed, or `None` if that takes longer
-/// than `most`.
+/// Runs until nothing has changed for [`QUIET`] ticks. Returns the changes, or `None` if that takes
+/// longer than `most`.
 pub fn until_quiet(m: &Machine, w: &mut World, most: u32) -> Result<Option<Vec<Change>>> {
     let o = w.origin();
     let sim = w.simulator_mut().expect("a simulated world");
@@ -81,7 +77,7 @@ pub fn click(w: &mut World, at: Pos) {
     w.simulator_mut().expect("a simulated world").use_block(at, Dir::North);
 }
 
-/// Clicks an input of a copy of `from` and waits for rest; a lever is turned back after that.
+/// Clicks the input in a copy of `from` and waits for rest; a lever is then turned back.
 pub fn using(m: &Machine, from: &World, input: &Input) -> Result<Option<(Vec<Change>, Vec<World<'static>>)>> {
     let mut w = from.fork().expect("a simulated world");
     let (mut all, mut rests): (Vec<Change>, Vec<World<'static>>) = Default::default();
@@ -95,7 +91,6 @@ pub fn using(m: &Machine, from: &World, input: &Input) -> Result<Option<(Vec<Cha
     Ok(Some((all, rests)))
 }
 
-/// Why a design is not run.
 pub fn too_much(m: &Machine) -> Option<String> {
     let (blocks, entities) = (m.design.count_solid(), m.design.entities.len());
     (blocks > BLOCKS || entities > ENTITIES).then(|| {
@@ -103,12 +98,11 @@ pub fn too_much(m: &Machine) -> Option<String> {
     })
 }
 
-/// Gives a design that was just pasted the time to come to rest.
 pub fn settle(data: &GameData, design: &Volume, w: &mut World) -> Result<()> {
     let o = w.origin();
     let sim = w.simulator_mut().expect("a simulated world");
-    // Pasted with power, a detector rail has no tick waiting to look for its cart, so it would keep
-    // the power for good. The cart that is there turns it on again.
+    // Pasted with power, a detector rail has no scheduled tick to look for its cart and would stay
+    // powered forever. A cart on it turns it on again.
     for (p, s) in design.solid().filter(|(_, s)| s.short_name() == "detector_rail") {
         sim.put(p + o, data.id_of(&s.clone().with("powered", "false"))?);
     }
@@ -116,7 +110,7 @@ pub fn settle(data: &GameData, design: &Volume, w: &mut World) -> Result<()> {
     Ok(())
 }
 
-/// Nothing if the design never rests.
+/// `None` if the design never rests.
 pub fn runs(m: &Machine) -> Result<Option<Runs>> {
     let mut rest = m.world.fork().expect("a simulated world");
     settle(m.data, m.design, &mut rest)?;
@@ -142,8 +136,7 @@ pub fn runs(m: &Machine) -> Result<Option<Runs>> {
     Ok(Some(Runs { rest, inputs, each }))
 }
 
-/// How two worlds of the design at rest differ: the places of blocks, and of containers that hold
-/// other numbers of items.
+/// Places where the block differs, or where a container holds different amounts of items.
 pub fn differ(m: &Machine, a: &World, b: &World) -> Vec<Pos> {
     let blocks = |w: &World| -> BTreeMap<Pos, StateId> {
         let o = w.origin();

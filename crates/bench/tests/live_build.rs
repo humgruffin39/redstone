@@ -1,6 +1,4 @@
-//! Builds the machines by their plans in the real game and compares each change with the simulator.
-//! Needs Java, so ignored by default:
-//!
+//! Compares planned builds in the real game with the simulator. Ignored because it needs Java:
 //! `cargo test -p rdk-bench --test live_build -- --ignored --nocapture --test-threads=1`
 
 use rdk_bench::build::{Options, ops, plan};
@@ -14,7 +12,7 @@ const PROFILE: &str = "josanism";
 
 type Blocks = &'static [((i32, i32, i32), &'static str)];
 
-/// An observer that throws a block once its wire changes, and TNT that a lever keeps unlit.
+/// An observer that pushes a block once its wire changes, and TNT that a lever keeps unlit.
 const MACHINES: &[Blocks] = &[
     &[
         ((0, 1, 0), "stone"),

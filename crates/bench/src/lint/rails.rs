@@ -1,5 +1,5 @@
-//! Rails turn toward their neighbours as they are laid, so where a rail can join more than two
-//! others its shape depends on the order. The rails of the design are laid again in many orders.
+//! Rails turn towards their neighbours as they are laid, so the shape of a rail that can join more
+//! than two others depends on the order. The design's rails are laid again in many orders.
 
 use super::{Finding, Machine, Rule, place};
 use anyhow::Result;
@@ -16,7 +16,7 @@ fn is_rail(s: &BlockState) -> bool {
     s.short_name() == "rail" || s.short_name().ends_with("_rail")
 }
 
-/// The rails that can reach each other: beside, or one up or down.
+/// Groups the rails that can connect: beside each other, or one block up or down.
 fn tracks(rails: &BTreeMap<Pos, BlockState>) -> Vec<Vec<Pos>> {
     let mut left: BTreeSet<Pos> = rails.keys().copied().collect();
     let mut out = Vec::new();
@@ -36,7 +36,7 @@ fn beside(p: Pos) -> Vec<Pos> {
     Dir::HORIZONTAL.iter().map(|d| p.offset(*d)).flat_map(|q| [q, q.above(), q.below()]).collect()
 }
 
-/// The two places a rail leads to, as `RailState.updateConnections`.
+/// `RailState.updateConnections`.
 fn ends(p: Pos, shape: &str) -> [Pos; 2] {
     let side = |d: Dir| p.offset(d);
     match shape.strip_prefix("ascending_").and_then(Dir::parse) {
@@ -48,7 +48,7 @@ fn ends(p: Pos, shape: &str) -> [Pos; 2] {
     }
 }
 
-/// The rail as somebody lays it who looks along the track: flat, until its neighbours turn it.
+/// The rail as laid by hand along the track: flat, until its neighbours turn it.
 fn in_hand(rail: &BlockState) -> BlockState {
     match rail.get("shape") {
         Some("ascending_east" | "ascending_west") => rail.clone().with("shape", "east_west"),
@@ -57,8 +57,8 @@ fn in_hand(rail: &BlockState) -> BlockState {
     }
 }
 
-/// Whether a slope or a curve has no rail where it leads. `RailState.place` only makes one toward
-/// a rail, so by hand it cannot come out in any order.
+/// Whether a slope or a curve has no rail where it leads. `RailState.place` only makes one towards
+/// a rail, so no order of laying gives it.
 fn leads_nowhere(rails: &BTreeMap<Pos, BlockState>, p: Pos) -> bool {
     let shape = rails[&p].get("shape").unwrap_or_default();
     let [a, b] = ends(p, shape);
@@ -69,7 +69,7 @@ fn leads_nowhere(rails: &BTreeMap<Pos, BlockState>, p: Pos) -> bool {
     }
 }
 
-/// An order somebody may lay the track in: along it from anywhere, row by row, or by chance.
+/// Row by row, along the track from anywhere, or random.
 fn order(track: &[Pos], n: usize) -> Vec<Pos> {
     let mut random = LegacyRandom::new(n as i64);
     let mut out = track.to_vec();
@@ -84,7 +84,7 @@ fn order(track: &[Pos], n: usize) -> Vec<Pos> {
                 let start = out[0];
                 let mut left: BTreeSet<Pos> = out.iter().copied().collect();
                 left.remove(&start);
-                // Goes along one line until it ends, then takes up the next.
+                // Follows one line until it ends, then takes up the next.
                 let (mut way, mut open) = (vec![start], vec![start]);
                 while let Some(&here) = open.last() {
                     let mut next: Vec<Pos> = beside(here).into_iter().filter(|p| left.contains(p)).collect();
@@ -116,17 +116,17 @@ pub fn look(m: &Machine) -> Result<Vec<Finding>> {
     let bare = super::standing(m.data, &design)?;
     let shape = |s: &BlockState| s.get("shape").unwrap_or_default().to_string();
     let (mut never, mut some): (Vec<Pos>, Vec<Pos>) = Default::default();
-    // What came out instead, and in how many of how many orders.
+    // The shape that came out instead, how many orders gave a wrong shape, and how many were laid.
     let mut told: BTreeMap<Pos, (String, usize, usize)> = BTreeMap::new();
     for track in tracks(&rails).into_iter().filter(|t| t.len() <= MOST) {
-        // Shape that came out instead, and how often.
+        // How often each wrong shape came out.
         let mut wrong: BTreeMap<Pos, BTreeMap<String, usize>> = BTreeMap::new();
         let mut laid = 0;
         let near = |p: &Pos| beside(*p).iter().filter(|q| rails.contains_key(q)).count();
         let forks = track.iter().any(|p| near(p) > 2);
         let orders = ORDERS.min(PLACED / track.len()).max(4);
         for n in 0..orders {
-            // Where no rail has a choice, the order hardly matters.
+            // Without forks the order hardly matters.
             if n == 4 && !forks && wrong.is_empty() {
                 break;
             }
@@ -139,7 +139,7 @@ pub fn look(m: &Machine) -> Result<Vec<Finding>> {
             for p in &track {
                 now.push((*p, BlockState::parse(&w.block(*p)?)?));
             }
-            // Something the rails need is not in the file, or moves.
+            // Something the rails need is missing from the file, or moves.
             if now.iter().any(|(_, s)| !is_rail(s)) {
                 continue;
             }

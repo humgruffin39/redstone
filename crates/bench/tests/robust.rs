@@ -1,5 +1,3 @@
-//! Machines whose weak points are known, and whether the check finds those and no others.
-
 use anyhow::Result;
 use rdk_bench::robust::{Against, Away, Axes, Condition, Late, Options, Outcome, Report, Trial, check, outcomes_in};
 use rdk_bench::{Check, Op, Setup, World, at, game_data};
@@ -15,7 +13,6 @@ fn data() -> Arc<GameData> {
     DATA.get_or_init(|| game_data("josanism").expect("game data")).clone()
 }
 
-/// The same game with one more mod.
 fn with_mod(id: &str) -> Arc<GameData> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
     let mut d = GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
@@ -24,7 +21,6 @@ fn with_mod(id: &str) -> Arc<GameData> {
     Arc::new(d)
 }
 
-/// The same game with the Alternate Current mod.
 fn with_alternate_current() -> Arc<GameData> {
     static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
     DATA.get_or_init(|| with_mod("alternate-current")).clone()
@@ -82,7 +78,6 @@ fn show(r: &Report) -> String {
     )
 }
 
-/// Dust, repeaters and a torch in a row.
 fn line() -> Vec<(Pos, &'static str)> {
     let mut b: Vec<(Pos, &str)> = (0..8).map(|x| (at(x, 0, 0), "stone")).collect();
     b.extend([
@@ -116,11 +111,11 @@ fn a_piston_loses_a_tick_to_a_restart_and_nothing_else() {
     let r = tried(&data(), &trial(&blocks, vec![set(at(0, 0, 1), "redstone_block"), Op::Tick { n: 10 }]));
     assert_eq!(changes(&r), ["restart"], "{}", show(&r));
     let p = r.breaks[0].example.parting.as_ref().unwrap();
-    // The blocks it moved are set down in the third tick; after the restart, in the fourth.
+    // The moved blocks are set down in the third tick, or in the fourth after the restart.
     assert!(p.meets_again && p.tick == 3 && p.got.starts_with("moving_piston"), "{p}");
 }
 
-/// Two pistons that push into the same gap, each beside a block that one piece of dust powers.
+/// Two pistons push into the same gap, each beside a block powered by the same dust.
 fn rivals() -> Trial {
     let b = [
         (at(1, 1, 0), "piston[facing=east]"),
@@ -135,8 +130,8 @@ fn rivals() -> Trial {
 
 #[test]
 fn dust_that_two_pistons_race_for_depends_on_its_place() {
-    // `DefaultRedstoneWireEvaluator` updates around the positions of a `HashSet`, in the order of
-    // their hashes, which every offset can change.
+    // `DefaultRedstoneWireEvaluator` updates around the positions of a `HashSet` in the order of
+    // their hashes, which any shift can change.
     let r = tried(&data(), &rivals());
     let found = changes(&r);
     assert!(["turn", "x", "y", "z"].iter().all(|c| found.contains(c)), "{}", show(&r));
@@ -146,13 +141,13 @@ fn dust_that_two_pistons_race_for_depends_on_its_place() {
     assert!(p.tick == 1 && !p.meets_again && p.at == at(1, 1, 0), "{p}");
     assert_eq!(p.placed, p.at + setup().origin + x.example.condition.shift);
 
-    // Alternate Current goes by direction, so only the way it faces matters.
+    // Alternate Current orders by direction, so only the facing matters.
     let r = tried(&with_alternate_current(), &rivals());
     let found = changes(&r);
     assert!(found.contains(&"turn") && !["x", "y", "z"].iter().any(|c| found.contains(c)), "{}", show(&r));
 }
 
-/// Two hoppers under a chest with an odd item.
+/// Two hoppers compete for a single item in the chest above.
 fn hoppers() -> Trial {
     let blocks = [
         (at(1, 2, 0), "chest[facing=north,type=left]{Items:[{Slot:0b,id:\"minecraft:stone\",count:1}]}"),
@@ -179,8 +174,8 @@ fn hoppers_that_share_a_chest_depend_on_which_was_put_down_first() {
 
 #[test]
 fn a_restart_puts_hoppers_in_the_order_of_their_places() {
-    // Until then they tick in the order they were put down; after it, in that of the chunk's
-    // table, which the place in the world decides.
+    // Before the restart they tick in the order they were placed, afterwards in that of the chunk's
+    // hash map, which depends on their positions.
     let mut t = hoppers();
     let Some(v) = t.build.as_mut().map(Arc::make_mut) else { unreachable!() };
     v.block_entities.remove(&at(1, 2, 0));
@@ -189,7 +184,6 @@ fn a_restart_puts_hoppers_in_the_order_of_their_places() {
     let axes = Axes { shifts: (1..16).map(|x| at(x, 0, 0)).collect(), restarts: vec![2], ..Axes::default() };
     let r = check(&data(), &t, &Options { axes: Some(axes), ..Options::default() }).unwrap();
     assert_eq!(changes(&r), ["restart"], "{}", show(&r));
-    // With the restart, some places go one way and some the other.
     assert!((2..16).contains(&r.failed), "{}", show(&r));
 }
 
@@ -205,13 +199,11 @@ fn a_dropper_draws_what_it_throws() {
     let mut t = trial(&blocks, vec![set(at(0, 1, 0), "redstone_block"), Op::Tick { n: 10 }]);
     let r = tried(&data(), &t);
     assert_eq!(changes(&r), ["seed"], "{}", show(&r));
-    // Either will do if that is all that is asked for.
     let holds = |item: &str| Check { at: Some(at(1, 0, 0)), item: Some(item.into()), ..Check::default() };
     t.checks = vec![Check { any: vec![holds("stone"), holds("dirt")], ..Check::default() }];
     t.same = false;
     let r = tried(&data(), &t);
     assert!(r.ok && r.parted > 0, "{}", show(&r));
-    // A plain run that fails is told, and nothing else is tried.
     t.checks = vec![holds("gravel")];
     let r = tried(&data(), &t);
     assert!(!r.ok && r.tried == 0 && r.plain.wrong == ["1 0 0 holds 0 gravel; there are 1 dirt"], "{:?}", r.plain);
@@ -222,7 +214,7 @@ fn a_detector_goes_by_the_game_time() {
     let blocks = [(at(0, 0, 0), "daylight_detector"), (at(1, 0, 0), "redstone_lamp")];
     let r = tried(&data(), &trial(&blocks, vec![Op::Tick { n: 30 }]));
     assert_eq!(changes(&r), ["start"], "{}", show(&r));
-    // `DaylightDetectorBlock.tickEntity` looks every 20 ticks of game time.
+    // `DaylightDetectorBlock.tickEntity` acts every 20 ticks of game time.
     assert!(!r.breaks[0].values.iter().any(|v| v == "+20" || v == "+40"), "{}", show(&r));
 }
 
@@ -243,7 +235,6 @@ fn two_signals_in_a_row_must_keep_their_distance() {
 
 #[test]
 fn operations_turn_with_the_build() {
-    // The same machine built by operations, clicked and asked about in each of the ways.
     let layers = ["sss", "wrl"].map(|r| vec!["...".to_string(), r.to_string()]).to_vec();
     let legend = [
         ('s', "stone"),
@@ -295,10 +286,9 @@ fn what_fails_only_together_is_told_as_such() {
     assert_eq!(axes.conditions(3).len(), 3);
 }
 
-/// The same trials on the real game: each condition must come out as it does in the simulator.
-/// Tells of each condition as it goes, with the time the game took, and fails at the end. Needs
-/// Java, so it runs only when asked for:
-/// `cargo test -p rdk-bench --test robust -- --ignored --nocapture`.
+/// Each condition must give the same result in the real game as in the simulator. Ignored because
+/// it needs Java:
+/// `cargo test -p rdk-bench --test robust -- --ignored --nocapture`
 #[test]
 #[ignore]
 fn the_game_agrees_on_what_breaks() {
@@ -386,8 +376,8 @@ fn what_is_left_alone_goes_on_where_it_was() {
     let piston = [(at(0, 0, 0), "piston[facing=east]"), (at(1, 0, 0), "stone")];
     let mut t = trial(&piston, vec![set(at(0, 0, 1), "redstone_block"), Op::Tick { n: 3 }]);
     let run = |t: &Trial, c: &[Condition]| outcomes_in(&mut World::sim(data(), 0, Vec::new()), t, c).unwrap();
-    // The piston stops halfway while its chunk is gone, and beside the chunk that stays it does
-    // not: block entities tick there. Stopped or not, it has moved in the end.
+    // The piston stops halfway while its chunk is unloaded, but not beside the chunk that stays,
+    // where block entities tick. It has moved in the end either way.
     let all = run(&t, &[away(1, None), away(1, Some((-1, 0)))]);
     assert!(!all[1].ok && all[1].parting.as_ref().is_some_and(|p| p.got.starts_with("moving_piston")), "{all:?}");
     t.ops.push(Op::Tick { n: 10 });
@@ -397,20 +387,18 @@ fn what_is_left_alone_goes_on_where_it_was() {
 const EW: &str = "redstone_wire[east=side,west=side]";
 const NS: &str = "redstone_wire[north=side,south=side]";
 
-/// The same with stone under everything.
 fn grounded(mut b: Vec<(Pos, &'static str)>) -> Vec<(Pos, &'static str)> {
     let under: Vec<Pos> = b.iter().map(|(p, _)| p.below()).filter(|p| b.iter().all(|(q, _)| q != p)).collect();
     b.extend(under.into_iter().map(|p| (p, "stone")));
     b
 }
 
-/// Two pistons beside one source that push into the same block.
 fn race() -> Vec<(Pos, &'static str)> {
     vec![(at(1, 1, 0), "piston[facing=south]"), (at(0, 1, 1), "piston[facing=east]")]
 }
 
-/// A latch of two torches that both come on in the tick a source between them goes: whichever
-/// ticks first keeps the other off.
+/// Two torches turn on in the same tick when a source between them goes, and the one that ticks
+/// first keeps the other off.
 fn latch() -> Trial {
     let mut b = vec![
         (at(4, 1, 0), "redstone_block"),
@@ -433,7 +421,7 @@ fn latch() -> Trial {
     trial(&grounded(b), vec![set(at(4, 1, 0), "air"), Op::Tick { n: 20 }])
 }
 
-/// A signal that must reach a repeater before another signal, two blocks beside it, locks it.
+/// A signal must reach a repeater before another signal, two blocks beside it, locks that repeater.
 fn halves() -> Trial {
     let mut b = vec![
         (at(0, 1, 1), NS),
@@ -451,7 +439,6 @@ fn halves() -> Trial {
     trial(&grounded(b), vec![set(at(-1, 1, 1), "redstone_block"), Op::Tick { n: 40 }])
 }
 
-/// The break by `change`, which must be there.
 fn by<'a>(r: &'a Report, change: &str) -> &'a rdk_bench::robust::Break {
     r.breaks.iter().find(|b| b.change == change).unwrap_or_else(|| panic!("no break by {change}: {}", show(r)))
 }
@@ -461,7 +448,7 @@ fn pistons_go_in_the_order_they_were_told() {
     // `Level.updateNeighborsAt` goes west, east, down, up, north, south.
     let r = tried(&data(), &trial(&race(), vec![set(at(0, 1, 0), "redstone_block"), Op::Tick { n: 10 }]));
     assert!(by(&r, "turn").lasting > 0, "{}", show(&r));
-    // The same after so many actions that each cannot be tried at every other time.
+    // With this many actions, not every shift in time can be tried for each.
     let mut b = race();
     b.push((at(9, 1, 0), "redstone_lamp"));
     let toggles =
@@ -476,19 +463,17 @@ fn pistons_go_in_the_order_they_were_told() {
 fn a_latch_let_go_on_both_sides_depends_on_which_tick_comes_first() {
     let r = tried(&data(), &latch());
     assert!(by(&r, "turn").lasting > 0 && !changes(&r).contains(&"restart"), "{}", show(&r));
-    // The ticks of two chunks are only told apart by the order they were scheduled in, which a
-    // restart forgets.
+    // Ticks in two chunks are ordered only by when they were scheduled, which a restart forgets.
     assert!(by(&r, "x + restart").lasting > 0, "{}", show(&r));
 }
 
 #[test]
 fn a_machine_half_of_which_stands_still_is_found() {
     let r = tried(&data(), &halves());
-    // Nothing but a chunk border between the two signals breaks it.
     assert!(changes(&r).iter().all(|c| c.contains("away")) && by(&r, "z + away").lasting > 0, "{}", show(&r));
 }
 
-/// The lever's chunk is marked, the repeater's only has a tick scheduled in it.
+/// The lever's chunk is marked as changed; the repeater's only has a scheduled tick.
 #[test]
 fn a_repeater_across_a_chunk_border_breaks_only_without_moonrise() {
     let b = grounded(vec![(at(1, 1, 0), "repeater[facing=west,delay=4]"), (at(2, 1, 0), "redstone_lamp")]);
@@ -527,7 +512,7 @@ fn a_pulse_of_one_tick_is_found_wanting() {
 
 #[test]
 fn a_piston_told_to_move_by_an_entity_forgets_it_in_a_restart() {
-    // Entities tick after block events, so what they set off waits for the next tick.
+    // Entities tick after block events, so what they trigger waits for the next tick.
     let b = [(at(2, 0, 0), "stone"), (at(2, 1, 0), "stone_pressure_plate"), (at(3, 1, 0), "piston[facing=up]")];
     let stand = Op::Summon { entity: "armor_stand".into(), pos: [2.5, 3.0, 0.5], nbt: None };
     let r = tried(&data(), &trial(&b, vec![stand, Op::Tick { n: 30 }]));
@@ -545,7 +530,7 @@ fn what_happens_once_beside_a_clock_is_not_lost() {
         Op::Tick { n: 700 },
     ];
     let r = tried(&data(), &trial(&b, ops));
-    // The clock goes on by its own time when the piston is late.
+    // The clock keeps its own time when the piston is late.
     assert!(changes(&r) == ["restart"], "{}", show(&r));
     let b = by(&r, "restart");
     assert!(b.lasting == 0 && b.example.why.iter().any(|w| w.ends_with("up to 1 ticks later")), "{}", show(&r));
@@ -556,7 +541,6 @@ fn a_clock_may_be_at_another_beat_after_an_unloading() {
     let b = [(at(5, 1, 0), "observer[facing=east]")];
     let r = tried(&data(), &trial(&b, vec![set(at(6, 1, 0), "observer[facing=west]"), Op::Tick { n: 61 }]));
     assert!(r.ok && r.notes.iter().any(|n| n.starts_with("2 blocks and 0 containers never rest")), "{}", show(&r));
-    // Items that go round between hoppers.
     let b = [
         (at(1, 1, 0), "hopper[facing=east]{Items:[{Slot:0b,id:\"minecraft:stone\",count:3}]}"),
         (at(2, 1, 0), "hopper[facing=west]"),
@@ -580,8 +564,8 @@ fn draws_are_not_blamed_on_the_way_a_machine_faces_alone() {
 
 #[test]
 fn the_places_tried_meet_the_usual_orders_of_dust() {
-    // `BlockPos.hashCode`, spread by `HashMap.hash`, in a table of 16: the order the
-    // `HashSet` of `DefaultRedstoneWireEvaluator` lists the dust and the blocks around it in.
+    // `BlockPos.hashCode`, spread by `HashMap.hash`, in a table of 16 as in the `HashSet` of
+    // `DefaultRedstoneWireEvaluator`.
     let order = |p: Pos| {
         let around = [(0, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0)];
         let bin = |(x, y, z): (i32, i32, i32)| {
@@ -619,8 +603,8 @@ fn what_waits_to_run_cannot_be_copied() {
     assert!(Trial::of(&mut w, setup(), Vec::new(), Vec::new()).is_ok());
 }
 
-/// Command blocks in the Nether and the End that set one block each tick: the last to tick wins,
-/// and which that is the game's code does not fix.
+/// Command blocks in the Nether and the End set the same block each tick. The last to tick wins,
+/// and the game does not fix that order.
 #[test]
 fn a_machine_that_needs_the_order_of_the_dimensions_is_found_out() {
     use rdk_sim::Dimension::{Overworld, TheEnd, TheNether};
@@ -648,7 +632,6 @@ fn a_machine_that_needs_the_order_of_the_dimensions_is_found_out() {
     assert!(!changes(&one("stone")).contains(&"levels"));
 }
 
-/// The chunks forced in each dimension load there alone.
 #[test]
 fn chunks_are_forced_by_dimension() {
     use rdk_sim::Dimension::{Overworld, TheEnd, TheNether};

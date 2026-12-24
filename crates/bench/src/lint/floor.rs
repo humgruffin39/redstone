@@ -1,4 +1,4 @@
-//! Floors that move under somebody who stands where the machine is worked from.
+//! Floors that move under a player who stands where the machine is used.
 
 use super::reach::Reach;
 use super::runs::{LONGEST, Runs, click, until_quiet};
@@ -10,11 +10,11 @@ use rdk_core::nbt::Nbt;
 use rdk_sim::blocks::Kind;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// How far from an input its room is looked at, in steps, and the most people put into it.
+/// How many steps from an input its room extends, and the most people placed in it.
 const STEPS: usize = 24;
 const PEOPLE: usize = 40;
 
-/// Puts somebody on each spot, uses the input, and tells what became of each.
+/// Returns what happened to the person on each spot, `None` if nothing did.
 fn people(m: &Machine, runs: &Runs, input: Option<Pos>, spots: &[Pos]) -> Result<Vec<Option<String>>> {
     let mut w = runs.rest.fork().expect("a simulated world");
     let mut who = Vec::new();
@@ -57,7 +57,7 @@ pub fn look(m: &Machine, runs: &Runs) -> Result<Vec<Finding>> {
     let o = runs.rest.origin();
     let sim = runs.rest.simulator().expect("a simulated world");
     let reach = Reach::new(m, runs);
-    // What somebody standing there would set off changes the run.
+    // A person standing there would trigger the block and change the run.
     let trips = |p: Pos| {
         matches!(sim.kind(sim.get(p + o)), Kind::PressurePlate) || m.design.try_get(p).is_some_and(|s| s.is("tripwire"))
     };
@@ -72,7 +72,7 @@ pub fn look(m: &Machine, runs: &Runs) -> Result<Vec<Finding>> {
         if spots.is_empty() {
             continue;
         }
-        // Each of those by itself, and whether it is the machine and not the place that hurts.
+        // Checks each one alone, and that the machine and not the place does the harm.
         let after = people(m, runs, Some(at), &spots)?;
         for (p, _) in spots.iter().zip(&after).filter(|(_, w)| w.is_some()).take(super::SHOWN) {
             let alone = people(m, runs, Some(at), &[*p])?.remove(0);

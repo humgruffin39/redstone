@@ -1,5 +1,3 @@
-//! Slime and honey in the lowest layer stick to the ground a design is put on.
-
 use super::runs::{Runs, using};
 use super::{Finding, Machine, Rule, place, places};
 use crate::World;
@@ -29,7 +27,7 @@ pub fn look(m: &Machine, runs: Option<&Runs>) -> Result<Vec<Finding>> {
         w
     };
 
-    // What moves, and what of the lowest layer moves only without ground.
+    // `moved`: what moves. `held`: what of the lowest layer moves only without ground.
     let mut moved: BTreeSet<Pos> = BTreeSet::new();
     let mut held: BTreeSet<Pos> = BTreeSet::new();
     let (mut free, mut bound) = (m.world.fork().expect("a simulated world"), on_ground(&m.world));
@@ -64,7 +62,7 @@ pub fn look(m: &Machine, runs: Option<&Runs>) -> Result<Vec<Finding>> {
             }
         }
     }
-    // What flies has no ground under it: next to nothing in its lowest layer stays where it is.
+    // A flying machine has no ground under it: almost nothing in its lowest layer stays in place.
     let stands = |p: &Pos| {
         let full = m.data.id_of(m.design.get(*p)).is_ok_and(|s| {
             m.data.state(s).has(flags::FULL_COLLISION) && !matches!(m.kind(s), Kind::Piston | Kind::Observer)

@@ -1,5 +1,3 @@
-//! The same steps on both sides, and how what they led to differs.
-
 use crate::world::within_height;
 use crate::{Done, Event, Ids, Mismatch, Op, Setup, Start, World, compare, slots_of};
 use anyhow::{Context, Result};
@@ -7,23 +5,21 @@ use rdk_core::{Area, Difference, Pos, Volume, diff};
 use rdk_sim::Dimension;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// What a list of operations led to on one side.
 #[derive(Clone, Debug)]
 pub struct Replay {
-    /// When it started, for the other side to start alike.
+    /// For the other side to start the same way.
     pub start: Start,
-    /// What the game gave out, for the simulator to give out too.
+    /// For the simulator to reuse.
     pub ids: Ids,
     pub done: Vec<Done>,
     pub events: Vec<Event>,
     /// The area of the setup at the end.
     pub end: Volume,
-    /// The changes and the end in the other dimensions of a world that has them.
+    /// The changes and the end in the other dimensions.
     pub elsewhere: Vec<(Dimension, Vec<Event>, Volume)>,
     pub notes: Vec<String>,
 }
 
-/// Starts the world as `setup` says and does everything in `ops`.
 pub fn replay<'a>(w: &mut World, setup: &Setup, ops: impl IntoIterator<Item = &'a Op>) -> Result<Replay> {
     w.reset(setup)?;
     let start = *w.starts.last().context("the world did not start")?;
@@ -41,7 +37,7 @@ pub fn replay<'a>(w: &mut World, setup: &Setup, ops: impl IntoIterator<Item = &'
             elsewhere.push((d, w.changes()?, end.unwrap_or_else(|| Volume::new(Area::point(setup.area.min)))));
         }
     }
-    // The order the dimensions tick in is no difference between the two sides' ends.
+    // The dimensions may tick in a different order on each side.
     elsewhere.sort_by_key(|(d, ..)| d.id());
     w.go(setup.dimension)?;
     Ok(Replay {
@@ -55,20 +51,18 @@ pub fn replay<'a>(w: &mut World, setup: &Setup, ops: impl IntoIterator<Item = &'
     })
 }
 
-/// How the game's run and the simulator's differ.
 #[derive(Clone, Debug, Default)]
 pub struct Disagreement {
-    /// Where the block changes first part.
     pub changes: Option<Mismatch>,
-    /// The steps that came to something else, by number: the game's result, then the simulator's.
+    /// Steps with a different result, by index: the game's, then the simulator's.
     pub steps: Vec<(usize, Done, Done)>,
-    /// Blocks that differ at the end, the game's as expected.
+    /// The game's blocks are the expected ones.
     pub blocks: Vec<Difference>,
     /// Containers whose items differ at the end: the game's, then the simulator's.
     pub items: Vec<(Pos, String, String)>,
-    /// How many entities of a type there are at the end where that differs, the game's first.
+    /// Entity types whose number differs at the end: the game's, then the simulator's.
     pub entities: Vec<(String, usize, usize)>,
-    /// The same for each other dimension of a world that has them, without the steps.
+    /// The other dimensions, without `steps`.
     pub elsewhere: Vec<(Dimension, Disagreement)>,
 }
 
@@ -83,7 +77,6 @@ impl Disagreement {
         d
     }
 
-    /// How the changes and the ends of one dimension differ.
     fn left(game: (&[Event], &Volume), sim: (&[Event], &Volume)) -> Disagreement {
         let held = |v: &Volume, p: &Pos| {
             let slots = v.block_entities.get(p).map(slots_of).unwrap_or_default();
@@ -144,7 +137,7 @@ mod tests {
         replay(&mut World::sim(game_data("josanism").unwrap(), seed, Vec::new()), &setup, &ops).unwrap()
     }
 
-    /// An item thrown into a Nether portal shows in the other dimension's part.
+    /// An item thrown into a Nether portal appears in the other dimension's part.
     #[test]
     fn what_goes_through_a_portal_is_compared_there() {
         let run = |count: u32| {

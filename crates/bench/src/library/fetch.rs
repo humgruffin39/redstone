@@ -1,5 +1,3 @@
-//! Taking a schematic from the web into the library.
-
 use super::{Entry, Library, Origin, entry};
 use anyhow::{Context, Result, bail};
 use rdk_core::data::GameData;
@@ -12,13 +10,13 @@ use ureq::http::Uri;
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
-/// The most bytes a file has, and the most it unpacks to.
+/// The most bytes a file may have, and the most it may unpack to.
 const MOST: u64 = 16 << 20;
 const MOST_UNPACKED: u64 = 256 << 20;
-/// The folder in the library that downloads go to.
 const FOLDER: &str = "downloads";
 
-/// Resolves names to places on the public internet only, also those a redirect names.
+/// Resolves names to public addresses only, including those a redirect names, so that a URL cannot
+/// reach the local network.
 #[derive(Debug, Default)]
 struct Public(DefaultResolver);
 
@@ -53,8 +51,8 @@ fn is_public(ip: IpAddr) -> bool {
     }
 }
 
-/// Downloads a schematic from its direct URL, looks at it as the index does, and adds it. A file the
-/// library has already is only named.
+/// Downloads a schematic from its direct URL and indexes it. A file the library already has is only
+/// looked up.
 pub fn fetch(data: &Arc<GameData>, library: &mut Library, url: &str, title: Option<&str>, run: Duration) -> Result<Entry> {
     if !["http://", "https://"].iter().any(|s| url.starts_with(s)) {
         bail!("`{url}`: give an http or https URL");
@@ -77,7 +75,6 @@ fn download(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>> {
     }
 }
 
-/// Puts a downloaded file into the library, if it is a schematic.
 fn keep(
     data: &Arc<GameData>,
     library: &mut Library,
@@ -111,7 +108,7 @@ fn keep(
     let last = place.rsplit('/').next().unwrap_or_default();
     let stem = last.rsplit_once('.').map_or(last, |(s, _)| s);
     let clean: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).take(60).collect();
-    // The id comes first, so no name of the web's can stand for anything else.
+    // The id comes first, so a name from the web cannot collide with another file.
     let path = format!("{FOLDER}/{id}-{clean}.{}", format.extension());
     let to = library.folder.join(&path);
     std::fs::create_dir_all(library.folder.join(FOLDER)).with_context(|| format!("cannot make {}", to.display()))?;
@@ -151,7 +148,6 @@ mod tests {
         assert!(!l.folder.exists());
     }
 
-    /// Answers one request with `body`.
     fn serve(body: Vec<u8>) -> String {
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/some/My%20Door.schem?x=1", server.local_addr().unwrap());
@@ -195,7 +191,7 @@ mod tests {
         let url = serve(std::fs::read(&made).unwrap());
         let bytes = download(&agent, &url).unwrap();
         let e = keep(&data, &mut l, &bytes, &url, None, Duration::from_secs(20)).unwrap();
-        // It is named by what it holds, not by what the URL says.
+        // The extension comes from the contents, not from the URL.
         assert_eq!(e.path, format!("downloads/{}-My_20Door.litematic", e.id));
         let used = &e.run.as_ref().unwrap().inputs[0];
         assert_eq!((used.at, &used.moves[..], used.returns), (Pos::new(0, 1, 0), &[("redstone_lamp".to_string(), 1)][..], true));

@@ -1,7 +1,5 @@
-//! Buttons whose press lasts longer than the machine was made for.
-//!
-//! An arrow that sticks in a wooden button holds it down until the arrow is gone. The button is
-//! exchanged for a lever, which powers and updates the same places, and held for that long.
+//! Buttons held longer than the machine was made for, by an arrow stuck in a wooden button. A lever
+//! stands in for the button, since it powers and updates the same places.
 
 use super::runs::{Input, LONGEST, Runs, click, differ, until_quiet};
 use super::{Finding, Machine, Rule, places};
@@ -10,7 +8,7 @@ use anyhow::Result;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::blocks::Kind;
 
-/// How long an arrow stays in a block: `AbstractArrow.tickDespawn`.
+/// `AbstractArrow.tickDespawn`.
 const ARROW: u32 = 1200;
 
 fn held(m: &Machine, from: &World, input: &Input, ticks: u32) -> Result<Option<World<'static>>> {
@@ -45,7 +43,7 @@ pub fn look(m: &Machine, runs: &Runs) -> Result<Vec<Finding>> {
         if input.kind != Kind::Button || !m.data.block_of(input.state).has_tag("minecraft:wooden_buttons") {
             continue;
         }
-        // The exchange must change nothing by itself.
+        // The replacement alone must change nothing.
         let ticks = m.data.block_of(input.state).field_i64("ticksToStayPressed").unwrap_or(30) as u32;
         let same = held(m, &runs.rest, input, ticks)?.is_some_and(|w| differ(m, &w, run.end()).is_empty());
         if !same {

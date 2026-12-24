@@ -1,5 +1,3 @@
-//! Comparing a design with a world.
-
 use rdk_bench::diff::{around, diff};
 use rdk_bench::{Setup, World};
 use rdk_core::transform::{Rotation, rotate_state};
@@ -23,7 +21,7 @@ fn a_build_in_a_world_is_found_turned_and_told_apart() {
     for (p, s) in blocks {
         let state = data.to_state(data.id_of(&BlockState::parse(s).unwrap()).unwrap());
         design.set(p, state.clone());
-        // It stands a quarter turn round and moved, without the planks and with another delay.
+        // The build is turned and moved, lacks the planks and has another delay.
         if p.y == 1 && p.x == 0 {
             continue;
         }
@@ -37,7 +35,7 @@ fn a_build_in_a_world_is_found_turned_and_told_apart() {
     assert_eq!(found, [(Fault::Missing, Pos::new(0, 1, 0)), (Fault::Set, Pos::new(1, 0, 0))], "{}", c.text(9));
     let missing = c.differences().find(|d| d.fault == Fault::Missing).unwrap();
     assert_eq!(missing.actual_at, Rotation::Cw90.pos(Pos::new(0, 1, 0)) + Pos::new(3, 1, -2));
-    // Looked for where it is drawn, next to nothing is right.
+    // At the drawn position, almost nothing matches.
     let c = diff(&mut world, &design, None, &Options::in_world()).unwrap();
     assert!(c.count(Fault::Missing) >= 4, "{}", c.text(9));
 }

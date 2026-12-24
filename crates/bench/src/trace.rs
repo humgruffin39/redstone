@@ -1,5 +1,3 @@
-//! Block changes as both sides record them, and where two records part ways.
-
 use crate::short;
 use anyhow::{Result, anyhow};
 use rdk_core::Pos;
@@ -9,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
 
-/// One block change: `[tick, phase, x, y, z, from, to]`, the tick counted from the case's start.
+/// `[tick, phase, x, y, z, from, to]`, with ticks counted from the start of the case.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Event(pub u64, pub String, pub i32, pub i32, pub i32, pub String, pub String);
 
@@ -19,13 +17,12 @@ impl fmt::Display for Event {
     }
 }
 
-/// A simulated block change, placed from `origin`.
 pub fn event_of(d: &GameData, c: &rdk_sim::Change, origin: Pos) -> Event {
     let p = c.pos - origin;
     Event(c.tick, c.phase.name().into(), p.x, p.y, p.z, short(d.name(c.from)), short(d.name(c.to)))
 }
 
-/// The bench's trace, placed from `origin`, its ticks counted from `base`.
+/// Subtracts `base` from the ticks and `origin` from the positions.
 pub fn events_of(trace: &Value, base: u64, origin: Pos) -> Result<Vec<Event>> {
     let mut events = Vec::new();
     for e in trace.as_array().ok_or_else(|| anyhow!("the trace is not a list"))? {
@@ -44,7 +41,6 @@ pub fn events_of(trace: &Value, base: u64, origin: Pos) -> Result<Vec<Event>> {
     Ok(events)
 }
 
-/// Where two traces first part ways.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mismatch {
     pub index: usize,
@@ -67,15 +63,14 @@ impl fmt::Display for Mismatch {
 }
 
 impl Mismatch {
-    /// Whether the traces part at a random tick. Where those land is drawn from generators the two
-    /// sides do not share, so nothing after it can be compared: run it again without random ticks,
-    /// and count that result apart, since it says nothing about what random ticks do.
+    /// Whether the traces differ at a random tick. The two sides draw those from different
+    /// generators, so nothing after it can be compared. A repeat without random ticks must be
+    /// counted apart, since it says nothing about them.
     pub fn at_random_tick(&self) -> bool {
         [&self.game, &self.sim].into_iter().flatten().any(|e| e.1 == Phase::RandomTick.name())
     }
 }
 
-/// The first place the simulator's trace differs from the game's, if any.
 pub fn compare(game: &[Event], sim: &[Event]) -> Option<Mismatch> {
     let index = game.iter().zip(sim).position(|(a, b)| a != b).unwrap_or(game.len().min(sim.len()));
     if index == game.len() && index == sim.len() {

@@ -1,5 +1,3 @@
-//! Designs with one weak point each, and others much like them without it.
-
 use rdk_bench::game_data;
 use rdk_bench::lint::{Finding, Options, Rule, lint};
 use rdk_core::data::GameData;
@@ -14,7 +12,6 @@ fn data() -> Arc<GameData> {
 
 type Block = ((i32, i32, i32), &'static str);
 
-/// A floor of stone 9 by 7 at y 0 with these blocks on and in it.
 fn design(blocks: &[Block]) -> Volume {
     let mut v = Volume::new(Area::new(Pos::new(0, 0, 0), Pos::new(8, 6, 6)));
     for x in 0..=8 {
@@ -47,7 +44,7 @@ fn at(f: &[Finding]) -> Vec<(i32, i32, i32)> {
     f.iter().flat_map(|f| f.at.iter().map(|p| (p.x, p.y, p.z))).collect()
 }
 
-/// Slime that a piston in the floor pushes along between blocks it does not stick to.
+/// A piston in the floor pushes the slime between blocks it does not stick to.
 const SLIDE: [Block; 5] = [
     ((1, 0, 2), "sticky_piston[facing=east]"),
     ((2, 0, 2), "slime_block"),
@@ -65,7 +62,7 @@ fn slime_in_the_lowest_layer_sticks_to_the_ground() {
 fn slime_above_a_floor_or_in_the_air_does_not() {
     let raised: Vec<Block> = SLIDE.iter().map(|((x, y, z), s)| ((*x, y + 1, *z), *s)).collect();
     assert_eq!(found(&design(&raised), Rule::StickyGround), []);
-    // What has nothing standing in its lowest layer flies.
+    // A design with nothing resting in its lowest layer flies.
     let mut v = Volume::new(Area::new(Pos::new(0, 0, 0), Pos::new(8, 6, 6)));
     put(&mut v, &SLIDE[..3]);
     assert_eq!(found(&v, Rule::StickyGround), []);
@@ -80,10 +77,9 @@ fn a_torch_below_the_block_read_through_hides_the_container() {
         ((2, 0, 2), "redstone_wall_torch[facing=north,lit=true]"),
     ];
     assert_eq!(at(&found(&design(&blocks), Rule::CoveredReading)), [(3, 1, 2)]);
-    // Beside the block a torch does not power it.
+    // A torch does not power the block beside it.
     blocks[3] = ((2, 1, 1), "redstone_torch[lit=true]");
     assert_eq!(found(&design(&blocks), Rule::CoveredReading), []);
-    // A comparator that touches the container does not care.
     blocks[3] = ((2, 0, 2), "redstone_wall_torch[facing=north,lit=true]");
     blocks[1] = ((2, 1, 2), "barrel[facing=up]");
     assert_eq!(found(&design(&blocks), Rule::CoveredReading), []);
@@ -116,7 +112,8 @@ fn a_rail_slopes_only_toward_a_rail() {
 
 #[test]
 fn whoever_lays_a_slope_looks_along_it() {
-    // With rails on two sides a rail keeps the axis it was laid along, so only the upper one turns.
+    // A rail with neighbours on two sides keeps the axis it was laid along, so only the upper one
+    // turns.
     let blocks = [
         ((2, 1, 2), "powered_rail[shape=ascending_east]"),
         ((3, 1, 2), "stone"),
@@ -147,7 +144,8 @@ fn a_floor_that_lifts_somebody_into_the_ceiling_hurts() {
 
 #[test]
 fn power_beside_the_block_above_is_missed() {
-    // The lever powers the block beside the one above the piston and updates nothing beside the piston.
+    // The lever powers the block beside the one above the piston, and updates nothing beside the
+    // piston.
     let mut blocks =
         vec![((2, 1, 2), "piston[facing=west]"), ((3, 2, 2), "stone"), ((4, 2, 2), "lever[face=wall,facing=east]")];
     let f = found(&design(&blocks), Rule::MissedUpdate);
@@ -157,7 +155,6 @@ fn power_beside_the_block_above_is_missed() {
     assert_eq!(found(&design(&blocks), Rule::MissedUpdate), []);
 }
 
-/// A hopper that passes items on only while the button is down.
 fn valve(button: &'static str) -> Volume {
     design(&[
         ((3, 1, 2), "hopper[facing=east,enabled=false]{Items:[{Slot:0b,id:\"minecraft:stone\",count:40}]}"),
@@ -173,7 +170,7 @@ fn an_arrow_holds_a_wooden_button_down() {
     let f = found(&valve("oak_button[face=wall,facing=south]"), Rule::ButtonHeld);
     assert_eq!(at(&f), [(3, 1, 5)], "{f:?}");
     assert_eq!(found(&valve("stone_button[face=wall,facing=south]"), Rule::ButtonHeld), []);
-    // A lamp is off again whenever the button is.
+    // The lamp turns off with the button, however long it was pressed.
     let lamp = [((3, 1, 4), "redstone_lamp"), ((3, 1, 5), "oak_button[face=wall,facing=south]")];
     assert_eq!(found(&design(&lamp), Rule::ButtonHeld), []);
 }
@@ -191,12 +188,11 @@ fn a_cart_that_rolls_off_its_detector_rail_stays_away() {
     v.entities.push(Entity { id: "minecraft:minecart".into(), pos: [1.5, 1.0625, 2.5], uuid: None, nbt });
     let f = found(&v, Rule::LooseCart);
     assert_eq!(at(&f), [(1, 1, 2)], "{f:?}");
-    // Between two blocks it has nowhere to go.
+    // Between two blocks it cannot move.
     put(&mut v, &[((2, 1, 2), "stone"), ((3, 1, 2), "air"), ((4, 1, 2), "air")]);
     assert_eq!(found(&v, Rule::LooseCart), []);
 }
 
-/// A button that has a sticky piston push a row of blocks along x and take it back.
 fn row(slime: i32, delay: u32) -> Volume {
     let mut v = design(&[
         ((0, 2, 2), "stone_button[face=floor,facing=east]"),

@@ -1,9 +1,3 @@
-//! One way to work a world on the simulator and on the real game, and what is built on it.
-//!
-//! [`World`] is the backend: both sides answer the same calls. [`Op`] is one thing done to a world,
-//! written down, so that the same list of them runs on either side. Analysis takes a `&mut World`
-//! or a list of [`Op`]s and lives in a module of its own beside these.
-
 pub mod build;
 pub mod cost;
 pub mod causes;
@@ -35,37 +29,35 @@ use std::sync::Arc;
 /// Where cases run in the game's world: well above the bench world's flat ground.
 pub const ORIGIN: Pos = Pos { x: 0, y: 100, z: 0 };
 
-/// How much further out the bench is cleared before a case runs: water and lava a case left
-/// outside its area would flow into the next, and water flows 7 blocks.
+/// How much further out the bench is cleared before a case runs. Fluid left outside a case's area
+/// would flow into the next one, and water flows 7 blocks.
 pub const FLOW_MARGIN: i32 = 8;
 
 /// When a case starts. Creaking hearts and daylight detectors read the clock, and some block
-/// entities act on every so many ticks of game time, so both sides must start alike.
+/// entities act at fixed intervals of game time, so both sides must start alike.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Start {
     /// `Level.getGameTime`.
     pub game_time: u64,
     /// The overworld clock's total ticks.
     pub clock: i64,
-    /// Whether the End ticks before the Nether, where there are both: see [`Setup::end_first`].
+    /// See [`Setup::end_first`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub end_first: bool,
 }
 
-/// The clock a case starts at on the game unless it says otherwise: noon, far from every change
-/// the time of day makes.
+/// The default clock of a case: noon, far from every change the time of day makes.
 pub const NOON: i64 = 6000;
 
-/// Cases start on the game at a multiple of this many ticks of game time, which the periods the
-/// game's block entities use (20, 40 and 80 ticks) all divide.
+/// Cases start on the game at a multiple of this many ticks of game time, which is divisible by the
+/// periods of the game's block entities (20, 40 and 80 ticks).
 pub const TIME_PERIOD: u64 = 240;
 
-/// A name with `minecraft:` left out.
 pub fn short(name: &str) -> String {
     name.strip_prefix("minecraft:").unwrap_or(name).to_string()
 }
 
-/// NBT as the bench protocol carries it: base64 of uncompressed binary NBT.
+/// The bench protocol carries NBT as base64 of uncompressed binary NBT.
 pub fn encode_nbt(tag: &rdk_core::nbt::Nbt) -> Result<String> {
     use base64::Engine;
     Ok(base64::engine::general_purpose::STANDARD.encode(rdk_core::nbt::write(tag)?))
@@ -77,7 +69,6 @@ pub fn decode_nbt(b64: &str) -> Result<rdk_core::nbt::Nbt> {
     rdk_core::nbt::read(&bytes)
 }
 
-/// The game data a profile's bench server dumped, as `rdk-real` caches it.
 pub fn game_data(profile: &str) -> Result<Arc<GameData>> {
     let path = rdk_real::home().join(".rdk").join("instances").join(profile).join("game.json");
     if !path.exists() {

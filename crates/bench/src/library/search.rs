@@ -1,29 +1,24 @@
-//! Finding designs by what they are called and by what they were seen to do.
-
 use super::words::{Term, plain, size, terms, things};
 use super::{Entry, Input, Run};
 use std::collections::{HashMap, HashSet};
 
-/// What to look for.
 #[derive(Clone, Debug, Default)]
 pub struct Query {
     pub text: String,
-    /// Blocks it must have, by parts of their names.
+    /// Parts of the names of blocks it must have.
     pub blocks: Vec<String>,
-    /// The most it may measure, turned either way.
+    /// The largest size allowed, turned either way.
     pub size: Option<[i32; 3]>,
 }
 
-/// What a search came to, the best first.
 pub struct Found<'a> {
     pub hits: Vec<&'a Entry>,
-    /// How many more fit the words, those like a hit and those from the same page among them.
+    /// How many more match, including near duplicates and those from the same page.
     pub more: usize,
-    /// What was asked for that none of the hits is, by its names.
+    /// Terms that none of the hits answers.
     pub missing: Vec<String>,
 }
 
-/// One design's texts, ready to look into.
 struct Texts {
     title: String,
     /// The folders and the file's name.
@@ -32,7 +27,7 @@ struct Texts {
     about: String,
 }
 
-/// What of a query a design must come to, of all it could, to be shown.
+/// The lowest weighted share of the query that a design must match to be shown.
 const LEAST: f64 = 0.45;
 
 pub fn search<'a>(entries: &'a [Entry], q: &Query, offset: usize, limit: usize) -> Found<'a> {
@@ -45,13 +40,13 @@ pub fn search<'a>(entries: &'a [Entry], q: &Query, offset: usize, limit: usize) 
             (e, Texts { title: plain(&e.title), path: plain(name), category: plain(&e.category), about: plain(&e.about) })
         })
         .collect();
-    // How well each design answers each term, and how rare answers to it are.
+    // How well each design answers each term, and how rare such answers are.
     let marks: Vec<Vec<f64>> = fits.iter().map(|(e, t)| marks(e, t, &asked)).collect();
     let rare: Vec<f64> = (0..asked.len())
         .map(|i| {
             let n = marks.iter().filter(|m| m[i] >= 0.4).count();
             let rare = ((fits.len() as f64 + 1.0) / (n as f64 + 1.0)).ln().clamp(0.5, 5.0);
-            // Many a thing is called a station; what it is for says more.
+            // Many things are called a station; the other terms say more.
             if asked[i].name() == "station" && asked.len() > 1 { rare * 0.4 } else { rare }
         })
         .collect();
@@ -84,7 +79,7 @@ pub fn search<'a>(entries: &'a [Entry], q: &Query, offset: usize, limit: usize) 
     Found { missing, more: scored.len().saturating_sub(offset + shown.len()), hits: shown }
 }
 
-/// Whether there is a machine in it: a house with a lamp is none.
+/// Whether there is a machine in it; a house with a lamp does not count.
 fn is_machine(e: &Entry) -> bool {
     let parts: usize = e.parts.iter().map(|(_, n)| n).sum();
     let plain = ["redstone_lamp", "furnace", "smoker", "blast_furnace", "composter", "cauldron", "bell", "lectern", "lightning_rod", "tnt", "jukebox"];
@@ -105,7 +100,7 @@ fn is_within(e: &Entry, most: Option<[i32; 3]>) -> bool {
     b <= y && (a <= x && c <= z || a <= z && c <= x)
 }
 
-/// Designs with the same parts in the same space are taken for copies of one.
+/// Designs with the same parts in the same space count as copies of each other.
 fn twin(e: &Entry) -> String {
     let [a, b, c] = e.size;
     let mut parts = e.parts.clone();
@@ -113,12 +108,12 @@ fn twin(e: &Entry) -> String {
     format!("{b} {} {} {parts:?}", a.min(c), a.max(c))
 }
 
-/// Whether a block's name has these words in it: `sticky_piston` has `piston`, and `slime_block` no `lock`.
+/// Matches whole words: `sticky_piston` has `piston`, but `slime_block` has no `lock`.
 fn has_word(block: &str, words: &str) -> bool {
     format!("_{block}_").contains(&format!("_{words}_"))
 }
 
-/// How well a design answers each term, from 0 to 1.
+/// From 0 to 1 for each term.
 fn marks(e: &Entry, t: &Texts, asked: &[Term]) -> Vec<f64> {
     let [title, path, category, about] = [&t.title, &t.path, &t.category, &t.about].map(|t| things(t));
     let seen = seen(e);
@@ -167,7 +162,7 @@ fn openings(e: &Entry) -> impl Iterator<Item = (u32, u32)> + '_ {
     inputs(e).filter_map(|i| i.opens.as_ref()).map(|o| (o.width, o.height))
 }
 
-/// The things a design was seen to be.
+/// The things a design was seen to be, by their names in `THINGS`.
 fn seen(e: &Entry) -> Vec<&'static str> {
     let mut out = Vec::new();
     let Some(r) = &e.run else { return out };
@@ -183,7 +178,6 @@ fn seen(e: &Entry) -> Vec<&'static str> {
     out
 }
 
-/// Whether anything was seen to happen.
 pub fn works(r: &Run) -> bool {
     let input = |i: &Input| i.opens.is_some() || !i.moves.is_empty() || i.items > 0 || i.travels;
     r.period.is_some() || !r.rests || r.fed.is_some() || r.grown.is_some() || r.inputs.iter().any(input)
@@ -196,7 +190,7 @@ fn worth(e: &Entry) -> f64 {
         Some(r) => {
             let lost: usize = r.lost.iter().chain(r.inputs.iter().flat_map(|i| &i.lost)).map(|(_, n)| n).sum();
             let mut w = if works(r) { 1.0 } else { 0.75 };
-            // A few parts may break off by design; many mean it was copied badly or is of another version.
+            // A few parts may break off by design; many mean a bad copy or another game version.
             w *= if lost > 8 { 0.5 } else if lost > 0 { 0.8 } else { 1.0 };
             w * if r.uncertain.is_empty() { 1.0 } else { 0.9 }
         }
@@ -204,7 +198,7 @@ fn worth(e: &Entry) -> f64 {
     if e.game.as_deref() == Some("agrees") {
         out *= 1.1;
     }
-    // A small design is read in one look.
+    // A small design is quicker to read.
     out *= match e.blocks {
         0..=400 => 1.0,
         401..=1500 => 0.93,
@@ -250,14 +244,13 @@ fn proof(e: &Entry, asked: &[Term]) -> f64 {
     out
 }
 
-/// What a design was seen to do, in a few lines.
 pub fn behaviour(e: &Entry, most: usize) -> Vec<String> {
     let Some(r) = &e.run else {
         return vec![format!("not run: {}", e.not_run.as_deref().unwrap_or("unknown why"))];
     };
     let mut out = Vec::new();
     let mut inputs: Vec<&Input> = r.inputs.iter().collect();
-    // What opens a way comes first, then what does the most.
+    // What opens a passage comes first, then what does the most.
     inputs.sort_by_key(|i| std::cmp::Reverse((i.opens.as_ref().map_or(0, |o| o.cells()), i.items, i.moves.iter().map(|(_, n)| n).sum::<usize>())));
     out.extend(inputs.iter().take(most).map(|i| told(i)));
     if r.all_inputs > most.min(inputs.len()) {
@@ -289,7 +282,7 @@ pub fn behaviour(e: &Entry, most: usize) -> Vec<String> {
     out
 }
 
-/// A position as the tools take it.
+/// A position in the form the tools accept.
 fn xyz(p: rdk_core::Pos) -> String {
     format!("[{},{},{}]", p.x, p.y, p.z)
 }

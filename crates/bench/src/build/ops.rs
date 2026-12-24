@@ -1,5 +1,3 @@
-//! The steps of a plan as operations that run on either side, so the real game can try them.
-
 use super::site::PACE;
 use super::{Act, Step};
 use crate::{Op, slots_of};
@@ -7,11 +5,9 @@ use rdk_core::Volume;
 use rdk_core::nbt::to_snbt;
 use rdk_schematic::materials::in_flight;
 
-/// The operations that carry out `steps` on `design`, resting `pause` ticks between parts.
-///
-/// The bench picks its own click for each block, so this tries the order and its updates and not
-/// the places to stand. Buckets are written as the block they leave, and items go in without their
-/// components.
+/// The operations that carry out `steps` on either side, resting `pause` ticks between parts. They
+/// test the order and its updates but not where to stand, since the bench picks its own clicks.
+/// Buckets become the block they leave, and items lose their components.
 pub fn ops(design: &Volume, steps: &[Step], pause: u32) -> Vec<Op> {
     let mut out = Vec::new();
     for (i, s) in steps.iter().enumerate() {
@@ -32,7 +28,7 @@ pub fn ops(design: &Volume, steps: &[Step], pause: u32) -> Vec<Op> {
                 }
             }
             (Act::Pour { .. }, _) => out.push(Op::Set { at, state: s.makes.clone(), strict: false }),
-            // A composter holds no items, only how full it is.
+            // A composter holds no items, only a fill level.
             (Act::Fill { .. }, _) if s.makes.contains("composter") => {
                 out.push(Op::Set { at, state: s.makes.clone(), strict: false });
             }

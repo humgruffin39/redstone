@@ -1,4 +1,4 @@
-//! Dear blocks that a cheap one can stand in for, and hidden ones of many kinds.
+//! Expensive blocks that a cheap one can replace, and hidden blocks of many kinds.
 
 use super::Unit;
 use crate::lint::{Machine, runs::Runs};
@@ -7,7 +7,7 @@ use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::blocks::Kind;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-/// Blocks of nine ingots or gems, which builders take for want of another full block.
+/// Blocks of nine ingots or gems, which builders use as an ordinary full block.
 const DEAR: &[&str] = &[
     "iron_block",
     "gold_block",
@@ -20,8 +20,8 @@ const DEAR: &[&str] = &[
     "raw_copper_block",
 ];
 
-/// Full blocks that are easy to come by. What is used by its colour, such as concrete and wool, is
-/// not among them.
+/// Full blocks that are easy to obtain. Blocks used for their colour, such as concrete and wool,
+/// are left out.
 const CHEAP: &[&str] = &[
     "stone",
     "smooth_stone",
@@ -40,7 +40,7 @@ const CHEAP: &[&str] = &[
     "polished_tuff",
 ];
 
-/// What needs a block to stand on, to give power to or to take it from.
+/// What needs a block to stand on, to power or to be powered by.
 const PARTS: &[Kind] = &[
     Kind::Wire,
     Kind::Repeater,
@@ -57,7 +57,7 @@ const PARTS: &[Kind] = &[
     Kind::Rail,
 ];
 
-/// Tags that change what the game does with a block that stands there.
+/// Tags that change what the game does with a block.
 const TELLING: &[&str] = &[
     "beacon_base_blocks",
     "dampens_vibrations",
@@ -72,14 +72,13 @@ const TELLING: &[&str] = &[
     "climbable",
 ];
 
-/// What in a design makes a difference between blocks that are otherwise alike.
+/// What in a design makes a difference between otherwise equal blocks.
 struct Asks {
     beacon: bool,
     golem: bool,
     blast: bool,
 }
 
-/// Whether the game does the same with both blocks, wherever they stand in such a design.
 fn alike(data: &GameData, a: StateId, b: StateId, asks: &Asks) -> bool {
     let (s, t, x, y) = (data.state(a), data.state(b), data.block_of(a), data.block_of(b));
     let sturdy = |s: &rdk_core::data::StateInfo| {
@@ -109,7 +108,7 @@ fn alike(data: &GameData, a: StateId, b: StateId, asks: &Asks) -> bool {
         && telling(x) == telling(y)
 }
 
-/// The places somebody outside or in a room of the design looks at.
+/// The blocks visible from outside or from a room of the design.
 fn seen(m: &Machine, runs: &Runs) -> BTreeSet<Pos> {
     let around = m.design.area.grow(1);
     let (sim, o) = (runs.rest.simulator().expect("a simulated world"), runs.rest.origin());
@@ -122,7 +121,7 @@ fn seen(m: &Machine, runs: &Runs) -> BTreeSet<Pos> {
     };
     let mut known = vec![false; around.volume()];
     let mut open: VecDeque<Pos> = VecDeque::from([around.min]);
-    // A place to stand with another beside it is taken for a room.
+    // A place to stand with another beside it counts as a room.
     open.extend(m.design.area.iter().filter(|p| stand(*p) && Dir::HORIZONTAL.iter().any(|d| stand(p.offset(*d)))));
     open.iter().for_each(|p| known[around.index(*p)] = true);
     while let Some(p) = open.pop_front() {
@@ -137,8 +136,8 @@ fn seen(m: &Machine, runs: &Runs) -> BTreeSet<Pos> {
     m.design.solid().map(|(p, _)| p).filter(shows).collect()
 }
 
-/// Whether something in the design may blow up. Which blocks that breaks and what they drop hangs on
-/// chance and on what each block is.
+/// Whether something in the design may explode. What that breaks and drops depends on chance and on
+/// each block.
 fn explodes(m: &Machine) -> bool {
     let explosive = |n: &str| {
         ["tnt", "end_crystal", "respawn_anchor", "creeper", "fireball", "fire_charge"].iter().any(|e| n.contains(e))
@@ -182,17 +181,18 @@ pub fn find(m: &Machine, runs: &Runs) -> Vec<Unit> {
         if !alike(m.data, old, new, &asks) {
             continue;
         }
-        // One that is on show works for the machine if a part of it is right beside; other full blocks,
-        // stairs, chests and the like are beside walls and patterns too.
+        // A visible block counts as functional if a part of the machine is right beside it. Only
+        // expensive blocks qualify, since other full blocks are beside parts in walls and patterns
+        // too.
         let part = |p: Pos| PARTS.contains(&sim.kind(sim.get(p + o)));
         let works = |p: &Pos| !moved.contains(p) && Dir::ALL.iter().any(|d| part(p.offset(*d)));
         let plain = DEAR.contains(&name) && places.iter().filter(|p| shown.contains(p)).all(works);
-        // The note above it would sound otherwise.
+        // The note block above would sound different.
         let sings = |p: &Pos| {
             sim.kind(sim.get(p.above() + o)) == Kind::NoteBlock
                 && m.data.block_of(old).instrument != m.data.block_of(new).instrument
         };
-        // Plants, fire and the like ask what they stand on.
+        // Plants, fire and the like check what they stand on.
         let grows = |p: &Pos| {
             let up = m.data.block_of(sim.get(p.above() + o));
             sim.kind(sim.get(p.above() + o)) == Kind::Unmodelled

@@ -1,5 +1,3 @@
-//! Where a person stands and what they click to put a block somewhere.
-
 use rdk_core::data::flags;
 use rdk_core::{Area, Axis, Dir, Pos};
 use rdk_sim::blocks::Kind;
@@ -7,36 +5,33 @@ use rdk_sim::{Click, Eyes, Sim};
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 
-/// `Attributes.BLOCK_INTERACTION_RANGE` of a survival player: how far its eyes reach.
+/// `Attributes.BLOCK_INTERACTION_RANGE` of a survival player.
 const REACH: f64 = 4.5;
-/// The eye heights of `Player.POSES`: standing, and sneaking.
+/// The eye heights of `Player.POSES`: standing and sneaking.
 const EYES: [f64; 2] = [1.62, 1.27];
-/// How far around a build a person walks.
 const MARGIN: i32 = 5;
 
-/// One click of a person's hand: where the feet are, where the eyes look, what they meet.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Hand {
     pub feet: [f64; 3],
     pub yaw: f32,
     pub pitch: f32,
-    /// The block clicked, its face, and the point on it.
     pub block: Pos,
     pub face: Dir,
     pub hit: [f64; 3],
-    /// Whether to sneak, so the block clicked does not answer the click itself.
+    /// Sneaking keeps the clicked block from answering the click itself.
     pub sneak: bool,
-    /// Whether nothing is there to stand on: scaffolding or a pillar is needed first.
+    /// Whether nothing is there to stand on, so scaffolding or a pillar is needed first.
     pub scaffold: bool,
 }
 
 impl Hand {
-    /// The way the person looks: level, unless looking steeply.
     pub fn look(&self) -> Dir {
         self.click().ordered_by_nearest()[0]
     }
 
-    /// Where on the face the click has to land, when its middle would not do: `the upper part of `.
+    /// Where on the face the click has to land, such as `the upper part of `; empty if the middle
+    /// will do.
     pub fn spot(&self) -> String {
         let at = [self.block.x, self.block.y, self.block.z];
         let part = |k: usize, low: &'static str, high: &'static str| {
@@ -71,29 +66,28 @@ impl Hand {
     }
 }
 
-/// What the click is for.
 pub(super) enum Aim<'a> {
-    /// The item that places `block` is to go to `at`, in a state that `fits`.
+    /// Puts the item that places `block` at `at`, in a state that `fits`.
     Place { at: Pos, block: u32, item: &'a str, fits: &'a dyn Fn(u32) -> bool },
-    /// The block at `at` itself is clicked, on one of these faces.
+    /// Clicks the block at `at` itself, on one of these faces.
     Use { at: Pos, faces: &'a [Dir], item: Option<&'a str> },
-    /// A bucket is emptied so that the fluid lands at `at`.
+    /// Empties a bucket so that the fluid lands at `at`.
     Pour { at: Pos, lava: bool },
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Cell {
-    /// Where the feet are above the cell's floor, when there is room for a body.
+    /// The height of the feet above the cell's floor; `None` without room for a body.
     room: Option<f32>,
-    /// There is room only for one who sneaks.
+    /// There is room only when sneaking.
     low: bool,
     /// Something under the feet carries them.
     footing: bool,
-    /// Outside is within reach on foot, or by scaffolding.
+    /// Outside can be reached on foot or by scaffolding.
     open: bool,
 }
 
-/// The places around a build where a person can get to and stand.
+/// The places around a build that a player can get to and stand in.
 #[derive(Clone)]
 pub(super) struct Access {
     area: Area,
@@ -119,12 +113,10 @@ impl Access {
         self.area.contains(p).then(|| &self.cells[self.area.index(p)])
     }
 
-    /// Whether a person can get to the cell `p`.
     pub fn open(&self, p: Pos) -> bool {
         self.get(p).is_some_and(|c| c.open)
     }
 
-    /// Looks again at the places where blocks changed.
     pub fn refresh(&mut self, sim: &Sim, changed: impl IntoIterator<Item = Pos>) {
         let mut flood = false;
         for p in changed {
@@ -173,7 +165,7 @@ impl Access {
         near.iter().filter(|q| open(*q)).count() == seen.len()
     }
 
-    /// Finds again which cells are open, from the corner above everything.
+    /// Starts from the corner above everything, which is always outside.
     fn flood(&mut self) {
         for c in &mut self.cells {
             c.open = false;
@@ -192,8 +184,8 @@ impl Access {
         }
     }
 
-    /// The places to stand from which `at` may be in reach, the easiest first: with footing, near
-    /// where the feet are now, near `at`.
+    /// Places from which `at` may be in reach, as feet, `low` and `footing`. The easiest come
+    /// first: with footing, near the current feet, near `at`.
     fn stands(&self, at: Pos, feet: [f64; 3]) -> Vec<([f64; 3], bool, bool)> {
         let around = Area::new(at - Pos::new(4, 6, 4), at + Pos::new(4, 4, 4));
         let to = [at.x as f64 + 0.5, at.y as f64 + 0.5, at.z as f64 + 0.5];
@@ -202,7 +194,7 @@ impl Access {
         for p in around.iter() {
             let Some(Cell { room: Some(up), low, footing, open: true }) = self.get(p) else { continue };
             let f = [p.x as f64 + 0.5, p.y as f64 + *up as f64, p.z as f64 + 0.5];
-            // Farther than the reach and a block's half diagonal, no face is in reach.
+            // Beyond the reach plus a block's half diagonal, no face is in reach.
             if far([f[0], f[1] + EYES[0], f[2]], to) > (REACH + 0.87).powi(2) {
                 continue;
             }
@@ -216,7 +208,6 @@ impl Access {
     }
 }
 
-/// What a body finds in the cell `p`.
 fn look_at(sim: &Sim, p: Pos) -> Cell {
     let none = Cell::default();
     let s = sim.get(p);
@@ -237,7 +228,6 @@ fn look_at(sim: &Sim, p: Pos) -> Cell {
     Cell { room: Some(up as f32), low, footing: up > 0.0 || top(p.below()) >= 1.0, open: false }
 }
 
-/// Whether a body there would set something off or be hurt.
 fn harmful(sim: &Sim, p: Pos) -> bool {
     let s = sim.get(p);
     let info = sim.data().block_of(s);
@@ -260,7 +250,6 @@ fn harmful(sim: &Sim, p: Pos) -> bool {
         || info.id.ends_with("campfire")
 }
 
-/// Whether the block at `p` hurts or answers one who steps on it.
 fn reacts_to_feet(sim: &Sim, p: Pos) -> bool {
     matches!(
         sim.data().block_of(sim.get(p)).id.trim_start_matches("minecraft:"),
@@ -276,8 +265,8 @@ fn reacts_to_feet(sim: &Sim, p: Pos) -> bool {
     )
 }
 
-/// The points worth clicking on a face of a block: the middle of each of its boxes, then nearer to
-/// the edges, which decide slabs, stairs and hinges.
+/// The points to try on a face, for each of its boxes: the middle, then points nearer to the edges,
+/// which decide slabs, stairs and hinges.
 fn points(eyes: &Eyes, sim: &Sim, block: Pos, face: Dir, held: Option<&str>, edges: bool) -> Vec<[f64; 3]> {
     let along: &[f64] = if edges { &[0.03, 0.5, 0.97] } else { &[0.5, 0.2, 0.8] };
     let origin = [block.x as f64, block.y as f64, block.z as f64];
@@ -288,7 +277,7 @@ fn points(eyes: &Eyes, sim: &Sim, block: Pos, face: Dir, held: Option<&str>, edg
     };
     let (i, j) = ((k + 1) % 3, (k + 2) % 3);
     let positive = matches!(face, Dir::Up | Dir::South | Dir::East);
-    // Nothing shows of a face right against a whole block.
+    // A face right against a whole block cannot be seen.
     let covered = eyes.fills(block.offset(face));
     let mut out = Vec::new();
     for b in sim.outline(block, held) {
@@ -308,7 +297,6 @@ fn points(eyes: &Eyes, sim: &Sim, block: Pos, face: Dir, held: Option<&str>, edg
     out
 }
 
-/// The angles that look from `eye` at `to`, in degrees.
 fn angles(eye: [f64; 3], to: [f64; 3]) -> (f32, f32) {
     let d = [to[0] - eye[0], to[1] - eye[1], to[2] - eye[2]];
     let flat = (d[0] * d[0] + d[2] * d[2]).sqrt();
@@ -316,14 +304,13 @@ fn angles(eye: [f64; 3], to: [f64; 3]) -> (f32, f32) {
     (yaw as f32, (-d[1]).atan2(flat).to_degrees() as f32)
 }
 
-/// Finds a place to stand and a click that does what `aim` asks, the easiest first.
 pub(super) fn find(sim: &Sim, access: &Access, feet: [f64; 3], aim: &Aim) -> Option<Hand> {
-    // Only then close up to the block, on the edges of its faces, and sneaking to look up more.
+    // Only then tries standing close to the block, clicking the edges of its faces, and sneaking.
     search(sim, access, feet, aim, false)
         .or_else(|| matches!(aim, Aim::Place { .. }).then(|| search(sim, access, feet, aim, true)).flatten())
 }
 
-/// How far beside the line of sight nothing may be in the way.
+/// The clearance the line of sight needs on every side.
 const NEAR: f64 = 0.002;
 
 /// A block and face to click, the points on it, and whether to sneak.
@@ -340,7 +327,6 @@ fn search(sim: &Sim, access: &Access, feet: [f64; 3], aim: &Aim, close: bool) ->
         Aim::Pour { at, .. } => (*at, None),
     };
     let eyes = Eyes::new(sim, held);
-    // Each block and face to click, the points on it, and whether to sneak.
     let mut targets: Vec<Target> = Vec::new();
     let mut add = |block: Pos, face: Dir, sneak: &'static [bool]| {
         targets.push((block, face, points(&eyes, sim, block, face, held, close), sneak));
@@ -349,7 +335,7 @@ fn search(sim: &Sim, access: &Access, feet: [f64; 3], aim: &Aim, close: bool) ->
         Aim::Place { block, .. } => {
             let chest = sim.kind(data.blocks[*block as usize].default_state) == Kind::Chest;
             let around = Dir::ALL.map(|face| (at.offset(face.opposite()), face));
-            // A block already there takes more of the same item: slabs, candles.
+            // A block already there takes more of the same item, such as slabs and candles.
             let more = Dir::ALL.map(|face| (at, face));
             for (b, face) in around.into_iter().chain(more).filter(|(b, _)| solid(*b)) {
                 let sneak: &[bool] = match (sim.answers_clicks(b), chest) {
@@ -361,11 +347,11 @@ fn search(sim: &Sim, access: &Access, feet: [f64; 3], aim: &Aim, close: bool) ->
             }
         }
         Aim::Use { faces, .. } => faces.iter().for_each(|&f| add(at, f, &[false])),
-        // Water goes into a block that can hold it, else in front of the face clicked.
+        // Water goes into a block that can hold it, else in front of the clicked face.
         Aim::Pour { .. } if holds_water(at) => Dir::ALL.into_iter().for_each(|f| add(at, f, &[false])),
         Aim::Pour { .. } => {
-            // `BucketItem.use` puts water into any `LiquidBlockContainer` it clicks, and it is lost
-            // on the plants that stand in water.
+            // `BucketItem.use` puts water into any `LiquidBlockContainer` it clicks, and plants
+            // that stand in water swallow it.
             let plant = |p: Pos| {
                 let id = data.block_of(sim.get(p)).id.trim_start_matches("minecraft:");
                 water && matches!(id, "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass")
@@ -383,8 +369,8 @@ fn search(sim: &Sim, access: &Access, feet: [f64; 3], aim: &Aim, close: bool) ->
     }
     let mut stands = access.stands(at, feet);
     if matches!(aim, Aim::Pour { .. }) && holds_water(at) {
-        // `BucketItem.emptyContents` puts nothing into a block for one who sneaks, as one has to
-        // where there is no room to stand.
+        // `BucketItem.emptyContents` puts nothing into a block while sneaking, which `low` places
+        // require.
         stands.retain(|s| !s.1);
     }
     if matches!(aim, Aim::Place { .. }) {
@@ -394,7 +380,7 @@ fn search(sim: &Sim, access: &Access, feet: [f64; 3], aim: &Aim, close: bool) ->
         };
         stands.retain(|s| !filled(&s.0));
     }
-    // What a click gives depends on where it lands, the order of the ways the person looks and, for
+    // The result depends only on where the click lands, the order of the look directions and, for
     // signs and heads, the sixteenth of a turn.
     let turns = |block: u32| data.blocks[block as usize].props.iter().any(|p| p.0 == "rotation");
     let turns = matches!(aim, Aim::Place { block, .. } if turns(*block));
@@ -405,7 +391,7 @@ fn search(sim: &Sim, access: &Access, feet: [f64; 3], aim: &Aim, close: bool) ->
                 let d = c as f64 + 0.5 - feet[k];
                 feet[k] += if d == 0.0 { 0.0 } else { 0.19 * d.signum() };
             }
-            // Something in the cell, such as an open trapdoor, may leave room in its middle only.
+            // Something in the cell, such as an open trapdoor, may leave room only in its middle.
             if !sim.room_for_player(feet, low) {
                 continue;
             }
@@ -417,7 +403,6 @@ fn search(sim: &Sim, access: &Access, feet: [f64; 3], aim: &Aim, close: bool) ->
                     let d: [f64; 3] = std::array::from_fn(|k| hit[k] - eye[k]);
                     let v = face.vec();
                     let toward = d[0] * v.x as f64 + d[1] * v.y as f64 + d[2] * v.z as f64;
-                    // From behind the face, or out of reach.
                     if toward >= -1.0e-6 || d.iter().map(|x| x * x).sum::<f64>() > (REACH - 0.05).powi(2) {
                         continue;
                     }
@@ -433,14 +418,16 @@ fn search(sim: &Sim, access: &Access, feet: [f64; 3], aim: &Aim, close: bool) ->
                             continue;
                         }
                     }
-                    // Past the very edge of another block it is chance which of the two is clicked.
+                    // At the very edge of another block it is uncertain which of the two is
+                    // clicked.
                     let clear = [[0.0; 3], [NEAR, 0.0, 0.0], [-NEAR, 0.0, 0.0], [0.0, NEAR, 0.0]]
                         .into_iter()
                         .chain([[0.0, -NEAR, 0.0], [0.0, 0.0, NEAR], [0.0, 0.0, -NEAR]])
                         .all(|o| {
                             let from = std::array::from_fn(|k| eye[k] + o[k]);
                             let past = std::array::from_fn(|k| eye[k] + d[k] * 1.01 + o[k]);
-                            // Shifted along the face's own axis the end may fall short of the face.
+                            // Shifted along the face's own axis, the end may fall short of the
+                            // face.
                             let along = o.iter().zip([v.x, v.y, v.z]).any(|(o, v)| *o != 0.0 && v != 0);
                             along || eyes.sight(from, past).is_some_and(|s| s.pos == *block && s.face == *face)
                         });

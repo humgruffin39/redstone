@@ -1,4 +1,4 @@
-//! Minecarts at rest that a touch moves off the place the machine knows them by.
+//! Minecarts at rest that a touch moves away from where the machine expects them.
 
 use super::reach::Reach;
 use super::runs::{LONGEST, Runs, differ, until_quiet};
@@ -6,9 +6,9 @@ use super::{Finding, Machine, Rule, places};
 use anyhow::Result;
 use rdk_core::{Dir, Pos};
 
-/// How fast a cart moves that somebody walked into, about.
+/// The approximate speed of a cart that a player walks into.
 const NUDGE: f64 = 0.3;
-/// How far somebody walks through the design to get to a cart.
+/// How far a player walks through the design to reach a cart.
 const STEPS: usize = 64;
 
 pub fn look(m: &Machine, runs: &Runs) -> Result<Vec<Finding>> {
@@ -32,7 +32,8 @@ pub fn look(m: &Machine, runs: &Runs) -> Result<Vec<Finding>> {
     for (uid, pos) in carts {
         let cell = Pos::new(pos[0].floor() as i32, pos[1].floor() as i32, pos[2].floor() as i32) - o;
         for way in Dir::HORIZONTAL {
-            // Somebody has to come from behind it or from the side, where a rail turns the push along itself.
+            // A player has to come from behind it or from the side, where a rail turns the push
+            // along itself.
             let by = Dir::HORIZONTAL.into_iter().filter(|d| *d != way).map(|d| cell.offset(d));
             if !by.chain([cell]).any(|p| near.contains(&p) || near.contains(&p.below())) {
                 continue;
@@ -46,7 +47,7 @@ pub fn look(m: &Machine, runs: &Runs) -> Result<Vec<Finding>> {
             if until_quiet(m, &mut w, LONGEST)?.is_none() {
                 continue;
             }
-            // What stands in the air of the design is no part of it, as the snow a golem leaves.
+            // A block where the design has air is not part of it, such as the snow a golem leaves.
             let mut new = differ(m, &w, &still);
             new.retain(|p| m.design.try_get(*p).is_some_and(|s| !s.is_air()));
             if !new.is_empty() {

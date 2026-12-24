@@ -3,14 +3,13 @@ use anyhow::Result;
 use rdk_core::{Pos, Volume};
 use rdk_schematic::Schematic;
 
-/// Brings a schematic saved by an older game up to the bench server's version with the game's own
-/// data fixers. Block states, block entities and items in them are all upgraded.
+/// Upgrades a schematic to the bench server's version with the game's own data fixers.
 pub fn upgrade(server: &mut rdk_real::Server, s: &Schematic) -> Result<Schematic> {
     let now = server.call("hello", serde_json::Value::Null)?["data_version"].as_i64().unwrap_or(0) as i32;
     if s.data_version == now || s.data_version == 0 {
         return Ok(s.clone());
     }
-    // Large schematics go over in pieces, so the server's memory is not the limit.
+    // Large schematics are sent in pieces, so that the server's memory is not the limit.
     const PIECE: i32 = 48;
     let area = s.volume.area;
     if area.volume() > (PIECE * PIECE * PIECE) as usize {

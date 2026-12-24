@@ -1,10 +1,9 @@
-//! Makes or goes on with the index of a library's folder: `library FOLDER [PART]...`, only files
-//! whose path has one of the parts. Files the index has already are left out, so it can be stopped
-//! at any time.
+//! Makes or continues the index of a library: `library FOLDER [PART]...`, limited to files whose
+//! path contains one of the parts. It can be stopped at any time, since indexed files are skipped.
 //!
-//! What is known of the files is taken from `index.jsonl` in the folder, one object a line with
-//! `path` and any of `title`, `author`, `page_url`, `license`, `category`, `description`; and
-//! `verdicts.tsv`, lines of an id, a space and how a comparison with the real game ended.
+//! Optional inputs in the folder: `index.jsonl`, one object per line with `path` and any of
+//! `title`, `author`, `page_url`, `license`, `category`, `description`; and `verdicts.tsv`, lines
+//! of an id, a space and the result of a comparison with the real game.
 
 use rdk_bench::library::{INDEX, Library, Origin, entry, id_of};
 use serde_json::Value;
@@ -23,7 +22,7 @@ fn files(root: &Path, at: &Path, out: &mut Vec<String>) {
         if p.is_dir() {
             files(root, &p, out);
         } else if rdk_schematic::Format::from_path(&p).is_some()
-            // What a Mac puts beside a file is none.
+            // macOS puts such a companion beside each file.
             && !e.file_name().to_string_lossy().starts_with("._")
             && let Ok(rest) = p.strip_prefix(root)
         {
@@ -59,7 +58,7 @@ fn main() -> anyhow::Result<()> {
     let mut all = Vec::new();
     files(folder, folder, &mut all);
     all.retain(|p| !paths.contains(p) && (args.len() < 2 || args[1..].iter().any(|a| p.contains(a.as_str()))));
-    // Of copies the one something is known of is taken.
+    // Of identical files, the first is indexed, so those with a known origin come first.
     all.sort_by_cached_key(|p| (!origins.contains_key(p), p.clone()));
     eprintln!("{} files to look at, {} known", all.len(), paths.len());
     let (next, begun) = (AtomicUsize::new(0), Instant::now());

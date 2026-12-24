@@ -11,14 +11,13 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// How long the machine is left alone, how many beginnings of movement are looked at and which ticks
-/// around them, and the most ticks run for one place.
+/// Ticks the machine is left alone, how many starts of movement are checked, the ticks tried around
+/// each, and the most ticks run for one place.
 const AWAY: u32 = 40;
 const MOMENTS: usize = 6;
 const AROUND_IT: [i32; 4] = [-1, 0, 1, 2];
 const TICKS: usize = 40_000;
 
-/// Numbers as ranges, `0..5, 9`.
 fn spans_of(list: &[i32]) -> String {
     let mut list = list.to_vec();
     list.sort();
@@ -33,12 +32,12 @@ fn spans_of(list: &[i32]) -> String {
     told.collect::<Vec<_>>().join(", ")
 }
 
-/// The offsets along one axis at which no border runs between `low` and `high` of any group.
+/// The offsets along one axis at which no border runs through any group.
 fn whole(groups: &[(i32, i32)]) -> Vec<i32> {
     (0..16).filter(|o| groups.iter().all(|(a, b)| (a + o).div_euclid(16) == (b + o).div_euclid(16))).collect()
 }
 
-/// After which ticks of those conditions the machine was left and did not end as in the plain run.
+/// The ticks at which leaving the machine made it end differently from the plain run.
 fn tried(m: &Machine, against: &Against, all: &[Condition]) -> Result<Vec<u32>> {
     let next = AtomicUsize::new(0);
     let threads = super::THREADS.min(all.len());
@@ -70,7 +69,7 @@ pub fn look(m: &Machine, runs: &Runs) -> Result<Vec<Finding>> {
     let mut found = Vec::new();
     let area = m.design.area.grow(super::AROUND);
     for run in &runs.each {
-        // Blocks that move at the same time and touch belong together.
+        // Blocks that move in the same run and touch belong together.
         let mut left: BTreeSet<Pos> =
             run.changes.iter().filter(|c| m.kind(c.to) == Kind::MovingPiston).map(|c| c.pos).collect();
         let starts: BTreeSet<u64> =
@@ -106,7 +105,7 @@ pub fn look(m: &Machine, runs: &Runs) -> Result<Vec<Finding>> {
         let trial = Trial::new(setup, Some(build), ops, Vec::new());
         let mut w = World::sim(m.data.clone(), 0, Vec::new());
         let against = Against::plain_run(&mut w, &trial)?;
-        // Through the middle of the widest group, or as few as it takes.
+        // Through the middle of the widest group.
         let cut = |spans: &[(i32, i32)], safe: &[i32]| -> Option<i32> {
             let (a, b) = *spans.iter().max_by_key(|(a, b)| b - a)?;
             let o = -((a + b + 1).div_euclid(2)).rem_euclid(16);
@@ -144,7 +143,7 @@ pub fn look(m: &Machine, runs: &Runs) -> Result<Vec<Finding>> {
                 let broken = tried(m, &against, &all)?;
                 Ok((broken.len(), broken.first().copied().unwrap_or(0)))
             };
-            // The place alone must not matter.
+            // The position alone must not matter.
             let c =
                 Condition { shift: if x { Pos::new(bad, 0, 0) } else { Pos::new(0, 0, bad) }, ..Condition::default() };
             let moved = against.outcome(&mut w, &c)?;

@@ -1,8 +1,6 @@
-//! A folder of schematics made by others, to look at before designing: what each is, what it was
-//! seen to do in the simulator, and a search that puts first what works and is of use.
-//!
-//! The index `library.jsonl` in the folder holds a line for each file. What it says about a file
-//! that is not measured (titles, authors, descriptions) was written by strangers.
+//! A folder of schematics made by others, indexed in `library.jsonl` with one line per file.
+//! Titles, authors, descriptions and other texts in the index were written by strangers and are not
+//! trusted.
 
 mod fetch;
 mod probe;
@@ -25,29 +23,26 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The index's file name.
 pub const INDEX: &str = "library.jsonl";
-/// What the names of a library's designs begin with where a path is asked for.
+/// The prefix that marks a library design where a path is expected.
 pub const PREFIX: &str = "lib:";
 
-/// One design.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Entry {
     /// The first 8 digits of the file's SHA-1.
     pub id: String,
-    /// From the library's folder, with `/`.
+    /// Relative to the library's folder, with `/`.
     pub path: String,
     pub title: String,
     pub author: String,
-    /// Where it comes from.
     pub page: String,
     pub license: String,
     pub category: String,
     pub about: String,
     pub size: [i32; 3],
     pub blocks: usize,
-    /// The blocks that make up the machine, the most frequent first.
+    /// Only blocks for which [`is_part`] holds, the most frequent first.
     pub parts: Vec<(String, usize)>,
     pub entities: BTreeMap<String, usize>,
     pub data_version: i32,
@@ -59,18 +54,16 @@ pub struct Entry {
     /// Why it was not run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not_run: Option<String>,
-    /// What came of comparing it with the real game.
+    /// The result of comparing it with the real game.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub game: Option<String>,
 }
 
-/// What a design was seen to do.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Run {
-    /// Whether it comes to rest by itself.
     pub rests: bool,
-    /// After how many ticks it repeats, when it does not rest.
+    /// Ticks after which it repeats, when it does not rest.
     pub period: Option<u32>,
     pub inputs: Vec<Input>,
     /// How many levers, buttons and pressure plates there are; only some are tried.
@@ -81,11 +74,10 @@ pub struct Run {
     pub lost: Vec<(String, usize)>,
     /// What the simulator met and does not copy.
     pub uncertain: Vec<String>,
-    /// Whether there was no time to try everything.
+    /// Whether time ran out before everything was tried.
     pub cut: bool,
 }
 
-/// What using one input did.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Input {
@@ -94,7 +86,7 @@ pub struct Input {
     pub opens: Option<Opening>,
     /// The kinds of block that did something, and how many of each.
     pub moves: Vec<(String, usize)>,
-    /// How many items came into containers.
+    /// How many items arrived in containers.
     pub items: u32,
     /// Ticks from the first change to the last.
     pub ticks: u32,
@@ -102,14 +94,14 @@ pub struct Input {
     pub period: Option<u32>,
     /// Whether blocks went far away.
     pub travels: bool,
-    /// Whether everything is as before in the end, a lever turned back.
+    /// Whether everything ends as before, once a lever is turned back.
     pub returns: bool,
-    /// Whether it is only after a second press.
+    /// Whether everything is as before only after a second press.
     pub toggles: bool,
     pub lost: Vec<(String, usize)>,
 }
 
-/// A way through that an input opens, or shuts where it stood open.
+/// A passage that an input opens, or shuts where it stood open.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Opening {
     /// Its lowest corner.
@@ -117,10 +109,10 @@ pub struct Opening {
     pub width: u32,
     /// Upwards, or south where it is in a floor.
     pub height: u32,
-    /// The way one goes through.
+    /// The direction of passing through.
     pub axis: Axis,
     pub shuts: bool,
-    /// Whether it is as before once the input is let go.
+    /// Whether it is as before once the input is released.
     pub back: bool,
 }
 
@@ -141,20 +133,19 @@ impl Opening {
     }
 }
 
-/// Items that came to a container.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Flow {
-    /// The container they were put into.
+    /// The container the items were put into.
     pub from: Option<Pos>,
     pub to: Pos,
     pub item: String,
     pub count: u32,
-    /// An item put in with them that went elsewhere.
+    /// An item inserted with them that went elsewhere.
     #[serde(default)]
     pub parted: Option<String>,
 }
 
-/// What is known of a file from where it was found.
+/// What the source of a file says about it.
 #[derive(Clone, Debug, Default)]
 pub struct Origin {
     pub title: String,
@@ -166,7 +157,7 @@ pub struct Origin {
     pub game: Option<String>,
 }
 
-/// The library's folder: `RDK_LIBRARY`, else the one the profile names, else one beside the instances.
+/// `RDK_LIBRARY`, else the folder the profile names, else one beside the instances.
 pub fn folder(profile: &str) -> Result<PathBuf> {
     if let Some(f) = std::env::var("RDK_LIBRARY").ok().filter(|f| !f.is_empty()) {
         return Ok(rdk_real::expand(&f));
@@ -191,14 +182,13 @@ pub fn is_part(name: &str) -> bool {
         || name.contains("sculk_s")
 }
 
-/// The library's folder.
 pub struct Library {
     pub folder: PathBuf,
     pub entries: Vec<Entry>,
 }
 
 impl Library {
-    /// Reads the index of a folder; a folder without one is an empty library.
+    /// A folder without an index is an empty library.
     pub fn open(folder: &Path) -> Result<Library> {
         let path = folder.join(INDEX);
         let text = match std::fs::read_to_string(&path) {
@@ -213,7 +203,7 @@ impl Library {
         Ok(Library { folder: folder.to_path_buf(), entries })
     }
 
-    /// The design with this name, with or without `lib:`.
+    /// Accepts the name with or without `lib:`.
     pub fn get(&self, name: &str) -> Result<&Entry> {
         let id = name.strip_prefix(PREFIX).unwrap_or(name);
         self.entries.iter().find(|e| e.id == id).with_context(|| format!("the library has no design `{name}`"))
@@ -227,12 +217,11 @@ impl Library {
         Ok(self.folder.join(path))
     }
 
-    /// Reads a design as this game loads it.
     pub fn load(&self, data: &Arc<GameData>, name: &str) -> Result<Schematic> {
         read(data, &self.file(self.get(name)?)?)
     }
 
-    /// Writes an entry into the index, in place of nothing: the file must be new to it.
+    /// Appends an entry; the index must not have the file yet.
     pub fn add(&mut self, e: Entry) -> Result<()> {
         let path = self.folder.join(INDEX);
         let mut f = std::fs::File::options()
@@ -253,7 +242,6 @@ pub fn read(data: &Arc<GameData>, path: &Path) -> Result<Schematic> {
     Ok(s)
 }
 
-/// Looks at a file and runs it for up to `most`.
 pub fn entry(data: &Arc<GameData>, folder: &Path, path: &str, id: &str, from: Origin, most: Duration) -> Entry {
     let mut e = Entry {
         id: id.to_string(),
@@ -308,7 +296,8 @@ fn describe(e: &mut Entry, v: &Volume) {
     v.entities.iter().for_each(|x| *e.entities.entry(crate::short(&x.id)).or_default() += 1);
 }
 
-/// A stranger's text on one line, without what could pass for more than text.
+/// Puts a stranger's text on one line, without control characters or backticks that could pass for
+/// more than text.
 fn line(text: &str, most: usize) -> String {
     let words: Vec<&str> = text.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect();
     let text = words.join(" ").replace('`', "'");
@@ -318,7 +307,6 @@ fn line(text: &str, most: usize) -> String {
     }
 }
 
-/// The id of a file with these contents.
 pub fn id_of(bytes: &[u8]) -> String {
     sha1_smol::Sha1::from(bytes).digest().to_string()[..8].to_string()
 }

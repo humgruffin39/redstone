@@ -1,7 +1,4 @@
-//! One way to work a world, on the real game and on the simulator.
-//!
-//! Positions are counted from the [`Setup::origin`] of the last [`World::reset`]; the world
-//! outside what is set is empty.
+//! Positions are relative to the [`Setup::origin`] of the last [`World::reset`].
 
 use crate::ops::name_help;
 use crate::{Event, FLOW_MARGIN, NOON, ORIGIN, Start, TIME_PERIOD, encode_nbt, short};
@@ -16,33 +13,30 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// The world a run starts in.
 #[derive(Clone, Debug)]
 pub struct Setup {
     pub dimension: Dimension,
-    /// Whether the other dimensions are there too, as one server; see [`World::enter`]. The area is
-    /// cleared and watched in each of them, and mobs spawn by themselves only in `dimension`.
+    /// Whether the other dimensions exist too; see [`World::enter`]. The area is cleared and
+    /// watched in each of them, but mobs spawn naturally only in `dimension`.
     pub levels: bool,
-    /// Whether the End ticks before the Nether. The game's code does not fix their order
-    /// (`MinecraftServer.levels` is a map by identity), so it can change as the server starts again;
-    /// a game that runs has the order it has.
+    /// Whether the End ticks before the Nether. `MinecraftServer.levels` is an identity map, so the
+    /// order can change at each server start; a running game keeps its own.
     pub end_first: bool,
     /// What is cleared first and watched for block changes.
     pub area: Area,
     pub clock: i64,
     pub random_tick_speed: i32,
-    /// Whether mobs spawn by themselves, and the biome they do it by.
+    /// The biome in which mobs spawn naturally; `None` for no spawning.
     pub spawning: Option<String>,
-    /// Where position `0 0 0` is in the world. The game orders some updates by where blocks are, so
-    /// the same build elsewhere can run differently.
+    /// Where position `0 0 0` is in the world. The game orders some updates by position, so the
+    /// same build elsewhere can run differently.
     pub origin: Pos,
-    /// Whether the simulator keeps what caused each change; see [`Sim::why`].
+    /// Whether the simulator records the cause of each change; see [`Sim::why`].
     pub causes: bool,
-    /// How chunks load and unload, where not every chunk is loaded and runs. The game's bench keeps
-    /// every chunk it touches loaded, so only the simulator takes this. The forced chunks are those
-    /// of `dimension`.
+    /// `None` keeps every chunk loaded. The game's bench always does, so only the simulator accepts
+    /// rules. The forced chunks are those of `dimension`.
     pub chunks: Option<ChunkRules>,
-    /// The chunks force-loaded in the other dimensions, where `chunks` is given.
+    /// The chunks force-loaded in the other dimensions; needs `chunks`.
     pub forced_elsewhere: Vec<(Dimension, Vec<(i32, i32)>)>,
 }
 
@@ -66,7 +60,6 @@ impl Setup {
     }
 }
 
-/// An entity to click or hit.
 #[derive(Clone, Debug)]
 pub struct Target {
     pub id: String,
@@ -75,21 +68,20 @@ pub struct Target {
     who: Who,
 }
 
-/// What the player that [`World::player`] put there does with what it holds.
+/// What the player from [`World::player`] does with the item it holds.
 #[derive(Clone, Copy, Debug)]
 pub enum Act {
     /// Clicks the middle of a face of a block.
     Click(Pos, Dir),
-    /// Uses the item in the air, the way it looks.
+    /// Uses the item in the air, in the direction it looks.
     Use,
-    /// Starts to break a block, or says that it is broken.
+    /// Starts to break a block or, with `Undig`, reports that it is broken.
     Dig(Pos),
     Undig(Pos),
-    /// Opens the menu of a block, presses a button there and leaves it.
+    /// Opens the menu of a block, presses a button there and closes it.
     Button(Pos, i32),
 }
 
-/// How each side knows an entity.
 #[derive(Clone, Debug)]
 enum Who {
     Game(String),
@@ -97,23 +89,21 @@ enum Who {
 }
 
 impl Target {
-    /// Its type and place in words.
     pub fn told(&self) -> String {
         format!("{} at {:.3} {:.3} {:.3}", self.id, self.pos[0], self.pos[1], self.pos[2])
     }
 }
 
-/// An entity as a world shows it.
 #[derive(Clone, Debug)]
 pub struct Seen {
-    /// The type, without `minecraft:`.
+    /// Without `minecraft:`.
     pub id: String,
-    /// Its `CustomName`, which tells entities apart on both sides.
+    /// Its `CustomName`, which identifies entities on both sides.
     pub name: String,
     pub pos: [f64; 3],
     /// `Entity.isInWall`: its eyes are in a block that suffocates it.
     pub in_wall: bool,
-    /// What it saves; empty unless asked for.
+    /// Empty unless asked for.
     pub nbt: Nbt,
 }
 
@@ -123,7 +113,6 @@ impl Seen {
     }
 }
 
-/// How the raid at a place stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RaidSeen {
     pub wave: i64,
@@ -136,10 +125,9 @@ enum Side<'a> {
     Sim { sim: Box<Sim>, seed: u64, starts: VecDeque<Start>, player: Option<u64>, opener: Option<u64> },
 }
 
-/// What a pasted entity loads, and where its feet go when `0 0 0` lies at `o`.
-///
-/// As `StructureTemplate.placeEntities`: a copy is an entity of its own, and what hangs on a block
-/// hangs where it is put.
+/// The tag and position of a pasted entity when `0 0 0` lies at `o`. As in
+/// `StructureTemplate.placeEntities`, a copy gets its own UUID, and what hangs on a block hangs
+/// where it is pasted.
 fn pasted(e: &rdk_core::Entity, o: Pos) -> (Nbt, [f64; 3]) {
     let mut m = match &e.nbt {
         Some(Nbt::Compound(m)) => m.clone(),
@@ -159,37 +147,35 @@ fn pasted(e: &rdk_core::Entity, o: Pos) -> (Nbt, [f64; 3]) {
     (Nbt::Compound(m), at)
 }
 
-/// The entity ids the game gave out, for the simulator to give out too. They pick the ticks that
-/// items at rest move in, and all the server makes draws them from one counter.
+/// The entity ids the game gave out, for the simulator to reuse. They decide the ticks in which
+/// items at rest move, and the whole server draws them from one counter.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ids {
-    /// Of what was summoned, in turn.
+    /// In the order of the summons.
     pub summoned: VecDeque<u64>,
-    /// Of what came out in another dimension, in turn, for each [`World::reset`].
+    /// Ids of entities that arrived in another dimension, for each [`World::reset`].
     pub crossed: VecDeque<Vec<u64>>,
 }
 
-/// A world on one of the two sides.
 pub struct World<'a> {
     side: Side<'a>,
     data: Arc<GameData>,
     origin: Pos,
-    /// When each [`World::reset`] started, for the other side to start alike.
+    /// The start of each [`World::reset`], so that the other side can start the same way.
     pub starts: Vec<Start>,
     /// What the simulator could not copy, or what the game answered to commands.
     pub notes: Vec<String>,
-    /// Ends a run of ticks with an error once set, from another thread.
+    /// Set from another thread to end a run of ticks with an error.
     pub stop: Option<Arc<AtomicBool>>,
-    /// What the last [`World::reset`] cleared, in the world's own positions.
+    /// What the last [`World::reset`] cleared, in absolute positions.
     last: Option<Area>,
-    /// The dimensions the last [`World::reset`] started, in the order they tick.
+    /// In the order they tick.
     dimensions: Vec<Dimension>,
     pub ids: Ids,
-    /// The simulator's changes so far, those of [`World::put`] and [`World::paste`] among them.
+    /// The simulator's changes so far, including those of [`World::put`] and [`World::paste`].
     seen: Vec<(Dimension, Event)>,
 }
 
-/// A world to go back to, from [`World::save`].
 #[derive(Clone)]
 pub enum Saved {
     Sim {
@@ -198,16 +184,14 @@ pub enum Saved {
         opener: Option<u64>,
         seen: Vec<(Dimension, Event)>,
     },
-    /// A snapshot the bench mod keeps.
+    /// The number of a snapshot that the bench mod keeps.
     Game(u64),
 }
 
-/// What placing a block as a player came to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placed {
-    /// The block there afterwards.
     pub state: String,
-    /// What did not go as asked; empty when it did.
+    /// What did not go as asked.
     pub issues: Vec<String>,
 }
 
@@ -215,7 +199,7 @@ pub fn at(x: i32, y: i32, z: i32) -> Pos {
     Pos::new(x, y, z)
 }
 
-/// A place as a command or a tag takes it: `x y z` in a world whose origin is [`ORIGIN`].
+/// A position for a command or a tag, in a world whose origin is [`ORIGIN`].
 pub fn abs(p: Pos) -> String {
     text_of(p + ORIGIN)
 }
@@ -241,7 +225,6 @@ fn area_list(a: Area, o: Pos) -> Value {
     json!([list(a.min, o), list(a.max, o)])
 }
 
-/// Any number in a tag.
 pub fn number(v: Option<&Nbt>) -> Option<f64> {
     Some(match v? {
         Nbt::Byte(n) => *n as f64,
@@ -268,9 +251,8 @@ pub fn items(v: Option<&Nbt>) -> &[Nbt] {
     }
 }
 
-/// The states of a volume's palette as `NbtUtils.readBlockState` reads them, which leaves a block its
-/// default for a property value it does not know, and what was read so. A block the game does not
-/// have is an error.
+/// Reads the palette as `NbtUtils.readBlockState` does: an unknown property value becomes the
+/// default, and is reported. An unknown block is an error.
 fn states_read(data: &GameData, v: &Volume) -> (Vec<Result<StateId>>, Vec<String>) {
     let mut said = Vec::new();
     let mut known: Vec<Result<StateId>> = v.palette.iter().map(|s| data.id_of(s)).collect();
@@ -293,8 +275,8 @@ fn states_read(data: &GameData, v: &Volume) -> (Vec<Result<StateId>>, Vec<String
     (known, said)
 }
 
-/// Writes a volume's states as the game reads them ([`World::paste`]), for commands, which refuse
-/// the property values that a file may hold. Returns what was read differently.
+/// Rewrites states the way [`World::paste`] reads them, since commands reject unknown property
+/// values. Returns what was read differently.
 pub fn read_states(data: &GameData, v: &mut Volume) -> Vec<String> {
     let (known, said) = states_read(data, v);
     for (s, id) in v.palette.iter_mut().zip(known) {
@@ -306,12 +288,12 @@ pub fn read_states(data: &GameData, v: &mut Volume) -> Vec<String> {
 }
 
 impl<'a> World<'a> {
-    /// The game a running bench server plays; `data` is that game's.
+    /// `data` must come from the same game.
     pub fn game(server: &'a mut Server, data: Arc<GameData>) -> World<'a> {
         World::of(Side::Game { server, base: 0 }, data)
     }
 
-    /// The game as the last [`World::reset`] to `setup` and what followed it left it.
+    /// Continues the world that an earlier [`World::reset`] to `setup` made.
     pub fn standing(server: &'a mut Server, data: Arc<GameData>, setup: &Setup) -> World<'a> {
         let o = setup.origin;
         let mut w = World::game(server, data);
@@ -320,7 +302,7 @@ impl<'a> World<'a> {
         w
     }
 
-    /// The simulator, drawing from `seed` and starting each [`World::reset`] when `starts` says.
+    /// `starts` gives the start of each [`World::reset`] in turn.
     pub fn sim(data: Arc<GameData>, seed: u64, starts: Vec<Start>) -> World<'static> {
         let sim = Box::new(Sim::new(data.clone(), Rules::detect(&data)));
         World::of(Side::Sim { sim, seed, starts: starts.into(), player: None, opener: None }, data)
@@ -341,12 +323,10 @@ impl<'a> World<'a> {
         }
     }
 
-    /// Whether this is the simulator.
     pub fn is_sim(&self) -> bool {
         matches!(self.side, Side::Sim { .. })
     }
 
-    /// Clears the world and starts it as `setup` says.
     pub fn reset(&mut self, setup: &Setup) -> Result<()> {
         self.keep_notes();
         let o = setup.origin;
@@ -362,7 +342,7 @@ impl<'a> World<'a> {
                 for rule in ["spawn_mobs", "spawn_monsters"] {
                     say(server, notes, &format!("gamerule {rule} false"))?;
                 }
-                // What the scenario before left, in the dimension it was in.
+                // Clears what the previous run left, in its own dimensions.
                 let m = Pos::new(FLOW_MARGIN, 0, FLOW_MARGIN);
                 for d in &self.dimensions {
                     let Some(a) =
@@ -371,7 +351,7 @@ impl<'a> World<'a> {
                         continue;
                     };
                     server.call("dimension", json!({ "dimension": d.id() }))?;
-                    // Whatever flew or fell out of it goes too.
+                    // Includes entities that flew or fell out of the area.
                     let far = Pos::new(64, 256, 64);
                     server
                         .call("remove", json!({ "area": area_list(Area::new(a.min - far, a.max + far), Pos::ZERO) }))?;
@@ -400,7 +380,8 @@ impl<'a> World<'a> {
                     say(server, notes, MANY_BLOCKS)?;
                     let (a, b) = (text_of(setup.area.min + o), text_of(setup.area.max + o));
                     say(server, notes, &format!("fillbiome {a} {b} minecraft:{biome}"))?;
-                    // Nothing spawns near the world's spawn point, which the simulator does not know.
+                    // Nothing spawns near the world's spawn point, which the simulator does not
+                    // model.
                     say(server, notes, "setworldspawn 100000 100 100000")?;
                 }
                 let now = server.call("hello", Value::Null)?["game_time"].as_u64().context("no game time in hello")?;
@@ -434,7 +415,7 @@ impl<'a> World<'a> {
                     clock: setup.clock,
                     end_first: setup.end_first,
                 });
-                // Another seed each time, so that repeated fixtures draw anew.
+                // A different seed each time, so that repeated fixtures draw new numbers.
                 let seed = *seed + 1000 * self.starts.len() as u64;
                 **sim = if setup.levels {
                     let all = [Dimension::Overworld, Dimension::TheNether, Dimension::TheEnd].map(|d| {
@@ -484,8 +465,8 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// Goes to another dimension of a world made with [`Setup::levels`]: what is done and asked
-    /// from then on is there. All of them go on ticking together.
+    /// Moves all further operations and checks to another dimension of a world made with
+    /// [`Setup::levels`]. All dimensions keep ticking together.
     pub fn enter(&mut self, d: Dimension) -> Result<()> {
         if !self.dimensions.contains(&d) {
             let has: Vec<&str> = self.dimensions.iter().map(|d| d.id()).collect();
@@ -497,7 +478,7 @@ impl<'a> World<'a> {
         self.go(d)
     }
 
-    /// [`World::enter`] for looking alone.
+    /// [`World::enter`] for reading only, so an open container does not matter.
     pub(crate) fn go(&mut self, d: Dimension) -> Result<()> {
         match &mut self.side {
             Side::Game { server, .. } => {
@@ -510,7 +491,7 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// The dimensions there are, in the order they tick: the one of the [`Setup`], or all three.
+    /// In the order they tick.
     pub fn dimensions(&self) -> &[Dimension] {
         &self.dimensions
     }
@@ -531,13 +512,11 @@ impl<'a> World<'a> {
         }
     }
 
-    /// The notes so far.
     pub fn take_notes(&mut self) -> Vec<String> {
         self.keep_notes();
         std::mem::take(&mut self.notes)
     }
 
-    /// The game time now.
     pub fn time(&mut self) -> Result<u64> {
         match &mut self.side {
             Side::Game { server, .. } => {
@@ -547,8 +526,8 @@ impl<'a> World<'a> {
         }
     }
 
-    /// Writes blocks as a paste does, with no updates: each a position, a state and, where not
-    /// empty, its block entity's tag as text.
+    /// Sends no updates, as a paste. Each block is a position, a state and its block entity's tag
+    /// as SNBT, which may be empty.
     pub fn put(&mut self, blocks: &[(Pos, &str, &str)]) -> Result<()> {
         let o = self.origin;
         match &mut self.side {
@@ -577,7 +556,7 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// Fills a box with one block, with no updates.
+    /// Sends no updates.
     pub fn fill(&mut self, a: Pos, b: Pos, state: &str) -> Result<()> {
         let area = Area::new(a, b);
         let mut blocks = Vec::with_capacity(area.volume());
@@ -589,7 +568,7 @@ impl<'a> World<'a> {
         self.put(&blocks)
     }
 
-    /// Sets a block with all of its updates.
+    /// Sends all updates.
     pub fn set(&mut self, p: Pos, state: &str) -> Result<()> {
         let o = self.origin;
         match &mut self.side {
@@ -605,7 +584,7 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// The block at `p`, without `minecraft:`.
+    /// Without `minecraft:`.
     pub fn block(&mut self, p: Pos) -> Result<String> {
         let o = self.origin;
         Ok(match &mut self.side {
@@ -618,7 +597,6 @@ impl<'a> World<'a> {
         })
     }
 
-    /// What the block entity at `p` saves.
     pub fn block_tag(&mut self, p: Pos) -> Result<Option<Nbt>> {
         let o = self.origin;
         Ok(match &mut self.side {
@@ -630,7 +608,7 @@ impl<'a> World<'a> {
         })
     }
 
-    /// Clicks the middle of a face of a block with an empty hand, looking straight at it.
+    /// Clicks the middle of the face with an empty hand, looking straight at it.
     pub fn use_block(&mut self, p: Pos, face: Dir) -> Result<()> {
         let o = self.origin;
         match &mut self.side {
@@ -648,7 +626,7 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// Opens or closes the lid of the container at `p`, as a player at its menu does.
+    /// As a player at the container's menu does.
     pub fn open(&mut self, p: Pos, open: bool) -> Result<()> {
         let o = self.origin;
         match &mut self.side {
@@ -657,7 +635,7 @@ impl<'a> World<'a> {
             }
             Side::Sim { sim, opener, .. } => {
                 if open {
-                    // Beside the box and in reach of it, in nobody's way.
+                    // Within reach of the container but outside its space.
                     let near = abs3([p.x as f64 + 0.5, p.y as f64, p.z as f64 + 3.5], o);
                     let flying = PlayerOptions { creative: true, flying: true, ..Default::default() };
                     let who = sim.add_player(near, &flying);
@@ -673,7 +651,7 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// Loads an entity with its feet at `pos` from its tag as text.
+    /// `pos` is where the feet are; `tag` is SNBT.
     pub fn summon(&mut self, id: &str, pos: [f64; 3], tag: &str) -> Result<()> {
         let o = self.origin;
         match &mut self.side {
@@ -693,7 +671,7 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// Puts the one player there is at `pos`, in creative or survival mode; it stays still.
+    /// Replaces the previous player; it stays still.
     pub fn player(&mut self, pos: [f64; 3], creative: bool) -> Result<()> {
         let o = self.origin;
         match &mut self.side {
@@ -717,8 +695,8 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// Has the player there do something. Returns whether that came to anything: the click or use was
-    /// taken, the block is gone or the menu knew the button. It holds what a command gave it.
+    /// Returns whether it had an effect: the click or use was accepted, the block is gone, or the
+    /// menu has the button.
     pub fn act(&mut self, act: Act) -> Result<bool> {
         let o = self.origin;
         match &mut self.side {
@@ -761,7 +739,7 @@ impl<'a> World<'a> {
         }
     }
 
-    /// Runs a command, which must hold no relative place.
+    /// The command must not contain relative coordinates.
     pub fn command(&mut self, cmd: &str) -> Result<()> {
         let o = self.origin;
         match &mut self.side {
@@ -779,7 +757,7 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// Adds a function, named `namespace:path`.
+    /// `name` has the form `namespace:path`.
     pub fn function(&mut self, name: &str, lines: &[&str]) -> Result<()> {
         match &mut self.side {
             Side::Game { server, .. } => {
@@ -790,7 +768,7 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// Marks an area as a piece of a generated structure, for what spawns there.
+    /// Marks an area as a piece of a generated structure, which affects what spawns there.
     pub fn structure(&mut self, id: &str, area: Area) -> Result<()> {
         let o = self.origin;
         match &mut self.side {
@@ -804,7 +782,7 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// Starts a raid at `p` as a raid omen of `level` does.
+    /// As a raid omen of `level` does.
     pub fn start_raid(&mut self, p: Pos, level: i32) -> Result<()> {
         let o = self.origin;
         match &mut self.side {
@@ -812,7 +790,7 @@ impl<'a> World<'a> {
                 server.call("raid", json!({ "pos": list(p, o), "omen": level }))?;
             }
             Side::Sim { sim, .. } => {
-                // A player for the omen alone, who is gone before anything ticks.
+                // This player only triggers the raid and is gone before anything ticks.
                 let who = sim.add_player(abs3([p.x as f64, p.y as f64, p.z as f64], o), &PlayerOptions::default());
                 sim.start_raid(who, p + o, level);
                 sim.entities_mut_for_tests().iter_mut().filter(|e| e.uid == who).for_each(|e| e.alive = false);
@@ -821,7 +799,7 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// The raid at `p`, if one is going on or has just ended.
+    /// Also returns a raid that has just ended.
     pub fn raid(&mut self, p: Pos) -> Result<Option<RaidSeen>> {
         let o = self.origin;
         Ok(match &mut self.side {
@@ -842,12 +820,10 @@ impl<'a> World<'a> {
         })
     }
 
-    /// Fails once [`World::stop`] is set.
     pub fn go_on(&self) -> Result<()> {
         stopped(&self.stop)
     }
 
-    /// Lets the game run.
     pub fn tick(&mut self, n: u32) -> Result<()> {
         match &mut self.side {
             Side::Game { server, .. } => {
@@ -870,7 +846,7 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// Keeps the ids of what came out in another dimension of the game since this was last asked.
+    /// Records the ids of entities that changed dimension in the game since the last call.
     fn note_crossed(&mut self) -> Result<()> {
         if let (Side::Game { server, .. }, true) = (&mut self.side, self.dimensions.len() > 1) {
             let crossed = server.call("crossed", Value::Null)?;
@@ -882,8 +858,8 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// Lets the game run `n` ticks and looks at the entities in `area` after every `every`th.
-    /// With `full`, what they save is there too.
+    /// Runs `n` ticks and samples the entities in `area` after every `every`th. `full` includes
+    /// their saved data.
     pub fn sample(&mut self, n: u32, every: u32, area: Area, full: bool) -> Result<Vec<Vec<Seen>>> {
         let o = self.origin;
         match &mut self.side {
@@ -906,7 +882,7 @@ impl<'a> World<'a> {
         }
     }
 
-    /// The entities in an area now, players left out, with what they save.
+    /// Leaves out players.
     pub fn entities(&mut self, area: Area) -> Result<Vec<Seen>> {
         let o = self.origin;
         match &mut self.side {
@@ -917,7 +893,7 @@ impl<'a> World<'a> {
         }
     }
 
-    /// Takes every entity but players out of an area, with nothing dropped.
+    /// Leaves players; nothing is dropped.
     pub fn remove_entities(&mut self, area: Area) -> Result<()> {
         let o = self.origin;
         match &mut self.side {
@@ -935,7 +911,7 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// The block changes since the last call or the start, counted from the origin and the start.
+    /// The block changes since the last call or the start, with ticks counted from the start.
     pub fn changes(&mut self) -> Result<Vec<Event>> {
         let o = self.origin;
         match &mut self.side {
@@ -956,18 +932,16 @@ impl<'a> World<'a> {
         }
     }
 
-    /// The game's block and item data.
     pub fn data(&self) -> &Arc<GameData> {
         &self.data
     }
 
-    /// Where position `0 0 0` is in the world.
     pub fn origin(&self) -> Pos {
         self.origin
     }
 
-    /// The simulator behind this world, for what only it can tell: causes, signals, scheduled
-    /// ticks. Its positions are the world's own, [`World::origin`] further than this world's.
+    /// For what only the simulator knows: causes, signals, scheduled ticks. Its positions are
+    /// absolute, so [`World::origin`] has to be added.
     pub fn simulator(&self) -> Option<&Sim> {
         match &self.side {
             Side::Sim { sim, .. } => Some(sim),
@@ -982,7 +956,6 @@ impl<'a> World<'a> {
         }
     }
 
-    /// The bench server behind this world, for the modules here that ask it for more.
     pub(crate) fn server_mut(&mut self) -> Option<&mut Server> {
         match &mut self.side {
             Side::Game { server, .. } => Some(server),
@@ -990,7 +963,7 @@ impl<'a> World<'a> {
         }
     }
 
-    /// A second world that goes on from where this one is; the game has only one world.
+    /// `None` for the game, which has only one world.
     pub fn fork(&self) -> Option<World<'static>> {
         let Side::Sim { sim, seed, starts, player, opener } = &self.side else { return None };
         let side =
@@ -1009,9 +982,8 @@ impl<'a> World<'a> {
         })
     }
 
-    /// Keeps the world as it is now. The simulator keeps everything. The game keeps the area of the
-    /// last [`World::reset`] with its entities and pending ticks, but neither its random numbers nor
-    /// its time.
+    /// The simulator saves everything. The game saves the area of the last [`World::reset`] with
+    /// its entities and pending ticks, but neither its random state nor its time.
     pub fn save(&mut self) -> Result<Saved> {
         Ok(match &mut self.side {
             Side::Game { server, .. } => {
@@ -1028,7 +1000,6 @@ impl<'a> World<'a> {
         })
     }
 
-    /// Puts the world back as [`World::save`] kept it.
     pub fn restore(&mut self, saved: &Saved) -> Result<()> {
         match (&mut self.side, saved) {
             (Side::Game { server, .. }, Saved::Game(id)) => {
@@ -1044,9 +1015,8 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// Writes the blocks, block entities and entities of a volume with no updates, as a paste does;
-    /// its air is left out. Returns what could not be made, and which property values this game does
-    /// not know; a block keeps its default for those, as in `NbtUtils.readBlockState`.
+    /// Sends no updates and leaves out air. Returns the entities that could not be made and the
+    /// property values this game does not know, which become the default.
     pub fn paste(&mut self, v: &Volume) -> Result<Vec<String>> {
         let o = self.origin;
         let (known, mut failed) = states_read(&self.data, v);
@@ -1122,7 +1092,6 @@ impl<'a> World<'a> {
         Ok(failed)
     }
 
-    /// The blocks, block entities and entities of an area.
     pub fn volume(&mut self, area: Area) -> Result<Volume> {
         let o = self.origin;
         let mut palette = vec![BlockState::air()];
@@ -1131,7 +1100,7 @@ impl<'a> World<'a> {
         match &mut self.side {
             Side::Game { server, .. } => {
                 let mut ids: HashMap<String, u32> = HashMap::new();
-                // A slab at a time, as a reply is one line of text.
+                // One slab at a time, since a reply is a single line of text.
                 for y in area.min.y..=area.max.y {
                     let slab = Area::new(at(area.min.x, y, area.min.z), at(area.max.x, y, area.max.z));
                     let got = server.call("get", json!({ "area": area_list(slab, o) }))?;
@@ -1182,8 +1151,8 @@ impl<'a> World<'a> {
         Ok(v)
     }
 
-    /// Places a block as a player does, choosing where to click so it comes out as `state`, then
-    /// clicking it until its other properties match.
+    /// Places a block as a player does, clicking where it comes out as `state`, then clicks it
+    /// until its other properties match.
     pub fn place(&mut self, p: Pos, state: &str) -> Result<Placed> {
         let want = StatePattern::parse(state)?;
         name_help(&self.data, &want.0)?;
@@ -1217,14 +1186,13 @@ impl<'a> World<'a> {
         }
     }
 
-    /// Clicks the middle of a face of a block with a stack of `item` in hand. Returns whether the
-    /// click was used.
+    /// Clicks the middle of the face with a stack of `item`. Returns whether the click was used.
     pub fn use_item(&mut self, p: Pos, face: Dir, item: &str) -> Result<bool> {
         self.use_with(p, face, Some(item), false)
     }
 
-    /// Clicks the middle of a face of a block with a stack of `item` or an empty hand, sneaking or
-    /// not. Returns whether the click was used.
+    /// Clicks the middle of the face with a stack of `item` or an empty hand. Returns whether the
+    /// click was used.
     pub fn use_with(&mut self, p: Pos, face: Dir, item: Option<&str>, sneak: bool) -> Result<bool> {
         let o = self.origin;
         match &mut self.side {
@@ -1246,7 +1214,7 @@ impl<'a> World<'a> {
                         None => sim.use_block_on(q, face, hit, facing),
                     }));
                 }
-                // As far off as the game's bench player stands.
+                // At the same distance as the game's bench player.
                 let yaw = [Dir::South, Dir::West, Dir::North, Dir::East].iter().position(|d| *d == facing);
                 let opts = PlayerOptions {
                     creative: false,
@@ -1264,7 +1232,7 @@ impl<'a> World<'a> {
         }
     }
 
-    /// The entity of type `id` nearest to the middle of `area` that is partly in it.
+    /// Considers entities that are at least partly in `area`.
     pub fn nearest(&mut self, id: &str, area: Area) -> Result<Option<Target>> {
         let o = self.origin;
         let mut all: Vec<Target> = match &mut self.side {
@@ -1298,8 +1266,8 @@ impl<'a> World<'a> {
         Ok(all.into_iter().min_by(|a, b| far(a).total_cmp(&far(b))))
     }
 
-    /// Right-clicks an entity from above. Returns whether the click was used. The player is gone
-    /// afterwards, so it does not ride or lead what it clicked.
+    /// Right-clicks from above. Returns whether the click was used. The player is removed
+    /// afterwards, so it does not ride or lead the entity.
     pub fn interact(&mut self, to: &Target, item: Option<&str>, sneak: bool) -> Result<bool> {
         let o = self.origin;
         match (&mut self.side, &to.who) {
@@ -1321,8 +1289,7 @@ impl<'a> World<'a> {
         }
     }
 
-    /// Hits an entity from the south with all strength. Returns the health it has then, where it
-    /// has any.
+    /// Hits from the south at full strength. Returns the health left, if the entity has any.
     pub fn attack(&mut self, to: &Target, item: Option<&str>) -> Result<Option<f64>> {
         let o = self.origin;
         match (&mut self.side, &to.who) {
@@ -1348,14 +1315,14 @@ impl<'a> World<'a> {
         }
     }
 
-    /// Where the simulator's bystander stands, if one was put there and is alive.
+    /// `None` if there is no living bystander, or on the game.
     pub fn bystander(&self) -> Option<[f64; 3]> {
         let Side::Sim { sim, player, .. } = &self.side else { return None };
         let who = (*player)?;
         sim.entities().iter().find(|e| e.uid == who && e.alive).map(|e| rel3(e.pos, self.origin))
     }
 
-    /// Breaks a block as a survival player with an empty hand or `tool`. Returns whether it broke.
+    /// As a survival player. Returns whether the block broke.
     pub fn mine(&mut self, p: Pos, tool: Option<&str>) -> Result<bool> {
         let o = self.origin;
         match &mut self.side {
@@ -1369,7 +1336,7 @@ impl<'a> World<'a> {
         }
     }
 
-    /// `BlockEntity.setChanged` of the block at `p`.
+    /// `BlockEntity.setChanged`.
     pub(crate) fn block_entity_changed(&mut self, p: Pos) -> Result<()> {
         let o = self.origin;
         match &mut self.side {
@@ -1379,7 +1346,7 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// What `ask` gets from the simulator that knows what items are: the game's side has an empty one.
+    /// Asks a simulator about items; on the game's side its world is empty.
     pub(crate) fn judge<T>(&mut self, ask: impl FnOnce(&mut Sim) -> T) -> T {
         match &mut self.side {
             Side::Game { .. } => ask(&mut Sim::new(self.data.clone(), Rules::detect(&self.data))),
@@ -1387,9 +1354,8 @@ impl<'a> World<'a> {
         }
     }
 
-    /// Runs a command, which must hold no relative place, and returns what the game answers or why
-    /// the simulator's failed. A command that does not parse, or that the simulator cannot run, is
-    /// an error.
+    /// Returns the game's answer, or why the simulator's command failed. A command that does not
+    /// parse or that the simulator does not support is an error.
     pub fn tell(&mut self, cmd: &str) -> Result<Option<String>> {
         let o = self.origin;
         match &mut self.side {
@@ -1421,8 +1387,8 @@ fn stopped(stop: &Option<Arc<AtomicBool>>) -> Result<()> {
     }
 }
 
-/// `Sim::put`, with the change it makes in the watched area, which the simulator records none of and
-/// the game's trace holds like every `Level.setBlock`.
+/// `Sim::put`, recording the change in the watched area: the simulator does not, but the game's
+/// trace includes it like every `Level.setBlock`.
 fn put_seen(
     sim: &mut Sim,
     seen: &mut Vec<(Dimension, Event)>,
@@ -1443,14 +1409,14 @@ fn put_seen(
     }
 }
 
-/// The part of an area that a dimension has room for; `None` where it is all above or below.
+/// The part of an area within the dimension's height; `None` if there is none.
 pub(crate) fn within_height(a: Area, d: Dimension) -> Option<Area> {
     let kind = d.kind();
     let (low, high) = (a.min.y.max(kind.min_y), a.max.y.min(kind.max_y()));
     (low <= high).then(|| Area::new(at(a.min.x, low, a.min.z), at(a.max.x, high, a.max.z)))
 }
 
-/// The dimensions of the bench server in the order they tick, as its `hello` lists them.
+/// In the order they tick, as the bench server's `hello` lists them.
 fn dimensions_of(hello: &Value) -> Result<Vec<Dimension>> {
     let all = [Dimension::Overworld, Dimension::TheNether, Dimension::TheEnd];
     let names = hello["levels"].as_array().context("no levels in hello")?;
@@ -1459,7 +1425,7 @@ fn dimensions_of(hello: &Value) -> Result<Vec<Dimension>> {
 
 const MANY_BLOCKS: &str = "gamerule max_block_modifications 100000000";
 
-/// Runs a command in the game and notes what it answers, as a failure is only told there.
+/// Notes the answer, since failures are only reported there.
 fn say(server: &mut Server, notes: &mut Vec<String>, cmd: &str) -> Result<()> {
     let note = format!("`{cmd}` answers {}", server.call("command", json!({ "cmd": cmd }))?);
     if !notes.contains(&note) {
@@ -1468,8 +1434,8 @@ fn say(server: &mut Server, notes: &mut Vec<String>, cmd: &str) -> Result<()> {
     Ok(())
 }
 
-/// Clears a box a slab at a time, as a tall one in the nether is too much for one request. Its
-/// chunks are loaded a strip at a time first, as making many takes the game long.
+/// One slab at a time, since a tall box in the Nether is too much for one request. Chunks are
+/// loaded in strips first, since generating many takes the game long.
 fn clear_all(server: &mut Server, area: Area, o: Pos) -> Result<()> {
     for z in (area.min.z..=area.max.z).step_by(32) {
         let strip = Area::new(at(area.min.x, area.min.y, z), at(area.max.x, area.min.y, area.max.z.min(z + 31)));
@@ -1485,8 +1451,8 @@ fn clear_all(server: &mut Server, area: Area, o: Pos) -> Result<()> {
     Ok(())
 }
 
-/// Puts barriers on the sides of a box, and over and under it, against the nether's own lava. One
-/// that reaches the nether's roof stays open above, as spawning counts the highest block.
+/// Encloses a box with barriers against the Nether's own lava. A box that reaches the Nether's roof
+/// stays open above, since spawning looks at the highest block.
 fn wall_off(server: &mut Server, notes: &mut Vec<String>, a: Area, o: Pos) -> Result<()> {
     say(server, notes, MANY_BLOCKS)?;
     let kind = Dimension::TheNether.kind();
@@ -1509,7 +1475,6 @@ fn wall_off(server: &mut Server, notes: &mut Vec<String>, a: Area, o: Pos) -> Re
     Ok(())
 }
 
-/// What the bench's `entities` lists, placed from `o`.
 pub fn seen_in_game(list: &Value, o: Pos) -> Result<Vec<Seen>> {
     let one = |e: &Value| -> Result<Seen> {
         let c = |i: usize| e["pos"][i].as_f64().with_context(|| format!("no place in {e}"));
@@ -1527,7 +1492,7 @@ pub fn seen_in_game(list: &Value, o: Pos) -> Result<Vec<Seen>> {
     list.as_array().context("not a list of entities")?.iter().map(one).collect()
 }
 
-/// As `Level.getEntities` picks them: the entity's box is partly inside the area.
+/// `Level.getEntities`.
 fn touches(e: &rdk_sim::Entity, area: Area, o: Pos) -> bool {
     let (b, lo, hi) = (e.aabb(), area.min + o, area.max + o + Pos::new(1, 1, 1));
     let (lo, hi) = ([lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]);
@@ -1538,7 +1503,6 @@ fn health(sim: &Sim, who: u64) -> Option<f64> {
     number(path(&sim.entity_data(who)?, &["Health"]))
 }
 
-/// Takes a player who did one thing out of the world again.
 fn leave(sim: &mut Sim, who: u64) {
     sim.stop_riding(who);
     sim.entities_mut_for_tests().iter_mut().filter(|e| e.uid == who).for_each(|e| e.alive = false);
@@ -1548,7 +1512,7 @@ fn is_player(e: &rdk_sim::Entity) -> bool {
     matches!(&e.kind, rdk_sim::EntityKind::Living(l) if l.id == "minecraft:player")
 }
 
-/// The entities in an area at `o`, players left out, with what they save if `full`.
+/// Leaves out players; `full` includes their saved data.
 pub fn seen_in_sim(sim: &Sim, area: Area, o: Pos, full: bool) -> Vec<Seen> {
     let found = sim.entities().iter().filter(|e| e.alive && touches(e, area, o) && !is_player(e));
     found
@@ -1565,7 +1529,7 @@ pub fn seen_in_sim(sim: &Sim, area: Area, o: Pos, full: bool) -> Vec<Seen> {
         .collect()
 }
 
-/// Runs `f` as what a player `did` at `pos`, so that causes tell it.
+/// Runs `f` as a player's action, so that causes name it.
 fn acting<R>(sim: &mut Sim, pos: Pos, did: &str, f: impl FnOnce(&mut Sim) -> R) -> R {
     sim.begin_action(Some((pos, did)));
     let out = f(sim);

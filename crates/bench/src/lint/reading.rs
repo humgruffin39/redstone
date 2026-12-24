@@ -1,15 +1,16 @@
-//! A comparator reads a container through a solid block only while that block has less than 15.
+//! A comparator reads a container through a solid block only while that block has power below 15.
 
 use super::{Finding, Machine, Rule, place};
 use anyhow::Result;
 use rdk_core::data::flags;
 use rdk_core::{BlockState, Dir, Pos};
 
-/// Whether what stands at `from` can hold the block at `to` at full strength by itself for long.
-/// Observers, buttons and levers there are the way to override a reading, so they are left out.
+/// Whether the block at `from` can by itself keep the block at `to` at full strength for long.
+/// Observers, buttons and levers are left out, since they are used to override a reading on
+/// purpose.
 fn powers(s: &BlockState, from: Pos, to: Pos) -> bool {
     match s.short_name() {
-        // It points at what it takes in.
+        // `facing` points at the repeater's input.
         "repeater" => s.get("facing").and_then(Dir::parse).is_some_and(|d| from.offset(d.opposite()) == to),
         "redstone_torch" | "redstone_wall_torch" => from.above() == to,
         _ => false,

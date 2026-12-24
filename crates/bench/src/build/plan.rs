@@ -1,5 +1,5 @@
-//! Finding an order: building greedily from the ground up, taking back every step that sets
-//! something off, and building again with what that taught.
+//! Builds greedily from the ground up, undoes every step that sets something off, and builds again
+//! with the order this taught.
 
 use super::rehearse::{again, prepare};
 use super::site::{self, Fail, Goal, Site, Task, TaskKind};
@@ -12,34 +12,32 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// How far the rules are bent when nothing more can be done within them, one after another.
+/// How far the rules are bent once nothing more can be done within them, tried in this order.
 mod bend {
-    /// Parts wait for what they usually should wait for.
     pub const NONE: u8 = 0;
-    /// Parts are tried before what they usually wait for.
+    /// Ignores `Search::custom`.
     pub const NO_CUSTOM: u8 = 1;
-    /// Blocks are put for a moment to click against.
+    /// Places temporary blocks to click against.
     pub const HELPERS: u8 = 2;
-    /// Parts no longer wait for what an earlier try taught.
+    /// Ignores `Search::taught`.
     pub const FORGET: u8 = 3;
-    /// What gets set off, or is in the way, is taken out and put back after.
+    /// Removes what gets set off or is in the way, and puts it back afterwards.
     pub const TAKE_OUT: u8 = 4;
-    /// Pistons may move, if all stands as before after.
+    /// Lets pistons move, as long as everything ends as designed.
     pub const LET_FIRE: u8 = 5;
     pub const LAST: u8 = LET_FIRE;
 }
 
-/// The most stuck parts whose way is looked for after each try.
+/// The most stuck parts per try for which `closer`, which is slow, is run.
 const FREED: usize = 16;
 
-/// For how many parts that cannot be put it is worked out what would have to change.
+/// The most stuck parts for which advice is worked out.
 const ADVISED: usize = 4;
 
-/// How near a block must be to a part to change whether there is a hand for it: a person stands up
-/// to 6 blocks away and needs the blocks around the feet.
+/// How near a block must be to a part to affect whether it can be placed: a player stands up to 6
+/// blocks away and needs the blocks around the feet.
 const REACHES: i32 = 8;
 
-/// Which means there are to get a hand to a part: none, helpers, and taking others out.
 fn means(bend: u8) -> usize {
     usize::from(bend >= bend::HELPERS) + usize::from(bend >= bend::TAKE_OUT)
 }
@@ -48,26 +46,24 @@ struct Search {
     goal: Rc<Goal>,
     opts: Options,
     tasks: Vec<Task>,
-    /// By block: its task.
     block: BTreeMap<Pos, usize>,
-    /// The tasks from the ground up, in groups in which any may be next.
+    /// In order; within a group any task may be next.
     groups: Vec<Vec<usize>>,
-    /// What each task waits for by custom, and by what earlier tries taught.
+    /// What each task waits for by the usual building order, and by what earlier tries taught.
     custom: Vec<Vec<usize>>,
     taught: Vec<BTreeSet<usize>>,
-    /// Whether each layer is finished, water and all, before the next one is begun.
+    /// Whether each layer is finished, water included, before the next one is begun.
     layered: bool,
-    /// Why a task waits for another.
+    /// Why the first task waits for the second.
     reasons: BTreeMap<(usize, usize), String>,
 }
 
-/// One try at building everything.
 struct Try {
     steps: Vec<Step>,
     order: Vec<usize>,
     stuck: Vec<(usize, Fail)>,
     troubles: Vec<Trouble>,
-    /// What a task set off when it was tried too soon, and how many tasks were done the last time.
+    /// What a task set off when it was tried too soon, and how many tasks were done at that time.
     hazards: BTreeMap<usize, (Vec<Trouble>, usize)>,
     /// The tasks that were done only by letting something fire.
     bent: Vec<usize>,
@@ -80,11 +76,8 @@ impl Try {
     }
 }
 
-/// Finds an order to build `design` in.
-///
-/// Water and lava go in last, where they can wash nothing away, and if parts are left over that way,
-/// each layer is finished before the next one closes it in. Where plants wait for water it is the
-/// other way round.
+/// Water and lava go in last, where they can wash nothing away. If that leaves parts over, each
+/// layer is finished before the next one closes it in. Plants that need water reverse the two.
 pub fn plan(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Plan> {
     let goal = prepare(data, design, opts)?;
     let thirsty = goal.states.keys().any(|&p| goal.drinks(p));
@@ -104,7 +97,6 @@ pub fn plan(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Pla
             if found.as_ref().is_none_or(|b| t.cost() < b.cost()) {
                 found = Some(t);
             }
-            // The second way goes on only while it is the better one.
             let beaten = best.as_ref().is_some_and(|(_, b)| found.as_ref().is_some_and(|f| f.cost() >= b.cost()));
             if !learnt || beaten {
                 break;
@@ -121,7 +113,6 @@ pub fn plan(data: &Arc<GameData>, design: &Volume, opts: &Options) -> Result<Pla
     Ok(p)
 }
 
-/// Whether a block makes or carries power.
 fn powers(kind: Kind, id: &str) -> bool {
     matches!(
         kind,
@@ -148,8 +139,8 @@ impl Search {
         };
         let block = of(TaskKind::Block);
         let fluid = of(TaskKind::Fluid);
-        // Where the fluid of each source gets to in the finished design, and from which sources
-        // there is fluid at each place.
+        // `runs`: where the fluid of each source flows in the design. `wets`: the sources that
+        // reach each place.
         let runs: BTreeMap<usize, BTreeSet<Pos>> = fluid.iter().map(|(&p, &i)| (i, goal.flow(p))).collect();
         let mut wets: BTreeMap<Pos, Vec<usize>> = BTreeMap::new();
         runs.iter().for_each(|(&i, r)| r.iter().for_each(|p| wets.entry(*p).or_default().push(i)));
@@ -177,7 +168,7 @@ impl Search {
             let key = match t.kind {
                 _ if layered && phase == TaskKind::Fluid as u8 => (0, t.at.y, 8),
                 TaskKind::Block if goal.drinks(t.at) => (if layered { 0 } else { phase + 1 }, t.at.y, 9),
-                // What sets a clock of hoppers going is the last to be filled.
+                // Filling these starts a clock of hoppers, so they come last.
                 TaskKind::Fill if goal.churn.contains(&t.at) => (phase, i32::MAX, u8::from(goal.pushes(t.at))),
                 _ => (phase, t.at.y, if phase == 0 { class } else { 0 }),
             };
@@ -189,7 +180,7 @@ impl Search {
                 }
                 TaskKind::Block => {
                     let near = Area::point(t.at).grow(2);
-                    // What it stands on, which nothing but its fall would tell.
+                    // Its support, since only a fall would reveal that it is missing.
                     if matches!(k, Kind::Falling | Kind::ConcretePowder) {
                         waits.push(t.at.below());
                     }
@@ -197,7 +188,7 @@ impl Search {
                         waits.push(seen);
                     }
                     if matches!(k, Kind::Piston | Kind::Tnt) {
-                        // The layer above would close the way to it, so it waits for none of that.
+                        // The layer above would close the way to it, so it does not wait for that.
                         waits.extend(near.iter().filter(|&p| {
                             p != t.at
                                 && !(layered && p.y > t.at.y)
@@ -206,7 +197,7 @@ impl Search {
                         }));
                     }
                 }
-                // What the fluid would run away through.
+                // The walls and floor that hold the fluid.
                 TaskKind::Fluid if layered => {
                     let ways = [Dir::Down, Dir::North, Dir::South, Dir::West, Dir::East];
                     waits.extend(runs[&i].iter().flat_map(|p| ways.map(|d| p.offset(d))));
@@ -234,7 +225,7 @@ impl Search {
     }
 
     fn ready(&self, i: usize, done: &[bool], bend: u8) -> bool {
-        // What is to hold the water stands first, whatever happens.
+        // What holds the water stands first, however far the rules are bent.
         let task = self.tasks[i];
         if task.kind != TaskKind::Block && self.block.get(&task.at).is_some_and(|&j| !done[j]) {
             return false;
@@ -243,7 +234,6 @@ impl Search {
             && (bend >= bend::FORGET || self.taught[i].iter().all(|&j| done[j]))
     }
 
-    /// Builds everything once, as well as it goes.
     fn build(&self) -> Try {
         let mut site = Site::new(self.goal.clone(), &self.opts);
         let n = self.tasks.len();
@@ -261,12 +251,12 @@ impl Search {
         let mut left: Vec<Vec<usize>> = self.groups.clone();
         let mut last = self.goal.design.area.min;
         let (mut bend, mut progress) = (bend::NONE, false);
-        // How many parts were done when there was last no hand for a part, by the means there were,
-        // and when something was last done near it: until then trying again is no use.
+        // How many tasks were done when a part last could not be reached, by `means`, and when
+        // something was last done near it. Until something changes nearby, trying again is no use.
         let mut hopeless: [Vec<Option<usize>>; 3] = std::array::from_fn(|_| vec![None; n]);
         let mut stirred = vec![0; n];
         let worth = |i: usize, bend: u8, hopeless: &[Vec<Option<usize>>; 3], stirred: &[usize]| {
-            // To look for a gap once is enough, for it takes long.
+            // Looking for a gap is slow, so it is done only once.
             hopeless[means(bend)][i].is_none_or(|n| n < stirred[i] && means(bend) < 2)
         };
         loop {
@@ -279,7 +269,7 @@ impl Search {
                         (p.manhattan(last), p)
                     })
             });
-            // What hangs in the air gets a block to click against before the layer above closes it in.
+            // A part that hangs in the air gets a helper before the layer above closes it in.
             let hangs = |j: &usize| {
                 let t = self.tasks[*j];
                 t.kind == TaskKind::Block
@@ -324,7 +314,6 @@ impl Search {
                     left.iter_mut().for_each(|g| g.retain(|&j| j != i));
                     last = self.tasks[i].at;
                     progress = true;
-                    // What stands near it may go now.
                     for (j, f) in failed.iter_mut().enumerate().filter(|(j, _)| !done[*j]) {
                         let d = self.tasks[j].at - last;
                         let far = d.x.abs().max(d.y.abs()).max(d.z.abs());
@@ -356,8 +345,8 @@ impl Search {
         out
     }
 
-    /// Takes out what took another shape from the neighbours it had then, such as rails that bent to
-    /// meet, and puts it once more now that those stand.
+    /// Replaces parts that took another shape from the neighbours they had then, such as rails that
+    /// bent to meet, now that all neighbours stand.
     fn touch_up(&self, site: &mut Site, done: &[bool], out: &mut Try) {
         let moves = |p: &Pos| self.goal.restless.contains(p) || self.goal.runs.contains(p);
         let wrong = |site: &Site| -> Vec<(Pos, String)> {
@@ -386,8 +375,6 @@ impl Search {
         }
     }
 
-    /// Does one task and lets the world come to rest. What goes wrong is an error, or trouble to
-    /// be told of when the rules are bent so far.
     #[allow(clippy::type_complexity)]
     fn attempt(
         &self,
@@ -400,7 +387,6 @@ impl Search {
         let (mut steps, mut troubles) = (Vec::new(), Vec::new());
         let mut taken: Vec<Task> = Vec::new();
         if bend >= bend::TAKE_OUT {
-            // What the last attempt set off is out of the way meanwhile.
             for t in culprits {
                 let Some(&j) = self.block.get(&t.at).filter(|_| site.done.contains(&t.at)) else { continue };
                 let step = Step {
@@ -427,7 +413,6 @@ impl Search {
             Err(Fail::NoHand(why)) if bend >= bend::HELPERS && task.kind == TaskKind::Block => site
                 .block_somehow(task.at, &self.opts.helper)
                 .map_err(|f| (Fail::NoHand(format!("{why}; with a helper: {}", f.why())), Vec::new()))?,
-            // The click was made but something came of it.
             Err(Fail::Refused(why)) => {
                 let mut troubles = site.settle();
                 if troubles.is_empty() {
@@ -447,8 +432,8 @@ impl Search {
         Ok((steps, troubles))
     }
 
-    /// Does the task through a gap: a plain block between it and where a person can be is
-    /// taken out and put back after.
+    /// Does the task through a gap: removes a plain block between it and the player, and puts it
+    /// back.
     fn through_a_gap(&self, site: &mut Site, i: usize, bend: u8) -> Option<(Vec<Step>, Vec<Trouble>)> {
         let task = self.tasks[i];
         let plain = |p: &Pos| {
@@ -457,7 +442,7 @@ impl Search {
                 && site.done.contains(p)
                 && matches!(kind, Some(Kind::Plain | Kind::Stairs))
                 && Dir::ALL.iter().any(|d| site.access.open(p.offset(*d)))
-                // Nobody would notice what falls off it there.
+                // What falls off a restless neighbour would go unnoticed.
                 && !Dir::ALL.iter().any(|d| self.goal.restless.contains(&p.offset(*d)))
         };
         let mut near: Vec<Pos> = Area::point(task.at).grow(2).iter().filter(plain).collect();
@@ -489,7 +474,7 @@ impl Search {
         })
     }
 
-    /// Lets the world rest after a step; the troubles that may be let pass come back.
+    /// Returns the troubles that `bend` lets pass; any other is an error.
     fn rest(&self, site: &mut Site, bend: u8) -> Result<Vec<Trouble>, (Fail, Vec<Trouble>)> {
         let troubles = site.settle();
         let passes =
@@ -500,10 +485,9 @@ impl Search {
         }
     }
 
-    /// Takes from a try which parts must wait for which; whether there was anything new.
+    /// Returns whether anything new was learnt.
     fn learn(&mut self, t: &Try) -> bool {
         let mut new = false;
-        // What was set off goes in after what set it off.
         let unsolved: Vec<usize> = t.stuck.iter().map(|s| s.0).chain(t.bent.iter().copied()).collect();
         for &i in &unsolved {
             for trouble in t.hazards.get(&i).into_iter().flat_map(|h| &h.0) {
@@ -511,7 +495,7 @@ impl Search {
                 new |= self.teach(j, i, &format!("else {} at {}", trouble.what, trouble.at));
             }
         }
-        // What closed the way to a part goes in after that part. Water first, which others need.
+        // Fluids come first, since other parts depend on them.
         let mut shut: Vec<usize> = t
             .stuck
             .iter()
@@ -527,7 +511,7 @@ impl Search {
         new
     }
 
-    /// Makes `late` wait for `early`, unless that waits for it already.
+    /// Makes `late` wait for `early`; refuses if that would make a cycle.
     fn teach(&mut self, late: usize, early: usize, why: &str) -> bool {
         let mut seen = BTreeSet::from([early]);
         let mut queue = vec![early];
@@ -544,8 +528,8 @@ impl Search {
         new
     }
 
-    /// The site after the tasks of `order`. Only where blocks stand matters here, so nothing gets to
-    /// react, and what the task `i` needs water for finds it there.
+    /// The site after the tasks of `order`, without running the world, since only where blocks
+    /// stand matters here. The water that task `i` needs is already there.
     fn stood(&self, order: &[usize], i: usize) -> Site {
         let wet = self.goal.drinks(self.tasks[i].at) || self.goal.wet_first(self.tasks[i].at);
         let mut site = Site::new(self.goal.clone(), &self.opts);
@@ -566,7 +550,6 @@ impl Search {
         site
     }
 
-    /// Whether the task `i` can be done on a site made by [`Search::stood`].
     fn fits_in(&self, site: &mut Site, i: usize) -> bool {
         let task = self.tasks[i];
         if task.kind == TaskKind::Fluid && self.goal.state(task.at).is_some_and(|s| self.goal.is(s).is("water")) {
@@ -575,7 +558,6 @@ impl Search {
         site.attempt(task).is_ok()
     }
 
-    /// What to change about the design so that the stuck tasks could be done, for a few of them.
     fn advise(&self, t: &Try) -> HashMap<usize, String> {
         let mut out = HashMap::new();
         let shut = t.stuck.iter().filter(|(_, f)| matches!(f, Fail::NoHand(_))).take(ADVISED);
@@ -620,7 +602,7 @@ impl Search {
                     && site.block_somehow(self.tasks[i].at, &self.opts.helper).is_ok()
         };
         let all = t.order.len();
-        // Back in growing strides to when it still could, then to the very step.
+        // Goes back in growing strides to where it still could, then bisects.
         let (mut no, mut stride) = (all, 1);
         let mut yes = loop {
             if no == 0 {
@@ -645,8 +627,8 @@ impl Search {
         id.trim_start_matches("minecraft:").to_string()
     }
 
-    /// Builds once more by the plan's steps alone and adds what comes out otherwise than designed,
-    /// so that a plan without troubles is one that was seen to work.
+    /// Builds once more by the plan's steps alone, so that a plan without troubles is one that was
+    /// seen to work.
     fn check(&self, p: &mut Plan) -> Result<()> {
         let r = again(&self.goal, &p.steps, &self.opts)?;
         let mut known: BTreeSet<Pos> = p.troubles.iter().map(|t| t.at).collect();
@@ -677,7 +659,7 @@ impl Search {
         Ok(())
     }
 
-    /// The blocks that no step makes, which nobody would miss otherwise.
+    /// Blocks that no step makes, which would otherwise go unreported.
     fn unmade(&self) -> Vec<Trouble> {
         let goal = &self.goal;
         let mut out = Vec::new();
@@ -719,7 +701,7 @@ impl Search {
         for (&(late, early), why) in &self.reasons {
             care(late, early, why.clone());
         }
-        // A part that was tried too soon waited for something put since the last time.
+        // A part that was tried too soon waited for something placed since then.
         for (i, (troubles, tried)) in &t.hazards {
             let Some(&n) = when.get(i) else { continue };
             let near = |j: usize| self.tasks[j].at.manhattan(self.tasks[*i].at);
@@ -746,7 +728,6 @@ impl Search {
 mod tests {
     use super::*;
 
-    /// A torch in a closed box: a wall that goes in later opens the way to it.
     #[test]
     fn a_part_shut_in_tells_what_shuts_it_in() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
