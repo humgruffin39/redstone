@@ -108,6 +108,7 @@ impl Server {
             }
             if started.elapsed() > Duration::from_secs(300) {
                 let _ = child.kill();
+                let _ = child.wait();
                 bail!("the server did not become ready in 5 minutes:\n{}", tail(&log_path, 40));
             }
             std::thread::sleep(Duration::from_millis(200));
