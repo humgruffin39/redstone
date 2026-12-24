@@ -20,7 +20,7 @@ pub use trace::{Event, Mismatch, compare, event_of, events_of};
 pub use upgrade::upgrade;
 pub use world::*;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use rdk_core::Pos;
 use rdk_core::data::GameData;
 use serde::{Deserialize, Serialize};
@@ -70,10 +70,5 @@ pub fn decode_nbt(b64: &str) -> Result<rdk_core::nbt::Nbt> {
 }
 
 pub fn game_data(profile: &str) -> Result<Arc<GameData>> {
-    let path = rdk_real::home().join(".rdk").join("instances").join(profile).join("game.json");
-    if !path.exists() {
-        bail!("no game data for profile `{profile}` at {}; run the profile's server once", path.display());
-    }
-    let text = std::fs::read_to_string(&path)?;
-    Ok(Arc::new(GameData::from_json(&text)?))
+    Ok(Arc::new(GameData::from_json(&rdk_core::standard::read(profile)?)?))
 }

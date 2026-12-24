@@ -7,6 +7,7 @@ pub mod nbt;
 pub mod nbt_path;
 pub mod recipes;
 pub mod role;
+pub mod standard;
 mod state;
 pub mod transform;
 mod volume;

@@ -715,7 +715,7 @@ impl Rates {
     }
 
     pub fn path(profile: &str) -> PathBuf {
-        rdk_real::home().join(".rdk").join("instances").join(profile).join("rates.json")
+        rdk_core::standard::instance(&rdk_real::home(), profile).join("rates.json")
     }
 
     /// `None` when nothing has been measured.
