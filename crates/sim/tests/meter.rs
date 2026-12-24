@@ -1,5 +1,3 @@
-//! What the meter counts, against numbers worked out from the game's Java.
-
 use rdk_core::data::GameData;
 use rdk_core::nbt::from_snbt;
 use rdk_core::{Area, BlockState, Dir, Pos};
@@ -48,7 +46,6 @@ fn floor(sim: &mut Sim) {
     }
 }
 
-/// How often `work` was done by `what` at `pos`.
 fn of(c: &Counts, work: Work, what: &str, pos: Pos) -> u64 {
     c.rows.iter().filter(|r| r.work == work && r.what == what && r.pos == Some(pos)).map(Row::all).sum()
 }
@@ -69,10 +66,9 @@ fn rows_add_up(c: &Counts) {
 const LEVER: Pos = at(0, 1, 0);
 const LAMP: Pos = at(1, 1, 0);
 
-/// `LeverBlock.pull` sets the lever with flags 3 (six neighbours, six shapes) and then updates
-/// around itself and around the block it stands on, six each. `RedstoneLampBlock.neighborChanged`
-/// lights the lamp with flags 2: shapes only. Turned off, the lamp waits for a scheduled tick four
-/// game ticks later.
+/// `LeverBlock.pull` sends six neighbour and six shape updates (flags 3), then six neighbour
+/// updates around itself and six around its support. `RedstoneLampBlock.neighborChanged` lights the
+/// lamp with flags 2, which sends only six shape updates.
 #[test]
 fn a_lever_and_a_lamp_send_the_updates_the_game_does() {
     let mut s = sim();
@@ -95,17 +91,17 @@ fn a_lever_and_a_lamp_send_the_updates_the_game_does() {
     assert_eq!(on.total(Work::ShapeUpdate), 12);
     assert_eq!(on.total_when(Work::NeighborUpdate, State::Waiting), 0);
     assert_eq!(on.peak(Work::NeighborUpdate), Some((18, 4)));
-    // The lamp is next to the lever and not next to the block under it.
+    // The lamp is next to the lever, but not next to the block under it.
     assert_eq!(of(&on, Work::NeighborUpdate, "redstone_lamp", LAMP), 2);
     assert_eq!(of(&on, Work::NeighborUpdate, "lever", LEVER), 1);
     assert_eq!(of(&on, Work::ShapeUpdate, "lever", LEVER), 1);
     assert_eq!(on.total(Work::BlockChange), 2);
     assert_eq!(on.total(Work::BlockTick), 0);
-    // Only the lamp gives other light than before.
+    // Only the lamp changes its light.
     assert_eq!(on.total(Work::LightCheck), 1);
     assert_eq!(of(&on, Work::LightCheck, "redstone_lamp", LAMP), 1);
     assert!(on.total(Work::LightStep) > 0);
-    // Both in one chunk section, so in one packet.
+    // Both blocks are in one chunk section, so one packet has both.
     assert_eq!((on.total(Work::BlockSent), on.total(Work::BlockPacket)), (2, 1));
 
     s.use_block(LEVER, Dir::North);
@@ -118,8 +114,7 @@ fn a_lever_and_a_lamp_send_the_updates_the_game_does() {
     assert_eq!((off.total(Work::NeighborUpdate), off.total(Work::ShapeUpdate)), (18, 12));
 }
 
-/// Both wire evaluators write each wire once as power arrives, though Alternate Current stores its
-/// states without `Level.setBlock`.
+/// Alternate Current stores its states without `Level.setBlock`, but its changes must count too.
 #[test]
 fn wire_changes_count_whichever_mod_makes_them() {
     let mut steps = Vec::new();
@@ -140,13 +135,13 @@ fn wire_changes_count_whichever_mod_makes_them() {
             assert_eq!(of(&c, Work::BlockSent, "redstone_wire", at(x, 1, 0)), 1, "{wires:?}");
         }
     }
-    // The game's own works the same wires out again with every update they send one another.
+    // The game's own evaluator recalculates the wires at every update they send each other.
     assert!(steps[1] >= 3 && steps[0] > steps[1], "{steps:?}");
 }
 
-/// `RedstoneLampBlock.neighborChanged` asks `hasNeighborSignal`: six neighbours, and through the
-/// one that conducts, the stone, its six (`getDirectSignalTo`). A stone that hears an update asks
-/// for nothing (`BlockBehaviour.neighborChanged`).
+/// `RedstoneLampBlock.neighborChanged` calls `hasNeighborSignal`, which reads six neighbours and
+/// six more around the stone, because it conducts (`getDirectSignalTo`).
+/// `BlockBehaviour.neighborChanged` of the stone reads nothing.
 #[test]
 fn an_update_costs_the_signals_its_block_asks_for() {
     let looks = |block: &str| {
@@ -165,15 +160,14 @@ fn an_update_costs_the_signals_its_block_asks_for() {
     assert_eq!((looks("redstone_lamp[lit=false]"), looks("stone")), (12, 0));
 }
 
-/// A tag with `n` slots of 64 `item`.
 fn slots(n: usize, item: &str, count: u32) -> rdk_core::nbt::Nbt {
     let one = |i| format!("{{Slot:{i}b,id:\"minecraft:{item}\",count:{count}}}");
     from_snbt(&format!("{{Items:[{}]}}", (0..n).map(one).collect::<Vec<_>>().join(","))).unwrap()
 }
 
-/// `suckInItems` goes through the slots of what is above it: 54 of a double chest, 27 of a barrel
-/// and none of a composter with nothing to give (`ComposterBlock.InputContainer.getSlotsForFace`).
-/// Each stack it cannot take is taken out, offered to its 5 slots and put back.
+/// `suckInItems` visits 54 slots of a double chest, 27 of a barrel and none of an empty composter
+/// (`ComposterBlock.InputContainer.getSlotsForFace`). Each stack that does not fit is taken out,
+/// offered to the 5 slots and put back.
 #[test]
 fn a_hopper_costs_by_the_slots_it_goes_through() {
     let look = |above: &[(Pos, &str)], stock: usize, held: usize| {
@@ -192,7 +186,7 @@ fn a_hopper_costs_by_the_slots_it_goes_through() {
         let c = s.take_counts();
         rows_add_up(&c);
         assert_eq!((c.total(Work::HopperIdle), c.total(Work::HopperPull)), (10, 10));
-        // A hopper that points at no container is not held up, whatever it holds.
+        // A hopper that points at no container is never blocked, whatever it holds.
         assert_eq!(c.ticks_when(State::Waiting), 10);
         (c.total(Work::ContainerSlot), c.total(Work::ItemOffer))
     };
@@ -207,8 +201,7 @@ fn a_hopper_costs_by_the_slots_it_goes_through() {
     assert_eq!(look(&barrel, 27, 5), (270 + 10 * 27 * 5, 270));
 }
 
-/// `ejectItems` finds the barrel full (`isFullContainer`), so the machine is held up; with a slot
-/// free it stops at that slot and moves an item, and once empty it waits.
+/// `ejectItems` is blocked if the target is full (`isFullContainer`).
 #[test]
 fn a_hopper_with_nowhere_to_put_its_items_is_blocked() {
     let run = |stock: usize| {
@@ -230,11 +223,11 @@ fn a_hopper_with_nowhere_to_put_its_items_is_blocked() {
     assert_eq!(full.total(Work::ContainerSlot), 20 * 27);
     let room = run(26);
     assert_eq!([State::Waiting, State::Blocked, State::Active].map(|s| room.ticks_when(s)), [19, 0, 1]);
-    // The 27 slots up to the free one, and then the same again to put the item in.
+    // The hopper reads the 27 slots up to the free one, and reads them again to insert the item.
     assert_eq!((room.total(Work::ContainerSlot), room.total(Work::ItemOffer)), (54, 1));
 }
 
-/// `getItemsAtAndAbove` passes every item in the sections it touches, but none of the mobs there
+/// `getItemsAtAndAbove` visits every item in the sections that it touches, but no mobs
 /// (`ClassInstanceMultiMap`).
 #[test]
 fn a_search_costs_by_the_items_around() {
@@ -243,7 +236,7 @@ fn a_search_costs_by_the_items_around() {
         floor(&mut s);
         put(&mut s, at(0, 1, 0), "hopper[facing=down,enabled=true]");
         for i in 0..items {
-            // Far enough from the hopper, and of an age at which nothing merges.
+            // Out of the hopper's reach, and at an age at which items do not merge.
             let item = "{id:\"minecraft:item\",Item:{id:\"minecraft:stone\",count:1},Age:-32768s}";
             s.load_entity(&from_snbt(item).unwrap(), Some([4.5 + i as f64, 1.0, 2.5])).unwrap();
         }
@@ -258,18 +251,17 @@ fn a_search_costs_by_the_items_around() {
     };
     assert_eq!(looks(0, 0), (10, 0));
     assert_eq!(looks(6, 0), (10, 120));
-    // `getEntityContainer` passes the pig as well.
+    // `getEntityContainer` visits the pig as well.
     assert_eq!(looks(6, 1), (10, 130));
 }
 
-/// `ChunkMap.saveChunkIfNeeded` copies a chunk with changes at once and then every 10 seconds; one
-/// where nothing changes is never saved.
+/// `ChunkMap.saveChunkIfNeeded` saves a changed chunk at once, and then every 10 seconds.
 #[test]
 fn a_chunk_that_changes_is_saved_every_ten_seconds() {
     let saves = |blocks: &[(Pos, &str)]| {
         let mut s = sim();
         for &(p, b) in blocks {
-            // With its updates, which an observer set last starts the clock by.
+            // `set` sends updates, so the observer set last starts the clock.
             let id = s.data().id_of(&BlockState::parse(b).unwrap()).unwrap();
             s.set(p, id);
         }
@@ -285,9 +277,9 @@ fn a_chunk_that_changes_is_saved_every_ten_seconds() {
     assert_eq!(saves(&[(at(2, 1, 0), "hopper[facing=down,enabled=true]")]), 0);
 }
 
-/// `HopperBlockEntity.pushItemsTick`: a new hopper has a cooldown of -1 and so tries at once; a
-/// move sets it to 8, which the seven ticks after count down and the eighth ends. One item goes in
-/// on tick 1 and out on tick 9; from tick 17 on there is nothing to move, so every tick tries.
+/// `HopperBlockEntity.pushItemsTick`: a new hopper has a cooldown of -1 and tries at once, and a
+/// move sets it to 8. The item goes in on tick 1 and out on tick 9, and from tick 17 every tick
+/// tries without success.
 #[test]
 fn a_hopper_cools_moves_and_idles_as_its_cooldown_says() {
     let mut s = sim();
@@ -309,9 +301,8 @@ fn a_hopper_cools_moves_and_idles_as_its_cooldown_says() {
     assert_eq!(c.total_when(Work::HopperCooling, State::Active), 0);
 }
 
-/// `suckInItems`: with no container above, `getEntityContainer` looks for a minecart and then,
-/// unless a full block covers the hopper, `getItemsAtAndAbove` for items. An empty hopper does not
-/// look where it points, and a locked one looks at nothing.
+/// `suckInItems`: without a container above, `getEntityContainer` looks for a minecart, and then
+/// `getItemsAtAndAbove` looks for items unless a full block covers the hopper.
 #[test]
 fn what_covers_a_hopper_decides_what_it_searches() {
     let look = |cover: &str, enabled: bool| {
@@ -331,9 +322,8 @@ fn what_covers_a_hopper_decides_what_it_searches() {
     assert_eq!(look("air", false), [0, 10, 0, 0, 0]);
 }
 
-/// `PistonBaseBlock.triggerEvent` answers one block event, which is sent to the players near, and
-/// the head's `PistonMovingBlockEntity` ticks in the same game tick (0.5), the next (1.0) and the
-/// one after, which ends it.
+/// The head's `PistonMovingBlockEntity` ticks in the same game tick (0.5), in the next (1.0) and in
+/// the one after, which ends it.
 #[test]
 fn a_piston_runs_one_event_and_its_head_ticks_three_times() {
     let mut s = sim();
@@ -350,9 +340,8 @@ fn a_piston_runs_one_event_and_its_head_ticks_three_times() {
     assert_eq!(of(&c, Work::BlockEntityTick, "moving_piston", at(2, 1, 0)), 3);
 }
 
-/// `ItemEntity.tick` moves an item lying still only when `(tickCount + getId()) % 4 == 0`.
-/// `ServerEntity.sendChanges` looks at an item every 20 ticks and then sends one that has not
-/// moved only every 60 (`tickCount % 60 == 0`).
+/// `ItemEntity.tick` moves a resting item only when `(tickCount + getId()) % 4 == 0`.
+/// `ServerEntity.sendChanges` sends an item that has not moved only every 60 ticks.
 #[test]
 fn an_item_lying_still_moves_every_fourth_tick() {
     let mut s = sim();
@@ -371,7 +360,7 @@ fn an_item_lying_still_moves_every_fourth_tick() {
     assert_eq!(c.ticks_when(State::Active), 0);
 }
 
-/// `LivingEntity.pushEntities`: each of the mobs in one place shoves each of the others.
+/// `LivingEntity.pushEntities`.
 #[test]
 fn mobs_in_one_place_all_shove_each_other() {
     let mut s = sim();
@@ -387,7 +376,7 @@ fn mobs_in_one_place_all_shove_each_other() {
     assert_eq!(of(&c, Work::EntityPush, "pig", LEVER), 60);
 }
 
-/// `LivingEntity.aiStep` runs `Mob.serverAiStep` only for a mob with AI (`isEffectiveAi`).
+/// `LivingEntity.aiStep` runs `Mob.serverAiStep` only if `isEffectiveAi`.
 #[test]
 fn only_a_mob_with_ai_thinks() {
     let mut s = sim();
@@ -401,7 +390,7 @@ fn only_a_mob_with_ai_thinks() {
     assert_eq!((c.total(Work::EntityTick), c.total(Work::MobThink)), (20, 10));
 }
 
-/// `PathFinder.findPath` over open floor takes the start and the five nodes to the target.
+/// `PathFinder.findPath` visits the start and the five nodes to the target.
 #[test]
 fn a_path_search_counts_its_nodes() {
     let mut s = sim();
@@ -418,7 +407,6 @@ fn a_path_search_counts_its_nodes() {
     assert_eq!((c.total(Work::PathSearch), c.total(Work::PathNode)), (1, 6));
 }
 
-/// Only what is in the measured area counts.
 #[test]
 fn work_outside_the_area_is_left_out() {
     let mut s = sim();
@@ -434,8 +422,6 @@ fn work_outside_the_area_is_left_out() {
     assert_eq!(s.take_counts(), Counts::default());
 }
 
-/// A clock, a piston, a hopper line, items and mobs give the same changes, entities and random
-/// draws measured or not.
 #[test]
 fn measuring_changes_nothing() {
     let run = |measured: bool| {
@@ -471,7 +457,6 @@ fn measuring_changes_nothing() {
     assert_eq!(plain, measured);
 }
 
-/// Every dimension ticks once in a game tick and counts for itself.
 #[test]
 fn each_level_counts_its_own() {
     let data = data();
@@ -491,9 +476,9 @@ fn each_level_counts_its_own() {
     }
 }
 
-/// Entities tick before block entities, so an item in a hopper's bowl is taken as it touches it
-/// (`HopperBlockEntity.entityInside`). One that falls from above is within the hopper's own search,
-/// which reaches a block over it, before it touches anything.
+/// Entities tick before block entities, so `HopperBlockEntity.entityInside` takes an item in the
+/// bowl first. The hopper's own search reaches a block above it, so it takes a falling item before
+/// the item touches anything.
 #[test]
 fn an_item_in_the_bowl_of_a_hopper_is_taken_by_touch() {
     for (y, work, other) in
@@ -510,8 +495,8 @@ fn an_item_in_the_bowl_of_a_hopper_is_taken_by_touch() {
     }
 }
 
-/// `MinecartHopper.suckInItems` looks for items above the cart, unless a container is there, and
-/// then for items that touch it.
+/// `MinecartHopper.suckInItems` looks for items above the cart unless a container is there, and
+/// then for items that touch the cart.
 #[test]
 fn a_hopper_minecart_searches_twice_in_the_open() {
     for (above, searches) in [("air", 20), ("chest", 10)] {
@@ -526,8 +511,7 @@ fn a_hopper_minecart_searches_twice_in_the_open() {
     }
 }
 
-/// `LiquidBlock.onPlace` schedules water's tick for 5 game ticks on (`WaterFluid.getTickDelay`),
-/// and the water it spreads to ticks 5 after that.
+/// `WaterFluid.getTickDelay` is 5, so the water that it spreads to ticks after the end of this run.
 #[test]
 fn water_ticks_every_fifth_tick_as_it_spreads() {
     let mut s = sim();
@@ -541,8 +525,8 @@ fn water_ticks_every_fifth_tick_as_it_spreads() {
     assert_eq!(c.peak(Work::FluidTick), Some((1, 5)));
 }
 
-/// `ServerLevel.tickChunk` picks `randomTickSpeed` blocks of each section that has any to tick.
-/// Lit redstone ore goes out at its first.
+/// `ServerLevel.tickChunk` picks `randomTickSpeed` blocks in each section, and lit redstone ore
+/// turns off at its first tick.
 #[test]
 fn a_section_gets_as_many_random_ticks_as_the_game_rule_says() {
     let mut rules = sim().rules().clone();
@@ -559,7 +543,7 @@ fn a_section_gets_as_many_random_ticks_as_the_game_rule_says() {
     assert!(c.rows.iter().filter(|r| r.work == Work::RandomTick).all(|r| r.what == "redstone_ore"));
 }
 
-/// A block written as a load does is no work of the machine's, but it is light to spread.
+/// `put` writes a block as loading does, so only its light is work.
 #[test]
 fn a_loaded_block_counts_for_its_light_only() {
     let mut s = sim();

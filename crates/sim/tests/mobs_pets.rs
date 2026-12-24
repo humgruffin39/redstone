@@ -1,7 +1,3 @@
-//! Pets and their kin: wolves, cats, ocelots, parrots, foxes and bees. Expected draws and
-//! outcomes are worked out from the game's Java code paths (named in each test), not recorded
-//! from a running game.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 
@@ -29,7 +25,6 @@ struct T {
 }
 
 impl T {
-    /// A sim with no random ticks, and a stone floor with grass on top from -16 to 16 at y 0.
     fn new() -> T {
         let data = data();
         let mut rules = Rules::detect(&data);
@@ -104,11 +99,8 @@ fn stack(id: &str, count: u32) -> Stack {
     Stack { item: format!("minecraft:{id}"), count, max: 64, components: None }
 }
 
-// Wolves.
-
-/// `/summon` makes the wolf, then `Wolf.finalizeSpawn` draws from the level's generator:
-/// `selectVariantToSpawn`'s `nextInt(1)` (only `pale` fits without biomes), the sound variant's
-/// `nextInt(7)`, then `Mob.finalizeSpawn`'s follow range `triangle` and left hand `nextFloat`.
+/// `Wolf.finalizeSpawn` draws `nextInt(1)` in `selectVariantToSpawn`, where only `pale` fits
+/// without biomes, and `nextInt(7)` for the sound variant. `Mob.finalizeSpawn` draws last.
 #[test]
 fn summoning_a_wolf_draws_its_variants_from_the_level() {
     let mut t = T::new();
@@ -127,8 +119,8 @@ fn summoning_a_wolf_draws_its_variants_from_the_level() {
     assert_eq!(t.health(w), 8.0);
 }
 
-/// `Wolf.mobInteract` with a bone: one is used up and `tryToTame` tames on the wolf's own
-/// `nextInt(3) == 0`; a tamed wolf gets 40 health and is ordered to sit.
+/// `Wolf.mobInteract` calls `tryToTame`, which needs `nextInt(3) == 0` from the wolf's own
+/// generator.
 #[test]
 fn a_bone_tames_a_wolf_one_time_in_three() {
     let mut t = T::new();
@@ -152,7 +144,6 @@ fn a_bone_tames_a_wolf_one_time_in_three() {
     assert_eq!(t.hand(p).unwrap().count, 64 - 12);
 }
 
-/// Taming a wolf for the tests: bones until one takes.
 fn tame_wolf(t: &mut T, at: [f64; 3], p: u64) -> u64 {
     let w = t.summon("wolf", at);
     t.set_hand(p, Some(("bone", 64)));
@@ -162,8 +153,7 @@ fn tame_wolf(t: &mut T, at: [f64; 3], p: u64) -> u64 {
     w
 }
 
-/// A tame wolf's owner clicking with an empty hand toggles `orderedToSit`; it sits
-/// (`SitWhenOrderedToGoal`) and stands again.
+/// `SitWhenOrderedToGoal` follows `orderedToSit`.
 #[test]
 fn the_owner_makes_a_tame_wolf_sit_and_stand() {
     let mut t = T::new();
@@ -178,7 +168,7 @@ fn the_owner_makes_a_tame_wolf_sit_and_stand() {
     assert!(!t.sim.mob_by_id(w).unwrap().sitting);
 }
 
-/// `OwnerHurtTargetGoal`: a tame wolf standing goes for what its owner hit (`getLastHurtMob`).
+/// `OwnerHurtTargetGoal` uses the owner's `getLastHurtMob`.
 #[test]
 fn a_tame_wolf_goes_for_what_its_owner_hits() {
     let mut t = T::new();
@@ -193,8 +183,7 @@ fn a_tame_wolf_goes_for_what_its_owner_hits() {
     assert_eq!(t.sim.mob_by_id(w).unwrap().target, Some(c));
 }
 
-/// `Wolf.mobInteract`: wolf armor goes on a tame wolf of its owner's, and `actuallyHurt` lets
-/// the armor take the damage (by its ceiling) instead of the wolf.
+/// `actuallyHurt` gives the damage to the armour, rounded up.
 #[test]
 fn wolf_armor_takes_the_damage() {
     let mut t = T::new();
@@ -210,8 +199,8 @@ fn wolf_armor_takes_the_damage() {
     assert_eq!(armor.components.as_deref(), Some("{\"minecraft:damage\":3}"));
 }
 
-/// `Wolf.mobInteract`: a dye from the owner recolors the collar; one of the collar's colour does
-/// what any other click does, which has the wolf sit.
+/// `Wolf.mobInteract`: a dye of the collar's colour does what any other click does, which toggles
+/// sitting.
 #[test]
 fn the_owner_dyes_a_wolf_collar() {
     let mut t = T::new();
@@ -229,9 +218,8 @@ fn the_owner_dyes_a_wolf_collar() {
     assert_eq!(t.hand(p).unwrap().count, 1);
 }
 
-/// `Wolf.tick`: a wolf in water gets wet; out of it and on the ground, `aiStep` starts the
-/// shake, whose first tick draws the sound's pitch (two `nextFloat`s), and after `shakeAnimO`
-/// reaches 2 (41 ticks) the wolf is dry.
+/// `Wolf.aiStep` starts the shake on the ground, and the wolf is dry when `shakeAnimO` reaches 2,
+/// after 41 ticks.
 #[test]
 fn a_wet_wolf_shakes_itself_dry() {
     let mut t = T::new();
@@ -250,8 +238,7 @@ fn a_wet_wolf_shakes_itself_dry() {
     assert!(!e.is_wet && !e.is_shaking);
 }
 
-/// Hurt by a player, a wild wolf (`HurtByTargetGoal`) targets it and stays angry for
-/// `PERSISTENT_ANGER_TIME`, 400 to 780 ticks.
+/// `HurtByTargetGoal`. `PERSISTENT_ANGER_TIME` is 400 to 780 ticks.
 #[test]
 fn a_hurt_wolf_turns_on_the_player() {
     let mut t = T::new();
@@ -268,11 +255,8 @@ fn a_hurt_wolf_turns_on_the_player() {
     assert!(t.alive(w));
 }
 
-// Cats and ocelots.
-
-/// `Cat.finalizeSpawn` calls `AgeableMob`'s first (`triangle` and `nextFloat` on the level's
-/// generator), then picks a variant: at clock 0 the moon is full, so `all_black` fits beside
-/// the other ten (`nextInt(11)`), then the sound variant (`nextInt(2)`).
+/// `Cat.finalizeSpawn` draws after `AgeableMob`. At clock 0 the moon is full, so `all_black` fits
+/// as well as the other ten variants.
 #[test]
 fn summoning_a_cat_draws_its_variant_under_the_full_moon() {
     let mut t = T::new();
@@ -302,8 +286,7 @@ fn summoning_a_cat_draws_its_variant_under_the_full_moon() {
     assert_eq!(e.sound_variant, ["minecraft:classic", "minecraft:royal"][s]);
 }
 
-/// Away from the full moon (clock 24000, a waning gibbous at 0.75), `all_black` does not fit:
-/// `nextInt(10)` over the other ten.
+/// At clock 24000 the moon is a waning gibbous, so only the other ten variants fit.
 #[test]
 fn a_cat_is_not_all_black_without_the_full_moon() {
     let mut t = T::new();
@@ -323,8 +306,8 @@ fn goal_names(t: &T, uid: u64) -> Vec<&'static str> {
     t.sim.mob_by_id(uid).unwrap().goals.goals.iter().map(|g| g.goal.name()).collect()
 }
 
-/// `Cat.mobInteract` with fish: `tryToTame`'s `nextInt(3) == 0` on the cat's generator; a
-/// tamed cat sits, and `reassessTameGoals` drops its `CatAvoidEntityGoal`.
+/// `Cat.mobInteract` calls `tryToTame`, which needs `nextInt(3) == 0`. `reassessTameGoals` then
+/// removes `CatAvoidEntityGoal`.
 #[test]
 fn fish_tame_a_stray_cat() {
     let mut t = T::new();
@@ -345,7 +328,7 @@ fn fish_tame_a_stray_cat() {
     assert!(t.sim.mob_by_id(c).unwrap().persistent);
 }
 
-/// `CatSitOnBlockGoal`: a tame cat not ordered to sit walks to a chest nearby and sits on it.
+/// `CatSitOnBlockGoal`.
 #[test]
 fn a_tame_cat_sits_on_a_chest() {
     let mut t = T::new();
@@ -385,10 +368,9 @@ fn a_cat_leaves_an_open_chest_alone() {
     assert!(CatSitOnBlockGoal::valid(&t.sim, at));
 }
 
-/// `Ocelot.mobInteract`: food from a player within 3 blocks while the ocelot is tempted is
-/// used up; `nextInt(3) == 0` makes it trust, and `spawnTrustingParticles` draws seven times
-/// three `nextGaussian`s and a place (three `nextDouble`s) either way. A trusting ocelot loses
-/// its `OcelotAvoidEntityGoal`.
+/// `Ocelot.mobInteract` needs a tempted ocelot and a player within 3 blocks. It trusts on
+/// `nextInt(3) == 0`, and `spawnTrustingParticles` draws seven times three `nextGaussian`s and
+/// three `nextDouble`s either way.
 #[test]
 fn feeding_a_tempted_ocelot_makes_it_trust() {
     let mut t = T::new();
@@ -427,8 +409,7 @@ fn feeding_a_tempted_ocelot_makes_it_trust() {
     assert!(!goal_names(&t, o).contains(&"OcelotAvoidEntityGoal"));
 }
 
-/// `OcelotAvoidEntityGoal`: a wary ocelot runs from a player who comes near with nothing it
-/// likes.
+/// `OcelotAvoidEntityGoal`.
 #[test]
 fn an_ocelot_runs_from_a_player() {
     let mut t = T::new();
@@ -442,11 +423,8 @@ fn an_ocelot_runs_from_a_player() {
     assert!(fled);
 }
 
-// Parrots.
-
-/// `Parrot.finalizeSpawn`: `Util.getRandom(Variant.values(), level.getRandom())` is a
-/// `nextInt(5)`, then `AgeableMob`'s (no baby: `AgeableMobGroupData(false)`) and `Mob`'s
-/// `triangle` and `nextFloat`.
+/// `Parrot.finalizeSpawn` draws `nextInt(5)` for the variant. `AgeableMobGroupData(false)` allows
+/// no baby, so only `Mob` draws after it.
 #[test]
 fn summoning_a_parrot_draws_its_variant_from_the_level() {
     let mut t = T::new();
@@ -460,8 +438,8 @@ fn summoning_a_parrot_draws_its_variant_from_the_level() {
     assert_eq!(parrot_ext(&t.sim, p).unwrap().variant, v);
 }
 
-/// `Parrot.mobInteract` with seeds: the eating sound's pitch (two `nextFloat`s), then
-/// `nextInt(10) == 0` tames it; all on the parrot's own generator.
+/// `Parrot.mobInteract` draws two floats for the pitch of the eating sound, and then `nextInt(10)`,
+/// all from the parrot's own generator.
 #[test]
 fn seeds_tame_a_parrot_one_time_in_ten() {
     let mut t = T::new();
@@ -482,8 +460,7 @@ fn seeds_tame_a_parrot_one_time_in_ten() {
     assert_eq!(t.hand(pl).unwrap().count, 64 - n);
 }
 
-/// `Parrot.mobInteract` with a cookie (`#parrot_poisonous_food`): poison, then damage of
-/// `Float.MAX_VALUE` from the player.
+/// `Parrot.mobInteract` with `#parrot_poisonous_food` deals `Float.MAX_VALUE` damage.
 #[test]
 fn a_cookie_kills_a_parrot() {
     let mut t = T::new();
@@ -494,9 +471,8 @@ fn a_cookie_kills_a_parrot() {
     assert!(t.hand(pl).is_none());
 }
 
-/// `Parrot.calculateFlapping`: off the ground and falling, its fall is cut to 0.6 each tick.
-/// One tick in the air from rest, with the air drag of an `omnidirectionalAirMover` (0.91 up
-/// and down): `(0 - 0.08) * 0.91 * 0.6`.
+/// `Parrot.calculateFlapping` cuts the fall to 0.6 each tick. An `omnidirectionalAirMover` also has
+/// an air drag of 0.91 up and down.
 #[test]
 fn a_parrot_flaps_to_slow_its_fall() {
     let mut t = T::new();
@@ -506,8 +482,7 @@ fn a_parrot_flaps_to_slow_its_fall() {
     assert!((vy - -0.08 * 0.91 * 0.6).abs() < 1e-6, "{vy}");
 }
 
-/// `ShoulderRidingEntity.tick` counts ticks up before `super.tick()`: a parrot may sit on a
-/// shoulder after 100.
+/// `ShoulderRidingEntity.tick` counts before `super.tick()`, and a parrot may ride after 100.
 #[test]
 fn a_parrot_counts_its_ride_cooldown() {
     let mut t = T::new();
@@ -515,8 +490,6 @@ fn a_parrot_counts_its_ride_cooldown() {
     t.sim.run(101);
     assert_eq!(parrot_ext(&t.sim, p).unwrap().ride_cooldown_counter, 101);
 }
-
-// Foxes.
 
 fn items_of(t: &T, id: &str) -> u32 {
     t.sim
@@ -533,14 +506,13 @@ fn mouth(t: &T, uid: u64) -> Option<Stack> {
     t.sim.living_by_id(uid).and_then(|l| l.item(Slot::MainHand).cloned())
 }
 
-/// `Fox.finalizeSpawn` takes red (no biomes), then `populateDefaultEquipmentSlots` draws from
-/// the level's generator: `nextFloat() < 0.2F`, then `nextFloat()` for the item (and
-/// `nextBoolean()` between a rabbit's foot and hide), then `Mob.finalizeSpawn`'s `triangle` and
-/// `nextFloat`.
+/// `Fox.finalizeSpawn` is red without biomes. `populateDefaultEquipmentSlots` draws `nextFloat() <
+/// 0.2F`, a float for the item, and `nextBoolean()` between a rabbit's foot and hide.
+/// `Mob.finalizeSpawn` draws last.
 #[test]
 fn summoning_a_fox_draws_what_it_holds_from_the_level() {
     let mut held = 0;
-    // Spread seeds: the first draws of nearby seeds are nearly the same.
+    // The first draws of nearby seeds are nearly the same, so the seeds are spread.
     for seed in (0..40).map(|n: i64| n.wrapping_mul(0x5DEECE66D_i64 * 7919)) {
         let mut t = T::new();
         t.sim.seed_level_random(seed);
@@ -574,8 +546,7 @@ fn summoning_a_fox_draws_what_it_holds_from_the_level() {
     assert!(held > 0);
 }
 
-/// `Mob.aiStep`'s pickup with `Fox.canHoldItem` and `Fox.pickUpItem`: one of the stack goes in
-/// its mouth and the rest is dropped as a new item.
+/// `Fox.canHoldItem` and `Fox.pickUpItem`. The rest of the stack becomes a new item.
 #[test]
 fn a_fox_picks_up_one_of_a_stack() {
     let mut t = T::new();
@@ -588,8 +559,8 @@ fn a_fox_picks_up_one_of_a_stack() {
     assert_eq!(fox_ext(&t.sim, f).unwrap().ticks_since_eaten, 0);
 }
 
-/// `Fox.aiStep`: food in its mouth is eaten once `ticksSinceEaten` passes 600 (`canEat`: on the
-/// ground, no target, awake), and one is used up.
+/// `Fox.aiStep` eats when `ticksSinceEaten` passes 600 and `canEat` holds: on the ground, awake and
+/// without a target.
 #[test]
 fn a_fox_eats_the_food_in_its_mouth() {
     let mut t = T::new();
@@ -600,7 +571,7 @@ fn a_fox_eats_the_food_in_its_mouth() {
     assert_eq!(fox_ext(&t.sim, f).unwrap().ticks_since_eaten, 0);
 }
 
-/// `Fox.dropAllDeathLoot`: the item in its mouth is dropped when it dies.
+/// `Fox.dropAllDeathLoot`.
 #[test]
 fn a_dying_fox_drops_what_it_holds() {
     let mut t = T::new();
@@ -612,8 +583,8 @@ fn a_dying_fox_drops_what_it_holds() {
     assert!(mouth(&t, f).is_none());
 }
 
-/// `Fox.SleepGoal`: by day, under cover, with nothing alarming within 12, after its drawn wait
-/// (`nextInt(reducedTickDelay(140))`) and standing still, the fox falls asleep.
+/// `Fox.SleepGoal` needs cover, nothing alarming within 12 blocks, and a wait of
+/// `nextInt(reducedTickDelay(140))`.
 #[test]
 fn a_fox_sleeps_under_cover_by_day() {
     let mut t = T::new();
@@ -635,8 +606,7 @@ fn a_fox_sleeps_under_cover_by_day() {
     assert!(slept);
 }
 
-/// `Fox.SleepGoal.canSleep` is false at night (`isBrightOutside`), so a fox under cover stays
-/// awake.
+/// `Fox.SleepGoal.canSleep` needs `isBrightOutside`.
 #[test]
 fn a_fox_stays_awake_at_night() {
     let mut t = T::new();
@@ -653,8 +623,7 @@ fn a_fox_stays_awake_at_night() {
     }
 }
 
-/// `Fox.FoxBreedGoal.breed`: the cub trusts the player whose sweet berries made its parents
-/// fall in love (`addTrustedEntity(loveCause)`, once for the same player).
+/// `Fox.FoxBreedGoal.breed` calls `addTrustedEntity(loveCause)`, once for the same player.
 #[test]
 fn a_fox_cub_trusts_the_player_who_bred_it() {
     let mut t = T::new();
@@ -676,7 +645,7 @@ fn a_fox_cub_trusts_the_player_who_bred_it() {
     assert!(t.sim.living_by_id(cub).unwrap().is_baby());
 }
 
-/// `Player.doSweepAttack` leaves out what `isAlliedTo` the player: its tame wolf, which
+/// `Player.doSweepAttack` excludes whatever `isAlliedTo` the player, here by
 /// `TamableAnimal.considersEntityAsAlly`.
 #[test]
 fn a_sweep_spares_the_players_wolf() {
@@ -695,7 +664,7 @@ fn a_sweep_spares_the_players_wolf() {
     assert_eq!(health(&t, w), before);
 }
 
-/// `Fox.spitOutItem`: `setThrower(this)` on what it lets go of for food.
+/// `Fox.spitOutItem` calls `setThrower(this)`.
 #[test]
 fn a_fox_is_the_thrower_of_what_it_spits_out() {
     let mut t = T::new();

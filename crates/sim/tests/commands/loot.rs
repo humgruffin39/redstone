@@ -1,12 +1,9 @@
-//! `/loot`, `execute if predicate`, the selector option `predicate` and modifiers by id.
-
 use super::*;
 
 fn ok(s: &mut Sim, command: &str) {
     assert_eq!(run(s, command), None, "{command}");
 }
 
-/// A table that gives these stacks, one pool each.
 fn table(items: &[(&str, u32)]) -> String {
     let pools = items.iter().map(|(id, count)| {
         let count = format!(r#"{{type:"set_count",count:{count}}}"#);
@@ -15,7 +12,6 @@ fn table(items: &[(&str, u32)]) -> String {
     format!("{{pools:[{}]}}", pools.collect::<Vec<_>>().join(","))
 }
 
-/// The items of the container at (3, 1, 3), by slot.
 fn slots(s: &mut Sim) -> Vec<(i32, String, i32)> {
     run(s, "data modify storage t:t Items set value []");
     run(s, "data modify storage t:t Items set from block 3 1 3 Items");
@@ -41,13 +37,12 @@ fn loot_goes_into_containers() {
     let two = table(&[("stone", 40), ("dirt", 5)]);
     let loot = format!("loot insert 3 1 3 loot {two}");
     assert_eq!(result(&mut s, &loot), 2);
-    // Like stacks join and the rest goes on to the next free slot.
     assert_eq!(result(&mut s, &loot), 2);
     assert_eq!(slots(&mut s), [row(0, "stone", 64), row(1, "dirt", 10), row(2, "stone", 16)]);
     ok(&mut s, "data remove block 3 1 3 Items");
     assert_eq!(result(&mut s, &format!("loot replace block 3 1 3 container.4 loot {two}")), 2);
     assert_eq!(slots(&mut s), [row(4, "stone", 40), row(5, "dirt", 5)]);
-    // Slots past the drops are emptied and count too.
+    // Slots past the drops are emptied, and count too.
     ok(&mut s, "item replace block 3 1 3 container.7 with diamond");
     assert_eq!(result(&mut s, &format!("loot replace block 3 1 3 container.5 4 loot {two}")), 4);
     assert_eq!(slots(&mut s), [row(4, "stone", 40), row(5, "stone", 40), row(6, "dirt", 5)]);
@@ -56,7 +51,7 @@ fn loot_goes_into_containers() {
     assert_eq!(run(&mut s, &format!("loot insert 9 1 9 loot {two}")), none);
     let far = failed("commands.item.target.no_such_slot: 27");
     assert_eq!(run(&mut s, &format!("loot replace block 3 1 3 container.27 loot {two}")), far);
-    // A furnace takes nothing into its output, and only fuel as fuel.
+    // The furnace refuses items in its output slot and non-fuel in its fuel slot.
     put(&mut s, (3, 1, 3), "furnace");
     assert_eq!(result(&mut s, &format!("loot insert 3 1 3 loot {}", table(&[("stone", 1), ("dirt", 1), ("coal", 1)]))), 2);
     assert_eq!(slots(&mut s), [row(0, "stone", 1), row(1, "coal", 1)]);
@@ -64,7 +59,7 @@ fn loot_goes_into_containers() {
     let iron = table(&[("iron_ingot", 1)]);
     assert_eq!(result(&mut s, &format!("loot replace block 3 1 3 container.1 loot {iron}")), 0);
     assert_eq!(slots(&mut s), []);
-    // A shulker box may hold another when a command puts it in.
+    // Only commands can put a shulker box into another.
     put(&mut s, (3, 1, 3), "shulker_box");
     assert_eq!(result(&mut s, &format!("loot insert 3 1 3 loot {}", table(&[("shulker_box", 1)]))), 1);
 }
@@ -96,7 +91,7 @@ fn loot_comes_from_blocks_kills_and_fishing() {
         ok(s, "data remove block 3 1 3 Items");
         (result(s, &format!("loot insert 3 1 3 {source}")), slots(s).into_iter().map(|r| r.1).collect::<Vec<_>>())
     };
-    // Bare hands get nothing of `stone`; that is a success of 0.
+    // Stone drops nothing without a pickaxe, but the block still counts as one source with loot.
     assert_eq!(kind(&mut s, "mine 5 1 5").0, 1);
     assert_eq!(kind(&mut s, "mine 5 1 5 diamond_pickaxe").1, ["cobblestone"]);
     let silk = "diamond_pickaxe[enchantments={silk_touch:1}]";
@@ -111,18 +106,16 @@ fn loot_comes_from_blocks_kills_and_fishing() {
     let none = failed("commands.drop.no_loot_table.block: minecraft:air");
     assert_eq!(run(&mut s, "loot insert 3 1 3 mine 5 2 5"), none);
 
-    // An iron golem always gives iron, and stays as it is.
     ok(&mut s, "summon iron_golem 12 1 5 {NoAI:1b}");
     assert!(kind(&mut s, "kill @e[type=iron_golem,limit=1]").1.contains(&"iron_ingot".to_string()));
     assert_eq!(count(&mut s, "@e[type=iron_golem]"), 1);
-    // A table of its own takes the place of its type's.
     ok(&mut s, "data modify entity @e[type=iron_golem,limit=1] DeathLootTable set value \"minecraft:entities/cow\"");
     assert!(!kind(&mut s, "kill @e[type=iron_golem,limit=1]").1.contains(&"iron_ingot".to_string()));
     ok(&mut s, "summon minecart 15 1 5");
     let none = failed("commands.drop.no_loot_table.entity: minecraft:minecart");
     assert_eq!(run(&mut s, "loot insert 3 1 3 kill @e[type=minecart,limit=1]"), none);
 
-    // Blazes give rods only to players.
+    // Blazes drop rods only when a player kills them.
     ok(&mut s, "summon blaze 18 1 5 {NoAI:1b}");
     s.add_player([0.5, 1.0, 5.5], &PlayerOptions::default());
     for (by, any) in [("@a", true), ("@e[tag=z]", false)] {
@@ -159,23 +152,22 @@ fn predicates_are_conditions() {
     ok(&mut s, "scoreboard players set @e[tag=a] p 1");
     let both = |p: i32| format!(r#"{{type:"entity_scores",entity:"this",scores:{{o:3,p:{p}}}}}"#);
     assert!(holds(&mut s, &both(1)) && !holds(&mut s, &both(2)));
-    // An entity or an objective without a score has none in any range.
+    // An entity or an objective without a score matches no range.
     assert_eq!(count(&mut s, "@e[type=pig]"), 2);
     ok(&mut s, "scoreboard players set n o 0");
     let as_all = format!("execute as @e[type=pig] if predicate {} run scoreboard players add n o 1", score("{min:-9}"));
     ok(&mut s, &as_all);
     assert_eq!(s.score("n", "o"), Some(1));
-    // Without an entity there is none to ask about.
     assert_eq!(run(&mut s, &format!("execute if predicate {}", score("3"))), failed("commands.execute.conditional.fail"));
     ok(&mut s, &format!("execute unless predicate {}", score("3")));
     let known = "argument.resource_or_id.no_such_element: a:b predicate";
     assert_eq!(syntax(&mut s, "execute if predicate a:b"), known);
     assert!(syntax(&mut s, "execute if predicate {a:1}").starts_with("argument.resource_or_id.failed_to_parse"));
 
-    // `tool/can_shear` asks for a tool, which a selector never gives.
+    // `tool/can_shear` needs a tool, which a selector never provides.
     assert_eq!(count(&mut s, "@e[type=pig,predicate=tool/can_shear]"), 0);
     assert_eq!(count(&mut s, "@e[type=pig,predicate=!tool/can_shear]"), 2);
-    // One that is not there never holds.
+    // An unknown predicate never matches, even when negated.
     assert_eq!(count(&mut s, "@e[type=pig,predicate=!a:b]"), 0);
 }
 
@@ -190,7 +182,7 @@ fn item_modifiers_go_by_id() {
     assert_eq!(syntax(&mut s, "item modify block 3 1 3 container.0 a:b"), unknown);
 }
 
-/// `Codec.BOOL` takes any number, and a number's codec a byte.
+/// `Codec.BOOL` accepts any number, and number codecs accept a boolean, which is a byte.
 #[test]
 fn written_modifiers_take_any_kind_of_number() {
     let mut s = sim();
@@ -208,8 +200,8 @@ fn written_modifiers_take_any_kind_of_number() {
     assert_eq!(run(&mut s, held), None);
 }
 
-/// `SlotCollection.Limited` and `Filtered`: a limit within a filter counts the slots that the
-/// filter would leave out, empty ones too, and a filter within a limit does not.
+/// `SlotCollection.Limited` counts slots that an outer filter rejects, empty ones too, but not
+/// slots that an inner filter rejects.
 #[test]
 fn slot_sources_nest_from_the_inside() {
     let mut s = sim();
@@ -228,8 +220,8 @@ fn slot_sources_nest_from_the_inside() {
     }
 }
 
-/// `ValidationWrapper.validateStandAlone`: a table or a modifier that asks for a tool is refused as
-/// the command is read, unless the command has one; a condition never passes instead.
+/// `ValidationWrapper.validateStandAlone`: a table or modifier that needs a tool is refused at
+/// parse time unless the command provides one. A condition is not refused, but never passes.
 #[test]
 fn an_element_that_asks_for_too_much_is_refused() {
     let mut s = sim();
@@ -241,7 +233,7 @@ fn an_element_that_asks_for_too_much_is_refused() {
     ok(&mut s, "item replace block 3 1 3 container.0 with stone 3");
     let bonus = "{type:apply_bonus,enchantment:fortune,formula:ore_drops}";
     assert_eq!(syntax(&mut s, &format!("item modify block 3 1 3 container.0 {bonus}")), lacks);
-    // `MatchTool.test`: no tool passes no predicate, and `fish` without one gives an empty stack.
+    // `MatchTool.test` fails without a tool, and `fish` without a tool gives an empty stack.
     let tool = "{type:match_tool,predicate:{}}";
     ok(&mut s, &format!("execute unless predicate {tool}"));
     ok(&mut s, "execute unless predicate {type:match_tool}");
@@ -254,8 +246,8 @@ fn an_element_that_asks_for_too_much_is_refused() {
     ok(&mut s, &format!("item modify block 3 1 3 container.0 {never}"));
 }
 
-/// `EntityEquipmentPredicate.matches`: a saddle is asked about too, and an empty slot is an empty
-/// stack, which a predicate that asks for nothing matches.
+/// `EntityEquipmentPredicate.matches` tests an empty slot as an empty stack, which matches a
+/// predicate without conditions.
 #[test]
 fn a_predicate_asks_for_a_saddle() {
     let mut s = sim();

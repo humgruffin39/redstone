@@ -1,6 +1,3 @@
-//! Living entities without AI: falling and fall damage, drowning, cactus and berry bushes,
-//! freezing in powder snow, burning, effects, attributes from armor, and dying.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::world::Stack;
@@ -71,7 +68,7 @@ fn only_living_types_can_be_summoned_as_living() {
     let z = t.summon("zombie", [0.5, 1.0, 0.5], LivingOptions::default());
     let l = t.sim.living_by_id(z).unwrap();
     assert_eq!(l.health, 20.0);
-    // `Zombie.createAttributes`: two points of armor.
+    // `Zombie.createAttributes` gives two points of armour.
     assert_eq!(l.attributes.value("minecraft:armor"), 2.0);
     assert!(l.mob.is_some());
 }
@@ -81,8 +78,7 @@ fn a_mannequin_falling_ten_blocks_takes_the_fall_past_three_as_damage() {
     let mut t = T::new();
     t.floor(0, "stone");
     let m = t.summon("mannequin", [0.5, 11.0, 0.5], LivingOptions::default());
-    // The same fall as any living entity with the default `gravity`, adding up the distance in
-    // floats (`Entity.checkFallDamage`).
+    // `Entity.checkFallDamage` adds the distance as floats, with the default `gravity`.
     let (mut y, mut vy, mut fall) = (11.0f64, 0.0f64, 0.0f64);
     loop {
         if vy.abs() < 0.003 {
@@ -126,8 +122,8 @@ fn feather_falling_boots_soften_a_fall() {
         LivingOptions { equipment: vec![(Slot::Feet, boots)], ..Default::default() },
     );
     t.sim.run(30);
-    // Seven damage; falling `bypasses_armor`, but not enchantments: feather falling IV gives 12
-    // points of protection, `7 * (1 - 12/25)`.
+    // Falling damage bypasses armour but not enchantments. Feather falling IV gives 12 points of
+    // protection: `7 * (1 - 12/25)`.
     let expected = 7.0f32 * (1.0 - 12.0 / 25.0);
     assert_eq!(t.health(m), 20.0 - expected);
 }
@@ -137,11 +133,11 @@ fn cactus_pricks_every_ten_ticks() {
     let mut t = T::new();
     t.floor(0, "sand");
     t.put((0, 1, 0), "cactus");
-    // Standing against the cactus's side, inside its cell but clear of its narrower collision box.
+    // The mannequin is inside the cactus's block, but outside its narrower collision box.
     let m = t.summon("mannequin", [-0.25, 1.0, 0.5], LivingOptions::default());
     t.sim.run(1);
     assert_eq!(t.health(m), 19.0);
-    // `damageCooldownTime` keeps out a hit no bigger than the last for ten ticks.
+    // `damageCooldownTime` ignores a hit no larger than the last for ten ticks.
     t.sim.run(9);
     assert_eq!(t.health(m), 19.0);
     t.sim.run(1);
@@ -160,7 +156,7 @@ fn a_mannequin_under_water_runs_out_of_air_then_drowns_every_second() {
     let m = t.summon("mannequin", [0.5, 1.0, 0.5], LivingOptions::default());
     t.sim.run(10);
     assert_eq!(t.sim.living_by_id(m).unwrap().air, 290);
-    // 300 ticks of air, then 20 more at less than none, then 2 damage; again 20 ticks later.
+    // Air lasts 300 ticks, and drowning deals 2 damage every 20 ticks after that.
     t.sim.run(309);
     assert_eq!(t.health(m), 20.0);
     t.sim.run(1);
@@ -197,7 +193,7 @@ fn powder_snow_freezes_a_mannequin_until_it_hurts() {
     let m = t.summon("mannequin", [0.5, 1.0, 0.5], LivingOptions::default());
     t.sim.run(140);
     assert_eq!(t.sim.living_by_id(m).unwrap().ticks_frozen, 140);
-    // Fully frozen, it is hurt on every tick that is a multiple of 40.
+    // A fully frozen entity is hurt on every tick that is a multiple of 40.
     t.sim.run(19);
     assert_eq!(t.health(m), 20.0);
     t.sim.run(1);
@@ -260,7 +256,7 @@ fn regeneration_heals_every_fifty_ticks_at_its_first_level() {
         [0.5, 1.0, 0.5],
         LivingOptions { health: Some(10.0), effects: vec![("regeneration".into(), 400, 0)], ..Default::default() },
     );
-    // `RegenerationMobEffect`: when the remaining duration is a multiple of 50 >> amplifier.
+    // `RegenerationMobEffect` heals when the remaining duration is a multiple of 50 >> amplifier.
     t.sim.run(100);
     assert_eq!(t.health(m), 12.0);
 }
@@ -279,9 +275,9 @@ fn diamond_armor_takes_its_share_of_damage() {
     let l = t.sim.living_by_id(m).unwrap();
     assert_eq!(l.attributes.value("minecraft:armor"), 8.0);
     assert_eq!(l.attributes.value("minecraft:armor_toughness"), 2.0);
-    // `generic` damage bypasses armor, so a mob's hit.
+    // `generic` damage bypasses armour, so the test uses `mob_attack`.
     assert!(t.sim.damage_entity(m, "mob_attack", 10.0));
-    // `CombatRules.getDamageAfterAbsorb`: toughness 2 + 2/4, armor max(8 - 10/2.5, 1.6) = 4.
+    // `CombatRules.getDamageAfterAbsorb`: toughness 2 + 2/4, armour max(8 - 10/2.5, 1.6) = 4.
     let expected = 10.0f32 * (1.0 - (8.0f32 - 10.0 / 2.5).clamp(8.0 * 0.2, 20.0) / 25.0);
     assert_eq!(t.health(m), 20.0 - expected);
 }
@@ -342,7 +338,7 @@ fn a_crowd_past_the_cramming_limit_hurts() {
     let _ = EntityKind::Item { stack: t.stack("minecraft:stone"), age: 0, pickup_delay: 0 };
 }
 
-/// `LivingEntity.canFreeze`: what burns does not freeze.
+/// `LivingEntity.canFreeze`.
 #[test]
 fn a_burning_mannequin_does_not_freeze() {
     for burning in [false, true] {
@@ -358,7 +354,7 @@ fn a_burning_mannequin_does_not_freeze() {
     }
 }
 
-/// `FreezingMobEffect`: a tick more frozen each tick without powder snow, and 1.5 damage.
+/// `FreezingMobEffect` adds one frozen tick each tick, and deals 1.5 damage.
 #[test]
 fn the_freezing_effect_freezes_without_snow() {
     let mut t = T::new();
@@ -373,7 +369,7 @@ fn the_freezing_effect_freezes_without_snow() {
     assert_eq!(t.health(m), 18.5);
 }
 
-/// `minecraft:generic_kill` is in `#bypasses_cooldown`, so a second hit counts whole at once.
+/// `minecraft:generic_kill` is in `#bypasses_cooldown`.
 #[test]
 fn generic_kill_hurts_again_at_once() {
     for (kind, left) in [("minecraft:generic", 15.0), ("minecraft:generic_kill", 10.0)] {
@@ -387,7 +383,7 @@ fn generic_kill_hurts_again_at_once() {
     }
 }
 
-/// `LivingEntity`'s constructor turns it any way: `random.nextFloat() * 360.0F`.
+/// The constructor of `LivingEntity` draws `random.nextFloat() * 360.0F`.
 #[test]
 fn a_new_mannequin_faces_any_way() {
     let mut t = T::new();

@@ -1,5 +1,5 @@
-//! Player menus, lid events and redstone. The bench player's `openMenu` does nothing;
-//! players added to the world run the server's menu and opener checks.
+//! `openMenu` of the bench player does nothing. Added players run the server's menu and opener
+//! checks.
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::from_snbt;
@@ -200,7 +200,7 @@ fn reaching_a_menu_is_stricter_than_keeping_it_open() {
     let chest = CHEST.above();
     put(&mut sim, chest, "chest");
     let player = sim.add_player([6.5, 1.0, 0.5], &PlayerOptions::default());
-    // The eyes are level with the block. The opening limit is strictly less than 4.5 + 1.
+    // The eyes are level with the block. The distance must be less than 4.5 + 1 to open the menu.
     assert!(!sim.player_open_container(player, chest));
     sim.move_player(player, [6.49, 1.0, 0.5]);
     assert!(sim.player_open_container(player, chest));
@@ -240,8 +240,8 @@ fn a_sensor_hears_the_first_open_and_last_close_but_not_rechecks() {
     assert_eq!(prop(&sim, output, "power"), "9");
 }
 
-/// `LootTable.fill` with seed 42: two rolls give five and two arrows. The same
-/// `LegacyRandomSource` shuffles the slots, splits the arrows and shuffles the stacks.
+/// `LootTable.fill` with seed 42: two rolls give five and two arrows. The same `LegacyRandomSource`
+/// shuffles the slots, splits the arrows and shuffles the stacks.
 #[test]
 fn loot_fills_once_in_the_slots_chosen_by_the_table_seed() {
     let mut sim = sim();
@@ -328,7 +328,7 @@ fn shift_click_merges_matching_components_before_empty_slots_and_keeps_the_remai
     assert_eq!(total(&slots), before);
     assert_eq!((count(&slots, 0), count(&slots, 1), count(&slots, 2)), (1, 16, 64));
 
-    // The hotbar is scanned backwards before the main inventory, then empty slots.
+    // The hotbar is scanned backwards before the main inventory, and empty slots come last.
     sim.set_player_inventory_slot(p, 8, Some(stone(&sim, 60)));
     sim.set_player_inventory_slot(p, 20, Some(stone(&sim, 63)));
     let before = total(&sim.player_menu_slots(p));
@@ -410,7 +410,6 @@ fn a_hopper_fills_an_unopened_loot_barrel_before_pulling() {
 
 const LOOT: &str = r#"{LootTable:"minecraft:chests/jungle_temple_dispenser",LootTableSeed:42L}"#;
 
-/// The items lying about, by id, with their counts added up.
 fn lying(sim: &Sim) -> Vec<(String, u32)> {
     let mut out = std::collections::BTreeMap::new();
     for e in sim.entities().iter().filter(|e| e.alive) {
@@ -421,7 +420,7 @@ fn lying(sim: &Sim) -> Vec<(String, u32)> {
     out.into_iter().collect()
 }
 
-/// `Containers.dropContents` reads each slot of a barrel, which draws its loot table as it goes.
+/// `Containers.dropContents` reads the slots, which generates the loot.
 #[test]
 fn a_broken_loot_barrel_spills_what_its_table_gives() {
     let mut sim = sim();
@@ -432,7 +431,7 @@ fn a_broken_loot_barrel_spills_what_its_table_gives() {
     assert_eq!(lying(&sim), [("minecraft:arrow".to_string(), 7)]);
 }
 
-/// `getRedstoneSignalFromContainer` reads a loot barrel's slots: 7 arrows in 27 slots give 1.
+/// `getRedstoneSignalFromContainer` reads the slots: 7 arrows in 27 slots give 1.
 #[test]
 fn a_comparator_draws_the_loot_table_of_an_unopened_barrel() {
     let mut sim = sim();
@@ -446,8 +445,7 @@ fn a_comparator_draws_the_loot_table_of_an_unopened_barrel() {
     assert_eq!(total(&inv.items), 7);
 }
 
-/// `Item.onDestroyed`: a shulker box burnt in lava lets out what it held, a bundle too, and a
-/// chest item with nothing in it nothing.
+/// `Item.onDestroyed`.
 #[test]
 fn burnt_containers_let_out_what_they_held() {
     let egg = |key: &str| match key {
@@ -472,7 +470,7 @@ fn burnt_containers_let_out_what_they_held() {
     }
 }
 
-/// `ShulkerBoxBlock.playerWillDestroy`: a creative player's break drops the box with its items.
+/// `ShulkerBoxBlock.playerWillDestroy`.
 #[test]
 fn a_shulker_box_broken_in_creative_drops_with_its_items() {
     let mut sim = sim();

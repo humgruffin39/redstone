@@ -1,6 +1,3 @@
-//! An overworld, a Nether and an End of one server ticking together, as
-//! `MinecraftServer.tickChildren` runs them.
-
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt, path};
 use rdk_core::{Area, BlockState, Entity, Pos, Volume};
@@ -46,7 +43,7 @@ fn name(sim: &Sim, at: (i32, i32, i32)) -> String {
     sim.data().name(sim.get(Pos::new(at.0, at.1, at.2))).to_string()
 }
 
-/// Grass, crops and wandering mobs, which draw from the level's and the mobs' generators.
+/// Grass, crops and wandering mobs draw from the generators of the level and the mobs.
 fn busy(sim: &mut Sim) {
     floor(sim, "grass_block");
     for x in -5..=5 {
@@ -59,14 +56,12 @@ fn busy(sim: &mut Sim) {
     }
 }
 
-/// Everything there is to see in a level.
 fn seen(sim: &Sim) -> (Vec<(Pos, String)>, Vec<String>) {
     let mut blocks: Vec<_> = sim.blocks().map(|(p, s)| (p, sim.data().name(s).to_string())).collect();
     blocks.sort_by_key(|(p, _)| (p.x, p.y, p.z));
     (blocks, sim.entities().iter().map(|e| format!("{} {:?} {:?}", e.uid, e.pos, e.vel)).collect())
 }
 
-/// What happens in the other levels leaves the overworld as a level on its own.
 #[test]
 fn the_overworld_runs_as_it_does_alone() {
     let mut alone = Sim::new(data(), Rules::detect(&data()));
@@ -81,15 +76,13 @@ fn the_overworld_runs_as_it_does_alone() {
         levels.tick();
     }
     assert_eq!(seen(levels.level(Overworld)), seen(&alone));
-    // The levels do not repeat each other's draws.
     let nether = seen(levels.level(TheNether)).1;
     let end = seen(levels.level(TheEnd)).1;
     let place = |l: &[String]| l.iter().map(|s| s.split_once(' ').unwrap().1.to_string()).collect::<Vec<_>>();
     assert_ne!(place(&nether), place(&end));
 }
 
-/// `ServerLevel.tickTime` runs in the overworld only, and the other levels read its game time:
-/// a repeater in the Nether takes as long as one in the overworld.
+/// Only the overworld runs `ServerLevel.tickTime`, and the other levels read its game time.
 #[test]
 fn the_game_time_advances_once_a_tick() {
     let mut levels = levels();
@@ -111,8 +104,8 @@ fn the_game_time_advances_once_a_tick() {
     }
 }
 
-/// `MinecraftServer` holds the game rules, the clocks, the scoreboard and `WeatherData`; the rain
-/// level and the border are the level's own.
+/// `MinecraftServer` holds the game rules, clocks, scoreboard and `WeatherData`, but each level has
+/// its own rain level and border.
 #[test]
 fn the_server_s_state_is_seen_in_every_level() {
     let mut levels = levels();
@@ -131,12 +124,11 @@ fn the_server_s_state_is_seen_in_every_level() {
     assert_eq!(overworld.clock(), 18001);
     assert!(overworld.weather().thundering);
     assert_eq!(overworld.weather().rain_level, 0.01);
-    // `canHaveWeather` is false there, so its rain level never moves.
+    // `canHaveWeather` is false in the Nether, so its rain level never changes.
     assert_eq!(levels.level(TheNether).weather().rain_level, 0.0);
     assert_eq!(levels.level(TheNether).clock(), 18001);
 }
 
-/// Causes are kept once for all levels, and so is how many of them were let go.
 #[test]
 fn causes_let_go_in_one_level_are_gone_in_all() {
     let mut levels = levels();
@@ -152,8 +144,7 @@ fn causes_let_go_in_one_level_are_gone_in_all() {
     assert_eq!(levels.level(Overworld).why(id)[0].pos, Pos::new(3, 1, 3));
 }
 
-/// `ServerFunctionManager.getGameLoopSender` stands in the overworld, whichever level is looked
-/// at when the tick runs.
+/// `ServerFunctionManager.getGameLoopSender` is in the overworld, whichever level is current.
 #[test]
 fn tick_functions_run_in_the_overworld() {
     let mut levels = levels();
@@ -169,7 +160,6 @@ fn tick_functions_run_in_the_overworld() {
     assert_eq!(name(levels.level(Overworld), (0, 5, 0)), "gold_block");
 }
 
-/// A build goes into any level with its block entities and entities, from the corner given.
 #[test]
 fn builds_are_placed_in_each_level() {
     let mut build = Volume::new(Area::new(Pos::new(5, 5, 5), Pos::new(6, 6, 5)));
@@ -179,7 +169,7 @@ fn builds_are_placed_in_each_level() {
     build.block_entities.insert(Pos::new(6, 5, 5), tag);
     let nbt = from_snbt("{NoAI:1b,Health:7.0f,UUID:[I;1,2,3,4]}").unwrap();
     build.entities.push(Entity { id: "pig".into(), pos: [5.5, 6.0, 5.5], uuid: None, nbt: Some(nbt) });
-    // A frame on the stone's west side, saved elsewhere.
+    // The frame hangs on the west side of the stone, and its saved position is elsewhere.
     let nbt = from_snbt("{Facing:4b,Pos:[4.96875d,5.5d,5.5d],block_pos:[I;4,5,5]}").unwrap();
     build.entities.push(Entity { id: "item_frame".into(), pos: [4.96875, 5.5, 5.5], uuid: None, nbt: Some(nbt) });
     let mut levels = levels();
@@ -196,7 +186,7 @@ fn builds_are_placed_in_each_level() {
         let saved = sim.entity_data(frame).unwrap();
         let Some(Nbt::IntArray(block)) = path(&saved, &["block_pos"]) else { panic!("{saved:?}") };
         assert_eq!(block[..], [-4, 70, 8]);
-        // One file placed twice gives entities of their own.
+        // Placing the same build twice must not duplicate the UUIDs.
         let file = from_snbt("[I;1,2,3,4]").unwrap();
         assert_ne!(path(&sim.entity_data(pig).unwrap(), &["UUID"]), Some(&file));
     }
@@ -205,7 +195,6 @@ fn builds_are_placed_in_each_level() {
     assert_eq!(levels.level(Overworld).get(Pos::new(0, 0, 0)), levels.level(Overworld).get(Pos::new(0, 99, 0)));
 }
 
-/// The game rules of the server, `max_minecart_speed` among them, hold in every level.
 #[test]
 fn the_minecart_experiment_holds_in_every_level() {
     let data = data();

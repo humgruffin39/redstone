@@ -1,6 +1,3 @@
-//! What the components of an item do to the entity it places (`EntityType.createDefaultStackConfig`):
-//! its name, its custom data and its `entity_data`; and what a named entity drops.
-
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
 use rdk_core::{BlockState, Dir, Pos};
@@ -18,7 +15,6 @@ fn data() -> Arc<GameData> {
     .clone()
 }
 
-/// A stone floor from -8 to 8 at y 0.
 fn sim() -> Sim {
     let mut sim = Sim::new(data(), Rules::detect(&data()));
     sim.seed(5);
@@ -79,9 +75,8 @@ fn dispense(sim: &mut Sim, id: &str, components: &str) {
 
 const NAMED: &str = "\"minecraft:custom_name\":\"Odd\",\"minecraft:custom_data\":{a:1}";
 
-/// Everything placed from an item takes its name and custom data, and gives the name to the item
-/// it drops (`VehicleEntity.destroy`, `ArmorStand.brokenByPlayer`, `ItemFrame.getFrameItemStack`,
-/// `Painting.dropItem`, `Cushion.dropItem`).
+/// `VehicleEntity.destroy`, `ArmorStand.brokenByPlayer`, `ItemFrame.getFrameItemStack`,
+/// `Painting.dropItem` and `Cushion.dropItem`.
 #[test]
 fn a_named_item_makes_a_named_entity_that_drops_a_named_item() {
     let kinds = [
@@ -109,7 +104,7 @@ fn a_named_item_makes_a_named_entity_that_drops_a_named_item() {
         if item == "minecart" {
             assert!(s.run_command(Pos::new(0, 1, 0), "damage @e[type=minecart,limit=1] 10 minecraft:generic").is_empty());
         }
-        // An armor stand breaks at the second hit within five ticks.
+        // An armour stand breaks at the second hit within five ticks.
         for _ in 0..2 {
             s.player_attack(hitter, uid);
             s.run(2);
@@ -119,8 +114,7 @@ fn a_named_item_makes_a_named_entity_that_drops_a_named_item() {
     }
 }
 
-/// `TypedEntityData.loadInto`: the item's `entity_data` goes over what the entity saves, if it
-/// names the entity's type.
+/// `TypedEntityData.loadInto` applies the item's `entity_data` only if it names the entity's type.
 #[test]
 fn the_entity_data_of_an_item_is_loaded_into_what_it_places() {
     for (id, takes) in [("item_frame", true), ("glow_item_frame", false)] {
@@ -139,8 +133,7 @@ fn the_entity_data_of_an_item_is_loaded_into_what_it_places() {
     assert_eq!(field(&s, uid, "NoGravity"), Some(Nbt::Byte(1)));
 }
 
-/// `Painting.applyImplicitComponent`: the variant the item names, in place of the one drawn, and
-/// only if it fits.
+/// `Painting.applyImplicitComponent` places the named variant only if it fits.
 #[test]
 fn a_painting_item_keeps_its_variant() {
     for (variant, fits) in [("minecraft:kebab", true), ("minecraft:pointer", false)] {
@@ -156,8 +149,7 @@ fn a_painting_item_keeps_its_variant() {
     }
 }
 
-/// `updateCustomEntityTag` with no user: a dispensed minecart takes the item's data unless only an
-/// operator may set it.
+/// `updateCustomEntityTag` without a user skips data that only an operator may set.
 #[test]
 fn a_dispensed_minecart_takes_its_data_but_not_an_operators() {
     for (item, tag, key, takes) in [
@@ -174,8 +166,7 @@ fn a_dispensed_minecart_takes_its_data_but_not_an_operators() {
     }
 }
 
-/// `SpawnEggItem.getType` and `spawnMob`: the type and the data come from the egg's
-/// `entity_data`.
+/// `SpawnEggItem.getType` and `spawnMob`.
 #[test]
 fn a_spawn_egg_makes_what_its_entity_data_says() {
     let mut s = sim();
@@ -186,8 +177,8 @@ fn a_spawn_egg_makes_what_its_entity_data_says() {
     assert_eq!(field(&s, cow.uid, "NoAI"), Some(Nbt::Byte(1)));
 }
 
-/// `SpawnEggItem.useOn` on a spawner: an operator's egg gives all its `entity_data`, another's only
-/// its type.
+/// `SpawnEggItem.useOn` on a spawner copies all `entity_data` for an operator, and only the type
+/// for others.
 #[test]
 fn an_operators_egg_gives_a_spawner_its_data() {
     for block in ["spawner", "trial_spawner"] {
@@ -210,8 +201,8 @@ fn an_operators_egg_gives_a_spawner_its_data() {
     }
 }
 
-/// `BlockEntity.applyComponentsFromItemStack`: a hopper and a skull keep a name in their own tag, a
-/// statue among the components it does not read; each drops it again.
+/// `BlockEntity.applyComponentsFromItemStack`: a hopper and a skull have their own field for the
+/// name, but a statue keeps it among its components.
 #[test]
 fn a_named_block_keeps_its_name_where_the_game_does() {
     for (item, path) in [
@@ -233,7 +224,7 @@ fn a_named_block_keeps_its_name_where_the_game_does() {
     }
 }
 
-/// `MobBucketItem.spawn` goes through `createDefaultStackConfig`: `entity_data` as well as the name.
+/// `MobBucketItem.spawn` uses `createDefaultStackConfig`.
 #[test]
 fn a_mob_bucket_gives_its_entity_data() {
     let mut s = sim();
@@ -248,8 +239,8 @@ fn a_mob_bucket_gives_its_entity_data() {
     assert_eq!(field(&s, cod.uid, "CustomName"), Some(Nbt::String("Coddy".into())));
 }
 
-/// `ConversionType` gives the new mob the old one's `lastHurtByPlayerMemoryTime`, by which it drops
-/// experience, but not its `remainingFireTicks`.
+/// `ConversionType` copies `lastHurtByPlayerMemoryTime`, which allows the experience drop, but not
+/// `remainingFireTicks`.
 #[test]
 fn a_converted_mob_keeps_who_hurt_it_but_not_its_fire() {
     let mut s = sim();
@@ -278,7 +269,7 @@ fn a_converted_mob_keeps_who_hurt_it_but_not_its_fire() {
     }
 }
 
-/// `ConversionType.convertCommon`: the name, the custom data and the tags go on to the new mob.
+/// `ConversionType.convertCommon`.
 #[test]
 fn a_pig_struck_by_lightning_keeps_its_name_and_tags() {
     let mut s = sim();
@@ -293,7 +284,7 @@ fn a_pig_struck_by_lightning_keeps_its_name_and_tags() {
     assert_eq!(field(&s, new.uid, "data"), Some(from_snbt("{a:1}").unwrap()));
 }
 
-/// `LightningBoltPredicate`: `entity_struck` asks for any living thing the bolt has hit.
+/// `LightningBoltPredicate`: `entity_struck` matches any living entity that the bolt has hit.
 #[test]
 fn a_condition_can_ask_what_lightning_struck() {
     let mut s = sim();

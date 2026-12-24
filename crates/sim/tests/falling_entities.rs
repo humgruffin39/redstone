@@ -1,6 +1,3 @@
-//! Falls: how `Entity.applyEffectsFromBlocks` adds them up and ends them. Expected values are worked
-//! out from the game's Java, not recorded from a running game.
-
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::{LivingOptions, PlayerOptions, Rules, Sim};
@@ -21,7 +18,6 @@ fn put(sim: &mut Sim, at: (i32, i32, i32), block: &str) {
     sim.put(Pos::new(at.0, at.1, at.2), s);
 }
 
-/// An empty world without random ticks.
 fn empty() -> Sim {
     let data = data();
     let mut rules = Rules::detect(&data);
@@ -31,7 +27,6 @@ fn empty() -> Sim {
     sim
 }
 
-/// The same with `block` from -3 to 3 at y 0.
 fn floor(block: &str) -> Sim {
     let mut sim = empty();
     for x in -3..=3 {
@@ -46,7 +41,7 @@ fn entity(sim: &Sim, uid: u64) -> &rdk_sim::Entity {
     sim.entities().iter().find(|e| e.uid == uid).expect("the entity")
 }
 
-/// `updateFallDistanceAndCheckFallDamage` adds the exact move, not its nearest float.
+/// `updateFallDistanceAndCheckFallDamage` adds the move as a double, not a float.
 #[test]
 fn a_fall_adds_up_in_doubles() {
     let mut sim = empty();
@@ -61,15 +56,15 @@ fn a_fall_adds_up_in_doubles() {
     }
 }
 
-/// `Entity.onInsideBlock`: a vine ends the fall of what goes through it with the middle of its
-/// feet, however slowly, and not of what only brushes it.
+/// `Entity.onInsideBlock`: a vine resets the fall of an entity only when the centre of its feet
+/// passes through.
 #[test]
 fn a_vine_ends_the_fall_of_what_goes_through_its_middle() {
     let fall = |x: f64| {
         let mut sim = empty();
         put(&mut sim, (0, 18, 0), "vine[north=true]");
         sim.summon_tnt([x, 20.0, 0.5], [0.0; 3], 80, 5000);
-        // Where the last step that starts in the vine's block starts.
+        // The start of the last step that begins inside the vine's block.
         let mut from = 20.0;
         while entity(&sim, 5000).pos[1] > 17.0 {
             let y = entity(&sim, 5000).pos[1];
@@ -87,8 +82,7 @@ fn a_vine_ends_the_fall_of_what_goes_through_its_middle() {
     assert!((fell - all).abs() < 1.0e-9, "{fell} {all}");
 }
 
-/// The blocks an entity is in act before it lands: it is held by a cobweb it reaches in the very
-/// step that ends on the fence under it.
+/// Block effects apply before landing, so a cobweb reached in the landing step prevents the damage.
 #[test]
 fn a_cobweb_on_the_ground_takes_the_fall_of_the_same_step() {
     for tenth in 0..10 {
@@ -105,8 +99,7 @@ fn a_cobweb_on_the_ground_takes_the_fall_of_the_same_step() {
     }
 }
 
-/// `Fluid.getFallDistanceMultiplier` of lava: half the fall is left after each tick that starts in
-/// it.
+/// `Fluid.getFallDistanceMultiplier` of lava is 0.5 for each tick that starts in it.
 #[test]
 fn lava_halves_a_fall_each_tick() {
     let mut sim = empty();
@@ -128,15 +121,15 @@ fn lava_halves_a_fall_each_tick() {
             halved += 1;
         }
         assert_eq!(entity(&sim, 5000).fall_distance, fell);
-        // `updateFluidInteraction` at the end of its tick.
+        // `updateFluidInteraction` runs at the end of the tick.
         lava = now + 0.001 <= 20.0;
         y = now;
     }
     assert!(halved > 5);
 }
 
-/// `EntityFluidInteraction.visitedFluidDuringMovement`: a falling block never looks for the fluids
-/// it is in, which would forget the water it went through, so its fall never counts again.
+/// `EntityFluidInteraction.visitedFluidDuringMovement` is never cleared for a falling block,
+/// because it does not look for fluids. After water, its fall no longer counts.
 #[test]
 fn an_anvil_that_fell_through_water_hurts_nothing() {
     for (block, health) in [("air", 0.0), ("water", 20.0)] {
@@ -150,8 +143,8 @@ fn an_anvil_that_fell_through_water_hurts_nothing() {
     }
 }
 
-/// `ItemEntity.tick` repeats the moves of the last tick it moved while it lies still, and with them
-/// the end of its fall, so the farmland under it draws again.
+/// `ItemEntity.tick` of a resting item repeats the moves of its last moving tick, including the
+/// landing, so the farmland draws again.
 #[test]
 fn an_item_lying_still_lands_again() {
     let draws = |block: &str, uid: u64| {
@@ -163,7 +156,7 @@ fn an_item_lying_still_lands_again() {
         let mut level = sim.level_random();
         sim.run(20);
         let end = sim.level_random().next_long();
-        // How many floats the level's generator gave.
+        // The number of floats drawn from the level's generator.
         let floats = (0..100).find(|_| {
             let here = level.clone().next_long() == end;
             level.next_float();
@@ -171,18 +164,18 @@ fn an_item_lying_still_lands_again() {
         });
         floats.expect("floats only")
     };
-    // One of four ticks moves it again, by its id, which ends the moves down.
+    // The item moves again in one of four ticks, chosen by its id, which ends the repeated landing.
     let mut again: Vec<i32> = (5000..5004).map(|uid| draws("farmland[moisture=7]", uid)).collect();
     again.sort();
     assert_eq!(again, [0, 1, 2, 3]);
     assert!((5000..5004).all(|uid| draws("stone", uid) == 0));
 }
 
-/// `AbstractMinecart.move`: the blocks a minecart is in act on it, and it lands, before its move is
-/// added to its fall. A minecart with TNT explodes from three blocks without the last step.
+/// `AbstractMinecart.move` applies block effects and landing before it adds the move to the fall
+/// distance, so the last step does not count.
 #[test]
 fn a_minecart_lands_before_its_last_step_counts() {
-    // `MinecartTNT.causeFallDamage`: 3 blocks and more.
+    // `MinecartTNT.causeFallDamage` needs at least 3 blocks.
     let explodes = |y: f64| {
         let mut sim = floor("stone");
         let cart = sim.summon_minecart("tnt_minecart", [0.5, y, 0.5], [0.0; 3]).unwrap();
@@ -205,8 +198,8 @@ fn a_minecart_lands_before_its_last_step_counts() {
     assert!(gone && before >= 3.0, "{before}");
 }
 
-/// `NewMinecartBehavior.moveAlongTrack` applies the blocks twice, and each time the whole step adds
-/// to the fall.
+/// `NewMinecartBehavior.moveAlongTrack` applies block effects twice, and each time adds the whole
+/// step.
 #[test]
 fn an_improved_minecart_falls_twice_as_far() {
     let data = data();
@@ -219,8 +212,8 @@ fn an_improved_minecart_falls_twice_as_far() {
     assert!((e.fall_distance - 2.0 * (50.0 - e.pos[1])).abs() < 1.0e-9, "{} {}", e.fall_distance, e.pos[1]);
 }
 
-/// `AbstractBoat.checkFallDamage` no longer looks for water under the boat, and the second time the
-/// blocks act on it adds nothing to its fall.
+/// `AbstractBoat.checkFallDamage` does not check for water below, and the second pass of block
+/// effects adds nothing.
 #[test]
 fn a_boat_falls_over_water_too() {
     let mut sim = empty();
@@ -237,8 +230,8 @@ fn a_boat_falls_over_water_too() {
     }
 }
 
-/// `ServerPlayer.fallDamageResettingHack`: a player's step through a ladder forgets the fall before
-/// it, and one through water all of it.
+/// `ServerPlayer.fallDamageResettingHack`: a climbable block resets the fall before the step, and
+/// water resets all of it.
 #[test]
 fn a_player_s_step_through_a_ladder_or_water_ends_its_fall() {
     for (block, fell) in [("air", 4.5), ("vine[north=true]", 0.5), ("water", 0.0)] {
@@ -252,15 +245,15 @@ fn a_player_s_step_through_a_ladder_or_water_ends_its_fall() {
     }
 }
 
-/// `playEntityOnFireExtinguishedSound`: whatever burns hisses as water puts it out, its pitch drawn
-/// from its own generator, but only once in 20 ticks.
+/// `playEntityOnFireExtinguishedSound` draws the pitch from the entity's own generator, at most
+/// once in 20 ticks.
 #[test]
 fn what_is_put_out_hisses_once_in_twenty_ticks() {
     for (wait, hisses) in [(5, 1), (25, 2)] {
         let mut sim = floor("stone");
         put(&mut sim, (0, 1, 0), "water");
         sim.summon_item([0.5, 1.0, 0.5], [0.0; 3], "stone", 1, 5000);
-        // Its splash comes with its second fluid update.
+        // The splash also draws, and it comes with the second fluid update.
         sim.run(40);
         let mut own = sim.entity_random(5000).unwrap();
         sim.set_entity_fire(5000, 100);

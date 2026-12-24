@@ -1,7 +1,3 @@
-//! Methods single types override (`canRide`, `isFlapping`, `decreaseAirSupply`, `canFallInLove`,
-//! `thunderHit`, `hurtArmor`), and the numbers loot reads from scores and command storage.
-//! Expected values are worked out from the game's Java, not recorded from a running game.
-
 use rdk_core::data::GameData;
 use rdk_core::nbt::Nbt;
 use rdk_core::{BlockState, Pos};
@@ -19,7 +15,6 @@ fn data() -> Arc<GameData> {
     .clone()
 }
 
-/// A stone floor from -8 to 8 at y 0, with no random ticks.
 fn sim() -> Sim {
     let mut rules = Rules::detect(&data());
     rules.random_tick_speed = 0;
@@ -60,7 +55,7 @@ fn command(sim: &mut Sim, text: &str) {
     assert!(said.is_empty(), "{text}: {said:?}");
 }
 
-/// `IronGolem.decreaseAirSupply` gives back what it was given; a pig drowns meanwhile.
+/// `IronGolem.decreaseAirSupply` returns the air that it was given.
 #[test]
 fn an_iron_golem_does_not_drown() {
     let mut s = sim();
@@ -85,8 +80,8 @@ fn bosses_ride_nothing() {
     }
 }
 
-/// `Allay`, `Bee` and `Parrot` have their own `isFlapping`: a `flap` a sculk sensor hears as they
-/// move over air.
+/// `Allay`, `Bee` and `Parrot` have their own `isFlapping`, which sends a `flap` that the sensor
+/// hears.
 #[test]
 fn small_fliers_flap() {
     for id in ["allay", "bee", "parrot"] {
@@ -101,7 +96,7 @@ fn small_fliers_flap() {
     }
 }
 
-/// `canFallInLove`: a turtle with an egg, a scared armadillo and any happy ghast refuse.
+/// `canFallInLove` is false for a turtle with an egg, a scared armadillo and any happy ghast.
 #[test]
 fn some_animals_take_food_but_not_love() {
     let cases = [
@@ -122,7 +117,7 @@ fn some_animals_take_food_but_not_love() {
     }
 }
 
-/// `Evoker.EvokerWololoSpellGoal`: with no target it turns a blue sheep red, and leaves others.
+/// `Evoker.EvokerWololoSpellGoal`. Red is 14 and green is 13.
 #[test]
 fn an_evoker_turns_a_blue_sheep_red() {
     for (color, after) in [("blue", 14), ("green", 13)] {
@@ -135,7 +130,7 @@ fn an_evoker_turns_a_blue_sheep_red() {
     }
 }
 
-/// `Cushion.thunderHit` breaks it, and its item, invulnerable for 20 ticks, outlives the bolt;
+/// `Cushion.thunderHit` breaks it, and its item is invulnerable for 20 ticks.
 /// `ArmorStand.thunderHit` does nothing.
 #[test]
 fn lightning_breaks_a_cushion_and_spares_its_item() {
@@ -159,11 +154,11 @@ fn lightning_breaks_a_cushion_and_spares_its_item() {
     assert_eq!(dropped, 1);
 }
 
-/// `AbstractHorse.causeFallDamage` hurts the rider only when it hurts the horse, whose safe fall is
-/// six blocks; `Llama`'s does nothing below six; under a pig the rider falls its own height.
+/// `AbstractHorse.causeFallDamage` hurts the rider only when it hurts the horse, which can fall six
+/// blocks safely. The method of `Llama` does nothing below six.
 #[test]
 fn a_horse_breaks_its_riders_fall() {
-    // Falls of five and nine blocks: the rider's own damage is `fall - 3`.
+    // Falls of five and nine blocks. The rider's own damage is `fall - 3`.
     for (id, five, nine) in [("pig", 2.0, 6.0), ("horse", 0.0, 6.0), ("camel", 0.0, 6.0), ("llama", 0.0, 6.0)] {
         for (height, want) in [(5, five), (9, nine)] {
             let mut s = sim();
@@ -178,7 +173,6 @@ fn a_horse_breaks_its_riders_fall() {
     }
 }
 
-/// How worn the item in `slot` is.
 fn wear(sim: &Sim, uid: u64, slot: Slot) -> Option<i32> {
     let st = sim.living_by_id(uid)?.item(slot)?;
     let c =
@@ -190,7 +184,7 @@ fn wear(sim: &Sim, uid: u64, slot: Slot) -> Option<i32> {
 }
 
 /// `Player.hurtArmor`: each piece wears by a quarter of the damage, at least 1, unless the damage
-/// passes armor by, the item resists it or never wears when hurt (an elytra).
+/// bypasses armour, the item resists it, or the item does not wear when hurt (an elytra).
 #[test]
 fn a_hurt_players_armor_wears() {
     let cases = [
@@ -198,7 +192,7 @@ fn a_hurt_players_armor_wears() {
         ("mob_attack", 1, "iron_helmet", "elytra", (1, 0)),
         ("magic", 12, "iron_helmet", "iron_chestplate", (0, 0)),
         ("lava", 4, "netherite_helmet", "iron_chestplate", (0, 1)),
-        // `Player.hurtHelmet` as well: 8 / 4, then three quarters of 8 over 4.
+        // `Player.hurtHelmet` adds 8 / 4, and then each piece wears by three quarters of 8 over 4.
         ("falling_anvil", 8, "iron_helmet", "iron_chestplate", (3, 1)),
     ];
     for (kind, amount, head, chest, want) in cases {
@@ -213,8 +207,8 @@ fn a_hurt_players_armor_wears() {
     }
 }
 
-/// `ScoreboardValue` and `StorageValue`: the number, or the fallback when there is none, the path
-/// finds several or it finds no number.
+/// `ScoreboardValue` and `StorageValue` use the fallback if there is no value, if the path finds
+/// several, or if it finds no number.
 #[test]
 fn loot_numbers_come_from_scores_and_storage() {
     let mut s = sim();
@@ -227,7 +221,7 @@ fn loot_numbers_come_from_scores_and_storage() {
         )
     };
     let stored = |path: &str| format!("{{type:\"minecraft:storage\",storage:\"rdk:s\",path:\"{path}\",fallback:3}}");
-    // `floatValue` of a stored double, which `intValue` cuts to 5.
+    // `floatValue` keeps the stored double, but `intValue` cuts it to 5.
     let float = stored("n");
     command(
         &mut s,
@@ -278,8 +272,8 @@ fn single_types_have_their_own_constants() {
     assert_eq!(s.mob_kind(llama).llama_strength(&s, llama), 4);
 }
 
-/// `CreakingHeartBlockEntity` saves its creaking's UUID and finds it again by it, where a creaking
-/// its heart does not know (`isProtector`) is torn down.
+/// `CreakingHeartBlockEntity` finds its creaking by the saved UUID. A creaking that its heart does
+/// not know (`isProtector`) is torn down.
 #[test]
 fn a_loaded_heart_finds_its_creaking() {
     let mut s = sim();
@@ -312,7 +306,7 @@ fn a_loaded_heart_finds_its_creaking() {
     }
 }
 
-/// `CopperGolemStatueBlockEntity.removeStatue`: the golem takes the statue's name.
+/// `CopperGolemStatueBlockEntity.removeStatue`.
 #[test]
 fn a_named_statue_becomes_a_named_golem() {
     let mut s = sim();
@@ -327,8 +321,7 @@ fn a_named_statue_becomes_a_named_golem() {
     assert_eq!(field(&s, golem, "CustomName"), Some(Nbt::String("Rusty".into())));
 }
 
-/// `CopperGolemStatueBlockEntity.createStatue`: the statue takes the golem's name, as a component,
-/// and the item it drops has it.
+/// `CopperGolemStatueBlockEntity.createStatue` keeps the name as a component.
 #[test]
 fn a_named_golem_becomes_a_named_statue() {
     for name in [Some("Rusty"), None] {
@@ -355,8 +348,7 @@ fn a_named_golem_becomes_a_named_statue() {
     }
 }
 
-/// `Parrot.checkFallDamage` does nothing: its fall counts, but is not forgotten where it lands, as
-/// a chicken's is.
+/// `Parrot.checkFallDamage` does nothing, so landing does not reset the fall distance.
 #[test]
 fn a_parrot_keeps_its_fall_on_the_ground() {
     for (id, keeps) in [("parrot", true), ("chicken", false)] {
@@ -372,8 +364,7 @@ fn a_parrot_keeps_its_fall_on_the_ground() {
     }
 }
 
-/// `Entity.canCollideWith` leaves out what rides the same vehicle: a happy ghast rises with a
-/// shulker on its back, and one above it that does not ride holds it down.
+/// `Entity.canCollideWith` excludes entities that ride the same vehicle.
 #[test]
 fn a_mount_does_not_bump_into_its_rider() {
     for rides in [true, false] {
@@ -385,16 +376,15 @@ fn a_mount_does_not_bump_into_its_rider() {
         if !rides {
             command(&mut s, "summon shulker 0.5 6 0.5 {NoAI:1b}");
         }
-        // The rider is put on its back only after the first tick's move.
+        // The rider is put on the ghast's back only after the first tick's move.
         s.run(5);
         let y = s.entities().iter().find(|e| e.uid == ghast).unwrap().pos[1];
         assert_eq!(y > 3.0, rides, "{y}");
     }
 }
 
-/// `Wolf.hurtArmor` and `Horse.hurtArmor`: what is on the body wears by a quarter of the damage if
-/// it wears when hurt, which horse armor does not; other mobs' does not wear. Wolf armor takes
-/// thorns so, as those get past it to the wolf.
+/// `Wolf.hurtArmor` and `Horse.hurtArmor`: body armour wears by a quarter of the damage if it wears
+/// when hurt, which horse armour does not. Thorns damage passes wolf armour and hurts the wolf.
 #[test]
 fn a_hurt_wolfs_and_horses_armor_wears() {
     let cases = [
@@ -415,7 +405,7 @@ fn a_hurt_wolfs_and_horses_armor_wears() {
 }
 
 /// `MobEffectUtil.hasWaterBreathing` and `shouldEffectsRefillAirsupply`: breath of the nautilus
-/// keeps the air as it is, and water breathing gives it back whether or not both are there.
+/// keeps the air, and water breathing refills it.
 #[test]
 fn breath_of_the_nautilus_holds_the_air() {
     let effect = |id: &str| format!("{{id:\"minecraft:{id}\",duration:900}}");
@@ -428,7 +418,7 @@ fn breath_of_the_nautilus_holds_the_air() {
         s.run(1);
         command(&mut s, &format!("summon pig 0.5 1 0.5 {{NoAI:1b,Air:100s,active_effects:[{effects}]}}"));
         let pig = s.entities()[0].uid;
-        // In its first tick the eyes are not yet known to be in water.
+        // In the first tick the eyes are not yet known to be in water.
         s.run(1);
         let Some(Nbt::Short(from)) = field(&s, pig, "Air") else { panic!("no air") };
         s.run(10);
@@ -436,7 +426,7 @@ fn breath_of_the_nautilus_holds_the_air() {
     }
 }
 
-/// `LivingEntity.baseTick`: a player whose abilities make it invulnerable does not lose air.
+/// `LivingEntity.baseTick` uses no air of a player whose abilities make it invulnerable.
 #[test]
 fn a_creative_player_keeps_its_air() {
     for (creative, keeps) in [(true, true), (false, false)] {
@@ -449,8 +439,8 @@ fn a_creative_player_keeps_its_air() {
     }
 }
 
-/// `Player.getFireImmuneTicks`: a player stands in fire for 20 ticks before it burns, a mob burns
-/// at once; `Player.setRemainingFireTicks` holds a creative player's fire at 1.
+/// `Player.getFireImmuneTicks` is 20, and `Player.setRemainingFireTicks` holds a creative player's
+/// fire at 1.
 #[test]
 fn a_player_catches_fire_after_a_second() {
     let mut s = sim();

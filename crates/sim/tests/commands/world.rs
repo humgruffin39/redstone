@@ -1,5 +1,3 @@
-//! `/time`, `/weather`, `/difficulty`, `/gamerule`, `/random`, `/worldborder` and `/forceload`.
-
 use super::*;
 
 fn ok(s: &mut Sim, command: &str) {
@@ -12,7 +10,7 @@ fn time_sets_moves_and_reads_the_clocks() {
     assert_eq!(result(&mut s, "time set 1000"), 1000);
     assert_eq!(run(&mut s, "time set 1000"), failed("commands.time.set.already_at_time: minecraft:overworld 1000"));
     assert_eq!(result(&mut s, "time set 1.5d"), 36000);
-    // A time of day is always reached onwards: noon of the second day has just gone.
+    // A time marker always moves the clock forwards, and noon of the second day has just passed.
     assert_eq!(result(&mut s, "time set noon"), 54000);
     let there = "commands.time.set.already_at_time_marker: minecraft:overworld minecraft:noon";
     assert_eq!(run(&mut s, "time set noon"), failed(there));
@@ -27,7 +25,7 @@ fn time_sets_moves_and_reads_the_clocks() {
     assert_eq!(result(&mut s, "time query early_game repetition"), 0);
     assert_eq!(result(&mut s, "time add -100d"), 0);
 
-    // The clock of the end goes by itself.
+    // The End has its own clock.
     assert_eq!(result(&mut s, "time of the_end set 5"), 5);
     assert_eq!(s.clock(), 0);
     let wrong = "commands.time.wrong_timeline_for_clock: minecraft:day minecraft:the_end";
@@ -44,12 +42,12 @@ fn time_sets_moves_and_reads_the_clocks() {
     assert_eq!(run(&mut s, "time rate 2.5"), failed("commands.time.rate.already_same: minecraft:overworld 2.5"));
     s.run(3);
     assert_eq!(s.clock(), 7);
-    // Setting it drops the half tick that was left over.
+    // Setting the time drops the half tick left over from the rate.
     ok(&mut s, "time set 0");
     s.run(1);
     assert_eq!(s.clock(), 2);
     assert_eq!(result(&mut s, "time set 0.53s"), 11);
-    // `TimeArgument.parse` reads a double and rounds to a long, halves up.
+    // `TimeArgument.parse` reads a double and rounds half up to a long.
     assert_eq!(result(&mut s, "time set 16777217"), 16777217);
     assert_eq!(result(&mut s, "time add -0.5"), 16777217);
     let far = "argument.time.tick_count_too_high: 2147483647 2400000000";
@@ -67,14 +65,13 @@ fn weather_difficulty_and_rules_change_the_world() {
     assert_eq!(result(&mut s, "weather rain 10s"), 200);
     s.run(30);
     assert!(s.is_raining());
-    // Without a duration the result is -1, which still is a success.
+    // Without a duration the result is -1, which is still a success.
     assert_eq!(result(&mut s, "weather clear"), -1);
     assert!(s.notes().iter().any(|n| n.kind == NoteKind::Random && n.what.contains("weather clear")));
 
     assert_eq!(result(&mut s, "difficulty hard"), 0);
     assert_eq!(result(&mut s, "difficulty"), 3);
     assert_eq!(run(&mut s, "difficulty hard"), failed("commands.difficulty.failure: hard"));
-    // A monster goes as soon as it is peaceful.
     ok(&mut s, "summon zombie 5 1 5 {NoAI:1b}");
     s.run(2);
     assert_eq!(count(&mut s, "@e[type=zombie]"), 1);
@@ -151,7 +148,7 @@ fn random_draws_from_the_level_or_a_sequence() {
     assert_eq!(result(&mut s, "random reset *"), 0);
     assert_eq!(drawn(&mut s), first);
 
-    // A salt changes what comes, and what goes in can be left out.
+    // The two flags include the world seed and the sequence id.
     let row = |s: &mut Sim, id: &str| (0..6).map(|_| result(s, &format!("random value 1..1000 {id}"))).collect::<Vec<_>>();
     ok(&mut s, "random reset * 5 true false");
     let (one, other) = (row(&mut s, "a:one"), row(&mut s, "a:other"));
@@ -182,7 +179,7 @@ fn worldborder_sets_its_size_centre_and_limits() {
     assert_eq!(run(&mut s, "worldborder add -100"), failed("commands.worldborder.set.failed.small"));
     assert_eq!(run(&mut s, "worldborder add 59999960"), failed("commands.worldborder.set.failed.big: 59999968"));
     ok(&mut s, "worldborder set 100");
-    // It moves for the time given, and more time is added to what is left.
+    // A second move adds its time to what is left of the first.
     assert_eq!(result(&mut s, "worldborder add 10 10t"), 10);
     s.run(5);
     assert_eq!(result(&mut s, "worldborder get"), 105);
@@ -199,7 +196,7 @@ fn worldborder_sets_its_size_centre_and_limits() {
     let far = "commands.worldborder.set.failed.far: 29999984";
     assert_eq!(run(&mut s, "worldborder center 30000000 0"), failed(far));
     assert_eq!(syntax(&mut s, "worldborder center 5"), "argument.pos2d.incomplete");
-    // `LocalCoordinates.XZ`: left and forwards, whatever the pitch.
+    // `LocalCoordinates.XZ` ignores the pitch.
     ok(&mut s, "execute positioned 10.0 1 20.0 rotated 0 60 run worldborder center ^1 ^2");
     assert_eq!(s.world_border().center(), (11.0, 22.0));
     assert_eq!(syntax(&mut s, "worldborder center ^1"), "argument.pos2d.incomplete");

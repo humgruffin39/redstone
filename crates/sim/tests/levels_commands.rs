@@ -1,6 +1,3 @@
-//! Commands across the levels of one server: `/execute in`, `at` and `on`, the reach of selectors,
-//! `/teleport`, `/clone` and `/data` between levels.
-
 use rdk_core::Pos;
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt, path};
@@ -18,7 +15,7 @@ fn data() -> Arc<GameData> {
     .clone()
 }
 
-/// Three levels where nothing happens by chance.
+/// Random ticks are off, so that only the commands change the levels.
 fn quiet_levels() -> Levels {
     let mut rules = Rules::detect(&data());
     rules.random_tick_speed = 0;
@@ -29,7 +26,6 @@ fn quiet_levels() -> Levels {
 
 const HERE: Pos = Pos::new(80, 5, -16);
 
-/// Three levels with a scoreboard objective `n`.
 fn levels() -> Levels {
     let mut l = quiet_levels();
     run(&mut l, Overworld, "scoreboard objectives add n dummy");
@@ -41,14 +37,12 @@ fn run(l: &mut Levels, d: Dimension, command: &str) {
     assert!(errors.is_empty(), "{command}: {errors:?}");
 }
 
-/// The error of a command that fails.
 fn error(l: &mut Levels, d: Dimension, command: &str) -> String {
     let errors = l.level(d).run_command(HERE, command);
     assert_eq!(errors.len(), 1, "{command}: {errors:?}");
     errors[0].message.clone()
 }
 
-/// The result of a command run in `d`.
 fn result(l: &mut Levels, d: Dimension, command: &str) -> i32 {
     run(l, d, &format!("execute store result score #r n run {command}"));
     l.level(d).score("#r", "n").unwrap()
@@ -68,8 +62,8 @@ fn at(l: &mut Levels, d: Dimension, uid: u64) -> Option<[f64; 3]> {
     l.level(d).entities().iter().find(|e| e.uid == uid && e.alive).map(|e| e.pos)
 }
 
-/// `CommandSourceStack.withLevel` divides the source's place by 8 across on the way to the Nether
-/// and multiplies it on the way back; the End has the overworld's scale.
+/// `CommandSourceStack.withLevel` divides x and z by 8 on the way to the Nether and multiplies them
+/// on the way back. The End has the overworld's scale.
 #[test]
 fn execute_in_scales_the_place() {
     let mut l = levels();
@@ -79,7 +73,6 @@ fn execute_in_scales_the_place() {
     assert_eq!(block(&mut l, Overworld, (644, 5, -124)), "stone");
     run(&mut l, Overworld, "execute in the_end run setblock ~ ~ ~ stone");
     assert_eq!(block(&mut l, TheEnd, (80, 5, -16)), "stone");
-    // The level is that of the source and not of what ran before.
     run(&mut l, Overworld, "setblock ~ ~ ~ stone");
     assert_eq!(block(&mut l, Overworld, (80, 5, -16)), "stone");
     assert_eq!(result(&mut l, Overworld, "execute if dimension overworld"), 1);
@@ -87,8 +80,8 @@ fn execute_in_scales_the_place() {
     assert_eq!(error(&mut l, Overworld, "execute if dimension the_nether"), "commands.execute.conditional.fail");
 }
 
-/// `EntitySelector.isWorldLimited`: only a place, a size or a distance keeps a selector to the level
-/// of the source. The limit and the order are of all levels together.
+/// `EntitySelector.isWorldLimited`: only a position, a box or a distance limits a selector to the
+/// source's level. The limit and the order apply to all levels together.
 #[test]
 fn selectors_reach_every_level() {
     let mut l = levels();
@@ -114,7 +107,6 @@ fn selectors_reach_every_level() {
     assert_eq!(error(&mut l, Overworld, "kill @e[type=pig]"), "argument.entity.notfound.entity");
 }
 
-/// `at` takes the source to the entity's level; `as` leaves it where it is.
 #[test]
 fn execute_at_goes_to_the_level_of_the_entity() {
     let mut l = levels();
@@ -127,8 +119,8 @@ fn execute_at_goes_to_the_level_of_the_entity() {
     assert_eq!(block(&mut l, Overworld, (3, 7, 4)), "stone");
 }
 
-/// `TeleportCommand.teleportToPos` brings every target to the level of the source. `~` is the
-/// source's place, and in another level the target's own place has no part in it.
+/// `TeleportCommand.teleportToPos` moves every target to the source's level. In another level `~`
+/// is the source's position, not the target's.
 #[test]
 fn teleport_brings_entities_to_the_level_of_the_source() {
     let mut l = levels();
@@ -139,14 +131,15 @@ fn teleport_brings_entities_to_the_level_of_the_source() {
     assert_eq!(at(&mut l, Overworld, p), None);
     assert_eq!(at(&mut l, TheNether, p), Some([80.5 / 8.0, 6.5, -15.5 / 8.0]));
     assert_eq!(uuid(&mut l, TheNether), before);
-    // `teleportToEntity`: to where the destination is.
+    // `teleportToEntity` uses the destination's level.
     let goal = pig(&mut l, TheEnd, [1.5, 60.0, 2.5]);
     run(&mut l, TheEnd, "tag @e[type=pig,distance=0..] add goal");
     run(&mut l, Overworld, "tp @e[type=pig,tag=!goal] @e[tag=goal,limit=1]");
     assert_eq!((at(&mut l, TheNether, p), at(&mut l, TheEnd, p)), (None, at(&mut l, TheEnd, goal)));
 }
 
-/// `teleportCrossDimension` keeps `getKnownMovement`, which for a minecart is at most 0.4 across.
+/// `teleportCrossDimension` keeps `getKnownMovement`, which is at most 0.4 on each horizontal axis
+/// for a minecart.
 #[test]
 fn a_boosted_minecart_enters_another_level_at_its_known_movement() {
     let mut l = levels();
@@ -156,8 +149,8 @@ fn a_boosted_minecart_enters_another_level_at_its_known_movement() {
     assert_eq!(cart.vel, [0.4, 0.25, -0.4]);
 }
 
-/// `performTeleport` stops the fall of the entity it found. A player is still that one in another
-/// level; anything else was made anew there and keeps the movement a relative place leaves it.
+/// `performTeleport` stops the fall of the original entity. A player stays the same entity in
+/// another level, but any other entity is recreated there and keeps its movement.
 #[test]
 fn only_a_player_stops_falling_in_another_level() {
     let mut l = levels();
@@ -171,8 +164,7 @@ fn only_a_player_stops_falling_in_another_level() {
     assert_eq!((e(player).vel[1], e(player).on_ground), (0.0, true));
 }
 
-/// What hears a result keeps its level: the block is looked up where `store` was, not where the
-/// command ran.
+/// `store` looks up the block in its own level, not where the command runs.
 #[test]
 fn a_result_is_stored_in_the_level_of_store() {
     let mut l = levels();
@@ -184,7 +176,6 @@ fn a_result_is_stored_in_the_level_of_store() {
     assert_eq!((count(&mut l, Overworld), count(&mut l, TheNether)), (7, 0));
 }
 
-/// A function runs in the level of its source, line after line, and what follows it in its own.
 #[test]
 fn a_function_runs_in_the_level_of_its_source() {
     let mut l = levels();
@@ -197,8 +188,7 @@ fn a_function_runs_in_the_level_of_its_source() {
     assert_eq!(column(&mut l, Overworld), ["air", "air", "stone"]);
 }
 
-/// `CloneCommands` between levels: the same place in another level does not overlap, `move` clears
-/// the source, and block entities go along.
+/// `CloneCommands`: the same position in another level does not overlap.
 #[test]
 fn clone_copies_between_levels() {
     let mut l = levels();
@@ -214,7 +204,7 @@ fn clone_copies_between_levels() {
     assert_eq!(error(&mut l, TheNether, "clone 0 1 0 1 1 0 0 1 0"), "commands.clone.overlap");
 }
 
-/// Commands on entities find them wherever they are, and only `/ride` asks for one level.
+/// Only `/ride` requires both entities in the same level.
 #[test]
 fn commands_change_entities_of_other_levels() {
     let mut l = levels();
@@ -237,7 +227,7 @@ fn commands_change_entities_of_other_levels() {
     assert_eq!(error(&mut l, Overworld, &ride), "commands.ride.mount.failure.wrong_dimension");
 }
 
-/// `PlayerList` is the server's: names and `list` do not ask for the level.
+/// `PlayerList` belongs to the server, not to a level.
 #[test]
 fn players_are_found_in_every_level() {
     let mut l = levels();
@@ -246,7 +236,7 @@ fn players_are_found_in_every_level() {
     assert_eq!(result(&mut l, TheEnd, "list"), 2);
     assert_eq!(result(&mut l, TheEnd, "execute if entity @a"), 2);
     assert_eq!(result(&mut l, Overworld, "execute if entity @a[distance=0..]"), 1);
-    // In the order they joined, not that of the levels.
+    // Players come in the order they joined, not in level order.
     run(&mut l, TheEnd, "execute as @a[limit=1] at @s run setblock 9 9 9 stone");
     assert_eq!((block(&mut l, TheNether, (9, 9, 9)), block(&mut l, Overworld, (9, 9, 9))), ("stone".into(), "air".into()));
     assert_eq!(result(&mut l, Overworld, "give @a stick 2"), 2);
@@ -255,8 +245,7 @@ fn players_are_found_in_every_level() {
     assert_eq!(result(&mut l, TheEnd, "execute if entity @a[distance=0..]"), 2);
 }
 
-/// `ServerPlayer.setCamera` takes a spectator to the level of what it looks through, and what only
-/// clients see is kept for entities of every level.
+/// `ServerPlayer.setCamera` moves a spectator to the level of its camera.
 #[test]
 fn a_spectator_goes_to_the_level_of_its_camera() {
     let mut l = levels();
@@ -275,12 +264,12 @@ fn a_spectator_goes_to_the_level_of_its_camera() {
     let pig = end.entities().iter().find(|e| e.uid != p).expect("the pig").uid;
     assert_eq!(end.living_by_id(pig).unwrap().waypoint_icon.colour, Some(0xff00ff00_u32 as i32));
     let state = end.living_by_id(p).unwrap().player.as_ref().unwrap();
-    // Leaving spectator mode gives up the camera.
+    // Leaving spectator mode clears the camera.
     assert_eq!((state.camera, state.post_effects.len()), (None, 1));
 }
 
-/// `MapItem.update` and `MapItemSavedData.tickCarriedBy` ask for the map's own dimension: elsewhere
-/// its carrier draws nothing and its mark stays where it left.
+/// `MapItem.update` and `MapItemSavedData.tickCarriedBy` require the map's own dimension. Elsewhere
+/// the map does not change and the mark stays.
 #[test]
 fn a_map_is_of_one_level() {
     let mut l = levels();

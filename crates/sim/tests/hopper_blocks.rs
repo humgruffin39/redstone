@@ -1,13 +1,9 @@
-//! Hoppers, droppers and crafters filling and emptying bookshelves, jukeboxes, decorated pots and
-//! shelves. Expected values are worked out from the game's Java.
-
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::{Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
-/// The block under test, with a hopper above or below it.
 const AT: Pos = Pos::new(0, 3, 0);
 const ABOVE: Pos = Pos::new(0, 4, 0);
 const BELOW: Pos = Pos::new(0, 2, 0);
@@ -37,7 +33,7 @@ fn load(sim: &mut Sim, pos: Pos, tag: &str) {
     sim.load_block_entity(pos, from_snbt(tag).unwrap());
 }
 
-/// A hopper facing down that holds `items`, as slot, item and count.
+/// `items` lists slot, item and count.
 fn hopper(sim: &mut Sim, pos: Pos, items: &[(usize, &str, u32)]) {
     put(sim, pos, "hopper[facing=down,enabled=true]");
     let list: Vec<String> =
@@ -45,7 +41,6 @@ fn hopper(sim: &mut Sim, pos: Pos, items: &[(usize, &str, u32)]) {
     load(sim, pos, &format!("{{Items:[{}]}}", list.join(",")));
 }
 
-/// How many of `item` the hopper or other container at `pos` holds.
 fn held(sim: &Sim, pos: Pos, item: &str) -> u32 {
     let id = format!("minecraft:{item}");
     match &sim.block_entity(pos).unwrap().data {
@@ -67,7 +62,6 @@ fn tag(sim: &Sim, pos: Pos, key: &str) -> Option<Nbt> {
     }
 }
 
-/// The slots and counts of the block's saved `Items`, in slot order.
 fn slots(sim: &Sim) -> Vec<(i32, i32)> {
     let int = |v: Option<&Nbt>| match v {
         Some(Nbt::Byte(n)) => *n as i32,
@@ -86,7 +80,7 @@ fn slots(sim: &Sim) -> Vec<(i32, i32)> {
     out
 }
 
-/// A comparator behind the north-facing block, with a wire after it.
+/// A comparator that reads the block at [`AT`], with a wire behind it.
 fn comparator(sim: &mut Sim) {
     put(sim, Pos::new(0, 2, 1), "stone");
     put(sim, Pos::new(0, 2, 2), "stone");
@@ -94,13 +88,12 @@ fn comparator(sim: &mut Sim) {
     put(sim, Pos::new(0, 3, 2), "redstone_wire[east=none,north=side,power=0,south=side,west=none]");
 }
 
-/// The strength the comparator gives.
 fn power(sim: &Sim) -> String {
     prop(sim, Pos::new(0, 3, 2), "power")
 }
 
-/// `ChiseledBookShelfBlockEntity`: one book to a slot from the first on, only things in
-/// `#bookshelf_books`, and the comparator reads the slot last touched, counted from 1.
+/// `ChiseledBookShelfBlockEntity` accepts only `#bookshelf_books`. The comparator reads the last
+/// touched slot, counted from 1.
 #[test]
 fn a_hopper_fills_a_bookshelf_a_book_to_a_slot() {
     let mut sim = sim();
@@ -118,8 +111,7 @@ fn a_hopper_fills_a_bookshelf_a_book_to_a_slot() {
     assert_eq!((held(&sim, ABOVE, "book"), held(&sim, ABOVE, "stone")), (2, 1));
 }
 
-/// `removeItem` empties the slot and `updateState` shows it; `canTakeItem` wants a slot for the
-/// book in the hopper.
+/// `canTakeItem` needs room for the book in the hopper.
 #[test]
 fn a_hopper_empties_a_bookshelf_while_it_has_room() {
     let mut sim = sim();
@@ -137,8 +129,8 @@ fn a_hopper_empties_a_bookshelf_while_it_has_room() {
     assert_eq!(held(&sim, BELOW, "book"), 64);
 }
 
-/// `JukeboxBlockEntity.setTheItem`: a record from a hopper plays and a second waits. `canTakeItem`
-/// lets the hopper below have it once a slot is empty, which stops the song.
+/// `JukeboxBlockEntity.setTheItem` starts the song. `canTakeItem` lets the hopper below take the
+/// record only when it has an empty slot.
 #[test]
 fn a_hopper_plays_a_record_and_the_hopper_below_stops_it() {
     let mut sim = sim();
@@ -153,7 +145,7 @@ fn a_hopper_plays_a_record_and_the_hopper_below_stops_it() {
     assert_eq!(prop(&sim, Pos::new(1, 3, 0), "power"), "15");
     assert_eq!(power(&sim), "1", "`JukeboxSongs.THIRTEEN`'s comparator output");
     assert_eq!((held(&sim, ABOVE, "music_disc_13"), held(&sim, ABOVE, "music_disc_cat")), (0, 1));
-    // No slot is empty, so the record stays.
+    // `canTakeItem` is false without an empty slot.
     put(&mut sim, ABOVE, "air");
     let full: Vec<(usize, &str, u32)> = (0..5).map(|s| (s, "stone", 1)).collect();
     hopper(&mut sim, BELOW, &full);
@@ -167,7 +159,7 @@ fn a_hopper_plays_a_record_and_the_hopper_below_stops_it() {
     assert_eq!(prop(&sim, Pos::new(1, 3, 0), "power"), "0");
 }
 
-/// `DecoratedPotBlockEntity` holds one stack of one kind, which a hopper adds to and takes from.
+/// `DecoratedPotBlockEntity` holds one stack.
 #[test]
 fn hoppers_fill_and_empty_a_decorated_pot() {
     let mut sim = sim();
@@ -190,7 +182,7 @@ fn hoppers_fill_and_empty_a_decorated_pot() {
     assert_eq!(power(&sim), "0");
 }
 
-/// `getTheItem` draws the pot's loot table before a hopper reads the slot.
+/// `getTheItem` generates the pot's loot before a hopper reads the slot.
 #[test]
 fn a_hopper_draws_a_pots_loot() {
     let mut sim = sim();
@@ -203,8 +195,7 @@ fn a_hopper_draws_a_pots_loot() {
     assert_eq!(inv.items.iter().flatten().map(|s| s.count).sum::<u32>(), 1);
 }
 
-/// `ShelfBlockEntity`: three slots that take anything, first merging into the first; the
-/// comparator reads a bit for each slot.
+/// `ShelfBlockEntity` has three slots, and the comparator reads one bit for each.
 #[test]
 fn hoppers_fill_and_empty_a_shelf() {
     let mut sim = sim();
@@ -224,7 +215,7 @@ fn hoppers_fill_and_empty_a_shelf() {
     assert_eq!(power(&sim), "0");
 }
 
-/// `CrafterBlock.dispenseItem`: the book goes into the bookshelf in front.
+/// `CrafterBlock.dispenseItem`.
 #[test]
 fn a_crafter_puts_a_book_in_a_bookshelf() {
     let mut sim = sim();
@@ -241,8 +232,8 @@ fn a_crafter_puts_a_book_in_a_bookshelf() {
     assert_eq!(slots(&sim), [(0, 1)]);
 }
 
-/// `ComposterBlock.OutputContainer`: taking the bone meal empties the composter at once, with a
-/// `BLOCK_CHANGE`, and it is lost when the hopper has no place for it.
+/// `ComposterBlock.OutputContainer` empties the composter with a `BLOCK_CHANGE` when the bone meal
+/// is taken, even if the hopper has no room and the bone meal is lost.
 #[test]
 fn a_composter_empties_as_its_bone_meal_is_taken() {
     let full = [(0, "stone", 1), (1, "dirt", 1), (2, "sand", 1), (3, "gravel", 1), (4, "glass", 1)];
@@ -263,7 +254,7 @@ fn a_composter_empties_as_its_bone_meal_is_taken() {
     }
 }
 
-/// `ComposterBlock.InputContainer` takes one item and no more, so a crafter throws out the rest.
+/// `ComposterBlock.InputContainer` takes only one item, so the crafter drops the rest.
 #[test]
 fn a_crafter_puts_one_of_its_cookies_in_a_composter() {
     let mut sim = sim();
@@ -285,7 +276,7 @@ fn a_crafter_puts_one_of_its_cookies_in_a_composter() {
     assert_eq!((prop(&sim, AT, "level"), thrown), ("1".into(), 7));
 }
 
-/// `ChiseledBookShelfBlockEntity.removeItem` gives the whole stack, however many were asked for.
+/// `ChiseledBookShelfBlockEntity.removeItem` ignores the count and returns the whole stack.
 #[test]
 fn a_hopper_takes_a_whole_stack_from_a_bookshelf_slot() {
     let mut sim = sim();
@@ -297,8 +288,8 @@ fn a_hopper_takes_a_whole_stack_from_a_bookshelf_slot() {
     assert_eq!((slots(&sim), held(&sim, BELOW, "book")), (vec![], 3));
 }
 
-/// `getRedstoneSignalFromContainer` adds the 54 slots of a double chest one after another in a
-/// `float`: 27 slots at 4/5 and 27 at 1/5 come to just half, which two sums would miss.
+/// `getRedstoneSignalFromContainer` adds all 54 slots in one `float`: 27 slots at 4/5 and 27 at 1/5
+/// give exactly half, which a sum for each half would miss.
 #[test]
 fn a_double_chest_is_summed_slot_by_slot() {
     let mut sim = sim();
@@ -321,7 +312,6 @@ fn place(sim: &mut Sim, pos: Pos, block: &str) {
     sim.place(pos, s).expect("placeable");
 }
 
-/// The record in a jukebox and the slot its playlist is at.
 fn playing(sim: &Sim) -> (Option<String>, Option<Nbt>) {
     let record = match tag(sim, AT, "RecordItem") {
         Some(Nbt::Compound(m)) => match &m["id"] {
@@ -334,12 +324,12 @@ fn playing(sim: &Sim) -> (Option<String>, Option<Nbt>) {
 }
 
 const CHEST: &str = "chest[facing=north,type=single,waterlogged=false]";
-/// A tick before `cat` (3700 ticks) and `13` (3560) are over, which is 20 ticks after their length.
+/// One tick before `cat` (3700 ticks) and `13` (3560) end, which is 20 ticks after their length.
 const CAT_ENDS: &str = "{RecordItem:{id:\"minecraft:music_disc_cat\",count:1},ticks_since_song_started:3720L}";
 
 /// `JukeboxBlock.updateShape`, `JukeboxBlockEntity.tickWithoutRecord` and `tryToAdvancePlaylist`:
-/// under a chest a jukebox takes the next record after the last slot, and gives the one it had for
-/// it. It plays again before its neighbours hear, so its signal stays.
+/// the jukebox swaps its record with the next one in the chest. It plays again before its
+/// neighbours update, so its signal stays on.
 #[test]
 fn a_jukebox_under_a_chest_plays_its_records_in_turn() {
     let mut sim = sim();
@@ -359,7 +349,7 @@ fn a_jukebox_under_a_chest_plays_its_records_in_turn() {
     assert_eq!((held(&sim, ABOVE, "music_disc_cat"), held(&sim, ABOVE, "music_disc_13")), (0, 1));
     let lamp = Pos::new(AT.x - 1, AT.y, AT.z);
     assert_eq!(prop(&sim, lamp, "lit"), "true");
-    // Over: the next is in slot 5, and `cat` goes there.
+    // `cat` ends, and swaps places with the record in slot 5.
     let ends = CAT_ENDS.replace('}', "").replace("count:1", "count:1}") + ",playlist_position:2}";
     load(&mut sim, AT, &ends);
     for _ in 0..8 {
@@ -368,12 +358,11 @@ fn a_jukebox_under_a_chest_plays_its_records_in_turn() {
     }
     assert_eq!(playing(&sim), (Some("13".into()), Some(Nbt::Int(5))));
     assert_eq!((held(&sim, ABOVE, "music_disc_cat"), held(&sim, ABOVE, "music_disc_13")), (1, 0));
-    // Without the chest it is a plain jukebox again.
     sim.mine(ABOVE);
     assert_eq!(prop(&sim, AT, "playlist_mode"), "false");
 }
 
-/// `tryToAdvancePlaylist` with no record in the chest: the jukebox plays its own again.
+/// `tryToAdvancePlaylist` replays the record when the chest has none.
 #[test]
 fn a_jukebox_under_an_empty_chest_plays_its_record_again() {
     for (above, ticks) in [(CHEST, true), ("barrel", false), ("chest[facing=north,type=left,waterlogged=false]", false)] {
@@ -390,8 +379,7 @@ fn a_jukebox_under_an_empty_chest_plays_its_record_again() {
     }
 }
 
-/// `JukeboxBlockEntity.popOutTheItem` in playlist mode: the record comes out past the chest's lid,
-/// at no chance spot, and the next one goes in.
+/// `JukeboxBlockEntity.popOutTheItem` in playlist mode uses a fixed position above the chest's lid.
 #[test]
 fn a_playlist_throws_its_record_out_over_the_chest() {
     let mut sim = sim();

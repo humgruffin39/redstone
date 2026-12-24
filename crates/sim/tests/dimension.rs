@@ -1,5 +1,4 @@
-//! What changes with the dimension: the Nether and the End against the overworld. Expected values
-//! are read from `DimensionTypes.bootstrap` and the code each test names.
+//! Expected values come from `DimensionTypes.bootstrap` and the methods named below.
 
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
@@ -46,8 +45,7 @@ fn a_dimension_is_read_from_its_id() {
     }
 }
 
-/// The layers of `EnvironmentAttributeSystem.addDefaultLayers`: the biome's over the dimension's,
-/// and a setting made by hand over both.
+/// `EnvironmentAttributeSystem.addDefaultLayers` puts the biome's layer over the dimension's.
 #[test]
 fn the_biome_wins_over_the_dimension_and_a_setting_over_both() {
     let mut data = load();
@@ -80,8 +78,8 @@ fn only_the_overworld_can_have_weather() {
     assert_eq!(rules(Dimension::TheNether).dimension, Dimension::TheNether);
 }
 
-/// `Entity.updateFluidInteraction`: flowing lava pushes by 0.007 a tick where `FAST_LAVA` is on, and
-/// elsewhere by 0.00233, raised to 0.0045 for what hardly moves.
+/// `Entity.updateFluidInteraction`: flowing lava pushes by 0.007 a tick with `FAST_LAVA`, and
+/// otherwise by 0.00233, raised to 0.0045 for an entity that hardly moves.
 #[test]
 fn nether_lava_pushes_harder() {
     let pushed = |dimension| {
@@ -108,8 +106,7 @@ fn nether_lava_pushes_harder() {
     assert!(overworld > 0.0 && nether > overworld * 1.2, "{overworld} {nether}");
 }
 
-/// `LevelReader.getLightLevelDependentMagicValue` runs from the dimension's ambient light up:
-/// `lerp(ambientLight, 0, 1)` in the dark.
+/// `LevelReader.getLightLevelDependentMagicValue` is `lerp(ambientLight, 0, 1)` in the dark.
 #[test]
 fn the_dark_is_as_bright_as_the_ambient_light() {
     let dark = |dimension| {
@@ -131,8 +128,8 @@ fn the_dark_is_as_bright_as_the_ambient_light() {
     assert_eq!(dark(Dimension::TheEnd), 0.25);
 }
 
-/// `Level.isBrightOutside` is false where the time is fixed, so that `RestrictSunGoal` never
-/// starts there.
+/// `Level.isBrightOutside` is false in a dimension with fixed time, so `RestrictSunGoal` never
+/// starts.
 #[test]
 fn it_is_never_bright_outside_where_time_is_fixed() {
     let restricts = |dimension| {
@@ -149,7 +146,6 @@ fn it_is_never_bright_outside_where_time_is_fixed() {
     assert!(!restricts(Dimension::TheEnd));
 }
 
-/// A world of `dimension` with a stone floor from -12 to 12 at y 10, its clock at `clock`.
 fn floor(dimension: Dimension, clock: i64) -> Sim {
     let mut sim = Sim::new(data(), rules(dimension));
     sim.seed(1);
@@ -163,8 +159,8 @@ fn floor(dimension: Dimension, clock: i64) -> Sim {
     sim
 }
 
-/// `LevelLightEngine` has no sky engine without `hasSkyLight`; `Level.updateSkyBrightness` reads
-/// `SKY_LIGHT_LEVEL`, 4 in the Nether and 15 in the End, where no timeline or weather changes it.
+/// `LevelLightEngine` has no sky engine without `hasSkyLight`. `Level.updateSkyBrightness` reads
+/// `SKY_LIGHT_LEVEL`, which is constant at 4 in the Nether and 15 in the End.
 #[test]
 fn sky_light_and_its_darkness_follow_the_dimension() {
     let pos = Pos::new(0, 11, 0);
@@ -183,7 +179,7 @@ fn sky_light_and_its_darkness_follow_the_dimension() {
     }
 }
 
-/// `MONSTERS_BURN` is true only by the overworld's day (`Timelines.OVERWORLD_DAY`).
+/// `MONSTERS_BURN` is true only by day in the overworld (`Timelines.OVERWORLD_DAY`).
 #[test]
 fn a_zombie_burns_only_under_the_overworld_s_sun() {
     let burnt = |dimension| {
@@ -196,7 +192,7 @@ fn a_zombie_burns_only_under_the_overworld_s_sun() {
     assert_eq!(Dimension::ALL.map(burnt), [true, false, false]);
 }
 
-/// `Monster.isDarkEnoughToSpawn` in the Nether: a block light limit of 15 refuses nothing, and
+/// `Monster.isDarkEnoughToSpawn` in the Nether: the block light limit of 15 refuses nothing, and
 /// `ConstantInt.of(7)` allows a brightness up to 7 without a draw.
 #[test]
 fn nether_monsters_spawn_in_a_light_of_seven() {
@@ -215,8 +211,8 @@ fn nether_monsters_spawn_in_a_light_of_seven() {
     }
 }
 
-/// The same in the End: `ConstantInt.of(15)` allows any brightness of the sky, which refuses only
-/// by `15 > nextInt(32)`; a block light limit of 0 refuses the least block light.
+/// In the End, `ConstantInt.of(15)` allows any sky brightness, so sky light refuses only by `15 >
+/// nextInt(32)`. The block light limit of 0 refuses any block light.
 #[test]
 fn endermen_spawn_under_the_end_s_sky() {
     let mut sim = floor(Dimension::TheEnd, 6000);
@@ -236,8 +232,7 @@ fn endermen_spawn_under_the_end_s_sky() {
     assert!((0..40).all(|_| !sim.spawn_rules_allow("minecraft:enderman", SpawnReason::Natural, pos)));
 }
 
-/// `BaseFireBlock.inPortalDimension`: fire in an obsidian frame opens a portal in the overworld
-/// and the Nether, and only burns in the End.
+/// `BaseFireBlock.inPortalDimension`.
 #[test]
 fn fire_opens_no_portal_in_the_end() {
     for dimension in Dimension::ALL {
@@ -257,8 +252,8 @@ fn fire_opens_no_portal_in_the_end() {
     }
 }
 
-/// `BaseFireBlock.isPortal`: a dispenser with flint and steel that faces up or down draws which
-/// way to look for a portal once there is a frame block beside the open air in front of it.
+/// `BaseFireBlock.isPortal`: a dispenser with flint and steel facing up or down draws the portal
+/// axis when a frame block is next to the air in front of it.
 #[test]
 fn a_dispenser_lighting_down_draws_a_portal_axis() {
     let after = |dimension, facing: &str, beside: &str| {

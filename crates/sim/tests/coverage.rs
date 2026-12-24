@@ -1,5 +1,3 @@
-//! The list of what the simulator copies of the game, checked against the game data.
-
 use rdk_core::data::GameData;
 
 fn data() -> GameData {
@@ -14,7 +12,7 @@ fn every_copied_entry_names_a_method_the_game_has() {
     assert!(stale.is_empty(), "{stale:?}");
 }
 
-/// Prints the list: `cargo test -p rdk-sim --test coverage -- --ignored --nocapture`.
+/// Run with `cargo test -p rdk-sim --test coverage -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn print_the_list() {

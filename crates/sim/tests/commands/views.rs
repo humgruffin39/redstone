@@ -1,14 +1,10 @@
-//! `/compute`, `/posteffect`, `/spectate` and `/waypoint`. Expected values are worked out from
-//! `ComputeCommand`, `ContextIntProvider`, `PostEffectCommand`, `ServerPlayer.setCamera` and
-//! `WaypointCommand`.
-
 use super::*;
 
 fn ok(s: &mut Sim, command: &str) {
     assert_eq!(run(s, command), None, "{command}");
 }
 
-/// Whether the entity tagged `name` saves exactly this icon, or none.
+/// Whether the entity tagged `name` saves exactly this icon. No colour and no style means no icon.
 fn icon(s: &mut Sim, name: &str, colour: Option<i32>, style: &str) -> bool {
     let has = |s: &mut Sim, path: &str| count(s, &format!("@e[tag={name}] if data entity @e[tag={name},limit=1] {path}"));
     if has(s, "locator_bar_icon") == 0 {
@@ -28,7 +24,7 @@ fn compute_gives_the_number_of_a_provider() {
     assert_eq!(result(&mut s, &format!("compute default integer {add}")), 23);
     assert_eq!(result(&mut s, "compute default integer +7"), 7);
     assert_eq!(result(&mut s, "compute default integer minecraft:cooking/fast_burn_time_reduction_factor"), 2);
-    // `Mth.floor(original * scale)`, towards negative infinity.
+    // `Mth.floor(original * scale)`.
     let half = "{type:'div',left:-5.0,right:2.0}";
     assert_eq!(result(&mut s, &format!("compute default float {half}")), -3);
     assert_eq!(result(&mut s, &format!("compute default float {half} 10")), -25);
@@ -38,14 +34,14 @@ fn compute_gives_the_number_of_a_provider() {
         run(&mut s, "compute default integer {type:'div',left:1,right:0}"),
         unnamed("an arithmetic exception")
     );
-    // A plain number reads as an id, which comes first.
+    // A plain number is read as an id first.
     assert_eq!(
         syntax(&mut s, "compute default integer 7"),
         "argument.resource_or_id.no_such_element: minecraft:7 context_int_provider"
     );
 }
 
-/// `/data modify … compute`: `getFloat` and `getInt`, which are 0 where `/compute` fails.
+/// `/data modify ... compute` uses `getFloat` and `getInt`, which give 0 where `/compute` fails.
 #[test]
 fn data_takes_computed_numbers() {
     let mut s = sim();
@@ -83,7 +79,7 @@ fn compute_looks_at_a_block_or_an_entity() {
     ok(&mut s, "scoreboard players set @e[tag=p] o 12");
     let score = "{type:'score',target:'target_entity',score:'o',fallback:1}";
     assert_eq!(result(&mut s, &format!("compute entity @e[tag=p,limit=1] integer {score}")), 12);
-    // `ValidationWrapper.validateStandAlone`: only this context has a target.
+    // `ValidationWrapper.validateStandAlone`: only the entity context has a target.
     let lacks = "argument.resource.validation_failed";
     assert_eq!(syntax(&mut s, &format!("compute default integer {score}")), lacks);
     assert_eq!(syntax(&mut s, &format!("compute block 3 1 0 integer {score}")), lacks);
@@ -123,11 +119,11 @@ fn a_spectator_goes_where_its_camera_goes() {
     let at = |s: &Sim| s.entities().iter().find(|e| e.uid == me).unwrap().pos;
     assert_eq!(result(&mut s, go), 1);
     assert_eq!(at(&s), [20.5, 1.0, 0.5]);
-    // `ServerPlayer.tick` goes after it as it moves.
+    // `ServerPlayer.tick` follows the camera.
     ok(&mut s, "tp @e[tag=a] 30.5 1 0.5");
     s.tick();
     assert_eq!(at(&s), [30.5, 1.0, 0.5]);
-    // Teleporting the player itself lets go of the camera, as stopping does.
+    // Teleporting the player releases the camera, as `/spectate` without a target does.
     ok(&mut s, "tp Me 2.5 1 0.5");
     s.tick();
     assert_eq!(at(&s), [2.5, 1.0, 0.5]);
@@ -136,7 +132,6 @@ fn a_spectator_goes_where_its_camera_goes() {
     ok(&mut s, "tp @e[tag=a] 40.5 1 0.5");
     s.tick();
     assert_eq!(at(&s), [30.5, 1.0, 0.5]);
-    // A camera that is gone leaves the player where it was.
     ok(&mut s, go);
     ok(&mut s, "kill @e[tag=a]");
     for _ in 0..25 {
@@ -158,7 +153,7 @@ fn waypoints_are_those_that_transmit_and_keep_their_icon() {
     assert!(icon(&mut s, "p", None, ""));
     assert_eq!(result(&mut s, "waypoint modify @e[tag=p,limit=1] color red"), 0);
     assert!(icon(&mut s, "p", Some(16733525), "default"));
-    // `HexColorArgument` gives an opaque colour, and doubles three digits.
+    // `HexColorArgument` gives an opaque colour and doubles each of three digits.
     ok(&mut s, "waypoint modify @e[tag=p,limit=1] color hex 0f8");
     assert!(icon(&mut s, "p", Some(0xff00ff88u32 as i32), "default"));
     assert_eq!(syntax(&mut s, "waypoint modify @e[tag=p,limit=1] color hex 0f"), "argument.hexcolor.invalid: 0f");
@@ -168,13 +163,13 @@ fn waypoints_are_those_that_transmit_and_keep_their_icon() {
     ok(&mut s, "waypoint modify @e[tag=p,limit=1] style reset");
     assert!(icon(&mut s, "p", None, ""));
     assert_eq!(run(&mut s, "waypoint modify @e[tag=m,limit=1] color red"), failed("argument.waypoint.invalid"));
-    // `trackWaypoint` does not ask whether the entity transmits.
+    // `trackWaypoint` does not check whether the entity transmits.
     ok(&mut s, "summon cow 9 1 9 {Tags:['c'],locator_bar_icon:{style:'bowtie',color:5}}");
     assert!(icon(&mut s, "c", Some(5), "bowtie"));
     assert_eq!(result(&mut s, "waypoint list"), 2);
     ok(&mut s, "waypoint modify @e[tag=c,limit=1] color blue");
     assert_eq!(result(&mut s, "waypoint list"), 3);
-    // `onAttributeUpdated` takes it out again once its range is nothing.
+    // `onAttributeUpdated` removes it when its range becomes 0.
     for range in [5, 0] {
         ok(&mut s, &format!("attribute @e[tag=c,limit=1] waypoint_transmit_range base set {range}"));
         s.tick();
@@ -193,13 +188,13 @@ fn recipes_are_given_and_taken() {
     assert_eq!(result(&mut s, "recipe take @p stick"), 1);
     assert_eq!(result(&mut s, "recipe take @a stick"), 1);
     assert_eq!(run(&mut s, "recipe take @a *"), failed("commands.recipe.take.failed"));
-    // A special recipe cannot be learnt, and is not found.
+    // Special recipes cannot be learnt, so they are not found.
     let special = "minecraft:crafting_special_repairitem";
     let ids: Vec<_> = s.data().recipes.iter().filter(|r| matches!(&r.kind, rdk_core::recipes::RecipeKind::Special(t, _) if t == "crafting_special_repairitem")).map(|r| r.id.clone()).collect();
     assert_eq!(ids.len(), 1, "{special}");
     assert_eq!(run(&mut s, &format!("recipe give @a {}", ids[0])), failed(&format!("recipe.notFound: {}", ids[0])));
     assert_eq!(run(&mut s, "recipe give @a nothing"), failed("recipe.notFound: minecraft:nothing"));
-    // A book is copied with one to eight more, which are eight displays; the rest have one.
+    // Copying a book has eight displays, one for each number of copies. Other recipes have one.
     let all: u32 = s.data().learnable.values().sum();
     assert_eq!(result(&mut s, "recipe give @p *"), all as i32);
 }
@@ -216,8 +211,7 @@ fn a_modifier_keeps_the_types_of_its_numbers() {
     assert_eq!(result(&mut s, &format!("execute if items entity @e[tag=a] weapon.mainhand {ints}")), 0);
 }
 
-/// `BlockEntity.setComponents`: a jukebox reads no name, so it keeps one among its components, and
-/// a barrel has a field for it.
+/// `BlockEntity.setComponents`: a jukebox has no name field, so the name stays in its components.
 #[test]
 fn a_placed_blocks_name_goes_where_the_game_keeps_it() {
     for (block, path) in [("jukebox", "components.'minecraft:custom_name'"), ("barrel", "CustomName")] {

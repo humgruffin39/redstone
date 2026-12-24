@@ -1,7 +1,3 @@
-//! Zombies and skeletons: `Zombie`, `Husk`, `Drowned`, `ZombieVillager`, `ZombifiedPiglin`,
-//! `Giant` and the `AbstractSkeleton` types. Expected draws and timings are worked out from the
-//! game's Java (named in each test), not recorded from a running game.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::equipment::DifficultyInstance;
@@ -34,8 +30,6 @@ struct T {
 }
 
 impl T {
-    /// A sim on easy, the instance's difficulty, with no random ticks, and a stone floor with
-    /// grass on top from -16 to 16 at y 0.
     fn new() -> T {
         T::with_data(data())
     }
@@ -43,7 +37,7 @@ impl T {
     fn hard() -> T {
         let mut d = GameData::from_json(json()).unwrap();
         d.settings.difficulty = "hard".into();
-        // The instance has these off, and `Zombie.hurtServer` asks `isSpawningMonsters`.
+        // The instance has these off, and `Zombie.hurtServer` needs `isSpawningMonsters`.
         d.settings.game_rules.insert("spawn_mobs".into(), "true".into());
         d.settings.game_rules.insert("spawn_monsters".into(), "true".into());
         T::with_data(Arc::new(d))
@@ -77,7 +71,7 @@ impl T {
         self.sim.summon_mob(id, at, &opts).expect("a mob")
     }
 
-    /// Made as by `EntityType.create`, without `finalizeSpawn`.
+    /// Like `EntityType.create`, without `finalizeSpawn`.
     fn create(&mut self, id: &str, at: [f64; 3]) -> u64 {
         self.summon(id, at, MobOptions { reason: None, ..Default::default() })
     }
@@ -94,7 +88,6 @@ impl T {
         self.sim.living_by_id(uid).unwrap().item(slot).map(|s| s.item.clone())
     }
 
-    /// The living entities of type `id`.
     fn of_type(&self, id: &str) -> Vec<u64> {
         self.sim
             .entities()
@@ -128,24 +121,24 @@ fn stack(item: &str) -> Stack {
     Stack { item: item.into(), count: 1, max: 1, components: None }
 }
 
-/// `DifficultyInstance.calculateDifficulty`: the base difficulty scaled by 0.75, plus up to
-/// 0.25 once the world is past 72000 ticks (full after 1512000), plus the moon's quarter
-/// (capped by that); `getSpecialMultiplier` maps 2..4 onto 0..1.
+/// `DifficultyInstance.calculateDifficulty` scales the difficulty by 0.75, plus up to 0.25 between
+/// 72000 and 1512000 ticks, plus the moon's quarter, which that part caps. `getSpecialMultiplier`
+/// maps 2..4 onto 0..1.
 #[test]
 fn the_regional_difficulty_follows_the_clock_and_the_moon() {
-    // Easy at the start: 1 * 0.75; no special multiplier.
+    // Easy at the start: 1 * 0.75.
     let d = DifficultyInstance::new(1, 0, 0, 1.0);
     assert_eq!(d.effective, 0.75);
     assert_eq!(d.special_multiplier(), 0.0);
-    // Hard, fully grown world, full moon: 3 * (0.75 + 0.25 + 0.25) = 3.75.
+    // Hard, a fully grown world and a full moon: 3 * (0.75 + 0.25 + 0.25) = 3.75.
     let d = DifficultyInstance::new(3, 1536000, 0, 1.0);
     assert_eq!(d.effective, 3.75);
     assert_eq!(d.special_multiplier(), 0.875);
-    // The moon's part never passes the clock's: at 72000 + 144000 ticks the clock gives
-    // 0.025, which caps the full moon's 0.25.
+    // At 72000 + 144000 ticks the clock gives 0.025, which caps the full moon's 0.25.
     let d = DifficultyInstance::new(3, 72000 + 144000, 0, 1.0);
     assert!((d.effective - 3.0 * (0.75 + 0.025 + 0.025)).abs() < 1e-5);
-    // `ServerLevel.getCurrentDifficultyAt`: phase (clock / 24000) % 8; phase 0 is the full moon.
+    // `ServerLevel.getCurrentDifficultyAt`: the phase is (clock / 24000) % 8, and 0 is the full
+    // moon.
     let mut t = T::hard();
     t.sim.set_clock(1536000);
     assert_eq!(t.sim.current_difficulty_at(Pos::new(0, 1, 0)).effective, 3.75);
@@ -154,14 +147,9 @@ fn the_regional_difficulty_follows_the_clock_and_the_moon() {
     assert_eq!(t.sim.current_difficulty_at(Pos::new(0, 1, 0)).effective, 3.0);
 }
 
-/// `Zombie.finalizeSpawn` on easy at the start (special multiplier 0), level generator:
-/// `Mob.finalizeSpawn`'s `triangle` and left hand; `nextFloat() < 0.55 * 0` for loot; the
-/// baby `nextFloat() < 0.05F` (and the jockey draws for a baby); the doors `nextFloat()`;
-/// `Mob.populateDefaultEquipmentSlots`' `nextFloat() < 0.15 * 0`; `Zombie`'s weapon
-/// `nextFloat() < 0.01F` (and `nextInt(6)`); the weapon enchantment draw only if it got one.
-/// Then `handleAttributes` on the zombie's own: `nextDouble()` for the reinforcement chance,
-/// `nextDouble()` for knockback resistance, `nextDouble()` for the follow range, `nextFloat()`
-/// for a leader.
+/// `Zombie.finalizeSpawn` on easy at the start, where the special multiplier is 0.
+/// `handleAttributes` then draws from the zombie's own generator: reinforcement chance, knockback
+/// resistance, follow range and leader.
 #[test]
 fn a_spawned_zombie_draws_from_the_level_then_from_itself() {
     let mut t = T::new();
@@ -179,7 +167,7 @@ fn a_spawned_zombie_draws_from_the_level_then_from_itself() {
         level.next_float();
     }
     level.next_float(); // doors
-    level.next_float(); // armor
+    level.next_float(); // armour
     let weapon = level.next_float() < 0.01;
     if weapon {
         level.next_int(6);
@@ -198,16 +186,14 @@ fn a_spawned_zombie_draws_from_the_level_then_from_itself() {
     assert!(!t.zombie_ext(z).can_break_doors);
 }
 
-/// On hard with special multiplier 0.875 (full moon, grown world) the doors draw
-/// `nextFloat() < 0.0875` and the leader draw `nextFloat() < 0.04375` can come up; a leader
-/// gets `leader_zombie_bonus` on its reinforcement chance (`nextDouble() * 0.25 + 0.5`) and
-/// max health (`nextDouble() * 3 + 1`, multiplied total), full health, and breaks doors, which
-/// adds `BreakDoorGoal` at priority 1 and lets its navigation open doors.
+/// With a special multiplier of 0.875, `nextFloat() < 0.04375` makes a leader.
+/// `leader_zombie_bonus` is `nextDouble() * 0.25 + 0.5` for the reinforcement chance, and
+/// `nextDouble() * 3 + 1`, multiplied, for the maximum health.
 #[test]
 fn a_zombie_leader_breaks_doors() {
     let mut t = T::hard();
     t.sim.set_clock(1536000);
-    // Spawns until one is a leader, each checked against the Java order of its own draws.
+    // Spawns until one is a leader.
     let mut found = false;
     for k in 0..400 {
         let z = t.create("zombie", [0.5, 1.0, 0.5 + (k % 10) as f64]);
@@ -235,9 +221,7 @@ fn a_zombie_leader_breaks_doors() {
     assert!(found, "no leader in 400 spawns");
 }
 
-/// `Zombie.registerGoals` and `addBehaviourGoals`: the egg stomping at 4, look goals at 8,
-/// spear 2, attack 3, village 6, stroll 7; targets hurt-by 1, players 2, villagers and golems
-/// 3, baby turtles 5.
+/// `Zombie.registerGoals` and `addBehaviourGoals`.
 #[test]
 fn a_zombie_has_the_zombie_goals() {
     let mut t = T::new();
@@ -260,9 +244,8 @@ fn a_zombie_has_the_zombie_goals() {
     assert!(!t.notes_say("own AI is not copied"));
 }
 
-/// `Mob.burnUndead`: in daylight under open sky a zombie catches fire (8 seconds) on a draw;
-/// with a helmet the sun wears the helmet down (`hurtAndBreak(nextInt(2))`) instead. A husk
-/// is not in `#burn_in_daylight`.
+/// `Mob.burnUndead` wears down a helmet by `hurtAndBreak(nextInt(2))` instead. A husk is not in
+/// `#burn_in_daylight`.
 #[test]
 fn zombies_burn_in_daylight_unless_helmeted_and_husks_never() {
     let mut t = T::new();
@@ -287,9 +270,8 @@ fn zombies_burn_in_daylight_unless_helmeted_and_husks_never() {
     assert!(rdk_sim::mob::equipment::damage_value(&helmet) > 0, "the helmet was not worn: {helmet:?}");
 }
 
-/// The drowning `ConversionTracker`: a zombie with its eyes in water counts 600 ticks, then
-/// converts after 300 more (`doConversion` on the tick the time goes below 0) into a drowned
-/// that keeps its equipment and drop chances (`ConversionParams.single(this, true, true)`).
+/// The drowning `ConversionTracker` counts 600 ticks and converts after 300 more.
+/// `ConversionParams.single(this, true, true)` keeps the equipment and the drop chances.
 #[test]
 fn a_zombie_under_water_becomes_a_drowned() {
     let mut t = T::new();
@@ -335,8 +317,7 @@ fn a_husk_under_water_becomes_a_zombie() {
     assert_eq!(t.of_type("minecraft:zombie").len(), 1);
 }
 
-/// `Zombie.killedEntity`: on hard a villager killed by a zombie becomes a zombie villager
-/// (`convertVillagerToZombieVillager`); on normal only when `nextBoolean()` is false.
+/// `Zombie.killedEntity` always calls `convertVillagerToZombieVillager` on hard.
 #[test]
 fn a_villager_killed_by_a_zombie_on_hard_turns() {
     let mut t = T::hard();
@@ -349,7 +330,7 @@ fn a_villager_killed_by_a_zombie_on_hard_turns() {
     assert!(t.zombie_ext(zv[0]).villager_data_finalized);
 }
 
-/// On normal the zombie's `nextBoolean()` decides: true leaves the villager dead.
+/// The villager turns only if the zombie's `nextBoolean()` is false.
 #[test]
 fn on_normal_a_villager_turns_on_a_coin_flip() {
     let mut t = T::with_data(data_on("normal"));
@@ -361,10 +342,8 @@ fn on_normal_a_villager_turns_on_a_coin_flip() {
     assert_eq!(t.of_type("minecraft:zombie_villager").len(), turned as usize);
 }
 
-/// `ZombieVillager.mobInteract` with a golden apple while weak: `startConverting` with
-/// `random.nextInt(2401) + 3600` ticks, weakness off, strength for that long at amplifier
-/// `min(difficulty - 1, 0)`; each tick takes `getConversionProgress` off (1, more near iron
-/// bars and beds on a `nextFloat() < 0.01F`), and at 0 it is a villager with nausea.
+/// `ZombieVillager.mobInteract` calls `startConverting` with `random.nextInt(2401) + 3600` ticks,
+/// and gives strength for that long at amplifier `min(difficulty - 1, 0)`.
 #[test]
 fn curing_a_zombie_villager() {
     let mut t = T::new();
@@ -386,7 +365,6 @@ fn curing_a_zombie_villager() {
     assert!(!l.has_effect("minecraft:weakness"));
     let strength = l.effect("minecraft:strength").unwrap();
     assert_eq!((strength.duration, strength.amplifier), (time, 0));
-    // A converting zombie villager does not despawn (`removeWhenFarAway`).
     let i = t.index(zv);
     t.sim.mob_ext_mut::<ZombieExt>(i).unwrap().villager_conversion_time = 3;
     t.sim.run(3);
@@ -396,8 +374,8 @@ fn curing_a_zombie_villager() {
     assert!(t.sim.living_by_id(v[0]).unwrap().has_effect("minecraft:nausea"));
 }
 
-/// `ZombieVillager.defineSynchedData` draws the profession (`nextInt(15)` over the registry)
-/// from the new entity's generator before `LivingEntity`'s constructor draws the yaw.
+/// `ZombieVillager.defineSynchedData` draws the profession before the constructor of `LivingEntity`
+/// draws the yaw.
 #[test]
 fn a_zombie_villager_draws_its_profession_first() {
     let mut t = T::new();
@@ -407,8 +385,8 @@ fn a_zombie_villager_draws_its_profession_first() {
     assert_eq!(e.villager_conversion_time, -1);
 }
 
-/// `ZombifiedPiglin.populateDefaultEquipmentSlots`: `nextInt(20) == 0` for a golden spear,
-/// else a golden sword, and no armor roll; `randomizeReinforcementsChance` is 0 without a draw.
+/// `ZombifiedPiglin.populateDefaultEquipmentSlots` draws `nextInt(20) == 0` for a spear, and
+/// nothing for armour. `randomizeReinforcementsChance` is 0 without a draw.
 #[test]
 fn a_zombified_piglin_spawns_with_gold() {
     let mut t = T::new();
@@ -438,9 +416,8 @@ fn a_zombified_piglin_spawns_with_gold() {
     assert_eq!(t.sim.entity_random(z).unwrap().next_long(), own.next_long());
 }
 
-/// A zombified piglin hurt by a player targets it (`HurtByTargetGoal`) and alerts the others
-/// of its class nearby (`setAlertOthers()`); `setTarget` from none draws the first anger sound
-/// delay (0..20) and the alert interval (80..120) on its own generator.
+/// `HurtByTargetGoal` with `setAlertOthers()`. `setTarget` draws the delay of the first anger sound
+/// (0 to 20) and the alert interval (80 to 120).
 #[test]
 fn hurting_a_zombified_piglin_angers_its_friends() {
     let mut t = T::new();
@@ -454,14 +431,13 @@ fn hurting_a_zombified_piglin_angers_its_friends() {
     assert_eq!(t.sim.mob_by_id(a).unwrap().target, Some(p));
     assert_eq!(t.sim.mob_by_id(b).unwrap().target, Some(p));
     let e = t.zombie_ext(b);
-    // Drawn 80..=120 on `setTarget`, then counted down each server AI step.
     assert!(e.ticks_until_next_alert <= 120);
     assert!(e.play_first_anger_sound_in <= 20);
 }
 
-/// `Drowned.finalizeSpawn` after `Zombie`'s: no armor (`populateDefaultEquipmentSlots` is its
-/// own: `nextFloat() > 0.9` then `nextInt(16) < 10` for a trident), then with an empty off
-/// hand `nextFloat() < 0.03F` for a nautilus shell kept on death.
+/// `Drowned.populateDefaultEquipmentSlots` draws `nextFloat() > 0.9` and then `nextInt(16) < 10`
+/// for a trident, and nothing for armour. An empty off hand then draws `nextFloat() < 0.03F` for a
+/// nautilus shell.
 #[test]
 fn a_spawned_drowned_draws_for_its_trident_and_shell() {
     let mut t = T::new();
@@ -489,8 +465,8 @@ fn a_spawned_drowned_draws_for_its_trident_and_shell() {
     assert_eq!(t.held(d, Slot::OffHand).is_some(), shell);
 }
 
-/// `DrownedTridentAttackGoal`: at night a drowned with a trident throws one at a player in
-/// range (`RangedAttackGoal(1.0, 40, 10)`), from its eyes, which may not be picked up.
+/// `DrownedTridentAttackGoal` is a `RangedAttackGoal(1.0, 40, 10)`, and the trident may not be
+/// picked up.
 #[test]
 fn a_drowned_throws_its_trident() {
     let mut t = T::new();
@@ -511,14 +487,12 @@ fn a_drowned_throws_its_trident() {
         }
     }
     assert!(thrown);
-    // It keeps its own trident.
+    // The drowned keeps its own trident.
     assert_eq!(t.held(d, Slot::MainHand).as_deref(), Some("minecraft:trident"));
 }
 
-/// `AbstractSkeleton.finalizeSpawn` on easy at the start: `Mob.finalizeSpawn`'s draws, the
-/// armor `nextFloat() < 0.15 * 0`, a bow (which `onEquipItem` turns into the bow goal), the
-/// weapon enchantment `nextFloat()`, then the loot `nextFloat()`. The bow goal sits at 4 with
-/// the normal interval of 40.
+/// `AbstractSkeleton.finalizeSpawn` draws for armour, the enchantment of the weapon and loot after
+/// `Mob.finalizeSpawn`. `onEquipItem` changes the melee goal to the bow goal.
 #[test]
 fn a_spawned_skeleton_gets_a_bow() {
     let mut t = T::new();
@@ -541,8 +515,7 @@ fn a_spawned_skeleton_gets_a_bow() {
     assert!(!m.goals.goals.iter().any(|g| g.goal.name() == "MeleeAttackGoal"));
 }
 
-/// A wither skeleton gets a stone sword with no enchantment draw, attack damage 4, the melee
-/// goal, and puts wither (200 ticks) on what it hits; it cannot be withered itself.
+/// The stone sword draws no enchantment.
 #[test]
 fn a_wither_skeleton_withers_what_it_hits() {
     let mut t = T::new();
@@ -569,8 +542,7 @@ fn a_wither_skeleton_withers_what_it_hits() {
     assert!(!t.sim.add_effect(w, "wither", 100, 0));
 }
 
-/// The bow goal shoots arrows at a player; a stray's are tipped with slowness, and none may be
-/// picked up.
+/// A stray tips its arrows with slowness, and a skeleton's arrows may not be picked up.
 #[test]
 fn skeletons_shoot_and_strays_tip_their_arrows() {
     let mut t = T::new();
@@ -594,8 +566,8 @@ fn skeletons_shoot_and_strays_tip_their_arrows() {
     assert!(t.alive(s));
 }
 
-/// The freezing `ConversionTracker`: a skeleton in powder snow counts 140 ticks, then turns into
-/// a stray 300 ticks later; it never freezes (`canFreeze` is false).
+/// The freezing `ConversionTracker` counts 140 ticks and converts after 300 more. `canFreeze` is
+/// false, so the skeleton takes no damage.
 #[test]
 fn a_skeleton_in_powder_snow_becomes_a_stray() {
     let mut t = T::new();
@@ -622,12 +594,12 @@ fn a_skeleton_in_powder_snow_becomes_a_stray() {
     let strays = t.of_type("minecraft:stray");
     assert_eq!(strays.len(), 1);
     assert_eq!(t.held(strays[0], Slot::MainHand).as_deref(), Some("minecraft:bow"));
-    // The bow came by `setItemSlot`, so the stray took up the bow goal.
+    // The bow came by `setItemSlot`, so the stray has the bow goal.
     let m = t.sim.mob_by_id(strays[0]).unwrap();
     assert!(m.goals.goals.iter().any(|g| g.goal.name() == "RangedBowAttackGoal"));
 }
 
-/// A mob of type `id` left in powder snow, wearing `worn`.
+/// A mob of type `id` after `ticks` in powder snow, with `worn` on its feet.
 fn frozen(id: &str, worn: Option<&str>, ticks: u64) -> (T, u64) {
     let mut t = T::new();
     t.sim.set_clock(18000);
@@ -647,9 +619,8 @@ fn frozen(id: &str, worn: Option<&str>, ticks: u64) -> (T, u64) {
     (t, z)
 }
 
-/// `Zombie.freezingTracker` (`new ConversionTracker(this, ..., 140)`): 140 ticks in powder snow,
-/// then 300 more, and `convertsToWhenFreezing` gives a frostbite, or a zombie from a husk or a
-/// drowned. It keeps what it holds.
+/// `Zombie.freezingTracker` counts 140 ticks and converts after 300 more, into what
+/// `convertsToWhenFreezing` gives.
 #[test]
 fn zombies_in_powder_snow_freeze_into_others() {
     for (from, to) in [("zombie", "frostbite"), ("husk", "zombie"), ("drowned", "zombie")] {
@@ -668,8 +639,8 @@ fn zombies_in_powder_snow_freeze_into_others() {
     }
 }
 
-/// `convertsWhenFreezing` is false for these, and the tracker's predicate asks
-/// `!isWearingFreezeImmuneWearables()`, for a skeleton too.
+/// `convertsWhenFreezing` is false for the first three, and `isWearingFreezeImmuneWearables()`
+/// stops the tracker for the others.
 #[test]
 fn what_does_not_freeze_into_another() {
     for (id, worn) in [
@@ -701,8 +672,8 @@ fn a_frostbite_under_water_becomes_a_zombie() {
     assert_eq!(t.of_type("minecraft:zombie").len(), 1);
 }
 
-/// `Frostbite.populateDefaultEquipmentSlots` in `Zombie.finalizeSpawn`: `nextFloat() > 0.75` for
-/// an ice ball and no armor. `Frostbite.createAttributes`: 24 health and a speed of 0.21.
+/// `Frostbite.populateDefaultEquipmentSlots` draws `nextFloat() > 0.75` for an ice ball, and
+/// nothing for armour.
 #[test]
 fn a_spawned_frostbite_draws_for_its_ice_ball() {
     let mut held = [false; 2];
@@ -735,16 +706,15 @@ fn a_spawned_frostbite_draws_for_its_ice_ball() {
     assert_eq!(held, [true; 2]);
 }
 
-/// `RangedZombie.shouldDoRangedAttack` and `Frostbite.getRangedAttackIntervalMin`: with an ice
-/// ball in hand it throws one every 60 ticks on easy and 15 to 30 on hard at a player 8 blocks
-/// off, and none with empty hands.
+/// `RangedZombie.shouldDoRangedAttack` and `Frostbite.getRangedAttackIntervalMin`: every 60 ticks
+/// on easy, and every 15 to 30 on hard.
 #[test]
 fn a_frostbite_throws_ice_balls_from_afar() {
     let throws = |difficulty: &str, item: Option<&str>| {
         let mut t = T::with_data(data_on(difficulty));
         t.sim.set_clock(18000);
         for x in -1..=9 {
-            // It cannot come nearer: a pit lies between.
+            // The pit keeps the frostbite from coming nearer.
             for z in -16..=16 {
                 if (2..=5).contains(&x) {
                     t.put((x, 0, z), "air");
@@ -792,7 +762,7 @@ fn a_frostbite_freezes_what_it_hits() {
     assert_eq!(e.iter().map(|e| (e.id, e.duration, e.amplifier)).collect::<Vec<_>>(), [("minecraft:freezing", 60, 0)]);
 }
 
-/// `Frostbite.makeStuckInBlock` leaves out powder snow: it walks through it.
+/// `Frostbite.makeStuckInBlock` leaves out powder snow.
 #[test]
 fn powder_snow_does_not_slow_a_frostbite() {
     let far = |id: &str| {
@@ -808,7 +778,7 @@ fn powder_snow_does_not_slow_a_frostbite() {
     assert!(far("frostbite") > far("zombie") + 0.2);
 }
 
-/// `Bogged.shear`: the `shearing/bogged` table drops mushrooms at its height, once.
+/// `Bogged.shear` uses the `shearing/bogged` table.
 #[test]
 fn shearing_a_bogged() {
     let mut t = T::new();
@@ -820,8 +790,7 @@ fn shearing_a_bogged() {
     assert!(!t.sim.shear_mob(b, None, Some(&stack("minecraft:shears"))));
 }
 
-/// A parched shrugs off weakness (`Parched.canBeAffected`), and a bogged and a parched shoot
-/// at the longer intervals (50 on hard).
+/// `Parched.canBeAffected`.
 #[test]
 fn a_parched_is_not_weakened() {
     let mut t = T::new();
@@ -830,8 +799,8 @@ fn a_parched_is_not_weakened() {
     assert!(t.sim.add_effect(p, "slowness", 100, 0));
 }
 
-/// `Mob.dropCustomDeathLoot`: a kept piece (drop chance 2) drops on a kill by anything, after
-/// its `nextFloat()`; a piece at the default 0.085 drops only on a player's kill.
+/// `Mob.dropCustomDeathLoot`: a piece with a drop chance of 2 always drops, but one at the default
+/// of 0.085 needs a player's kill.
 #[test]
 fn kept_equipment_drops_and_the_rest_needs_a_player() {
     let mut t = T::new();
@@ -856,8 +825,8 @@ fn kept_equipment_drops_and_the_rest_needs_a_player() {
     assert!(!items.contains(&"minecraft:iron_helmet".to_string()), "{items:?}");
 }
 
-/// `Mob.aiStep`'s looting: a zombie that may pick up loot takes a sword lying by it into its
-/// main hand (`equipItemIfPossible`), which then drops for sure and keeps it from despawning.
+/// `Mob.aiStep` calls `equipItemIfPossible`, which makes the drop certain and keeps the zombie from
+/// despawning.
 #[test]
 fn a_looting_zombie_picks_up_a_sword() {
     let mut t = T::new();
@@ -872,9 +841,8 @@ fn a_looting_zombie_picks_up_a_sword() {
     assert!(t.items().is_empty());
 }
 
-/// `Zombie.hurtServer` on hard: with its reinforcement chance at 1 and a target, a hurt zombie
-/// calls another zombie 7 to 40 blocks off on dark enough ground, targeting the same player;
-/// the caller's chance drops by 0.05 (`reinforcement_caller_charge`) and the callee's by 0.05.
+/// `Zombie.hurtServer` calls another zombie 7 to 40 blocks away on dark enough ground.
+/// `reinforcement_caller_charge` takes 0.05 off the caller's chance.
 #[test]
 fn a_hurt_zombie_calls_reinforcements_on_hard_at_night() {
     let mut t = T::hard();
@@ -910,7 +878,6 @@ fn a_hurt_zombie_calls_reinforcements_on_hard_at_night() {
     assert!(callee.attributes.modifier("minecraft:spawn_reinforcements", "minecraft:reinforcement_callee_charge").is_some());
 }
 
-/// `Giant` is a plain monster with no goals that likes the dark.
 #[test]
 fn a_giant_does_nothing() {
     let mut t = T::new();
@@ -921,9 +888,8 @@ fn a_giant_does_nothing() {
     assert!(!t.notes_say("own AI is not copied"));
 }
 
-/// `Zombie.convertVillagerToZombieVillager` keeps the villager's data, gossip, trades (made
-/// first if it had none) and experience on the zombie villager; `finishConversion` gives them
-/// back, and the player who cured it gains major and minor positive gossip (20 and 25).
+/// `Zombie.convertVillagerToZombieVillager` makes the trades first if there are none, and
+/// `finishConversion` gives everything back. The cure gives 20 major and 25 minor positive gossip.
 #[test]
 fn a_cured_zombie_villager_keeps_its_profession_trades_and_gossip() {
     use rdk_sim::mob::kinds::villager::{GossipType, Profession, VillagerData, VillagerExt};
@@ -961,8 +927,8 @@ fn a_cured_zombie_villager_keeps_its_profession_trades_and_gossip() {
     assert_eq!(e.gossips.get(player, GossipType::MinorPositive), 25);
 }
 
-/// `ServerChunkCache.tickSpawningChunk`: the chunks whose middle is within 128 blocks of a player
-/// count the tick as inhabited, which raises their local difficulty; a spectator counts for none.
+/// `ServerChunkCache.tickSpawningChunk` counts chunks whose centre is within 128 blocks of a
+/// player, but not of a spectator.
 #[test]
 fn chunks_near_a_player_count_inhabited_time() {
     let mut t = T::hard();
@@ -972,19 +938,20 @@ fn chunks_near_a_player_count_inhabited_time() {
     t.sim.add_player([8.0, 1.0, 8.0], &PlayerOptions::default());
     t.sim.run(5);
     assert_eq!(t.sim.inhabited_time(0, 0), 5);
-    // The middle of chunk (7, 0) is 112 blocks off; that of (8, 0) exactly 128, which is too far.
+    // The centre of chunk (-7, 0) is 112 blocks away, and that of (8, 0) exactly 128, which is too
+    // far.
     assert_eq!(t.sim.inhabited_time(-7, 0), 5);
     assert_eq!(t.sim.inhabited_time(8, 0), 0);
     assert_eq!(t.sim.inhabited_time(6, 6), 0);
-    // Half of the 3600000 ticks that count: 3 * (0.75 + 0.25 + 0.5) at the new moon.
+    // Half of the 3600000 ticks that count, at the new moon: 3 * (0.75 + 0.25 + 0.5).
     t.sim.set_clock(1536000 + 4 * 24000);
     t.sim.set_inhabited_time(0, 0, 1800000);
     assert_eq!(t.sim.current_difficulty_at(Pos::new(3, 1, 3)).effective, 4.5);
     assert_eq!(t.sim.current_difficulty_at(Pos::new(300, 1, 3)).effective, 3.0);
 }
 
-/// `LivingEntity.getSpeed` is what the move control last set, here half the zombie's 0.23,
-/// which `PathNavigation.doStuckDetection` reads.
+/// `LivingEntity.getSpeed` is what the move control last set, here half of 0.23, and
+/// `PathNavigation.doStuckDetection` reads it.
 #[test]
 fn a_slow_walkers_navigation_sees_its_slow_speed() {
     let mut t = T::new();
@@ -997,8 +964,7 @@ fn a_slow_walkers_navigation_sees_its_slow_speed() {
     assert_eq!(t.sim.path_mob(t.index(z)).speed, (0.5 * 0.23f32 as f64) as f32);
 }
 
-/// `Mob.asValidTarget`: `setTarget` takes no creative player, and `getTarget` gives none that
-/// has become creative.
+/// `Mob.asValidTarget` filters both `setTarget` and `getTarget`.
 #[test]
 fn a_creative_player_is_no_target() {
     let mut t = T::new();
@@ -1014,8 +980,8 @@ fn a_creative_player_is_no_target() {
     assert_eq!(t.sim.mob_target(i), None);
 }
 
-/// `Mob.isWithinMeleeAttackRange` with a spear in hand: `AttackRange` gives mobs half its reaches
-/// of 2 and 4.5, so what is within 1 is too near and what is within 2.25 is hit.
+/// `Mob.isWithinMeleeAttackRange`: `AttackRange` gives mobs half of its reaches of 2 and 4.5, so a
+/// spear hits from 1 to 2.25.
 #[test]
 fn a_spear_reaches_farther_and_not_near() {
     let mut t = T::new();
@@ -1030,14 +996,14 @@ fn a_spear_reaches_farther_and_not_near() {
     };
     let spear = t.summon("zombie", [0.5, 1.0, 0.5], opts(Some("minecraft:iron_spear")));
     let bare = t.summon("zombie", [0.5, 1.0, 0.5], opts(None));
-    // The zombies are 0.6 wide and the cows 0.9: gaps of 0.5, 2 and 2.5.
+    // The zombies are 0.6 wide and the cows 0.9, so the gaps are 0.5, 2 and 2.5.
     let cows = [1.75, 3.25, 3.75].map(|x| t.summon("cow", [x, 1.0, 0.5], opts(None)));
     let within = |z: u64| cows.map(|c| t.sim.mob_within_melee_range(t.index(z), t.index(c)));
     assert_eq!(within(spear), [false, true, false]);
     assert_eq!(within(bare), [true, false, false]);
 }
 
-/// `Zombie.hurtServer` asks `isSpawningMonsters` before it calls for reinforcements.
+/// `Zombie.hurtServer` needs `isSpawningMonsters` to call for reinforcements.
 #[test]
 fn no_reinforcements_come_when_monsters_do_not_spawn() {
     let mut d = GameData::from_json(json()).unwrap();
@@ -1076,8 +1042,8 @@ fn the_sun_burns_a_zombie_for_its_burning_time() {
     assert_eq!(fire, Some(80));
 }
 
-/// `Mob.getNavigation` and `getMoveControl` of a mob that steers a mob are the vehicle's: a
-/// chicken jockey walks its chicken to its target.
+/// `Mob.getNavigation` and `getMoveControl` of a mob that steers another mob are those of the
+/// vehicle.
 #[test]
 fn a_chicken_jockey_steers_its_chicken() {
     let mut t = T::new();
@@ -1093,8 +1059,7 @@ fn a_chicken_jockey_steers_its_chicken() {
     assert!(at[0] > -5.0, "the chicken stands at {at:?}");
 }
 
-/// `Mob.getControllingPassenger` leaves out `#non_controlling_rider`: a slime on a pig does not
-/// steer it, a zombie does.
+/// `Mob.getControllingPassenger` leaves out `#non_controlling_rider`.
 #[test]
 fn a_slime_does_not_steer_what_it_rides() {
     let mut t = T::new();
@@ -1106,8 +1071,8 @@ fn a_slime_does_not_steer_what_it_rides() {
     }
 }
 
-/// `AmphibiousPathNavigation.canNavigateGround`, which `GoalUtils.hasGroundPathNavigation`
-/// asks, is true, so that a drowned breaks doors.
+/// `AmphibiousPathNavigation.canNavigateGround` is true, and `GoalUtils.hasGroundPathNavigation`
+/// needs it for breaking doors.
 #[test]
 fn a_drowned_navigates_ground() {
     let mut t = T::new();
@@ -1115,8 +1080,8 @@ fn a_drowned_navigates_ground() {
     assert!(t.sim.mob_has_ground_nav(t.index(d)));
 }
 
-/// `AbstractSkeleton.performRangedAttack`: the aim is raised by the distance times `0.05 * 4.0`, a
-/// double. Two shots from the same seed spread alike, so what is between them is the aim's.
+/// `AbstractSkeleton.performRangedAttack` raises the aim by the distance times `0.05 * 4.0`, as a
+/// double. Two shots from the same seed spread alike, so only the aim differs.
 #[test]
 fn a_skeleton_aims_up_by_four_times_its_arrows_gravity() {
     let shot = |at: [f64; 3]| {

@@ -1,6 +1,3 @@
-//! Leads: tying and untying by a click, knots on fences, and the pull each tick
-//! (`Leashable`, `LeadItem`, `LeashFenceKnotEntity`).
-
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::world::Stack;
@@ -22,7 +19,6 @@ struct T {
 }
 
 impl T {
-    /// A stone floor from -20 to 20 at y 0.
     fn new() -> T {
         let data = data();
         let mut rules = Rules::detect(&data);
@@ -43,7 +39,6 @@ impl T {
         self.sim.put(Pos::new(at.0, at.1, at.2), s);
     }
 
-    /// A mob facing south, with or without AI.
     fn mob(&mut self, id: &str, at: [f64; 3], no_ai: bool) -> u64 {
         let living = LivingOptions { y_rot: Some(0.0), ..Default::default() };
         let opts = MobOptions { no_ai, reason: None, living, ..Default::default() };
@@ -88,7 +83,7 @@ impl T {
         self.sim.entities().iter().map(lead).sum()
     }
 
-    /// Ties `mob` to the fence at `at` by a creative player beside it, who then goes away.
+    /// Ties `mob` to a fence at `at`, using a creative player who then leaves.
     fn tie(&mut self, mob: u64, at: (i32, i32, i32)) -> u64 {
         let p = self.player([at.0 as f64 + 0.5, at.1 as f64, at.2 as f64 + 1.5], "lead", 1, false, true);
         assert!(self.click(mob, p));
@@ -102,8 +97,7 @@ impl T {
     }
 }
 
-/// `Entity.interact`: a lead ties a mob and is used up; another click lets it go and drops the
-/// lead, which a creative player does not get.
+/// `Entity.interact`. A creative player keeps its leads, and gets none back.
 #[test]
 fn a_lead_ties_a_mob_and_a_click_lets_it_go() {
     for creative in [false, true] {
@@ -119,8 +113,7 @@ fn a_lead_ties_a_mob_and_a_click_lets_it_go() {
     }
 }
 
-/// `canBeLeashed` of the types, and `canHaveALeashAttachedTo` no further than 12 from middle to
-/// middle: 11.9 is near enough and 12.1 is not.
+/// `canBeLeashed`, and `canHaveALeashAttachedTo` up to 12 blocks between the centres.
 #[test]
 fn only_some_mobs_take_a_lead_and_only_from_near() {
     let cases = [
@@ -156,7 +149,7 @@ fn only_some_mobs_take_a_lead_and_only_from_near() {
     }
     for (x, can) in [(11.9, true), (12.1, false)] {
         let mut t = T::new();
-        // The boxes are 1.4 and 1.8 high, so the middles are 0.2 apart in height.
+        // The boxes are 1.4 and 1.8 high, so the centres differ by 0.2 in height.
         let cow = t.mob("cow", [0.5, 1.0, 0.5], true);
         let p = t.player([0.5 + x, 1.0, 0.5], "lead", 1, false, false);
         t.click(cow, p);
@@ -164,8 +157,7 @@ fn only_some_mobs_take_a_lead_and_only_from_near() {
     }
 }
 
-/// `LeadItem.bindPlayerMobs` and `LeashFenceKnotEntity.interact`: a fence takes the mobs a
-/// player leads on one knot, a click on the knot gives them back, and the empty knot goes.
+/// `LeadItem.bindPlayerMobs` and `LeashFenceKnotEntity.interact`.
 #[test]
 fn a_fence_takes_the_mobs_a_player_leads() {
     let mut t = T::new();
@@ -176,7 +168,7 @@ fn a_fence_takes_the_mobs_a_player_leads() {
     fence(&mut t);
     assert!(!t.sim.entities().iter().any(|e| matches!(e.kind, EntityKind::Attached(_))), "no knot for nobody");
     assert!(t.click(a, p) && t.click(b, p));
-    // The hand is empty now, so this is `FenceBlock.useWithoutItem`.
+    // The hand is empty, so this runs `FenceBlock.useWithoutItem`.
     assert_eq!(t.held(p), 0);
     assert_eq!(fence(&mut t), UseResult::Success);
     let knot = t.holder(a).unwrap();
@@ -188,7 +180,7 @@ fn a_fence_takes_the_mobs_a_player_leads() {
     assert_eq!(t.leads(), 0);
 }
 
-/// `shearOffAllLeashConnections` on a knot: every lead drops, and the knot goes.
+/// `shearOffAllLeashConnections`.
 #[test]
 fn shears_cut_the_leads_of_a_knot() {
     let mut t = T::new();
@@ -199,8 +191,7 @@ fn shears_cut_the_leads_of_a_knot() {
     assert_eq!((t.holder(cow), t.leads(), t.alive(knot)), (None, 1, false));
 }
 
-/// `Entity.interact` of a sneaking player: the mobs it leads are tied to the mob it clicks,
-/// but not to a baby.
+/// `Entity.interact` of a sneaking player. A baby cannot hold a leash.
 #[test]
 fn a_sneaking_click_ties_led_mobs_to_another() {
     for baby in [false, true] {
@@ -215,8 +206,8 @@ fn a_sneaking_click_ties_led_mobs_to_another() {
     }
 }
 
-/// `checkElasticInteractions`: the lead of a cow 8 blocks from a knot, slack for 6, pulls at
-/// its front (0, h/2, w/2) toward (0, h/2, 0) of the knot, and turns it by ten times the torque.
+/// `checkElasticInteractions`: the lead is slack for 6 blocks, pulls from (0, h/2, w/2) of the cow
+/// to (0, h/2, 0) of the knot, and turns the cow by ten times the torque.
 #[test]
 fn a_taut_lead_pulls_and_turns() {
     let mut t = T::new();
@@ -224,12 +215,12 @@ fn a_taut_lead_pulls_and_turns() {
     let knot = t.tie(cow, (8, 1, 0));
     let k = t.pos(knot);
     t.sim.tick();
-    // The cow is 0.9 wide and 1.4 high, the knot 0.375 and 0.5.
+    // The cow is 0.9 wide and 1.4 high, and the knot 0.375 and 0.5.
     let (w, h) = (0.9f32 as f64, 1.4f32 as f64);
     let d = [k[0] - 0.5, k[1] + 0.25 - 1.0 - h / 2.0, k[2] - 0.5 - w / 2.0];
     let dist = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
     let f = d.map(|c| c / dist * (dist - 6.0));
-    // It does not move, so the force counts 0.3.
+    // The cow does not move, so the force is scaled by 0.3.
     let v = t.vel(cow);
     assert!((v[0] - f[0] * 0.3f32 as f64 * 0.8).abs() < 1e-6, "{v:?} {f:?}");
     assert!((v[2] - f[2] * 0.3f32 as f64 * 0.8).abs() < 1e-6, "{v:?} {f:?}");
@@ -237,8 +228,7 @@ fn a_taut_lead_pulls_and_turns() {
     assert!((y_rot + 10.0 * (w / 2.0) * f[0]).abs() < 1e-4, "{y_rot}");
 }
 
-/// `supportQuadLeash`: four leads from a happy ghast to a horse beside it pull it evenly and
-/// do not turn it, though it is `leashElasticDistance` 6 that is slack.
+/// `supportQuadLeash`: four leads pull evenly, so there is no torque.
 #[test]
 fn four_leads_do_not_turn_a_horse() {
     let mut t = T::new();
@@ -253,7 +243,7 @@ fn four_leads_do_not_turn_a_horse() {
     assert!(t.sim.living_by_id(horse).unwrap().y_rot.abs() < 1e-3);
 }
 
-/// `leashTooFarBehaviour` beyond 12, a dead mob and a fence that is gone: the lead drops.
+/// `leashTooFarBehaviour` applies beyond 12 blocks.
 #[test]
 fn a_lead_breaks_or_drops() {
     for how in ["far", "dead", "fence", "ride"] {
@@ -276,7 +266,7 @@ fn a_lead_breaks_or_drops() {
                 assert!(t.sim.start_riding(cow, horse));
             }
         }
-        // A knot looks every 100 ticks whether its fence still stands.
+        // A knot checks its fence every 100 ticks.
         for _ in 0..102 {
             t.sim.tick();
         }
@@ -285,8 +275,7 @@ fn a_lead_breaks_or_drops() {
     }
 }
 
-/// `closeRangeLeashBehaviour` and `whenLeashedTo`: a cow on a slack lead walks up to its holder
-/// and stays about.
+/// `closeRangeLeashBehaviour` and `whenLeashedTo`.
 #[test]
 fn a_led_cow_stays_near_its_holder() {
     let mut t = T::new();

@@ -1,7 +1,3 @@
-//! Horses, donkeys, mules, skeleton and zombie horses, llamas and trader llamas. Expected draws
-//! and values are worked out from the game's Java (named in each test), not recorded from a
-//! running game.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::kinds::{HorseExt, create_offspring_attribute};
@@ -24,7 +20,6 @@ struct T {
 }
 
 impl T {
-    /// A sim with no random ticks and a stone floor with grass on top from -16 to 16 at y 0.
     fn new() -> T {
         let data = data();
         let mut rules = Rules::detect(&data);
@@ -76,7 +71,6 @@ impl T {
         self.sim.living_by_id(player).unwrap().equipment[0].as_ref().map(|s| s.count)
     }
 
-    /// A tamed adult with its health full.
     fn tamed(&mut self, id: &str, at: [f64; 3]) -> u64 {
         let h = self.summon_with(id, at, None);
         self.sim.horse_state_mut(h).unwrap().tamed = true;
@@ -103,7 +97,7 @@ fn stack(item: &str, count: u32) -> Stack {
     Stack { item: item.into(), count, max: 64, components: None }
 }
 
-/// `AbstractHorse.generateSpeed`, `generateJumpStrength`.
+/// `AbstractHorse.generateSpeed` and `generateJumpStrength`.
 fn speed(a: f64, b: f64, c: f64) -> f64 {
     (0.45f32 as f64 + a * 0.3 + b * 0.3 + c * 0.3) * 0.25
 }
@@ -112,15 +106,15 @@ fn jump(a: f64, b: f64, c: f64) -> f64 {
     0.4f32 as f64 + a * 0.2 + b * 0.2 + c * 0.2
 }
 
-/// `Mob.finalizeSpawn`: `triangle(0, 0.11485)` for the follow range, `nextFloat()` for the hand.
+/// `Mob.finalizeSpawn` draws `triangle(0, 0.11485)` for the follow range and `nextFloat()` for the
+/// left hand.
 fn mob_finalize(r: &mut LegacyRandom) {
     r.triangle(0.0, 0.11485000000000001);
     r.next_float();
 }
 
-/// `Horse.finalizeSpawn` draws the variant (`nextInt(7)`) and markings (`nextInt(5)`) from the
-/// level's generator, then `randomizeAttributes`: health `15 + nextInt(8) + nextInt(9)`, speed
-/// from three `nextDouble`s, jump strength from three more; then `Mob.finalizeSpawn`.
+/// `Horse.finalizeSpawn` draws the variant and the markings, and `randomizeAttributes` then draws
+/// health, speed and jump strength. `Mob.finalizeSpawn` draws last.
 #[test]
 fn summoning_a_horse_draws_its_looks_and_attributes() {
     let mut t = T::new();
@@ -138,7 +132,7 @@ fn summoning_a_horse_draws_its_looks_and_attributes() {
     assert_eq!(t.base(h, "minecraft:max_health"), health as f64);
     assert_eq!(t.base(h, "minecraft:movement_speed"), speed(a, b, c));
     assert_eq!(t.base(h, "minecraft:jump_strength"), jump(d, e, f));
-    // The health follows the lower maximum at the end of the first tick.
+    // The health falls to the lower maximum at the end of the first tick.
     t.sim.run(1);
     assert_eq!(t.sim.living_by_id(h).unwrap().health, health);
 }
@@ -159,8 +153,8 @@ fn summoning_a_donkey_or_mule_draws_its_health() {
     }
 }
 
-/// `SkeletonHorse.randomizeAttributes` draws the jump strength; `ZombieHorse`'s its own jump
-/// strength (`0.5 + 3 × nextDouble / 15`) and speed (`(9 + 3 × nextDouble) / 42.16F`).
+/// `SkeletonHorse.randomizeAttributes` draws only the jump strength. `ZombieHorse` has a jump
+/// strength of `0.5 + 3 * nextDouble / 15` and a speed of `(9 + 3 * nextDouble) / 42.16F`.
 #[test]
 fn summoning_undead_horses_draws_their_attributes() {
     let mut t = T::new();
@@ -181,7 +175,7 @@ fn summoning_undead_horses_draws_their_attributes() {
     assert!(t.sim.passengers_of(z).is_empty(), "only a natural spawn brings a rider");
 }
 
-/// `ZombieHorse.finalizeSpawn` for `NATURAL`: a zombie holding an iron spear rides it.
+/// `ZombieHorse.finalizeSpawn` for `NATURAL`.
 #[test]
 fn a_natural_zombie_horse_brings_a_rider() {
     let mut t = T::new();
@@ -193,8 +187,7 @@ fn a_natural_zombie_horse_brings_a_rider() {
     assert_eq!(rider.equipment[0].as_ref().unwrap().item, "minecraft:iron_spear");
 }
 
-/// `Llama.finalizeSpawn`: `nextFloat() < 0.04F` picks a strength range of 5 or 3, then
-/// `1 + nextInt(range)`, then the variant `nextInt(4)`, then the chested health and `Mob`'s.
+/// `Llama.finalizeSpawn`: `nextFloat() < 0.04F` picks a strength range of 5 instead of 3.
 /// `TraderLlama` makes an `EVENT` spawn an adult first.
 #[test]
 fn summoning_a_llama_draws_strength_and_variant() {
@@ -218,8 +211,8 @@ fn summoning_a_llama_draws_strength_and_variant() {
     }
 }
 
-/// `AbstractHorse.createOffspringAttribute`: the parents' average plus their spread and 30% of
-/// the range, times three `nextDouble`s averaged less a half; reflected back into the range.
+/// `AbstractHorse.createOffspringAttribute`: the average of the parents, plus their spread and 30%
+/// of the range, times the average of three `nextDouble`s less a half.
 #[test]
 fn offspring_attributes_are_drawn_between_the_parents() {
     let mut r = LegacyRandom::new(5);
@@ -227,7 +220,7 @@ fn offspring_attributes_are_drawn_between_the_parents() {
     let v = create_offspring_attribute(20.0, 24.0, 15.0, 30.0, &mut r);
     let quality = (q.next_double() + q.next_double() + q.next_double()) / 3.0 - 0.5;
     assert_eq!(v, 22.0 + (4.0 + 0.15 * 15.0 * 2.0) * quality);
-    // Out of range, the excess is reflected: parents at the top give at most the top.
+    // A value outside the range is reflected back into it.
     let mut r = LegacyRandom::new(9);
     for _ in 0..50 {
         let v = create_offspring_attribute(30.0, 30.0, 15.0, 30.0, &mut r);
@@ -235,9 +228,8 @@ fn offspring_attributes_are_drawn_between_the_parents() {
     }
 }
 
-/// `Horse.getBreedOffspring` with a horse: `nextInt(9)` picks whose variant (else a random one,
-/// `nextInt(7)`), `nextInt(5)` whose markings (else `nextInt(5)`), then the three attributes in
-/// the order health, jump strength, speed, each from three `nextDouble`s of this parent.
+/// `Horse.getBreedOffspring` draws whose variant and whose markings to use, and then health, jump
+/// strength and speed, each from three `nextDouble`s of this parent.
 #[test]
 fn a_foal_takes_its_parents_looks_and_attributes() {
     let mut t = T::new();
@@ -280,8 +272,8 @@ fn a_foal_takes_its_parents_looks_and_attributes() {
     assert_eq!(t.sim.entity_random(a).unwrap().next_long(), r.next_long());
 }
 
-/// `canMate`: a horse with a donkey (both tamed, grown, in love and at full health) makes a
-/// mule; a mule mates with nothing (`AbstractHorse.canMate`).
+/// `AbstractHorse.canMate` is false for a mule. Parents must be tamed, grown, in love and at full
+/// health.
 #[test]
 fn horses_and_donkeys_breed_mules() {
     let mut t = T::new();
@@ -307,9 +299,8 @@ fn horses_and_donkeys_breed_mules() {
     assert_eq!(t.count_of("minecraft:mule"), 2, "the horse and donkey had a mule");
 }
 
-/// `Horse.mobInteract`: wheat is food (`fedFood`, `handleEating`: +3 temper on an untamed horse,
-/// the eating sound's pitch from two `nextFloat`s), used up from the hand; anything else makes
-/// an untamed horse rear and make its angry sound (`makeMad`: `getVoicePitch`).
+/// `Horse.mobInteract`: wheat gives 3 temper (`handleEating`), and anything else makes an untamed
+/// horse rear (`makeMad`). Both sounds draw two floats for the pitch.
 #[test]
 fn feeding_and_angering_an_untamed_horse() {
     let mut t = T::new();
@@ -331,13 +322,13 @@ fn feeding_and_angering_an_untamed_horse() {
     r.next_float();
     assert!(t.state(h).standing);
     assert_eq!(t.sim.entity_random(h).unwrap().next_long(), r.next_long());
-    // Rearing makes it immobile for 20 ticks.
+    // A rearing horse is immobile for 20 ticks.
     t.sim.run(25);
     assert!(!t.state(h).standing);
 }
 
-/// `RunAroundLikeCrazyGoal`: a player on an untamed horse is tamed in once `nextInt(maxTemper)`
-/// falls under the temper; at full temper always.
+/// `RunAroundLikeCrazyGoal` tames when `nextInt(maxTemper)` is under the temper, which is certain
+/// at full temper.
 #[test]
 fn riding_an_untamed_horse_tames_it_at_full_temper() {
     let mut t = T::new();
@@ -357,7 +348,7 @@ fn riding_an_untamed_horse_tames_it_at_full_temper() {
     assert_eq!(t.sim.vehicle_of(p), Some(h), "a tamed horse keeps its rider");
 }
 
-/// At temper 0 the horse throws its rider off (`ejectPassengers`), gains 5 temper and rears.
+/// `RunAroundLikeCrazyGoal` adds 5 temper when it throws the rider.
 #[test]
 fn an_untamed_horse_throws_its_rider() {
     let mut t = T::new();
@@ -375,9 +366,8 @@ fn an_untamed_horse_throws_its_rider() {
     assert!(!t.state(h).tamed);
 }
 
-/// A saddle goes on a tamed horse (`Equippable.equipOnTarget`: one split off the stack, a
-/// guaranteed drop, the equip sound's seed from `nextLong`); then a player gets on and steers
-/// it: its AI stops and it stays where the absent client would move it, facing the rider's way.
+/// `Equippable.equipOnTarget` draws a `nextLong` for the seed of the equip sound. A ridden horse
+/// has no AI, and stays because its client would move it.
 #[test]
 fn saddling_and_riding_a_tamed_horse() {
     let mut t = T::new();
@@ -399,14 +389,13 @@ fn saddling_and_riding_a_tamed_horse() {
     let e = t.sim.entities().iter().find(|e| e.uid == h).unwrap();
     assert_eq!([e.pos[0], e.pos[2]], [at[0], at[2]]);
     assert_eq!(t.sim.living_by_id(h).unwrap().y_rot, 90.0);
-    // Killed, it drops its saddle (a preserved drop, after a `nextFloat`).
+    // The saddle is a guaranteed drop.
     assert!(t.sim.damage_entity(h, "generic_kill", 1000.0));
     assert!(t.items().contains(&"minecraft:saddle".to_string()), "{:?}", t.items());
 }
 
-/// An untamed donkey refuses a chest (it rears); a tamed one takes it (`equipChest`: two
-/// `nextFloat`s for the sound) and gets 15 slots; a llama gets three per strength. On death the
-/// chest and the inventory drop.
+/// `equipChest` draws two floats for its sound. A donkey gets 15 slots, and a llama three for each
+/// point of strength.
 #[test]
 fn chests_on_donkeys_and_llamas() {
     let mut t = T::new();
@@ -436,8 +425,7 @@ fn chests_on_donkeys_and_llamas() {
     assert!(items.contains(&"minecraft:diamond".to_string()), "{items:?}");
 }
 
-/// Carpets go on llamas (`Equippable.llamaSwag`, the body slot) and horse armor on horses, not
-/// the other way round.
+/// `Equippable.llamaSwag` fits only llamas.
 #[test]
 fn carpets_on_llamas_and_armor_on_horses() {
     let mut t = T::new();
@@ -447,7 +435,7 @@ fn carpets_on_llamas_and_armor_on_horses() {
     let p = t.player([2.5, 1.0, 0.5], Some("minecraft:red_carpet"), 2);
     assert!(t.sim.horse_interact(l, p));
     assert_eq!(t.sim.living_by_id(l).unwrap().equipment[6].as_ref().unwrap().item, "minecraft:red_carpet");
-    // On a horse a carpet is not armor: the player gets on instead.
+    // A carpet is no horse armour, so the player gets on instead.
     assert!(t.sim.horse_interact(h, p));
     assert!(t.sim.living_by_id(h).unwrap().equipment[6].is_none());
     assert_eq!(t.sim.vehicle_of(p), Some(h));
@@ -458,8 +446,7 @@ fn carpets_on_llamas_and_armor_on_horses() {
     assert_eq!(t.sim.living_by_id(h2).unwrap().equipment[6].as_ref().unwrap().item, "minecraft:iron_horse_armor");
 }
 
-/// `AbstractHorse.hurtServer`: a hurt that takes draws `nextInt(3)` after the hurt sound's
-/// pitch, and rears on 0.
+/// `AbstractHorse.hurtServer` draws `nextInt(3)` after the pitch of the hurt sound, and rears on 0.
 #[test]
 fn a_hurt_horse_may_rear() {
     let mut reared = 0;
@@ -480,8 +467,8 @@ fn a_hurt_horse_may_rear() {
     assert!(reared > 0);
 }
 
-/// `AbstractHorse.aiStep`: on grass a horse now and then grazes (`nextInt(300)`), stands still
-/// for 50 ticks, and gets up again; a llama never does (`canEatGrass`).
+/// `AbstractHorse.aiStep` starts to graze if `nextInt(300)` is 0, for 50 ticks. `canEatGrass` is
+/// false for a llama.
 #[test]
 fn horses_graze_and_llamas_do_not() {
     let mut t = T::new();
@@ -500,8 +487,7 @@ fn horses_graze_and_llamas_do_not() {
     assert!(grazed && ended);
 }
 
-/// `Llama.spit`: a spit leaves just in front of the llama and flies toward its target, and
-/// `didSpit` makes `LlamaHurtByTargetGoal` let go.
+/// `Llama.spit` sets `didSpit`, which ends `LlamaHurtByTargetGoal`.
 #[test]
 fn a_llama_spits_at_its_target() {
     let mut t = T::new();
@@ -516,7 +502,7 @@ fn a_llama_spits_at_its_target() {
     assert!(spit.vel[0] > 1.0, "it flies toward the cow: {:?}", spit.vel);
 }
 
-/// A llama joins a caravan behind a leashed llama (`LlamaFollowCaravanGoal`).
+/// `LlamaFollowCaravanGoal`.
 #[test]
 fn llamas_follow_a_leashed_llama() {
     let mut t = T::new();
@@ -531,8 +517,7 @@ fn llamas_follow_a_leashed_llama() {
     assert_eq!(t.sim.mob_by_id(lead).unwrap().caravan_tail, Some(follower));
 }
 
-/// `TraderLlama.maybeDespawn`: untamed and unled, it counts its delay down and goes at 0; tamed
-/// it stays.
+/// `TraderLlama.maybeDespawn` counts down only while the llama is untamed and not leashed.
 #[test]
 fn a_trader_llama_despawns_when_its_time_is_up() {
     let mut t = T::new();
@@ -550,10 +535,8 @@ fn a_trader_llama_despawns_when_its_time_is_up() {
     assert_eq!(t.state(b).despawn_delay, 5);
 }
 
-/// `SkeletonTrapGoal`: a player within 10 blocks of a trap sets it off: visual lightning, the
-/// trap horse tamed with a skeleton on it, and three more skeleton horses (finalized with
-/// `TRIGGERED`, persistent, tamed) with skeletons, pushed off by `triangle(0, 1.1485)` twice each
-/// from the trap horse's generator.
+/// `SkeletonTrapGoal` needs a player within 10 blocks. It adds three more skeleton horses, which
+/// are finalized with `TRIGGERED`, persistent and tamed.
 #[test]
 fn a_skeleton_trap_springs_on_a_player() {
     let mut t = T::new();
@@ -590,7 +573,7 @@ fn a_skeleton_trap_springs_on_a_player() {
         .filter(|e| e.uid != h && matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:skeleton_horse"))
         .map(|e| e.uid)
         .collect();
-    // Each rider is a full skeleton: `createSkeleton` gives it a helmet if it has none.
+    // `createSkeleton` gives the rider a helmet if it has none.
     for u in horses.iter().map(|&o| t.sim.passengers_of(o)[0]).chain([rider[0]]) {
         let l = t.sim.living_by_id(u).unwrap();
         let has = |s: rdk_sim::Slot| l.equipment[s as usize].as_ref().map(|s| s.item.clone());
@@ -603,11 +586,11 @@ fn a_skeleton_trap_springs_on_a_player() {
         assert!(t.sim.mob_by_id(o).unwrap().persistent);
         assert_eq!(t.sim.passengers_of(o).len(), 1);
     }
-    // The goal is gone with the trap.
+    // The goal is removed with the trap.
     assert!(!t.sim.mob_by_id(h).unwrap().goals.running().contains(&"SkeletonTrapGoal"));
 }
 
-/// An untamed trap horse that nobody comes near goes after `TRAP_MAX_LIFE` (18000) ticks.
+/// `TRAP_MAX_LIFE` is 18000 ticks.
 #[test]
 fn an_unsprung_skeleton_trap_goes_away() {
     let mut t = T::new();
@@ -620,8 +603,7 @@ fn an_unsprung_skeleton_trap_goes_away() {
     assert!(t.sim.living_by_id(h).is_none());
 }
 
-/// The skeleton horse ignores a player until tamed (`SkeletonHorse.mobInteract`), and the
-/// undead horses grow up only with time (`canAgeUp`).
+/// `SkeletonHorse.mobInteract`.
 #[test]
 fn skeleton_horses_ignore_untamed_clicks() {
     let mut t = T::new();
@@ -634,16 +616,13 @@ fn skeleton_horses_ignore_untamed_clicks() {
     assert_eq!(t.sim.vehicle_of(p), Some(h));
 }
 
-// --- camels ------------------------------------------------------------------------------------
-
 fn height(t: &T, uid: u64) -> f32 {
     let i = t.sim.entity_index(uid).unwrap();
     t.sim.entities()[i].size().1
 }
 
-/// `Camel.finalizeSpawn`: `CamelAi.initMemories` and `AbstractHorse.randomizeAttributes` draw
-/// nothing, so only `Mob`'s draws come from the level. It starts as if it stood up long ago,
-/// which at the start of the world is still mid-transition; a camel is always tamed.
+/// `CamelAi.initMemories` and `AbstractHorse.randomizeAttributes` draw nothing. A new camel counts
+/// as having stood up long ago, but at the start of the world it is still in the transition.
 #[test]
 fn summoning_a_camel_draws_only_the_mob_finalize() {
     let mut t = T::new();
@@ -657,8 +636,8 @@ fn summoning_a_camel_draws_only_the_mob_finalize() {
     assert_eq!(t.sim.camel_pose(c), Some((false, false)));
 }
 
-/// `Camel.sitDown`: the sound's pitch is drawn, it is 1.43 lower, and for two seconds it is
-/// sitting down; hurt, it stands up at once (`actuallyHurt`'s `standUpInstantly`).
+/// `Camel.sitDown` draws the pitch of the sound and lowers the camel by 1.43. It is sitting down
+/// for two seconds, and `actuallyHurt` calls `standUpInstantly`.
 #[test]
 fn a_sitting_camel_is_lower_and_stands_up_when_hurt() {
     let mut t = T::new();
@@ -678,7 +657,7 @@ fn a_sitting_camel_is_lower_and_stands_up_when_hurt() {
     assert_eq!(height(&t, c), 2.375);
 }
 
-/// `Camel.tick`: a sitting camel in water stands up at once.
+/// `Camel.tick`.
 #[test]
 fn a_sitting_camel_stands_up_in_water() {
     let mut t = T::new();
@@ -690,8 +669,7 @@ fn a_sitting_camel_stands_up_in_water() {
     assert_eq!(t.sim.camel_pose(c).map(|p| p.0), Some(false));
 }
 
-/// `Camel.handleEating`: a grown camel (always tamed) fed a cactus falls in love, the eating
-/// sound's pitch drawn; two in love make a baby camel.
+/// `Camel.handleEating` draws the pitch of the eating sound.
 #[test]
 fn camels_fed_cactus_breed() {
     let mut t = T::new();
@@ -714,7 +692,7 @@ fn camels_fed_cactus_breed() {
     assert_eq!(t.count_of("minecraft:camel"), 3);
 }
 
-/// `Camel.mobInteract`: a saddle goes on, then two players get on and a third does not.
+/// `Camel.mobInteract`.
 #[test]
 fn a_saddled_camel_carries_two() {
     let mut t = T::new();
@@ -733,8 +711,7 @@ fn a_saddled_camel_carries_two() {
     assert_eq!(t.sim.vehicle_of(s), None);
 }
 
-/// `CamelHusk`: never a baby, never in love, kept once a player clicks it, and gone when far
-/// from players.
+/// `CamelHusk` becomes persistent when a player clicks it.
 #[test]
 fn a_camel_husk_never_breeds_and_is_kept_once_clicked() {
     let mut t = T::new();

@@ -1,7 +1,3 @@
-//! Leashes against the game's `Leashable`, `LeadItem` and `LeashFenceKnotEntity`: the pull of a
-//! taut lead, where it snaps, who can be leashed, what players do with leads, and what a happy
-//! ghast holds and carries. The expected numbers follow the game's arithmetic.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::world::Stack;
@@ -24,7 +20,6 @@ struct T {
 }
 
 impl T {
-    /// A stone floor under y 1, and a fence at (0, 1, 0).
     fn new() -> T {
         let data = data();
         let mut sim = Sim::new(data.clone(), Rules::detect(&data));
@@ -85,8 +80,8 @@ impl T {
     }
 }
 
-/// `computeDampenedSpringInteraction` over a lead 2 blocks too long: 0.3 of the stretch, by
-/// `AXIS_SPECIFIC_ELASTICITY`, then `floatBoat`'s 0.9 in the air; the torque turns the boat.
+/// `computeDampenedSpringInteraction` on a lead 2 blocks too long: 0.3 of the stretch from
+/// `AXIS_SPECIFIC_ELASTICITY`, then 0.9 from `floatBoat` in the air.
 #[test]
 fn a_taut_lead_pulls_and_turns_a_boat() {
     let mut t = T::new();
@@ -106,8 +101,8 @@ fn a_taut_lead_pulls_and_turns_a_boat() {
     assert!((t.boat_yaw(b) as f64 + 10.0 * 0.6875 * force[0]).abs() < 1.0e-4, "{}", t.boat_yaw(b));
 }
 
-/// `tickLeash` leaves a slack lead alone, and drops it as an item past `leashSnapDistance`, 12
-/// blocks; the knot goes with its last leash.
+/// `tickLeash` drops the lead beyond `leashSnapDistance`, 12 blocks. The knot is removed with its
+/// last leash.
 #[test]
 fn a_lead_is_slack_when_short_and_snaps_when_too_long() {
     for (x, snaps) in [(4.5, false), (13.5, true)] {
@@ -122,8 +117,8 @@ fn a_lead_is_slack_when_short_and_snaps_when_too_long() {
     }
 }
 
-/// `PathfinderMob.closeRangeLeashBehaviour`: a leashed cow walks up to two blocks from the knot
-/// and stays there, its home the fence.
+/// `PathfinderMob.closeRangeLeashBehaviour` makes the fence the cow's home and lets it walk up to
+/// two blocks from the knot.
 #[test]
 fn a_leashed_cow_stays_close_to_its_knot() {
     let mut t = T::new();
@@ -140,8 +135,7 @@ fn a_leashed_cow_stays_close_to_its_knot() {
     assert_eq!(t.leads(), 0);
 }
 
-/// `Entity.interact` with a lead: it is used up and the mob follows the player; monsters and
-/// villagers cannot be leashed. The holder's click takes it off again and the lead drops.
+/// `Entity.interact`.
 #[test]
 fn a_player_leashes_a_cow_but_not_a_zombie() {
     let mut t = T::new();
@@ -158,8 +152,7 @@ fn a_player_leashes_a_cow_but_not_a_zombie() {
     assert_eq!((t.sim.leash_holder_of(cow), t.held_count(p), t.leads()), (None, 1, 1));
 }
 
-/// `LeadItem.bindPlayerMobs` by clicking a fence ties the player's mobs to a new knot; clicking
-/// the knot takes them back; shears cut all of a knot's leads.
+/// `LeadItem.bindPlayerMobs`.
 #[test]
 fn a_player_ties_mobs_to_a_fence_and_cuts_them_off() {
     let mut t = T::new();
@@ -185,8 +178,7 @@ fn a_player_ties_mobs_to_a_fence_and_cuts_them_off() {
     assert!(t.entity(knot).is_none());
 }
 
-/// `tickLeash`: a dead mob's lead drops; `Mob.startRiding` drops it too, and `setLeashedTo` takes
-/// the mob off what it rides.
+/// `tickLeash` and `Mob.startRiding` drop the lead, and `setLeashedTo` dismounts the mob.
 #[test]
 fn death_and_riding_end_a_leash() {
     let mut t = T::new();
@@ -204,8 +196,7 @@ fn death_and_riding_end_a_leash() {
     assert_eq!((t.sim.leash_holder_of(cow), t.leads()), (None, 2));
 }
 
-/// `supportQuadLeashAsHolder`: a happy ghast pulls a boat by four corners at once, so it does not
-/// turn; a cow on the same lead by its middle front would.
+/// `supportQuadLeashAsHolder`: a happy ghast pulls a boat by four corners, so there is no torque.
 #[test]
 fn a_happy_ghast_pulls_a_boat_straight() {
     let mut t = T::new();
@@ -218,7 +209,7 @@ fn a_happy_ghast_pulls_a_boat_straight() {
     assert!(t.boat_yaw(b).abs() < 1.0e-3, "{}", t.boat_yaw(b));
 }
 
-/// `HappyGhast.canBeCollidedWith`: solid while it holds still for a player on top, else not.
+/// `HappyGhast.canBeCollidedWith` is true only while it holds still for a player on top.
 #[test]
 fn a_still_happy_ghast_is_solid() {
     for on_top in [true, false] {
@@ -236,8 +227,7 @@ fn a_still_happy_ghast_is_solid() {
     }
 }
 
-/// `Mob.interact` runs a lead before the horse's own click: the lead ties it and does not put the
-/// player on its back, which an empty hand does.
+/// `Mob.interact` handles a lead before the horse's own interaction.
 #[test]
 fn a_lead_on_a_horse_ties_it_instead_of_mounting() {
     let mut t = T::new();

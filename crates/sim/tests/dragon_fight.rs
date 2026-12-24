@@ -1,6 +1,3 @@
-//! The End's dragon fight. Expected values are worked out from `EnderDragonFight`,
-//! `DragonRespawnStage` and the features they place.
-
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::dragon_fight::RespawnStage;
@@ -21,7 +18,6 @@ fn data() -> Arc<GameData> {
 
 const SEED: u64 = 7;
 
-/// End stone from -10 to 10 at y 60, and a creative player on it.
 fn end() -> (Sim, u64) {
     let data = data();
     let mut rules = Rules::detect(&data);
@@ -49,7 +45,7 @@ fn dragons(sim: &Sim) -> Vec<u64> {
     sim.entities().iter().filter(is).map(|e| e.uid).collect()
 }
 
-/// The crystals: their ids, places, beams, and whether they are invulnerable.
+/// The id, position, beam target and invulnerability of each crystal.
 fn crystals(sim: &Sim) -> Vec<(u64, [f64; 3], Option<Pos>, bool)> {
     let of = |e: &rdk_sim::Entity| match e.kind {
         EntityKind::EndCrystal { beam_target, invulnerable, .. } if e.alive => Some((e.uid, e.pos, beam_target, invulnerable)),
@@ -58,7 +54,7 @@ fn crystals(sim: &Sim) -> Vec<(u64, [f64; 3], Option<Pos>, bool)> {
     sim.entities().iter().filter_map(of).collect()
 }
 
-/// `EndPodiumFeature` at `y`: a pillar of bedrock with torches, a rim, and the portal in it.
+/// `EndPodiumFeature` at `y`.
 fn podium(sim: &Sim, y: i32, open: bool) {
     let inside = if open { "end_portal" } else { "air" };
     for h in 0..4 {
@@ -76,7 +72,7 @@ fn podium(sim: &Sim, y: i32, open: bool) {
     assert_ne!(name(sim, 3, y, 3), "bedrock");
 }
 
-/// `Util.shuffle` of 0 to `n` with a generator of `seed`.
+/// `Util.shuffle` of `0..n`.
 fn shuffled(n: i32, seed: i64) -> Vec<i32> {
     let mut r = LegacyRandom::new(seed);
     let mut v: Vec<i32> = (0..n).collect();
@@ -86,10 +82,9 @@ fn shuffled(n: i32, seed: i64) -> Vec<i32> {
     v
 }
 
-/// `scanState` and `findOrCreateDragon`: a new End gets a shut portal on the ground of the
-/// middle and a dragon 128 up, once a player is within 192 blocks of there; `setDragonKilled`
-/// opens the portal, puts the egg on it, and makes the last of the shuffled gateways; and the
-/// first dragon gives 12000 experience.
+/// `scanState` and `findOrCreateDragon` run once a player is within 192 blocks. `setDragonKilled`
+/// opens the portal, places the egg and creates the last of the shuffled gateways. The first dragon
+/// gives 12000 experience.
 #[test]
 fn the_first_dragon_comes_and_dies() {
     let (mut s, _) = end();
@@ -116,7 +111,7 @@ fn the_first_dragon_comes_and_dies() {
         EntityKind::ExperienceOrb { value, count, .. } => value * count,
         _ => 0,
     };
-    // Far over the player, who takes none of it yet.
+    // The orbs are far above the player, so none is collected yet.
     assert_eq!(s.entities().iter().filter(|e| e.alive).map(xp).sum::<i32>(), 12000);
     let angle = 2.0 * (-std::f64::consts::PI + std::f64::consts::PI / 20.0 * *shuffled(20, SEED as i64).last().unwrap() as f64);
     let (x, z) = ((96.0 * angle.cos()).floor() as i32, (96.0 * angle.sin()).floor() as i32);
@@ -129,7 +124,7 @@ fn the_first_dragon_comes_and_dies() {
     assert!(f.dragon_killed && f.previously_killed && f.gateways.len() == 19);
 }
 
-/// `updatePlayers`: nothing happens with every player over 192 blocks from 0 128 0.
+/// `updatePlayers` ignores players more than 192 blocks from 0 128 0.
 #[test]
 fn no_dragon_comes_without_a_player_near() {
     let (mut s, _) = end();
@@ -143,7 +138,6 @@ fn no_dragon_comes_without_a_player_near() {
     far.add_player([200.5, 61.0, 0.5], &PlayerOptions { creative: true, ..Default::default() });
     far.run(30);
     assert!(dragons(&far).is_empty() && far.dragon_fight().unwrap().needs_state_scanning);
-    // And none at all in an End already won.
     s.run(30);
     assert!(dragons(&s).is_empty());
     assert_eq!(name(&s, 0, 61, 0), "air");
@@ -151,8 +145,8 @@ fn no_dragon_comes_without_a_player_near() {
     assert!(Sim::new(data.clone(), Rules::detect(&data)).dragon_fight().is_none());
 }
 
-/// `EndSpikeFeature`: ten pillars 42 from the middle, each of its own size from 0 to 9, which
-/// makes it `2 + size / 3` wide and `76 + size * 3` high, sizes 1 and 2 being caged.
+/// `EndSpikeFeature`: pillar sizes 0 to 9 give a radius of `2 + size / 3` and a height of `76 +
+/// size * 3`. Sizes 1 and 2 are caged.
 #[test]
 fn pillars_stand_in_a_ring() {
     let (mut s, _) = end();
@@ -182,10 +176,9 @@ fn place_crystal(s: &mut Sim, x: i32, z: i32) {
     assert!(s.use_item_on(Pos::new(x, 60, z), &stack, Dir::Up, [x as f64 + 0.5, 61.0, z as f64 + 0.5], Dir::North));
 }
 
-/// The End of a dead dragon with its portal at y 60 and crystals on all sides of it.
 fn respawning() -> Sim {
     let (mut s, _) = end();
-    // `tryRespawn` makes the portal at the first crystal if there is none.
+    // `tryRespawn` creates the portal at the first crystal if none is known.
     for (n, (x, z)) in [(0, -3), (3, 0), (0, 3), (-3, 0)].into_iter().enumerate() {
         if n == 0 {
             s.put(Pos::new(0, 60, -3), s.data().id_of(&BlockState::parse("bedrock").unwrap()).unwrap());
@@ -199,7 +192,7 @@ fn respawning() -> Sim {
     s
 }
 
-/// `DragonRespawnStage`: one tick, 101, 401 (40 a pillar) and 101 of them, then the dragon.
+/// `DragonRespawnStage`: the stages take 1, 101, 401 (40 for each pillar) and 101 ticks.
 #[test]
 fn four_crystals_bring_the_dragon_back() {
     let mut s = respawning();
@@ -218,7 +211,7 @@ fn four_crystals_bring_the_dragon_back() {
     assert_eq!((crystals(&s).len(), name(&s, first.x, 70, first.z)), (4, "air".into()));
     s.run(1);
     assert_eq!((crystals(&s).len(), name(&s, first.x, 70, first.z)), (5, "obsidian".into()));
-    // Nothing breaks the crystal of a pillar yet.
+    // The crystal of a new pillar is invulnerable during the respawn.
     let new = crystals(&s).iter().find(|c| c.3).copied().expect("an invulnerable crystal");
     assert_eq!(new.2, Some(Pos::new(0, 128, 0)));
     assert!(!s.damage_entity(new.0, "minecraft:magic", 1.0));
@@ -237,13 +230,13 @@ fn four_crystals_bring_the_dragon_back() {
     podium(&s, 60, false);
 }
 
-/// `onCrystalDestroyed` with one of the four: `abortRespawnSequence`.
+/// `onCrystalDestroyed` calls `abortRespawnSequence` for one of the four.
 #[test]
 fn breaking_one_of_the_four_stops_the_respawn() {
     let mut s = respawning();
     s.run(20);
     let one = crystals(&s)[0].0;
-    // Fireworks do not make it explode, which would take the rest along.
+    // A firework breaks the crystal without an explosion, which would destroy the others too.
     assert!(s.damage_entity(one, "minecraft:fireworks", 1.0));
     assert_eq!(s.dragon_fight().unwrap().respawn_stage, None);
     podium(&s, 60, true);
@@ -251,9 +244,9 @@ fn breaking_one_of_the_four_stops_the_respawn() {
     assert!(dragons(&s).is_empty());
 }
 
-/// `aliveCrystals`: counted every 100 ticks, and with any left the dragon flies round the outer
-/// ring (60 blocks out) as well; a crystal it is healed by hurts it for 10 when it goes
-/// (`EnderDragon.onCrystalDestroyed`), which the fight tells it.
+/// `aliveCrystals` is counted every 100 ticks. While any are left, the dragon also flies the outer
+/// ring, 60 blocks out. Destroying the crystal that heals it deals 10 damage
+/// (`EnderDragon.onCrystalDestroyed`).
 #[test]
 fn crystals_keep_the_dragon_far_out_and_hurt_it_when_they_go() {
     let (mut s, _) = end();
@@ -285,7 +278,7 @@ fn crystals_keep_the_dragon_far_out_and_hurt_it_when_they_go() {
     assert_eq!(s.dragon_fight().unwrap().alive_crystals, 9);
 }
 
-/// `EndCrystal.tick`: where there is a dragon fight a crystal keeps a fire in its block.
+/// `EndCrystal.tick` lights a fire only where there is a dragon fight.
 #[test]
 fn a_crystal_burns_in_the_end_alone() {
     let (mut s, _) = end();
@@ -300,7 +293,7 @@ fn a_crystal_burns_in_the_end_alone() {
     assert_eq!(name(&s, 0, 61, 0), "air");
 }
 
-/// `EndCrystal.kill` tells the fight: killing one of the four stops the respawn.
+/// `EndCrystal.kill` notifies the fight.
 #[test]
 fn a_killed_crystal_stops_the_respawn() {
     let mut s = respawning();
@@ -311,7 +304,7 @@ fn a_killed_crystal_stops_the_respawn() {
     podium(&s, 60, true);
 }
 
-/// `EnderDragon.kill` ends the fight at once (`setDragonKilled`).
+/// `EnderDragon.kill` calls `setDragonKilled` at once.
 #[test]
 fn a_killed_dragon_opens_the_portal() {
     let (mut s, _) = end();

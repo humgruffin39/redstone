@@ -1,19 +1,15 @@
-//! `/give`, `/clear`, `/item` and the conditions on items and slots.
-
 use super::*;
 
 fn ok(s: &mut Sim, command: &str) {
     assert_eq!(run(s, command), None, "{command}");
 }
 
-/// A sim with one player.
 fn with_player() -> (Sim, u64) {
     let mut s = sim();
     let p = s.add_player([0.5, 1.0, 5.5], &PlayerOptions::default());
     (s, p)
 }
 
-/// What is in a slot of a player's inventory.
 fn slot(s: &Sim, p: u64, n: usize) -> Option<(String, u32)> {
     s.player_inventory(p)[n].as_ref().map(|st| (st.item.trim_start_matches("minecraft:").to_string(), st.count))
 }
@@ -22,7 +18,7 @@ fn has(item: &str, count: u32) -> Option<(String, u32)> {
     Some((item.to_string(), count))
 }
 
-/// The stacks lying about, with their age, pickup delay and whether they are for one player.
+/// The count, age and pickup delay of each item on the ground, and whether it has an owner.
 fn dropped(s: &Sim) -> Vec<(u32, i32, i32, bool)> {
     let of = |e: &rdk_sim::Entity| match &e.kind {
         rdk_sim::EntityKind::Item { stack, age, pickup_delay } => {
@@ -39,7 +35,7 @@ fn give_fills_the_inventory_and_drops_the_rest() {
     let (mut s, p) = with_player();
     assert_eq!(result(&mut s, "give @a stone 70"), 1);
     assert_eq!((slot(&s, p, 0), slot(&s, p, 1)), (has("stone", 64), has("stone", 6)));
-    // One that cannot be picked up is shown for each stack.
+    // `/give` shows a fake item, which cannot be picked up, for each stack.
     assert_eq!(dropped(&s), [(1, 5999, 32767, false), (1, 5999, 32767, false)]);
     s.run(2);
     assert_eq!(dropped(&s), []);
@@ -56,7 +52,7 @@ fn give_fills_the_inventory_and_drops_the_rest() {
     assert_eq!(syntax(&mut s, "give @p stone 0"), "argument.integer.low: 1 0");
 }
 
-/// `ItemEntity.playerTouch`: an item with a target is picked up by nobody else.
+/// `ItemEntity.playerTouch`.
 #[test]
 fn what_is_dropped_for_one_player_is_not_for_another() {
     let (mut s, p) = with_player();
@@ -72,7 +68,7 @@ fn what_is_dropped_for_one_player_is_not_for_another() {
     s.run(3);
     assert_eq!((dropped(&s).len(), slot(&s, p, 0)), (0, has("stone", 3)));
 
-    // What is for one does not join what is for the other.
+    // Items with different owners do not merge.
     ok(&mut s, "item fill entity @a hotbar.* with dirt 64");
     ok(&mut s, "item fill entity @a inventory.* with dirt 64");
     ok(&mut s, "give @a gravel");
@@ -87,7 +83,7 @@ fn items_take_components() {
     let st = s.player_inventory(p)[0].clone().unwrap();
     let have = from_snbt(st.components.as_deref().unwrap()).unwrap();
     assert_eq!(path(&have, &["minecraft:enchantments", "minecraft:sharpness"]), Some(&Nbt::Int(5)));
-    // What is the item's own is not kept, and what is taken off is.
+    // A component equal to the item's default is not stored, but a removed one is.
     assert_eq!(path(&have, &["minecraft:repair_cost"]), None);
     assert!(path(&have, &["!minecraft:lore"]).is_some());
     assert_eq!(told(&s), 0);
@@ -96,17 +92,16 @@ fn items_take_components() {
     ok(&mut s, "give @p diamond_sword[damage=0]");
     assert_eq!(s.player_inventory(p)[0].clone().unwrap().components, None);
 
-    // A stack is as high as its component says.
     ok(&mut s, "clear @p");
     ok(&mut s, "give @p stone[max_stack_size=16] 20");
     assert_eq!((slot(&s, p, 0), slot(&s, p, 1)), (has("stone", 16), has("stone", 4)));
 
-    // A value that is not checked is told.
+    // A component value that the simulator does not check is noted.
     ok(&mut s, "give @p barrel[container=[{slot:0,item:{id:stone,count:64}}]]");
     assert_eq!(told(&s), 0);
     ok(&mut s, "give @p stone[lore=['a']]");
     assert_eq!(told(&s), 1);
-    // `ItemStackTemplate.CODEC`: a count of 1 is left out, and so in a stack of a stack.
+    // `ItemStackTemplate.CODEC` omits a count of 1, also in nested stacks.
     let inner = r#"{slot:0,item:{id:stone,count:1}},{slot:1,item:{id:barrel,components:{container:[{slot:2,item:{id:dirt,count:65}}]}}}"#;
     ok(&mut s, "clear @p");
     ok(&mut s, &format!("give @p barrel[container=[{inner}]]"));
@@ -155,7 +150,7 @@ fn clear_takes_matching_items_up_to_a_count() {
     ok(&mut s, "item replace entity @p armor.head with stone 4");
     ok(&mut s, "item replace entity @p player.crafting.2 with stone 3");
     ok(&mut s, "item replace entity @p player.cursor with stone 2");
-    // Nothing is taken when only counting.
+    // A maximum of 0 only counts.
     assert_eq!(result(&mut s, "clear @p stone 0"), 19);
     assert_eq!(result(&mut s, "clear @p stone 12"), 12);
     assert_eq!((slot(&s, p, 0), slot(&s, p, 39)), (None, has("stone", 2)));
@@ -232,7 +227,7 @@ fn item_replace_fill_and_override_spread_items_over_slots() {
     assert_eq!(result(&mut s, "item override block 2 1 0 container.* with dirt"), 27);
     assert_eq!((held(&mut s, 2, "stone"), held(&mut s, 2, "dirt")), (0, 1));
 
-    // Copies go from the source in its order, empty slots too, and what does not fit is left.
+    // Copying keeps the order of the source, includes empty slots, and drops what does not fit.
     ok(&mut s, "item replace block 2 1 0 container.2 with gravel 5");
     assert_eq!(result(&mut s, "item replace block 3 1 0 container.* from block 2 1 0 container.*"), 9);
     assert_eq!((held(&mut s, 3, "dirt"), held(&mut s, 3, "gravel")), (1, 5));
@@ -240,14 +235,15 @@ fn item_replace_fill_and_override_spread_items_over_slots() {
     let set = "item replace block 3 1 0 container.0 from block 2 1 0 container.2 {type:set_count,count:9}";
     ok(&mut s, set);
     assert_eq!(held(&mut s, 3, "gravel"), 14);
-    // The items of a source come round again.
+    // The source items repeat until the target is full.
     ok(&mut s, "summon zombie 8 1 5 {NoAI:1b}");
     ok(&mut s, "item replace entity @e[type=zombie] weapon with stick");
     put(&mut s, (4, 1, 0), "dropper");
     assert_eq!(result(&mut s, "item fill block 4 1 0 container.* from entity @e[type=zombie] weapon.*"), 9);
     assert_eq!(held(&mut s, 4, "stick"), 5);
 
-    // A modifier runs on empty slots too, which stay empty, and a stack stays within its height.
+    // A modifier also runs on empty slots, which stay empty, and the count is capped at the stack
+    // size.
     assert_eq!(result(&mut s, "item modify block 3 1 0 container.* {type:set_count,count:90}"), 9);
     assert_eq!(held(&mut s, 3, "gravel"), 128);
     assert_eq!(result(&mut s, "item modify block 3 1 0 container.3 {type:set_count,count:1}"), 1);
@@ -260,7 +256,7 @@ fn item_replace_fill_and_override_spread_items_over_slots() {
     let none = failed("commands.item.source.no_such_slot: container.30");
     assert_eq!(run(&mut s, "item replace block 2 1 0 container.0 from block 2 1 0 container.30"), none);
     assert_eq!(run(&mut s, "item fill block 2 1 0 container.0 from block 2 1 0 container.30"), none);
-    // `requireNonEmptySlotSource` is false for `override`, which empties its slots then.
+    // `requireNonEmptySlotSource` is false for `override`, which then empties its slots.
     assert_eq!(result(&mut s, "item override block 3 1 0 container.* from block 2 1 0 container.30"), 9);
     assert_eq!(result(&mut s, "data get block 3 1 0 Items"), 0);
     let none = failed("commands.item.target.not_a_container: 0 0 0");
@@ -268,13 +264,13 @@ fn item_replace_fill_and_override_spread_items_over_slots() {
     let none = failed("commands.item.source.not_a_container: 0 0 0");
     assert_eq!(run(&mut s, "execute if items block 0 0 0 container.0 stone"), none);
 
-    // What is no range is the id of a slot source, of which the game has none.
+    // Text that is not a slot range is read as a slot source id, and the game has none.
     let unknown = "argument.resource_or_id.no_such_element: minecraft:container.99 slot_source";
     assert_eq!(syntax(&mut s, "item replace block 2 1 0 container.99 with stone"), unknown);
 }
 
-/// `SlotSourceArgument` with a source written out: `SlotCollection.Limited` counts the slots the
-/// filters around it leave out, and a filter around the slots looks at each as it comes to it.
+/// `SlotCollection.Limited` also counts slots that an outer filter rejects, and a filter tests each
+/// slot when it reaches it.
 #[test]
 fn slot_sources_are_written_out() {
     let mut s = sim();
@@ -302,7 +298,7 @@ fn slot_sources_are_written_out() {
     fill(&mut s);
     assert_eq!(result(&mut s, &format!("item fill block 2 1 0 {} with gold_ingot", dirt(&limit(3, all)))), 1);
     assert_eq!(result(&mut s, "execute if items block 2 1 0 container.1 gold_ingot"), 1);
-    // The second look at a slot finds what the first one put there.
+    // The second visit to a slot sees what the first one put there.
     fill(&mut s);
     let twice = format!("[{0},{0}]", dirt(r#"{type:"slot_range",slots:"container.1"}"#));
     assert_eq!(result(&mut s, &format!("item fill block 2 1 0 {twice} with gold_ingot")), 1);
@@ -320,13 +316,12 @@ fn slot_sources_are_written_out() {
     assert_eq!(run(&mut s, &format!("item replace block 2 1 0 {none} with stone")), unnamed("target"));
     assert_eq!(run(&mut s, &format!("item modify block 2 1 0 {none} {count}")), unnamed("target"));
     assert_eq!(run(&mut s, &format!("item fill block 2 1 0 container.0 from block 3 1 0 {none}")), unnamed("source"));
-    // `COMMAND_SLOT_SOURCE` has a container, and no block entity.
+    // `COMMAND_SLOT_SOURCE` has a container but no block entity.
     let lacks = r#"item replace block 2 1 0 {type:"slot_range",source:"block_entity",slots:"container.0"} with stone"#;
     assert_eq!(syntax(&mut s, lacks), "argument.resource.validation_failed");
 }
 
-/// `ContentsSlotSource`: the items within an item, whose component grows for what is left
-/// (`GrowableMutableContainer`), and the source's own slots.
+/// `ContentsSlotSource`, whose component grows as needed (`GrowableMutableContainer`).
 #[test]
 fn slot_sources_reach_into_items() {
     let mut s = sim();
@@ -339,7 +334,8 @@ fn slot_sources_reach_into_items() {
     let boxed = within(0, "container");
     assert_eq!(result(&mut s, &format!("execute if slots block 2 1 0 {boxed}")), 2);
     assert_eq!(result(&mut s, &format!("execute if items block 2 1 0 {boxed} stone")), 3);
-    // The empty slot, the stone's, and one more; the filter knows no slot that is not there.
+    // The three slots are the empty one, the stone's and a new one. The filter does not see a new
+    // slot.
     put(&mut s, (3, 1, 0), "dropper");
     for k in 0..3 {
         ok(&mut s, &format!("item replace block 3 1 0 container.{k} with dirt {}", k + 1));
@@ -351,7 +347,7 @@ fn slot_sources_reach_into_items() {
     assert_eq!(result(&mut s, &format!("execute if items block 2 1 0 {boxed} dirt")), 6);
     assert_eq!(result(&mut s, &format!("item modify block 2 1 0 {boxed} {{type:set_count,count:9}}")), 3);
     assert_eq!(result(&mut s, &format!("execute if items block 2 1 0 {boxed} dirt")), 27);
-    // `ItemStackTemplate.create` gives nothing for a worn-out tool or for more than fit.
+    // `ItemStackTemplate.create` gives nothing for a worn-out tool or an oversized stack.
     let axe = "{slot:0,item:{id:iron_axe,components:{damage:250}}},{slot:1,item:{id:iron_axe,components:{damage:249}}}";
     let eggs = "{slot:2,item:{id:egg,count:17}}";
     let both = "{slot:3,item:{id:stone,components:{max_damage:5}}}";
@@ -360,18 +356,18 @@ fn slot_sources_reach_into_items() {
     ok(&mut s, &format!("data merge block 3 1 0 {{Items:[{{Slot:0b,id:shulker_box,{holds}}}]}}"));
     assert_eq!(result(&mut s, &format!("execute if slots block 3 1 0 {boxed}")), 5);
     assert_eq!(result(&mut s, &format!("execute if items block 3 1 0 {boxed} *")), 1);
-    // `fill` goes on to 256 slots, and `override` with nothing.
+    // `fill` stops at 256 slots, and `override` pads with empty stacks.
     assert_eq!(result(&mut s, &format!("item fill block 2 1 0 {boxed} with stone")), 256);
     assert_eq!(result(&mut s, &format!("item override block 2 1 0 {boxed} with dirt")), 256);
     assert_eq!(result(&mut s, &format!("execute if slots block 2 1 0 {boxed}")), 1);
 
-    // A bundle takes stacks while they fit, and joins those that are alike.
+    // A bundle takes stacks while they fit, and merges equal ones.
     let bundled = within(1, "bundle_contents");
     assert_eq!(result(&mut s, &format!("item fill block 2 1 0 {bundled} with stone 20")), 3);
     assert_eq!(result(&mut s, &format!("execute if slots block 2 1 0 {bundled}")), 1);
     assert_eq!(result(&mut s, &format!("execute if items block 2 1 0 {bundled} stone")), 60);
 
-    // `THIS_ENTITY` is the source, whoever has the container.
+    // `THIS_ENTITY` is the command source, not the owner of the container.
     ok(&mut s, "summon zombie 8 1 5 {NoAI:1b}");
     ok(&mut s, "item replace entity @e[type=zombie] weapon with stick 5");
     let mine = r#"{type:"slot_range",source:"this",slots:"weapon"}"#;
@@ -380,7 +376,6 @@ fn slot_sources_reach_into_items() {
     assert_eq!(result(&mut s, "execute if items block 3 1 0 container.8 stick"), 5);
 }
 
-/// A chest of two is its own half only, and each change tells the comparator.
 #[test]
 fn a_half_of_a_double_chest_has_its_own_slots() {
     let mut s = sim();
@@ -404,7 +399,7 @@ fn entities_take_items_where_they_belong() {
     let slots = |s: &mut Sim, who: &str, range: &str| {
         result(s, &format!("execute if slots entity @e[type={who},limit=1] {range}"))
     };
-    // Armour goes only where it is worn, but anything goes on the head and in the hands.
+    // Armour slots take only armour that fits, but the head and the hands take anything.
     let refused = failed("commands.item.target.failed.known_item");
     assert_eq!(run(&mut s, "item replace entity @e[type=zombie] armor.chest with stone"), refused);
     assert_eq!(run(&mut s, "item replace entity @e[type=zombie] armor.chest with iron_boots"), refused);
@@ -414,7 +409,7 @@ fn entities_take_items_where_they_belong() {
     assert_eq!(result(&mut s, "execute if items entity @e[type=zombie] weapon.* stick"), 1);
     assert_eq!(result(&mut s, "execute if items entity @e[type=zombie] armor.* *"), 2);
 
-    // A chest makes room on a donkey, and nothing else goes there.
+    // The chest slot of a donkey takes only a chest, which adds the other slots.
     assert_eq!(run(&mut s, "execute if slots entity @e[type=donkey] horse.*"), failed("commands.execute.conditional.fail"));
     assert_eq!(run(&mut s, "item replace entity @e[type=donkey] horse.chest with stone"), refused);
     ok(&mut s, "item replace entity @e[type=donkey] horse.chest with chest");
@@ -425,7 +420,7 @@ fn entities_take_items_where_they_belong() {
     assert_eq!(slots(&mut s, "chest_minecart", "container.*"), 27);
     assert_eq!(result(&mut s, "item fill entity @e[type=chest_minecart] container.* with stone"), 27);
     assert_eq!(slots(&mut s, "player", "enderchest.*"), 27);
-    // An entity without the slot is passed over, and the items start again for each.
+    // Entities without the slot are skipped, and the items start again for each entity.
     ok(&mut s, "item replace entity @e hotbar.0 with bread 2");
     assert_eq!(slot(&s, p, 0), has("bread", 2));
     ok(&mut s, "item replace entity @p player.crafting.0 with oak_log");
@@ -439,7 +434,6 @@ fn entities_take_items_where_they_belong() {
     assert_eq!(syntax(&mut s, command), "argument.integer.big: 99 100");
 }
 
-/// Looking into a container rolls its loot first.
 #[test]
 fn containers_roll_their_loot_before_they_are_read() {
     let mut s = sim();
@@ -465,8 +459,7 @@ fn item_frames_and_displays_have_one_slot() {
     }
 }
 
-/// `ItemStackTemplate.create`: what an item holds is made anew when it is taken out, and nothing
-/// is made of a tool that has worn out.
+/// `ItemStackTemplate.create` gives nothing for a worn-out tool.
 #[test]
 fn a_worn_out_tool_is_lost_from_a_placed_box() {
     let mut s = sim();

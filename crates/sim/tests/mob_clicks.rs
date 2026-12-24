@@ -1,6 +1,3 @@
-//! What a player's click does to a mob before and in its `mobInteract`: shears, spawn eggs and
-//! creeper igniters; and mob heads that hide a player.
-
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::world::Stack;
@@ -22,7 +19,6 @@ struct T {
 }
 
 impl T {
-    /// A stone floor from -16 to 16 at y 0.
     fn new() -> T {
         let data = data();
         let mut rules = Rules::detect(&data);
@@ -48,7 +44,6 @@ impl T {
         self.sim.summon_mob(id, at, &opts).expect("a mob")
     }
 
-    /// A player holding `count` of `item`.
     fn player(&mut self, item: &str, count: u32, max: u32) -> u64 {
         let held = Stack { item: format!("minecraft:{item}"), count, max, components: None };
         self.sim.add_player([2.5, 1.0, 0.5], &PlayerOptions { main_hand: Some(held), ..Default::default() })
@@ -62,7 +57,6 @@ impl T {
         self.sim.living_by_id(player).unwrap().item(Slot::MainHand).cloned()
     }
 
-    /// The wear of what the player holds, from its `minecraft:damage`.
     fn wear(&self, player: u64) -> i32 {
         let c = self.held(player).expect("a tool").components.unwrap_or_default();
         let Some(k) = c.find("damage") else { return 0 };
@@ -87,8 +81,8 @@ impl T {
     }
 }
 
-/// `Sheep.mobInteract`, `SnowGolem.mobInteract` and `Bogged.mobInteract`: shears take what the mob
-/// grows and wear by one (`hurtAndBreak(1, ...)`); a shorn one gives nothing and wears nothing.
+/// `Sheep.mobInteract`, `SnowGolem.mobInteract` and `Bogged.mobInteract` call `hurtAndBreak(1,
+/// ...)`.
 #[test]
 fn shears_in_the_hand_shear_and_wear() {
     for (mob, item) in [("sheep", "white_wool"), ("snow_golem", "carved_pumpkin"), ("bogged", "")] {
@@ -100,13 +94,13 @@ fn shears_in_the_hand_shear_and_wear() {
         if !item.is_empty() {
             assert!(t.items(item) > 0, "{mob}");
         }
-        // A sheep still consumes the click.
+        // A shorn sheep still consumes the click.
         assert_eq!(t.click(m, p), mob == "sheep", "{mob}");
         assert_eq!(t.wear(p), 1, "{mob}");
     }
 }
 
-/// `Mob.attemptToShearEquipment`: shears take a horse's saddle off once nobody rides it, and wear.
+/// `Mob.attemptToShearEquipment` does nothing while the mob is ridden.
 #[test]
 fn shears_take_a_saddle_off() {
     let mut t = T::new();
@@ -124,8 +118,8 @@ fn shears_take_a_saddle_off() {
     assert_eq!((t.items("saddle"), t.wear(p)), (1, 1));
 }
 
-/// `Mob.attemptToShearEquipment`: only a piece in the slot it is made for comes off, and
-/// `AbstractVillager.canShearEquipment` lets nothing go.
+/// `Mob.attemptToShearEquipment` takes only an item in the slot that it is made for, and
+/// `AbstractVillager.canShearEquipment` allows nothing.
 #[test]
 fn shears_take_only_what_is_worn_as_it_should_be() {
     for (mob, slot, item, taken) in [
@@ -146,8 +140,7 @@ fn shears_take_only_what_is_worn_as_it_should_be() {
     }
 }
 
-/// `SpawnEggItem.spawnOffspringFromSpawnEgg`: an egg of its own type gives the mob a baby where
-/// it stands; an egg of another type does nothing to it.
+/// `SpawnEggItem.spawnOffspringFromSpawnEgg`.
 #[test]
 fn a_spawn_egg_gives_a_mob_a_baby() {
     for mob in ["cow", "zombie"] {
@@ -166,7 +159,7 @@ fn a_spawn_egg_gives_a_mob_a_baby() {
         assert_eq!(babies, vec![[0.5, 1.0, 0.5]], "{mob}");
         assert_eq!(t.held(p).unwrap().count, 1);
     }
-    // A spider has no young, and a pig's egg is not a cow's.
+    // A spider has no baby, and a pig's egg does not match a cow.
     for (mob, egg) in [("spider", "spider_spawn_egg"), ("cow", "pig_spawn_egg")] {
         let mut t = T::new();
         let m = t.still(mob, [0.5, 1.0, 0.5]);
@@ -177,8 +170,7 @@ fn a_spawn_egg_gives_a_mob_a_baby() {
     }
 }
 
-/// `Creeper.mobInteract`: flint and steel wears by one, a fire charge is used up, and the creeper
-/// blows up 30 ticks on.
+/// `Creeper.mobInteract`. The creeper explodes 30 ticks later.
 #[test]
 fn igniters_light_a_creeper() {
     for (item, max) in [("flint_and_steel", 1), ("fire_charge", 64)] {
@@ -197,8 +189,7 @@ fn igniters_light_a_creeper() {
     }
 }
 
-/// `Player.interactOn` puts the held count back for a creative player, whose fire charge is not
-/// used up.
+/// `Player.interactOn` restores the held count of a creative player.
 #[test]
 fn a_creative_player_keeps_the_fire_charge() {
     for count in [1, 5] {
@@ -212,8 +203,7 @@ fn a_creative_player_keeps_the_fire_charge() {
     }
 }
 
-/// `LivingEntity.getVisibilityPercent`: a zombie sees who wears a zombie head only half as far;
-/// a skeleton is not fooled.
+/// `LivingEntity.getVisibilityPercent`.
 #[test]
 fn a_zombie_head_halves_how_far_zombies_see() {
     let mut t = T::new();
@@ -230,8 +220,7 @@ fn a_zombie_head_halves_how_far_zombies_see() {
     assert_eq!(see(&t, s), 1.0);
 }
 
-/// `ItemUtils.createFilledResult`: milking with one bucket of several puts the milk in the
-/// inventory.
+/// `ItemUtils.createFilledResult`.
 #[test]
 fn milk_goes_into_the_inventory() {
     let mut t = T::new();
@@ -244,9 +233,8 @@ fn milk_goes_into_the_inventory() {
     assert!(inventory.items.iter().flatten().any(|s| s.item == "minecraft:milk_bucket"));
 }
 
-/// `NameTagItem.interactLivingEntity`: a tag with no name does nothing; one with a name is used up
-/// and keeps the mob (`setPersistenceRequired`), and makes a vindicator named Johnny hunt a cow
-/// (`VindicatorJohnnyAttackGoal`).
+/// `NameTagItem.interactLivingEntity` calls `setPersistenceRequired`, and the name Johnny enables
+/// `VindicatorJohnnyAttackGoal`.
 #[test]
 fn a_name_tag_keeps_a_mob_and_makes_a_johnny() {
     for (name, johnny) in [(None, false), (Some("\"Bob\""), false), (Some("\"Johnny\""), true), (Some("{text:\"Johnny\"}"), true)] {

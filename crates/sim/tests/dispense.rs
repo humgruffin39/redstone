@@ -1,5 +1,4 @@
-//! Dispensers and droppers as lists of behaviours (`DispenseBehavior.dispense`). Expected results and
-//! draws are worked out from the game's Java and its `dispense_behavior` data.
+//! Expected results come from the game's `dispense_behavior` data and the methods named below.
 
 use rdk_core::data::GameData;
 use rdk_core::nbt::from_snbt;
@@ -24,7 +23,6 @@ fn data() -> Arc<GameData> {
     .clone()
 }
 
-/// A stone floor at y 0 and nothing over it.
 fn sim() -> Sim {
     let mut rules = Rules::detect(&data());
     rules.random_tick_speed = 0;
@@ -48,8 +46,8 @@ fn run(sim: &mut Sim, command: &str) {
     assert!(errors.is_empty(), "{command}: {errors:?}");
 }
 
-/// `block` at [`AT`] facing east with `item` in its first slot fires once. The redstone block that
-/// powers it comes and goes by command, which no sculk sensor hears.
+/// Fires `block` at [`AT`] once with `item` in its first slot. A command places the redstone block,
+/// because a sculk sensor does not hear commands.
 fn fire(sim: &mut Sim, block: &str, item: &str) {
     put(sim, BEHIND, "air");
     put(sim, AT, &format!("{block}[facing=east,triggered=false]"));
@@ -64,7 +62,6 @@ fn name(sim: &Sim, at: Pos) -> String {
     sim.data().name(sim.get(at)).to_string()
 }
 
-/// What the first slot holds.
 fn left(sim: &Sim, at: Pos) -> Option<Stack> {
     match sim.block_entity(at).map(|b| &b.data) {
         Some(Data::Container(inv)) => inv.items[0].clone(),
@@ -90,7 +87,7 @@ fn swallowed(sim: &Sim, cube: u64) -> Option<String> {
     body.as_ref().map(|s| s.item.clone())
 }
 
-/// How often the level's generator was drawn from since it was seeded with [`SEED`].
+/// The number of draws from the level's generator since it was seeded with [`SEED`].
 fn draws(sim: &Sim) -> usize {
     let next = |mut r: LegacyRandom| [r.next_float(), r.next_float(), r.next_float()];
     let mut fresh = LegacyRandom::new(SEED);
@@ -105,7 +102,7 @@ fn draws(sim: &Sim) -> usize {
         .expect("a place in the sequence")
 }
 
-/// `IgniteDispenseBehavior`: with nothing to light it fails, and flint and steel does not wear.
+/// `IgniteDispenseBehavior`.
 #[test]
 fn flint_and_steel_does_not_wear_with_nothing_to_light() {
     let mut sim = sim();
@@ -114,8 +111,8 @@ fn flint_and_steel_does_not_wear_with_nothing_to_light() {
     assert_eq!(left(&sim, AT).expect("the flint and steel").components, None);
 }
 
-/// `tryIgniteExplosiveEntities` gives what `primeTime` does: a cube with TNT that may not explode is not
-/// lit, and the block it stands in is set on fire.
+/// `tryIgniteExplosiveEntities` returns the result of `primeTime`, so with `tnt_explodes` off the
+/// dispenser lights a fire instead.
 #[test]
 fn flint_and_steel_passes_over_a_sulfur_cube_it_cannot_light() {
     for explodes in [true, false] {
@@ -131,7 +128,7 @@ fn flint_and_steel_passes_over_a_sulfur_cube_it_cannot_light() {
     }
 }
 
-/// `carved_pumpkin.json` and `glowstone.json` try `equip_sulfur_cube` before what comes last.
+/// `carved_pumpkin.json` and `glowstone.json` try `equip_sulfur_cube` before their last behaviour.
 #[test]
 fn a_sulfur_cube_swallows_a_carved_pumpkin_and_glowstone() {
     for item in ["carved_pumpkin", "glowstone"] {
@@ -143,7 +140,7 @@ fn a_sulfur_cube_swallows_a_carved_pumpkin_and_glowstone() {
     }
 }
 
-/// `tnt.json`: the sulfur cube comes before `spawn_tnt`, which alone asks `tnt_explodes`.
+/// `tnt.json` tries the sulfur cube before `spawn_tnt`, and only `spawn_tnt` checks `tnt_explodes`.
 #[test]
 fn a_sulfur_cube_swallows_tnt_that_may_not_explode() {
     let mut sim = sim();
@@ -152,12 +149,12 @@ fn a_sulfur_cube_swallows_tnt_that_may_not_explode() {
     fire(&mut sim, "dispenser", "id:tnt,count:2");
     assert_eq!(swallowed(&sim, swallower).as_deref(), Some("minecraft:tnt"));
     assert!(left_is(&sim, "tnt", 1));
-    // It has one, so the next stays where it is.
+    // The cube is full, so the next TNT stays in the dispenser.
     fire(&mut sim, "dispenser", "id:tnt,count:1");
     assert!(left_is(&sim, "tnt", 1));
 }
 
-/// `ChargeRespawnAnchorDispenseBehavior`: a full anchor stops the behaviours after it.
+/// `ChargeRespawnAnchorDispenseBehavior` stops the later behaviours when the anchor is full.
 #[test]
 fn a_full_respawn_anchor_keeps_glowstone_in_the_dispenser() {
     let mut sim = sim();
@@ -167,8 +164,8 @@ fn a_full_respawn_anchor_keeps_glowstone_in_the_dispenser() {
     assert_eq!(loose(&sim), 0);
 }
 
-/// `DispenserBlock.getDispenseMethods` goes by the stack's own `dispense_behavior`: the name of a
-/// list, a list written out, or none.
+/// `DispenserBlock.getDispenseMethods` reads the stack's `dispense_behavior`, which is the name of
+/// a list, an inline list or removed.
 #[test]
 fn a_stacks_own_behaviours_replace_its_items() {
     let own = |behavior: &str| format!("id:stone,count:2,components:{{{behavior}}}");
@@ -176,7 +173,7 @@ fn a_stacks_own_behaviours_replace_its_items() {
     fire(&mut placed, "dispenser", &own("\"minecraft:dispense_behavior\":\"minecraft:shulker_box\""));
     assert_eq!(name(&placed, FRONT), "stone");
     assert!(left_is(&placed, "stone", 1));
-    // No behaviour does anything with a block in the way.
+    // Placing fails, and the list has no other behaviour.
     fire(&mut placed, "dispenser", &own("\"minecraft:dispense_behavior\":\"minecraft:shulker_box\""));
     assert!(left_is(&placed, "stone", 2));
 
@@ -190,7 +187,7 @@ fn a_stacks_own_behaviours_replace_its_items() {
     assert_eq!((loose(&kept), left_is(&kept, "stone", 2)), (0, true));
 }
 
-/// `DirectionalPlaceContext.getHorizontalDirection` is the dispenser's own way.
+/// `DirectionalPlaceContext.getHorizontalDirection` is the dispenser's own direction.
 #[test]
 fn a_placed_block_faces_as_the_dispenser_does() {
     let mut sim = sim();
@@ -198,7 +195,7 @@ fn a_placed_block_faces_as_the_dispenser_does() {
     assert_eq!(name(&sim, FRONT), "furnace[facing=west,lit=false]");
 }
 
-/// `AbstractMinecart.createMinecart` and `PlaceBoatDispenseBehavior` go by the `entity_data`.
+/// `AbstractMinecart.createMinecart` and `PlaceBoatDispenseBehavior` read the `entity_data`.
 #[test]
 fn a_dispensed_vehicle_is_of_the_type_its_entity_data_names() {
     let mut sim = sim();
@@ -213,14 +210,14 @@ fn a_dispensed_vehicle_is_of_the_type_its_entity_data_names() {
         })
         .collect();
     assert_eq!(kinds, [rdk_sim::CartKind::Hopper]);
-    // A pig is no minecart, so the item is thrown.
+    // A pig is not a minecart, so the item is dropped.
     let mut sim = self::sim();
     put(&mut sim, FRONT, "rail[shape=east_west]");
     fire(&mut sim, "dispenser", "id:minecart,count:1,components:{\"minecraft:entity_data\":{id:\"minecraft:pig\"}}");
     assert_eq!(loose(&sim), 1);
 }
 
-/// `DispenserBlock.dispenseFrom`, which droppers share: an empty one gives a `block_activate`.
+/// `DispenserBlock.dispenseFrom`, which droppers share, sends `block_activate` when empty.
 #[test]
 fn an_empty_dropper_is_heard() {
     let mut sim = sim();
@@ -229,7 +226,7 @@ fn an_empty_dropper_is_heard() {
     assert!(heard(&mut sim));
 }
 
-/// `InsertIntoContainerDispenseBehavior`: a full container keeps the item from being thrown.
+/// `InsertIntoContainerDispenseBehavior`.
 #[test]
 fn a_dropper_throws_nothing_at_a_full_container() {
     let mut sim = sim();
@@ -247,8 +244,8 @@ fn heard(sim: &mut Sim) -> bool {
     })
 }
 
-/// `BlockTransformer.transformBlock` of `honeycomb.json` gives a `block_change`, keeps the properties
-/// of the block, and leaves a copper door to its other half.
+/// `BlockTransformer.transformBlock` with `honeycomb.json` sends `block_change` and keeps the
+/// block's properties. The other half of a door updates itself.
 #[test]
 fn dispensed_honeycomb_waxes_with_a_game_event() {
     let mut sim = sim();
@@ -262,14 +259,15 @@ fn dispensed_honeycomb_waxes_with_a_game_event() {
     assert!(heard(&mut sim));
 }
 
-/// The draws of the level's generator: one for the slot (`getRandomSlot`), those of the behaviour, and
-/// those of its sound, whose volume and pitch `ShootProjectileDispenseBehavior` samples.
+/// Draws from the level's generator: one in `getRandomSlot`, those of the behaviour, and those of
+/// its sound, sampled by `ShootProjectileDispenseBehavior`.
 #[test]
 fn a_dispenser_draws_for_the_sounds_it_makes() {
-    // `FireChargeItem.asProjectile` draws three triangles of two doubles, each two steps.
+    // `FireChargeItem.asProjectile` draws three triangles of two doubles, and each double takes two
+    // steps.
     let charge = 3 * 2 * 2;
     let cases = [
-        // `trapezoid` samples two floats and `uniform` one; a constant none.
+        // `trapezoid` samples two floats, `uniform` samples one, and a constant samples none.
         ("fire_charge", 1 + charge + 2),
         ("wind_charge", 1 + charge + 1),
         ("firework_rocket", 1),
@@ -289,7 +287,7 @@ fn a_dispenser_draws_for_the_sounds_it_makes() {
     }
 }
 
-/// `EquipChestBehavior` draws the pitch of the sound the donkey makes, two floats.
+/// `EquipChestBehavior` draws two floats for the pitch of the donkey's sound.
 #[test]
 fn a_chest_put_on_a_donkey_draws_its_pitch() {
     let mut sim = sim();
@@ -303,7 +301,7 @@ fn a_chest_put_on_a_donkey_draws_its_pitch() {
     assert_eq!(draws(&sim), 1 + 2);
 }
 
-/// `thrown_potion.json`, which bottles o' enchanting have as well: a quarter faster than a snowball.
+/// Bottles o' enchanting use `thrown_potion.json`, which is a quarter faster than a snowball.
 #[test]
 fn a_dispensed_bottle_o_enchanting_flies_as_a_potion_does() {
     let speed = |item: &str| {

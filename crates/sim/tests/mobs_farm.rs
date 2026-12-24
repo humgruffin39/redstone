@@ -1,7 +1,3 @@
-//! Farm and wild animals: chickens, pigs, sheep, mooshrooms, rabbits, turtles, polar bears and
-//! pandas. Expected draws and outcomes are worked out from the game's Java (named in each
-//! test), not recorded from a running game.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::kinds::{Gene, RabbitVariant};
@@ -24,7 +20,6 @@ struct T {
 }
 
 impl T {
-    /// A sim with no random ticks and a stone floor with grass on top from -16 to 16 at y 0.
     fn new() -> T {
         let data = data();
         let mut rules = Rules::detect(&data);
@@ -77,7 +72,6 @@ impl T {
             && self.sim.entities().iter().any(|e| e.uid == uid && e.alive)
     }
 
-    /// The living entities of type `id`.
     fn of_type(&self, id: &str) -> Vec<u64> {
         self.sim
             .entities()
@@ -88,7 +82,6 @@ impl T {
             .collect()
     }
 
-    /// The item entities lying about: item and count.
     fn items(&self) -> Vec<(String, u32)> {
         let mut v = Vec::new();
         for e in self.sim.entities() {
@@ -110,18 +103,15 @@ impl T {
     }
 }
 
-/// `Mob.finalizeSpawn`'s own draws on the level's generator: the follow range bonus
-/// (`triangle(0, 0.11485)`) and the left hand (`nextFloat() < 0.05`).
+/// `Mob.finalizeSpawn` draws `triangle(0, 0.11485)` for the follow range and `nextFloat() < 0.05`
+/// for the left hand.
 fn mob_finalize(r: &mut LegacyRandom) {
     r.triangle(0.0, 0.11485000000000001);
     r.next_float();
 }
 
-// --- chicken -----------------------------------------------------------------------------------
-
-/// `Chicken.finalizeSpawn`: the variant (`nextInt(1)`, only `temperate` fits with no biomes) and
-/// the sound variant (`nextInt(2)` over two), then `Mob`'s two draws, all on the level's
-/// generator.
+/// `Chicken.finalizeSpawn` draws the variant, where only `temperate` fits without biomes, then one
+/// of two sound variants.
 #[test]
 fn a_spawned_chicken_draws_its_variant_from_the_level() {
     let mut t = T::new();
@@ -133,8 +123,7 @@ fn a_spawned_chicken_draws_its_variant_from_the_level() {
     assert_eq!(t.sim.level_random().next_long(), r.next_long());
 }
 
-/// `Chicken.aiStep`: `--eggTime <= 0` lays an egg (`chicken_lay` gift loot) and draws a new
-/// time, `nextInt(6000) + 6000`; the sound draws two floats first.
+/// `Chicken.aiStep` lays an egg when `--eggTime <= 0`, and then draws `nextInt(6000) + 6000`.
 #[test]
 fn a_chicken_lays_an_egg_when_its_time_runs_out() {
     let mut t = T::new();
@@ -150,8 +139,7 @@ fn a_chicken_lays_an_egg_when_its_time_runs_out() {
     assert!((6000..12000).contains(&next), "{next}");
 }
 
-/// `Chicken.aiStep`: a chicken jockey's chicken lays no eggs, and `removeWhenFarAway` holds for
-/// it.
+/// `Chicken.aiStep`.
 #[test]
 fn a_jockey_chicken_lays_no_eggs() {
     let mut t = T::new();
@@ -162,10 +150,7 @@ fn a_jockey_chicken_lays_no_eggs() {
     assert_eq!(t.count("minecraft:egg"), 0);
 }
 
-// --- pig ---------------------------------------------------------------------------------------
-
-/// `Pig.finalizeSpawn`: the variant (`nextInt(1)`) and the sound variant (`nextInt(3)` over
-/// `classic`, `big` and `mini`), then `Mob`'s draws.
+/// `Pig.finalizeSpawn` draws the variant, then the sound variant from `classic`, `big` and `mini`.
 #[test]
 fn a_spawned_pig_draws_its_variant_from_the_level() {
     let mut t = T::new();
@@ -177,8 +162,8 @@ fn a_spawned_pig_draws_its_variant_from_the_level() {
     assert_eq!(t.sim.level_random().next_long(), r.next_long());
 }
 
-/// `Pig.boost` (`ItemBasedSteering.boost`): a boost lasts `nextInt(841) + 140` ticks drawn on the
-/// pig's generator. A saddle goes on only once.
+/// `ItemBasedSteering.boost` draws `random.nextIntBetweenInclusive(140, 700)` from the pig's
+/// generator.
 #[test]
 fn a_saddled_pig_boosts_for_a_drawn_time() {
     let mut t = T::new();
@@ -189,12 +174,10 @@ fn a_saddled_pig_boosts_for_a_drawn_time() {
     assert!(t.sim.pig_boost(p));
     let want = r.next_int(561) + 140;
     assert_eq!(t.sim.pig_boost_state(p), Some((true, want)));
-    // A second boost while boosting does nothing.
     assert!(!t.sim.pig_boost(p));
 }
 
-/// `Pig.thunderHit`: off peaceful, a struck pig becomes a zombified piglin holding a golden
-/// sword (or, one time in 20, a golden spear), drawn from the pig's generator.
+/// `Pig.thunderHit`. One time in 20 the piglin holds a spear instead of a sword.
 #[test]
 fn lightning_turns_a_pig_into_a_zombified_piglin() {
     let mut t = T::new();
@@ -215,11 +198,8 @@ fn lightning_turns_a_pig_into_a_zombified_piglin() {
     assert!(t.sim.mob_by_id(piglins[0]).unwrap().persistent);
 }
 
-// --- sheep -------------------------------------------------------------------------------------
-
-/// The colour `Sheep.getRandomSheepColor` draws from `level.getRandom()`: `nextInt(100)` over
-/// the weights 5 black, 5 gray, 5 light gray, 3 brown, 82 common (then `nextInt(500)`: 499
-/// white, 1 pink).
+/// `Sheep.getRandomSheepColor`: `nextInt(100)` over the weights 5, 5, 5, 3 and 82, and for the last
+/// `nextInt(500)`, where 499 is pink.
 fn sheep_color(r: &mut LegacyRandom) -> &'static str {
     match r.next_int(100) {
         0..5 => "black",
@@ -236,7 +216,7 @@ fn sheep_color(r: &mut LegacyRandom) -> &'static str {
     }
 }
 
-/// `Sheep.finalizeSpawn`: the colour, then `Mob`'s draws, on the level's generator.
+/// `Sheep.finalizeSpawn`.
 #[test]
 fn spawned_sheep_draw_their_colour_from_the_level() {
     let mut t = T::new();
@@ -250,8 +230,8 @@ fn spawned_sheep_draw_their_colour_from_the_level() {
     }
 }
 
-/// `Sheep.shear`: wool from `shearing/sheep` drops one at a time at y + 1, each pushed by five
-/// floats of the sheep's generator; a sheared sheep cannot be sheared again.
+/// `Sheep.shear` drops the wool of `shearing/sheep` one at a time, and draws five floats from the
+/// sheep's generator to push each.
 #[test]
 fn a_sheared_sheep_drops_wool_of_its_colour() {
     let mut t = T::new();
@@ -269,7 +249,7 @@ fn a_sheared_sheep_drops_wool_of_its_colour() {
     assert!(!t.sim.shear_mob(s, None, None));
 }
 
-/// `Sheep.mobInteract`: a sheep takes a new colour, but not one it has.
+/// `Sheep.mobInteract`.
 #[test]
 fn a_dyed_sheep_changes_colour() {
     let mut t = T::new();
@@ -280,8 +260,7 @@ fn a_dyed_sheep_changes_colour() {
     assert_eq!(t.sim.sheep_wool(s), Some(("blue", false)));
 }
 
-/// `EatBlockGoal` and `Sheep.ate`: a sheared sheep on grass, given time, eats it down to dirt
-/// and grows its wool back.
+/// `EatBlockGoal` and `Sheep.ate`.
 #[test]
 fn a_sheared_sheep_eats_grass_and_regrows_its_wool() {
     let mut t = T::new();
@@ -300,9 +279,7 @@ fn a_sheared_sheep_eats_grass_and_regrows_its_wool() {
     assert_eq!(dirt.count(), 1);
 }
 
-// --- mooshroom ---------------------------------------------------------------------------------
-
-/// `MushroomCow.thunderHit`: a bolt swaps red and brown, once per bolt.
+/// `MushroomCow.thunderHit`.
 #[test]
 fn lightning_swaps_a_mooshrooms_colour() {
     let mut t = T::new();
@@ -311,13 +288,12 @@ fn lightning_swaps_a_mooshrooms_colour() {
     t.sim.summon_lightning([0.5, 1.0, 0.5], false);
     t.sim.run(1);
     assert_eq!(t.sim.mooshroom_state(m).map(|s| s.0), Some("brown"));
-    // The same bolt strikes again on its later ticks, but swaps no more.
+    // The same bolt strikes again on its later ticks, but must not swap back.
     t.sim.run(3);
     assert_eq!(t.sim.mooshroom_state(m).map(|s| s.0), Some("brown"));
 }
 
-/// `MushroomCow.shear`: the mooshroom becomes a cow and drops five red mushrooms
-/// (`shearing/mooshroom/red`).
+/// `MushroomCow.shear` uses `shearing/mooshroom/red`, which drops five mushrooms.
 #[test]
 fn a_sheared_mooshroom_becomes_a_cow() {
     let mut t = T::new();
@@ -328,8 +304,8 @@ fn a_sheared_mooshroom_becomes_a_cow() {
     assert_eq!(t.count("minecraft:red_mushroom"), 5);
 }
 
-/// `MushroomCow.mobInteract`: a brown mooshroom fed a flower gives suspicious stew with the
-/// flower's effect once, then plain mushroom stew.
+/// `MushroomCow.mobInteract`: only a brown mooshroom takes a flower, and the effect lasts for one
+/// stew.
 #[test]
 fn a_brown_mooshroom_fed_a_flower_gives_suspicious_stew() {
     let mut t = T::new();
@@ -345,8 +321,7 @@ fn a_brown_mooshroom_fed_a_flower_gives_suspicious_stew() {
     assert_eq!(t.sim.milk_mooshroom(m).unwrap().item, "minecraft:mushroom_stew");
 }
 
-/// `AbstractCow.mobInteract`: a bucket on an adult cow becomes a milk bucket; one of a stack is
-/// used up and the milk goes elsewhere.
+/// `AbstractCow.mobInteract`.
 #[test]
 fn a_cow_fills_a_bucket_with_milk() {
     let mut t = T::new();
@@ -361,8 +336,7 @@ fn a_cow_fills_a_bucket_with_milk() {
     assert_eq!((hand(&t).item.as_str(), hand(&t).count), ("minecraft:bucket", 2));
 }
 
-/// `MushroomCow.mobInteract` from a player's hand: a brown mooshroom eats a flower, a bowl
-/// takes the suspicious stew, and shears turn it into a cow.
+/// `MushroomCow.mobInteract`.
 #[test]
 fn a_player_feeds_milks_and_shears_a_mooshroom() {
     let mut t = T::new();
@@ -382,10 +356,7 @@ fn a_player_feeds_milks_and_shears_a_mooshroom() {
     assert_eq!(t.of_type("minecraft:cow").len(), 1);
 }
 
-// --- rabbit ------------------------------------------------------------------------------------
-
-/// `Rabbit.finalizeSpawn` and `getRandomRabbitVariant`: `nextInt(100)` on the level's generator,
-/// under 50 brown, under 90 salt, else black (no biome makes white or gold), then `Mob`'s.
+/// `Rabbit.finalizeSpawn` and `getRandomRabbitVariant`. No biome here makes a rabbit white or gold.
 #[test]
 fn spawned_rabbits_draw_their_variant_from_the_level() {
     let mut t = T::new();
@@ -403,8 +374,7 @@ fn spawned_rabbits_draw_their_variant_from_the_level() {
     }
 }
 
-/// `Rabbit.setVariant(EVIL)`: the killer bunny has 8 armour and 5 more attack damage
-/// (`minecraft:evil`); setting it back takes the damage away.
+/// `Rabbit.setVariant(EVIL)` gives 8 armour and 5 more attack damage (`minecraft:evil`).
 #[test]
 fn the_killer_bunny_is_armoured_and_hits_harder() {
     let mut t = T::new();
@@ -418,7 +388,6 @@ fn the_killer_bunny_is_armoured_and_hits_harder() {
     assert_eq!(t.attr(b, "minecraft:attack_damage"), base);
 }
 
-/// The killer bunny's goals: it hunts a survival player near it down and hurts them.
 #[test]
 fn the_killer_bunny_attacks_players() {
     let mut t = T::new();
@@ -427,13 +396,12 @@ fn the_killer_bunny_attacks_players() {
     let p = t.sim.add_player([3.5, 1.0, 0.5], &PlayerOptions::default());
     let full = t.sim.living_by_id(p).unwrap().health;
     t.sim.run(200);
-    // Hurt, or gone: the player's own tick ends each hit's cooldown, so it may be killed.
+    // The player's own tick ends the cooldown of each hit, so the player may even be killed.
     assert!(t.sim.living_by_id(p).is_none_or(|l| l.health < full));
 }
 
-/// `RabbitMoveControl` and `Rabbit.customServerAiStep`: a rabbit only moves by hopping; going
-/// somewhere it leaves the ground. (A creative player far off keeps `noActionTime` down, so
-/// that it strolls.)
+/// `RabbitMoveControl` and `Rabbit.customServerAiStep`. The creative player keeps `noActionTime`
+/// low, so that the rabbit strolls.
 #[test]
 fn a_rabbit_hops_where_it_goes() {
     let mut t = T::new();
@@ -454,10 +422,9 @@ fn a_rabbit_hops_where_it_goes() {
     assert!(airborne > 0);
 }
 
-/// `RaidGardenGoal`: a rabbit at grown carrots on farmland nibbles them a stage down (age 7 to
-/// 6) and sets `moreCarrotTicks` to 40 (less the `nextInt(3)` of that tick's
-/// `customServerAiStep`). As in the game, the goal's `isValidTarget` fails once `canRaid` is set,
-/// so it gives up a tick after starting: only a rabbit already at the carrots gets to eat.
+/// `RaidGardenGoal` sets `moreCarrotTicks` to 40, and `customServerAiStep` takes off `nextInt(3)`
+/// in the same tick. As in the game, `isValidTarget` fails once `canRaid` is set, so only a rabbit
+/// already at the carrots eats.
 #[test]
 fn a_rabbit_raids_grown_carrots() {
     let mut t = T::new();
@@ -482,9 +449,7 @@ fn a_rabbit_raids_grown_carrots() {
     assert!((38..=40).contains(&more), "{more}");
 }
 
-// --- turtle ------------------------------------------------------------------------------------
-
-/// `Turtle.finalizeSpawn`: home is the block it spawns at.
+/// `Turtle.finalizeSpawn`.
 #[test]
 fn a_turtles_home_is_where_it_spawns() {
     let mut t = T::new();
@@ -494,8 +459,7 @@ fn a_turtles_home_is_where_it_spawns() {
     assert!(!egg && !laying && !going);
 }
 
-/// `TurtleLayEggGoal`: a turtle with an egg near home goes to sand with air above, digs for
-/// over 200 ticks, then lays `nextInt(4) + 1` eggs and has its egg no more.
+/// `TurtleLayEggGoal` digs for over 200 ticks, and then lays `nextInt(4) + 1` eggs.
 #[test]
 fn a_turtle_with_an_egg_lays_it_in_the_sand_at_home() {
     let mut t = T::new();
@@ -520,7 +484,7 @@ fn a_turtle_with_an_egg_lays_it_in_the_sand_at_home() {
     assert!(["1", "2", "3", "4"].contains(&eggs[0].as_str()), "{eggs:?}");
 }
 
-/// `Turtle.thunderHit`: lightning kills a turtle outright.
+/// `Turtle.thunderHit`.
 #[test]
 fn lightning_kills_a_turtle() {
     let mut t = T::new();
@@ -530,8 +494,7 @@ fn lightning_kills_a_turtle() {
     assert!(!t.alive(u));
 }
 
-/// `Turtle.ageBoundaryReached`: a baby turtle growing up drops a scute
-/// (`gameplay/turtle_grow`).
+/// `Turtle.ageBoundaryReached` uses `gameplay/turtle_grow`.
 #[test]
 fn a_turtle_growing_up_drops_a_scute() {
     let mut t = T::new();
@@ -542,10 +505,8 @@ fn a_turtle_growing_up_drops_a_scute() {
     assert_eq!(t.count("minecraft:turtle_scute"), 1);
 }
 
-// --- polar bear --------------------------------------------------------------------------------
-
-/// `PolarBearAttackPlayersGoal`: an adult bear with a cub near goes for a survival player
-/// within half its follow range, rears up (`setStanding`) and hurts them.
+/// `PolarBearAttackPlayersGoal` reaches half the follow range, and the bear rears up
+/// (`setStanding`) as it attacks.
 #[test]
 fn a_polar_bear_with_a_cub_attacks_a_nearby_player() {
     let mut t = T::new();
@@ -563,7 +524,6 @@ fn a_polar_bear_with_a_cub_attacks_a_nearby_player() {
     assert!(t.sim.living_by_id(p).is_none_or(|l| l.health < full));
 }
 
-/// With no cub around, an adult bear leaves a player alone.
 #[test]
 fn a_polar_bear_without_a_cub_leaves_players_alone() {
     let mut t = T::new();
@@ -575,10 +535,7 @@ fn a_polar_bear_without_a_cub_leaves_players_alone() {
     assert!(t.sim.mob_by_id(bear).unwrap().target.is_none());
 }
 
-// --- panda -------------------------------------------------------------------------------------
-
-/// `Panda.Gene.getRandom`: `nextInt(16)`: 0 lazy, 1 worried, 2 playful, 4 aggressive, under 9
-/// weak, under 11 brown, else normal.
+/// `Panda.Gene.getRandom`.
 fn gene(r: &mut LegacyRandom) -> Gene {
     match r.next_int(16) {
         0 => Gene::Lazy,
@@ -591,8 +548,8 @@ fn gene(r: &mut LegacyRandom) -> Gene {
     }
 }
 
-/// `Panda.finalizeSpawn`: the main gene, then the hidden gene, from the level's generator, then
-/// `setAttributes` (a weak panda has 10 health, a lazy one 0.07 speed) and `Mob`'s draws.
+/// `Panda.finalizeSpawn` draws the main gene and then the hidden one. `setAttributes` gives a weak
+/// panda 10 health and a lazy one a speed of 0.07.
 #[test]
 fn spawned_pandas_draw_their_genes_from_the_level() {
     let mut t = T::new();
@@ -611,7 +568,7 @@ fn spawned_pandas_draw_their_genes_from_the_level() {
     }
 }
 
-/// `Gene.getVariantFromGenes`: a recessive gene shows only when both genes carry it.
+/// `Gene.getVariantFromGenes`. Brown and weak are recessive.
 #[test]
 fn a_recessive_gene_shows_only_when_doubled() {
     assert_eq!(Gene::variant(Gene::Brown, Gene::Normal), Gene::Normal);
@@ -620,8 +577,7 @@ fn a_recessive_gene_shows_only_when_doubled() {
     assert_eq!(Gene::variant(Gene::Lazy, Gene::Weak), Gene::Lazy);
 }
 
-/// `Panda.pickUpItem` and `PandaSitGoal`/`handleEating`: an adult panda picks bamboo up off the
-/// ground, sits, and eats it in the end.
+/// `Panda.pickUpItem`, `PandaSitGoal` and `handleEating`.
 #[test]
 fn a_panda_picks_up_bamboo_and_eats_it() {
     let mut t = T::new();
@@ -644,7 +600,7 @@ fn a_panda_picks_up_bamboo_and_eats_it() {
     assert!(ate, "the panda never ate the bamboo");
 }
 
-/// `PandaRollGoal`: a playful panda at a drop rolls (`roll(true)`), and stops after 32 ticks.
+/// `PandaRollGoal` stops after 32 ticks.
 #[test]
 fn a_playful_panda_rolls() {
     let mut t = T::new();
@@ -664,8 +620,8 @@ fn a_playful_panda_rolls() {
     assert!(!s.rolling || s.roll_counter <= 32);
 }
 
-/// `PandaSneezeGoal` and `afterSneeze`: a weak cub sneezes now and then
-/// (`nextInt(reducedTickDelay(500)) == 1`), which ends after 20 ticks.
+/// `PandaSneezeGoal` starts if `nextInt(reducedTickDelay(500)) == 1`, and `afterSneeze` ends it
+/// after 20 ticks.
 #[test]
 fn a_weak_cub_sneezes() {
     let mut t = T::new();
@@ -685,8 +641,8 @@ fn a_weak_cub_sneezes() {
     assert!(!t.sim.panda_state(u).unwrap().sneezing);
 }
 
-/// `ANIMALS_BRED`: the breeding goals of turtles and foxes count it on their own, for the player
-/// that fed the one breeding or else its partner.
+/// The breeding goals of turtles and foxes count `ANIMALS_BRED` themselves, for the player who fed
+/// the mob or else its partner.
 #[test]
 fn turtles_and_foxes_count_as_bred() {
     for id in ["turtle", "fox"] {

@@ -1,6 +1,3 @@
-//! Commands run by command blocks. Expected values are worked out from the game's `Commands`,
-//! `SetBlockCommand`, `FillCommand` and the argument types.
-
 mod display;
 mod entities;
 mod functions;
@@ -55,7 +52,7 @@ fn state(sim: &Sim, p: (i32, i32, i32)) -> String {
     s.to_string().trim_start_matches("minecraft:").to_string()
 }
 
-/// Runs a command at (0, 1, 0): the kind and message of what went wrong, if anything did.
+/// Runs a command at (0, 1, 0) and returns its error, if any.
 fn run(sim: &mut Sim, command: &str) -> Option<(ErrorKind, String)> {
     let errors = sim.run_command(Pos::new(0, 1, 0), command);
     assert!(errors.len() < 2, "{errors:?}");
@@ -73,9 +70,9 @@ fn setblock_places_blocks_at_absolute_relative_and_local_places() {
     assert_eq!(state(&s, (3, 2, 1)), "stone");
     assert_eq!(run(&mut s, "setblock 3 2 1 stone"), failed("commands.setblock.failed"));
     assert_eq!(run(&mut s, "setblock ~1 ~2 ~-1.5 minecraft:oak_log[axis=x]"), None);
-    // The source stands in the middle of its block: 0.5 - 1.5 is -1.
+    // The source is at the block centre, and 0.5 - 1.5 is -1.
     assert_eq!(state(&s, (1, 3, -1)), "oak_log[axis=x]");
-    // Without rotation it looks south: left is east and forwards is south.
+    // Without rotation the source faces south, so left is east.
     assert_eq!(run(&mut s, "setblock ^2 ^1 ^3 dirt"), None);
     assert_eq!(state(&s, (2, 2, 3)), "dirt");
     assert_eq!(run(&mut s, "setblock 3 2 1 dirt keep"), failed("commands.setblock.failed"));
@@ -89,7 +86,7 @@ fn setblock_reads_block_entity_data_and_updates_unless_strict() {
     let chest = r#"setblock 2 1 0 barrel{Items:[{Slot:0b,id:"minecraft:dirt",count:2}]}"#;
     assert_eq!(run(&mut s, chest), None);
     assert_eq!(run(&mut s, chest), failed("commands.setblock.failed"));
-    // Lamps are lit by `neighborChanged`, which only the updates after placing reach.
+    // Only the updates after placing reach `neighborChanged`, which lights the lamp.
     put(&mut s, (5, 1, 0), "redstone_lamp");
     put(&mut s, (5, 1, 4), "redstone_lamp");
     assert_eq!(run(&mut s, "setblock 6 1 0 redstone_block"), None);
@@ -139,7 +136,6 @@ fn text_that_does_not_parse_and_commands_not_copied_are_noted() {
     assert!(s.notes().iter().any(|n| n.what.contains("reload hi")));
 }
 
-/// A block counts its successes and keeps them in its data.
 #[test]
 fn command_blocks_count_the_success_of_their_command() {
     let mut s = sim();
@@ -159,8 +155,7 @@ fn command_blocks_count_the_success_of_their_command() {
     assert_eq!(state(&s, (2, 4, 0)), "stone");
 }
 
-/// `MinecartCommandBlock.activateMinecart` on a powered activator rail; the source is the
-/// minecart, so a relative place is counted from it.
+/// `MinecartCommandBlock.activateMinecart`. Relative positions start at the minecart.
 #[test]
 fn a_command_block_minecart_runs_its_command_where_it_stands() {
     let mut s = sim();
@@ -180,8 +175,8 @@ fn a_command_block_minecart_runs_its_command_where_it_stands() {
     assert!(path(&data, &["LastExecution"]).is_some());
 }
 
-/// `MinecartCommandBlock.readAdditionalSaveData` sets `DATA_ID_COMMAND_NAME`, and a change of it
-/// is a `setCommand`, which forgets the count.
+/// `MinecartCommandBlock.readAdditionalSaveData` sets `DATA_ID_COMMAND_NAME`, and changing it calls
+/// `setCommand`, which resets the count.
 #[test]
 fn a_new_command_forgets_a_minecarts_success_count() {
     let mut s = sim();
@@ -193,7 +188,8 @@ fn a_new_command_forgets_a_minecarts_success_count() {
     assert_eq!(result(&mut s, &format!("data get entity {cart} SuccessCount")), 3);
 }
 
-/// The source faces as the minecart does; `OldMinecartBehavior.tick` levels it after the rail.
+/// The source has the pitch of the minecart, which `OldMinecartBehavior.tick` resets after the
+/// rail.
 #[test]
 fn a_command_block_minecart_runs_its_command_with_its_pitch() {
     let mut s = sim();
@@ -210,8 +206,8 @@ fn a_command_block_minecart_runs_its_command_with_its_pitch() {
     assert_eq!(count(&mut s, "@e[tag=cart,x_rotation=0]"), 1);
 }
 
-/// `@s` is the sender itself: the second item is gone into the first by the time its turn comes,
-/// and still is a target.
+/// The first item absorbs the second before its turn, but the removed item is still a target of
+/// `@s`.
 #[test]
 fn a_removed_sender_is_still_itself() {
     let mut s = sim();
@@ -225,24 +221,22 @@ fn a_removed_sender_is_still_itself() {
     assert_eq!(s.score("#last", "gone"), Some(1));
 }
 
-/// The notes that are not about chance.
+/// The number of notes that are not about randomness.
 fn told(sim: &Sim) -> usize {
     sim.notes().iter().filter(|n| n.kind != NoteKind::Random).count()
 }
 
-/// Runs a command at (0, 1, 0) and gives the result `execute store` hears, 0 for a failure.
+/// Runs a command at (0, 1, 0) and returns the result that `execute store` gets, 0 for a failure.
 fn result(sim: &mut Sim, command: &str) -> i32 {
     sim.run_command(Pos::new(0, 1, 0), "scoreboard objectives add result dummy");
     sim.run_command(Pos::new(0, 1, 0), &format!("execute store result score #r result run {command}"));
     sim.score("#r", "result").expect("a stored result")
 }
 
-/// How many entities a selector finds.
 fn count(sim: &mut Sim, selector: &str) -> i32 {
     result(sim, &format!("execute if entity {selector}"))
 }
 
-/// An armour stand that hangs where it is put.
 fn stand(sim: &mut Sim, at: [f64; 3]) -> u64 {
     let tag = from_snbt(r#"{id:"minecraft:armor_stand",NoGravity:1b}"#).unwrap();
     sim.load_entity(&tag, Some(at)).expect("an armour stand")
@@ -268,14 +262,14 @@ fn selectors_filter_sort_and_limit() {
     assert_eq!(result(&mut s, "tag @e add all"), 3);
     assert_eq!(result(&mut s, "tag @e[sort=nearest,limit=2] add near"), 2);
     assert!(tagged(&s, a, "near") && tagged(&s, b, "near") && !tagged(&s, c, "near"));
-    // Without an order the first that came is taken; `@n` is the nearest one.
+    // Without a sort order, `@e[limit=1]` takes the oldest entity, but `@n` takes the nearest.
     assert_eq!(run(&mut s, "tag @e[limit=1] add first"), None);
     assert!(tagged(&s, a, "first"));
     assert_eq!(run(&mut s, "tag @n add nearest"), None);
     assert!(tagged(&s, b, "nearest"));
     assert_eq!(run(&mut s, "tag @e[limit=1,sort=furthest] add far"), None);
     assert!(tagged(&s, c, "far"));
-    // From the middle of the block they are 4, 1 and 9 away.
+    // The distances from the block centre are 4, 1 and 9.
     assert_eq!(count(&mut s, "@e[distance=2..5]"), 1);
     assert_eq!(count(&mut s, "@e[distance=4..]"), 2);
     assert_eq!(count(&mut s, "@e[distance=5..]"), 1);
@@ -338,7 +332,6 @@ fn tag_and_kill_count_what_they_change() {
     assert_eq!(result(&mut s, "kill @e"), 2);
     assert_eq!(count(&mut s, "@e"), 0);
     assert_eq!(run(&mut s, "kill @e"), failed("argument.entity.notfound.entity"));
-    // A chest minecart spills what it holds when it is killed.
     let cart = r#"{id:"minecraft:chest_minecart",Items:[{Slot:0b,id:"minecraft:dirt",count:2}]}"#;
     s.load_entity(&from_snbt(cart).unwrap(), Some([1.5, 1.0, 0.5])).expect("a minecart");
     assert_eq!(run(&mut s, "kill @e[type=chest_minecart]"), None);
@@ -353,15 +346,14 @@ fn execute_moves_turns_and_forks_the_source() {
     stand(&mut s, [8.5, 1.0, 0.5]);
     assert_eq!(run(&mut s, "execute at @e run setblock ~ ~2 ~ stone"), None);
     assert_eq!((state(&s, (4, 3, 0)), state(&s, (8, 3, 0))), ("stone".into(), "stone".into()));
-    // `as` alone does not move the source.
     assert_eq!(run(&mut s, "execute as @n run setblock ~ ~ ~3 stone"), None);
     assert_eq!(state(&s, (0, 1, 3)), "stone");
-    // Whole x and z are centred, y is not, and offsets add up.
+    // Whole x and z coordinates are centred, but y is not.
     assert_eq!(run(&mut s, "execute positioned 20 5 20 positioned ~0.6 ~ ~ run setblock ~ ~ ~ stone"), None);
     assert_eq!(state(&s, (21, 5, 20)), "stone");
     assert_eq!(run(&mut s, "execute positioned 20.9 5.9 20.9 align xz run setblock ~0.5 ~0.2 ~0.5 dirt"), None);
     assert_eq!(state(&s, (20, 6, 20)), "dirt");
-    // A yaw of -90 looks east, and `facing` finds the same way.
+    // A yaw of -90 faces east.
     assert_eq!(run(&mut s, "execute rotated -90 0 run setblock ^ ^ ^4 dirt"), None);
     assert_eq!(state(&s, (4, 1, 0)), "dirt");
     assert_eq!(run(&mut s, "execute facing 0.5 1.5 -9.5 run setblock ^ ^ ^4 dirt"), None);
@@ -373,7 +365,7 @@ fn execute_moves_turns_and_forks_the_source() {
     put(&mut s, (30, 7, 0), "stone");
     assert_eq!(run(&mut s, "execute positioned 30 0 0 positioned over world_surface run setblock ~ ~ ~ dirt"), None);
     assert_eq!(state(&s, (30, 8, 0)), "dirt");
-    // Nobody to run for is no failure, and a forked failure is not told.
+    // An empty selector is not a failure, and failures after a fork are not reported.
     assert_eq!(run(&mut s, "execute as @a run setblock 0 9 0 stone"), None);
     assert_eq!(state(&s, (0, 9, 0)), "air");
     assert_eq!(run(&mut s, "execute as @e run setblock 0 1 3 stone"), None);
@@ -402,7 +394,6 @@ fn execute_conditions_pass_count_or_fail() {
     assert_eq!(run(&mut s, "execute unless blocks 2 1 0 3 1 0 2 5 0 all"), two);
     let big = failed("commands.execute.blocks.toobig: 32768 65536");
     assert_eq!(run(&mut s, "execute if blocks 0 0 0 255 0 255 0 5 0 all"), big);
-    // Two chests alike but for what they hold.
     assert_eq!(run(&mut s, "setblock 2 1 6 barrel"), None);
     assert_eq!(run(&mut s, r#"setblock 4 1 6 barrel{Items:[{Slot:0b,id:"minecraft:dirt",count:2}]}"#), None);
     assert_eq!(run(&mut s, "execute if blocks 2 1 6 2 1 6 4 1 6 all"), fail());
@@ -427,7 +418,8 @@ fn execute_follows_how_entities_stand_to_each_other() {
     assert_eq!(on(&mut s, "cart", "passengers", "rider"), 1);
     let boat = r#"{id:"minecraft:oak_boat",NoGravity:1b,Tags:["boat"],Passengers:[{id:"minecraft:armor_stand",Tags:["mate"]}]}"#;
     s.load_entity(&from_snbt(boat).unwrap(), Some([8.5, 1.0, 0.5])).expect("a boat");
-    // A minecart is steered by nobody, and a boat only by a player. Nothing runs, so what was stored before stays.
+    // A player can steer a boat, but nobody can steer a minecart. Nothing runs, so the stored value
+    // stays.
     assert_eq!(run(&mut s, "scoreboard players set #r result 7"), None);
     assert_eq!(on(&mut s, "cart", "controller", "rider"), 7);
     assert_eq!(on(&mut s, "boat", "controller", "mate"), 7);
@@ -465,7 +457,7 @@ fn scoreboard_players_change_and_count_scores() {
     assert_eq!(op(4, "=", 3), (3, 3));
     assert_eq!(run(&mut s, "scoreboard players set q b 0"), None);
     assert_eq!(run(&mut s, "scoreboard players operation p a /= q b"), failed("arguments.operation.div0"));
-    // `*` is everyone with a score: #r, p, q, x and y.
+    // `*` is every score holder: #r, p, q, x and y.
     assert_eq!(result(&mut s, "scoreboard players set * b 2"), 10);
     assert_eq!(result(&mut s, "scoreboard players list"), 5);
     assert_eq!(result(&mut s, "scoreboard players list x"), 2);
@@ -506,7 +498,7 @@ fn execute_stores_and_compares_scores() {
         assert_eq!(run(&mut s, &format!("execute if score {test}")).is_none(), holds, "if {test}");
         assert_eq!(run(&mut s, &format!("execute unless score {test}")).is_some(), holds, "unless {test}");
     }
-    // An entity's score goes with it.
+    // The scores of an entity are removed with it.
     stand(&mut s, [4.5, 1.0, 0.5]);
     assert_eq!(run(&mut s, "execute as @e store result score @s o run scoreboard players get b o"), None);
     assert_eq!(count(&mut s, "@e[scores={o=5}]"), 1);
@@ -516,12 +508,10 @@ fn execute_stores_and_compares_scores() {
     assert_eq!(result(&mut s, "scoreboard players list"), holders - 1);
 }
 
-/// What a storage holds, in the text form of `to_snbt`.
 fn storage(sim: &Sim, id: &str) -> String {
     sim.command_storage(id).map_or("none".into(), rdk_core::nbt::to_snbt)
 }
 
-/// Puts a value into the storage `t:v` and gives how it reads back.
 fn value(sim: &mut Sim, text: &str) -> String {
     assert_eq!(run(sim, &format!("data modify storage t:v v set value {text}")), None, "{text}");
     let held = storage(sim, "t:v");
@@ -566,7 +556,7 @@ fn values_are_read_by_the_game_s_grammar() {
         ("-0x1", "snbt.parser.expected_non_negative_number"),
         ("1__", "snbt.parser.underscore_not_allowed"),
         ("[B;1s]", "snbt.parser.invalid_array_element_type"),
-        // What does not fit a double is read as a whole number, and the rest is left over.
+        // A number too large for a double is read as an integer, which leaves `e999` over.
         ("1e999", "command.expected.separator"),
         ("rand(1)", "snbt.parser.no_such_operation: rand/1"),
         ("{'':1}", "snbt.parser.empty_key"),
@@ -595,7 +585,7 @@ fn data_changes_storage_by_paths() {
     data("modify storage a l insert -2 value 9", 1);
     data("modify storage a new[{q:1}].r set value 1", 1);
     data("modify storage a i append value 3.9d", 1);
-    // An array takes a number by its own kind: `ByteArrayTag.addTag` reads `byteValue`.
+    // An array converts a number by its own type: `ByteArrayTag.addTag` reads `byteValue`.
     data("modify storage b a set value [B;1b]", 1);
     data("modify storage b a append value 300.5d", 1);
     data("modify storage b a append value 300", 1);

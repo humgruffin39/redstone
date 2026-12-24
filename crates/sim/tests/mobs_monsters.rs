@@ -1,7 +1,3 @@
-//! Slimes, magma cubes, sulfur cubes, ghasts, happy ghasts, blazes, squids, guardians, spiders
-//! wardens, breezes and creakings. Expected draws, sizes and timings are worked out from the game's Java (named in each
-//! test), not recorded from a running game.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::brain::Memory;
@@ -27,13 +23,11 @@ struct T {
 }
 
 impl T {
-    /// A sim on easy, the instance's difficulty, with no random ticks, and a stone floor with
-    /// grass on top from -16 to 16 at y 0.
     fn new() -> T {
         T::with_data(data())
     }
 
-    /// The same with mobs and monsters spawning, as a world's defaults have it.
+    /// The instance has these game rules off, unlike a default world.
     fn spawning() -> T {
         let mut d = GameData::from_json(json()).unwrap();
         d.settings.game_rules.insert("spawn_mobs".into(), "true".into());
@@ -41,7 +35,6 @@ impl T {
         T::with_data(Arc::new(d))
     }
 
-    /// The same on a difficulty of its own.
     fn on(difficulty: &str) -> T {
         let mut d = GameData::from_json(json()).unwrap();
         d.settings.difficulty = difficulty.into();
@@ -98,7 +91,6 @@ impl T {
         self.sim.living_by_id(uid).expect("living").health
     }
 
-    /// The ids of the living entities of type `id`.
     fn all(&self, id: &str) -> Vec<u64> {
         self.sim
             .entities()
@@ -113,12 +105,9 @@ fn no_spawn() -> MobOptions {
     MobOptions { reason: None, ..Default::default() }
 }
 
-// Cube mobs.
-
-/// `AbstractCubeMob.setSpawnSize`: `level.getRandom().nextInt(3)`, then (below 2) `nextFloat() <
-/// 0.5F * getSpecialMultiplier()`, after `Mob.finalizeSpawn`'s triangle and `nextFloat`. On easy
-/// the effective difficulty is under 2, so the multiplier is 0 and the float never wins; the size
-/// is `1 << nextInt(3)` and the health its square.
+/// `AbstractCubeMob.setSpawnSize` draws `nextInt(3)` after `Mob.finalizeSpawn`, and below 2 also
+/// `nextFloat() < 0.5F * getSpecialMultiplier()`. On easy the multiplier is 0, so that float never
+/// wins. The health is the square of the size.
 #[test]
 fn a_spawned_slime_draws_its_size_from_the_level() {
     let mut t = T::new();
@@ -135,14 +124,13 @@ fn a_spawned_slime_draws_its_size_from_the_level() {
     assert_eq!(t.sim.cube_size_by_id(slime), Some(size));
     assert_eq!(t.health(slime), (size * size) as f32);
     assert_eq!(t.sim.level_random().next_long(), r.next_long());
-    // `getDefaultDimensions`: the type's 0.52 scaled by the size.
+    // `getDefaultDimensions` scales 0.52 by the size.
     let e = t.sim.entities().iter().find(|e| e.uid == slime).unwrap();
     assert!((e.size().0 - 0.52 * size as f32).abs() < 1e-6);
 }
 
-/// A slime hops: `CubeMobKeepOnJumpingGoal` asks the move control to move every tick it runs,
-/// and `CubeMobMoveControl` jumps when its `jumpDelay` runs out, then waits `nextInt(20) + 10`
-/// ticks on the ground; `jumpFromGround` sets the vertical speed to the jump power, 0.42.
+/// `CubeMobMoveControl` jumps when its `jumpDelay` runs out, and then waits `nextInt(20) + 10`
+/// ticks on the ground.
 #[test]
 fn a_slime_hops_about() {
     let mut t = T::new();
@@ -168,9 +156,8 @@ fn a_slime_hops_about() {
     assert!(moved > 1.0, "the slime stayed put: {moved}");
 }
 
-/// `AbstractCubeMob.remove`: a dying slime of size 4 leaves `2 + random.nextInt(3)` slimes of
-/// size 2 when it is removed (20 ticks after death), each turned by the parent's
-/// `random.nextFloat() * 360.0F`, with full health (4) and set out around where it was.
+/// `AbstractCubeMob.remove` makes `2 + random.nextInt(3)` slimes of half the size, each turned by
+/// the parent's `random.nextFloat() * 360.0F`.
 #[test]
 fn a_big_slime_splits_when_it_dies() {
     let mut t = T::new();
@@ -178,8 +165,8 @@ fn a_big_slime_splits_when_it_dies() {
     t.sim.cube_set_size_by_id(slime, 4);
     t.sim.run(30);
     assert!(t.sim.damage_entity(slime, "minecraft:magic", 100.0));
-    // `tickDeath` removes it once `deathTime` reaches 20; nothing draws from its generator
-    // while it is dying (no ambient sound, no AI, and it lies on the ground).
+    // `tickDeath` removes it when `deathTime` reaches 20. Nothing draws from its generator while it
+    // dies.
     t.sim.run(19);
     assert!(t.sim.entities().iter().any(|e| e.uid == slime && e.alive));
     let mut r = t.sim.entity_random(slime).unwrap();
@@ -194,8 +181,8 @@ fn a_big_slime_splits_when_it_dies() {
         assert_eq!(t.health(*kid), 4.0);
         let yaw = r.next_float() * 360.0;
         let l = t.sim.living_by_id(*kid).unwrap();
-        // The child ticked once after being placed (it joined before the tick ended), so only
-        // check where it started out: `(i % 2 - 0.5F) * width / 2` and `(i / 2 - 0.5F) * ...`.
+        // The child has already ticked once since it started at `(i % 2 - 0.5F) * width / 2` and
+        // `(i / 2 - 0.5F) * width / 2`, so the check is not exact.
         let off = 0.52f32 * 4.0 / 2.0;
         let xd = ((k % 2) as f32 - 0.5) * off;
         let zd = ((k / 2) as f32 - 0.5) * off;
@@ -206,8 +193,8 @@ fn a_big_slime_splits_when_it_dies() {
     }
 }
 
-/// The smallest slimes drop slime balls (`entity_properties` with `type_specific/cube_mob` size
-/// 1), and not killed by a frog (`damage_source_properties`), 0 to 2 of them.
+/// Only slimes of size 1 drop slime balls (`type_specific/cube_mob`), 0 to 2 each, and not when a
+/// frog kills them.
 #[test]
 fn a_tiny_slime_drops_slime_balls() {
     let mut t = T::new();
@@ -225,14 +212,13 @@ fn a_tiny_slime_drops_slime_balls() {
             total += stack.count;
         }
     }
-    // Uniform 0 to 2 for each of twelve: some fall.
+    // Uniform from 0 to 2 for each of twelve slimes.
     assert!(total > 0 && total <= 24, "{total} slime balls");
     let notes: Vec<String> = t.sim.take_notes().into_iter().map(|n| n.what).collect();
     assert!(!notes.iter().any(|n| n.contains("condition")), "{notes:?}");
 }
 
-/// `MagmaCube.jumpInLiquid(LAVA)`: in lava a magma cube's float goal jumps it up at `0.22F +
-/// size * 0.05F` each time, so it rises to the surface instead of sinking.
+/// `MagmaCube.jumpInLiquid(LAVA)` jumps at `0.22F + size * 0.05F`.
 #[test]
 fn a_magma_cube_bobs_up_in_lava() {
     let mut t = T::new();
@@ -248,12 +234,8 @@ fn a_magma_cube_bobs_up_in_lava() {
     assert!(top > -1.0, "the magma cube stayed down at {top}");
 }
 
-// Ghasts and blazes.
-
-/// `GhastShootFireballGoal`: with a player in sight within 64 blocks the ghast charges
-/// (`isCharging` past 10 ticks) and at 20 shoots a large fireball it owns, which explodes where
-/// it hits (`LargeFireball.onHit`). The explosion's damage source is `player_explosion` with the
-/// ghast behind it (`DamageSources.explosion(fireball, ghast)`), so the player is hurt.
+/// `GhastShootFireballGoal` charges past 10 ticks and shoots at 20. `LargeFireball.onHit` uses
+/// `DamageSources.explosion(fireball, ghast)`, so the explosion hurts the player.
 #[test]
 fn a_ghast_shoots_a_fireball_at_a_player() {
     let mut t = T::new();
@@ -275,9 +257,7 @@ fn a_ghast_shoots_a_fireball_at_a_player() {
     assert!(t.alive(ghast));
 }
 
-/// A ghast without a target drifts: `RandomFloatAroundGoal` picks `center + (nextFloat() * 2 -
-/// 1) * 16` on each axis and `GhastMoveControl` pushes toward it every two to six ticks; ghasts
-/// never take fall damage (`checkFallDamage` does nothing).
+/// `RandomFloatAroundGoal` and `GhastMoveControl`. `checkFallDamage` does nothing for a ghast.
 #[test]
 fn a_ghast_floats_around() {
     let mut t = T::new();
@@ -293,10 +273,8 @@ fn a_ghast_floats_around() {
     assert_eq!(t.health(ghast), 10.0);
 }
 
-/// `BlazeAttackGoal`: once it sees its target beyond two blocks, the blaze charges for 60 ticks
-/// (`setCharged(true)`), then shoots three small fireballs 6 ticks apart, each aimed by
-/// `random.triangle(xd, 2.297 * sqd)` and `random.triangle(zd, ...)` on the blaze's own
-/// generator, and is no longer charged after the third.
+/// `BlazeAttackGoal` charges for 60 ticks when the target is beyond two blocks, and then shoots
+/// three small fireballs 6 ticks apart.
 #[test]
 fn a_blaze_fires_a_volley_of_three() {
     let mut t = T::new();
@@ -326,11 +304,11 @@ fn a_blaze_fires_a_volley_of_three() {
     assert_eq!(shots[0], c + 60);
     assert_eq!(shots[1], shots[0] + 6);
     assert_eq!(shots[2], shots[1] + 6);
-    // `attackStep` 5 comes 6 ticks after the third shot: 100 ticks of rest, uncharged.
+    // `attackStep` 5 comes 6 ticks after the third shot and starts 100 ticks of rest, uncharged.
     assert_eq!(uncharged_at, Some(shots[2] + 6));
 }
 
-/// `Blaze.isSensitiveToWater`: standing in water hurts it by 1 (`drown`) whenever it can be hurt.
+/// `Blaze.isSensitiveToWater`: the `drown` damage is 1.
 #[test]
 fn water_hurts_a_blaze() {
     let mut t = T::new();
@@ -340,11 +318,8 @@ fn water_hurts_a_blaze() {
     assert!(t.health(blaze) < 20.0);
 }
 
-// Squids.
-
-/// `SquidRandomMovementGoal` gives a squid in water a movement vector `(cos(a) * 0.2, -0.1 +
-/// nextFloat() * 0.2, sin(a) * 0.2)`, which `Squid.aiStep` takes as its velocity in the second
-/// half of each tentacle stroke; so it swims.
+/// `SquidRandomMovementGoal` gives the vector `(cos(a) * 0.2, -0.1 + nextFloat() * 0.2, sin(a) *
+/// 0.2)`, which `Squid.aiStep` takes as the velocity in the second half of each stroke.
 #[test]
 fn a_squid_swims() {
     let mut t = T::new();
@@ -362,10 +337,9 @@ fn a_squid_swims() {
     assert!(t.alive(squid));
 }
 
-/// `Squid.hurtServer`: hurt by a mob, it squirts ink: `makeSound(getSquirtSound())` draws a voice
-/// pitch (two floats), then 30 particles draw three floats each. Hurt with no attacker, it does
-/// not; the rest of the hurt draws the same either way, so the attacked squid's generator is 92
-/// floats further on.
+/// `Squid.hurtServer` squirts ink only when a mob hurts it. `makeSound(getSquirtSound())` draws two
+/// floats for the pitch and each of 30 particles draws three, so the generators are 92 floats
+/// apart.
 #[test]
 fn a_squid_hurt_by_a_mob_squirts_ink() {
     let run = |by_mob: bool| {
@@ -389,8 +363,7 @@ fn a_squid_hurt_by_a_mob_squirts_ink() {
     assert_eq!(plain.next_long(), inked.next_long());
 }
 
-/// `GlowSquid.hurtServer`: once its squid self has been hurt by a mob it goes dark for 100 ticks,
-/// counted down in `aiStep`.
+/// `GlowSquid.hurtServer` darkens it for 100 ticks, which `aiStep` counts down.
 #[test]
 fn a_glow_squid_goes_dark_when_hurt() {
     let mut t = T::new();
@@ -403,8 +376,7 @@ fn a_glow_squid_goes_dark_when_hurt() {
     assert_eq!(t.sim.glow_squid_dark_ticks(squid), Some(90));
 }
 
-/// `AgeableWaterCreature.handleAirSupply`: out of water a squid loses a breath a tick and, at
-/// -20, takes 2 drowning damage.
+/// `AgeableWaterCreature.handleAirSupply` takes one air a tick, and at -20 deals 2 drowning damage.
 #[test]
 fn a_squid_chokes_on_land() {
     let mut t = T::new();
@@ -413,11 +385,8 @@ fn a_squid_chokes_on_land() {
     assert!(t.health(squid) < 10.0);
 }
 
-// Guardians.
-
-/// `GuardianAttackGoal`: it starts at `attackTime` -10, locks the beam on (`setActiveAttackTarget`)
-/// when the count reaches 0, and at `getAttackDuration()`, 80, hurts the target with magic and a
-/// melee hit and lets go.
+/// `GuardianAttackGoal` starts at an `attackTime` of -10, locks the beam on at 0
+/// (`setActiveAttackTarget`), and hits at `getAttackDuration()`, 80.
 #[test]
 fn a_guardian_beam_hits_after_eighty_ticks() {
     let mut t = T::new();
@@ -438,13 +407,13 @@ fn a_guardian_beam_hits_after_eighty_ticks() {
     }
     let l = locked.expect("the beam never locked on");
     assert_eq!(hit, Some(l + 80));
-    // The goal stops, and lets go of the beam, at the selector's next full update.
+    // The goal stops and releases the beam at the selector's next full update.
     t.sim.run(2);
     assert_eq!(t.sim.guardian_beam_target(guardian), None);
 }
 
-/// `ElderGuardian.customServerAiStep`: every 1200 ticks by `tickCount + id`, mining fatigue III
-/// for 6000 ticks to survival players within 50 blocks.
+/// `ElderGuardian.customServerAiStep` acts every 1200 ticks by `tickCount + id`, on survival
+/// players within 50 blocks.
 #[test]
 fn an_elder_guardian_tires_players_out() {
     let mut t = T::new();
@@ -460,17 +429,14 @@ fn an_elder_guardian_tires_players_out() {
     assert!(!t.sim.living_by_id(creative).unwrap().has_effect("minecraft:mining_fatigue"));
 }
 
-// Spiders.
-
-/// `Spider.tick` sets `isClimbing` from `horizontalCollision`, and `onClimbable` is that flag: a
-/// spider chasing a player on top of a wall goes up it.
+/// `Spider.tick` sets `isClimbing` from `horizontalCollision`.
 #[test]
 fn a_spider_climbs_a_wall() {
     let mut t = T::new();
     t.fill((3, 1, -3), (3, 4, 3), "stone");
     let spider = t.summon("spider", [0.5, 1.0, 0.5], no_spawn());
     let player = t.sim.add_player([3.5, 5.0, 0.5], &PlayerOptions::default());
-    // `HurtByTargetGoal` ignores a hurt stamped tick 0, its own starting timestamp.
+    // `HurtByTargetGoal` ignores a hurt from tick 0, which is its own starting timestamp.
     t.sim.run(1);
     assert!(t.sim.damage_entity_by(spider, "minecraft:player_attack", 1.0, player));
     let mut climbed = false;
@@ -484,7 +450,7 @@ fn a_spider_climbs_a_wall() {
     assert!(top > 2.5, "the spider stayed low at {top}");
 }
 
-/// `CaveSpider.doHurtTarget`: on normal, a hit poisons for 7 seconds (140 ticks).
+/// `CaveSpider.doHurtTarget` poisons for 7 seconds on normal.
 #[test]
 fn a_cave_spider_bite_poisons() {
     let mut t = T::on("normal");
@@ -504,10 +470,7 @@ fn a_cave_spider_bite_poisons() {
     assert!(d <= 140 && d > 130, "{d}");
 }
 
-// Happy ghasts.
-
-/// An adult happy ghast drifts like a ghast (`Ghast.RandomFloatAroundGoal(this, 16)`, which
-/// wants points near blocks) on a careful `GhastMoveControl`, and takes no fall damage.
+/// An adult uses `Ghast.RandomFloatAroundGoal(this, 16)`, which wants points near blocks.
 #[test]
 fn a_happy_ghast_floats_around() {
     let mut t = T::new();
@@ -523,14 +486,14 @@ fn a_happy_ghast_floats_around() {
     assert_eq!(t.health(ghast), 20.0);
 }
 
-/// `HappyGhast.tick`: a player standing on top (`scanPlayerAboveGhast`) holds the still timeout
-/// at 10; `HappyGhastLookControl` then squares its yaw to the axes (`Mth.wrapDegrees90`), and
-/// `GhastMoveControl` stops it in place. Once the player is gone it counts down for 10 ticks.
+/// `HappyGhast.tick`: a player on top (`scanPlayerAboveGhast`) holds the still timeout at 10.
+/// `HappyGhastLookControl` then squares the yaw to the axes (`Mth.wrapDegrees90`), and
+/// `GhastMoveControl` stops the ghast.
 #[test]
 fn a_happy_ghast_holds_still_under_a_player() {
     let mut t = T::new();
     let ghast = t.summon("happy_ghast", [0.5, 6.0, 0.5], MobOptions { living: LivingOptions { y_rot: Some(30.0), ..Default::default() }, ..no_spawn() });
-    // The ghast is 4 high: its top is at 10, and the box reaches 2 above it.
+    // The top of the ghast is at 10, and the box reaches 2 above it.
     t.sim.add_player([0.5, 11.0, 0.5], &PlayerOptions::default());
     t.sim.run(1);
     assert_eq!(t.sim.happy_ghast_still(ghast), Some(true));
@@ -541,9 +504,7 @@ fn a_happy_ghast_holds_still_under_a_player() {
     assert_eq!(e.vel, [0.0; 3]);
 }
 
-/// `HappyGhast`'s brain is made for an adult too: its five sensors each draw a start delay,
-/// `nextInt(20)`, from the ghast's generator after the constructor's yaw draw (`summon_living`).
-/// A baby gets the ghastling's controls (`babyGhastSetup`) and no goals.
+/// `babyGhastSetup` gives a baby its own controls and no goals.
 #[test]
 fn a_baby_happy_ghast_has_no_goals() {
     let mut t = T::new();
@@ -553,8 +514,6 @@ fn a_baby_happy_ghast_has_no_goals() {
     let e = t.sim.entities().iter().find(|e| e.uid == ghast).unwrap();
     assert!((e.size().0 - 4.0 * 0.2375).abs() < 1e-6);
 }
-
-// Wardens.
 
 impl T {
     fn idx(&self, uid: u64) -> usize {
@@ -571,8 +530,7 @@ fn no_ai() -> MobOptions {
     MobOptions { no_ai: true, ..Default::default() }
 }
 
-/// `Warden.finalizeSpawn`: a minute before it may dig, drawing nothing but `Mob`'s own on the
-/// level's generator; summoned otherwise than by a shrieker, it stands.
+/// `Warden.finalizeSpawn` draws nothing of its own. Only a warden from a shrieker emerges.
 #[test]
 fn a_spawned_warden_waits_a_minute_before_it_may_dig() {
     let mut t = T::new();
@@ -589,9 +547,8 @@ fn a_spawned_warden_waits_a_minute_before_it_may_dig() {
     assert!((e.size().1 - 2.9).abs() < 1e-6);
 }
 
-/// `VibrationUser.onReceiveVibration`: a block the player places six blocks off reaches the
-/// warden once it has travelled; it cools down for two seconds and, calm, goes to see where
-/// it came from (`setDisturbanceLocation`). Its own steps never reach it (`dampensVibrations`).
+/// `VibrationUser.onReceiveVibration` starts a cooldown of two seconds, and a calm warden calls
+/// `setDisturbanceLocation`. `dampensVibrations` hides its own steps.
 #[test]
 fn a_warden_goes_to_see_a_block_placed_near_it() {
     let mut t = T::new();
@@ -613,7 +570,6 @@ fn a_warden_goes_to_see_a_block_placed_near_it() {
     assert!(t.sim.brain(i).has_memory(Memory::VibrationCooldown));
 }
 
-/// Runs until the warden hears something, for at most a second.
 fn warden_hears(t: &mut T, w: u64) -> bool {
     (0..20).any(|_| {
         t.sim.run(1);
@@ -621,8 +577,8 @@ fn warden_hears(t: &mut T, w: u64) -> bool {
     })
 }
 
-/// What dies makes `ENTITY_DIE` itself, whoever broke it. `canTargetEntity` is false for an armour
-/// stand, so the warden hears nothing of one a cow breaks.
+/// `canTargetEntity` is false for an armour stand, which sends `ENTITY_DIE` itself whoever breaks
+/// it.
 #[test]
 fn a_warden_does_not_hear_an_armor_stand_break() {
     let mut t = T::new();
@@ -635,8 +591,8 @@ fn a_warden_does_not_hear_an_armor_stand_break() {
     assert!(!warden_hears(&mut t, w));
 }
 
-/// An item frame is not living, so the warden hears it break even by a creative player, and
-/// `getLastDamagingEntity` is who it angers at: by 35, and not at a creative player.
+/// An item frame is not living, so the warden hears it even from a creative player.
+/// `getLastDamagingEntity` gets 35 anger, but a creative player gets none.
 #[test]
 fn a_warden_hears_a_frame_break_and_blames_who_broke_it() {
     for creative in [false, true] {
@@ -654,8 +610,8 @@ fn a_warden_hears_a_frame_break_and_blames_who_broke_it() {
     }
 }
 
-/// `Warden.hurtServer`: whoever hurts it is angered at by 100, past angry, and if it strikes
-/// directly becomes its target at once; it walks up and hits for 30.
+/// `Warden.hurtServer` adds 100 anger, which is past angry, and a direct attacker becomes the
+/// target at once.
 #[test]
 fn a_warden_hurt_by_a_mob_fights_it() {
     let mut t = T::new();
@@ -667,7 +623,7 @@ fn a_warden_hurt_by_a_mob_fights_it() {
     assert_eq!(t.sim.warden_anger_level(w), Some(AngerLevel::Angry));
     let i = t.idx(w);
     assert_eq!(t.sim.brain(i).get_entity(Memory::AttackTarget), Some(pig));
-    // `setAttackTarget`: no sonic boom for ten seconds.
+    // `setAttackTarget` holds back the sonic boom for ten seconds.
     assert!(t.sim.brain(i).has_memory(Memory::SonicBoomCooldown));
     for _ in 0..200 {
         t.sim.run(1);
@@ -678,8 +634,7 @@ fn a_warden_hurt_by_a_mob_fights_it() {
     assert!(!t.alive(pig), "the warden never killed the pig");
 }
 
-/// `doPush` and `Roar`: a mob it keeps bumping into angers it by 35 a second (and sniffing it
-/// out adds more), until, angry, it roars at it for 84 ticks and then fights it.
+/// `doPush` adds 35 anger a second, and sniffing adds more. `Roar` comes before the fight.
 #[test]
 fn a_warden_bumped_into_roars_then_fights() {
     let mut t = T::new();
@@ -703,8 +658,8 @@ fn a_warden_bumped_into_roars_then_fights() {
     assert!(roared > 0);
 }
 
-/// `SonicBoom`: a target it cannot reach, up on a pillar, is struck through the air once the
-/// ten seconds `setAttackTarget` holds it back are over, 34 ticks into the charge, for 10.
+/// `SonicBoom` waits for the ten seconds of `setAttackTarget`, and strikes 34 ticks into the
+/// charge.
 #[test]
 fn a_warden_sonic_booms_a_target_it_cannot_reach() {
     let mut t = T::new();
@@ -725,8 +680,7 @@ fn a_warden_sonic_booms_a_target_it_cannot_reach() {
     assert!(k >= 200 + 34, "struck at {k}, before the sonic boom could charge");
 }
 
-/// `Digging`: with no one to fight and its dig cooldown over, it digs down for 100 ticks, a
-/// block tall and unhurt meanwhile, then is gone.
+/// `Digging` takes 100 ticks, in which the warden is a block tall and cannot be hurt.
 #[test]
 fn a_warden_left_alone_digs_down_and_is_gone() {
     let mut t = T::new();
@@ -753,10 +707,9 @@ fn a_warden_left_alone_digs_down_and_is_gone() {
     assert!((99..=101).contains(&dug), "dug for {dug} ticks");
 }
 
-/// `SculkShriekerBlockEntity.tryShriek` and `WardenSpawnTracker.tryWarn`: a shrieker that can
-/// summon answers the player a sensor heard with a warning each time, ten seconds apart at
-/// least, which the player near shares; the first three answer with a warden's sound (three
-/// draws for where it plays) and darkness, the fourth with a warden that emerges.
+/// `SculkShriekerBlockEntity.tryShriek` and `WardenSpawnTracker.tryWarn` warn at most once in ten
+/// seconds, and nearby players share the warnings. The first three bring darkness, and the fourth a
+/// warden.
 #[test]
 fn a_shrieker_warns_three_times_then_a_warden_emerges() {
     let mut t = T::new();
@@ -786,9 +739,7 @@ fn a_shrieker_warns_three_times_then_a_warden_emerges() {
     assert_eq!(t.sim.warden_pose(w), Some(WardenPose::Standing));
 }
 
-// Breezes.
-
-/// `Breeze.canAttack` and `BreezeAttackEntitySensor`: it goes for an iron golem, never a pig.
+/// `Breeze.canAttack` and `BreezeAttackEntitySensor`.
 #[test]
 fn a_breeze_attacks_an_iron_golem_and_leaves_a_pig_alone() {
     let mut t = T::new();
@@ -804,8 +755,7 @@ fn a_breeze_attacks_an_iron_golem_and_leaves_a_pig_alone() {
     assert!(t.alive(pig));
 }
 
-/// `Shoot`: its target close, it draws breath for 15 ticks and shoots wind charges, then
-/// slides, leaps behind it (`LongJump`) and keeps on shooting.
+/// `Shoot` draws breath for 15 ticks, and `LongJump` leaps behind the target.
 #[test]
 fn a_breeze_shoots_wind_charges_and_leaps_at_an_iron_golem() {
     let mut t = T::new();
@@ -840,7 +790,7 @@ fn a_breeze_shoots_wind_charges_and_leaps_at_an_iron_golem() {
     assert!(t.health(golem) < 100.0, "the golem was never hurt");
 }
 
-/// `Breeze.deflection`: a trident thrown at it is turned back and does not hurt it.
+/// `Breeze.deflection`.
 #[test]
 fn a_breeze_turns_a_trident_back() {
     let mut t = T::new();
@@ -859,8 +809,8 @@ fn a_breeze_turns_a_trident_back() {
     assert_eq!(t.health(b), 30.0);
 }
 
-/// `Breeze.deflection` and `isInvulnerableTo`: a wind charge is not turned back, and one no breeze
-/// owns hurts it; whatever another breeze does to it does not.
+/// `Breeze.deflection` lets a wind charge through, and `isInvulnerableTo` excludes everything from
+/// another breeze.
 #[test]
 fn a_wind_charge_hits_a_breeze_but_another_breeze_cannot_hurt_it() {
     let mut t = T::new();
@@ -876,10 +826,8 @@ fn a_wind_charge_hits_a_breeze_but_another_breeze_cannot_hurt_it() {
     assert_eq!(t.health(b), 29.0);
 }
 
-// Creakings.
-
-/// `Creaking.checkCanMove`: a player who looks at it from within 12 blocks wakes it and it
-/// freezes while looked at; turned away from, it hunts the player.
+/// `Creaking.checkCanMove`: the look of a player within 12 blocks wakes the creaking and freezes
+/// it.
 #[test]
 fn a_creaking_freezes_while_looked_at_and_hunts_when_not() {
     let mut t = T::new();
@@ -906,8 +854,7 @@ fn a_creaking_freezes_while_looked_at_and_hunts_when_not() {
     assert_eq!(t.sim.creaking_state(c).map(|s| s.1), Some(true));
 }
 
-/// A night-time heart between two pale oak logs: the heart's creaking, summoned near the
-/// player.
+/// A heart between two pale oak logs at night, with its creaking and the player.
 fn heart_with_creaking() -> (T, u64, u64) {
     let mut t = T::spawning();
     t.put((0, 1, 0), "pale_oak_log[axis=y]");
@@ -915,7 +862,7 @@ fn heart_with_creaking() -> (T, u64, u64) {
     t.sim.set(Pos::new(0, 2, 0), heart);
     t.put((0, 3, 0), "pale_oak_log[axis=y]");
     t.sim.set_clock(18000);
-    // Looking straight up, the player wakes nothing.
+    // The player looks straight up, so it wakes nothing.
     let p = t.sim.add_player([6.5, 1.0, 0.5], &PlayerOptions::default());
     t.sim.set_player_rotation(p, 0.0, -90.0);
     let mut c = None;
@@ -931,8 +878,7 @@ fn heart_with_creaking() -> (T, u64, u64) {
     (t, c, p)
 }
 
-/// `Creaking.hurtServer` and `CreakingHeartBlockEntity.creakingHurt`: the bound creaking only
-/// shudders, and the heart, awake, spreads resin on its logs.
+/// `Creaking.hurtServer` and `CreakingHeartBlockEntity.creakingHurt`.
 #[test]
 fn a_heart_bound_creaking_is_not_hurt_and_its_heart_spreads_resin() {
     let (mut t, c, p) = heart_with_creaking();
@@ -951,8 +897,7 @@ fn a_heart_bound_creaking_is_not_hurt_and_its_heart_spreads_resin() {
     assert!((1..=3).contains(&resin), "{resin} resin clumps");
 }
 
-/// `CreakingHeartBlock.playerWillDestroy`: breaking the heart kills its creaking, which twitches
-/// for 45 ticks and crumbles.
+/// `CreakingHeartBlock.playerWillDestroy`: the creaking twitches for 45 ticks before it crumbles.
 #[test]
 fn breaking_the_heart_kills_its_creaking() {
     let (mut t, c, _) = heart_with_creaking();
@@ -962,7 +907,7 @@ fn breaking_the_heart_kills_its_creaking() {
     assert!(!t.sim.entities().iter().any(|e| e.uid == c && e.alive), "it never crumbled");
 }
 
-/// `CreakingHeartBlockEntity.serverTick`: by day the heart lets its creaking crumble.
+/// `CreakingHeartBlockEntity.serverTick`.
 #[test]
 fn a_creaking_crumbles_when_day_comes() {
     let (mut t, c, _) = heart_with_creaking();
@@ -972,8 +917,8 @@ fn a_creaking_crumbles_when_day_comes() {
     assert_eq!(t.sim.heart_creaking(Pos::new(0, 2, 0)), None);
 }
 
-/// `Mob.jumpInLiquid`: a mob whose navigation cannot float (an iron golem has no `FloatGoal`)
-/// jumps 0.3 up in water, not 0.04.
+/// `Mob.jumpInLiquid` gives 0.3 instead of 0.04 to a mob whose navigation cannot float. An iron
+/// golem has no `FloatGoal`.
 #[test]
 fn an_iron_golem_leaps_in_water() {
     let mut t = T::new();
@@ -987,9 +932,8 @@ fn an_iron_golem_leaps_in_water() {
     assert!(t.pos(g)[1] - before > 0.2, "it rose {}", t.pos(g)[1] - before);
 }
 
-/// `ConversionType.SPLIT_ON_DEATH.convert`: a slime that splits lets its rider off on top of it
-/// and drops its lead. A dying one loses its lead on its next tick, so here `checkDespawn` takes
-/// it before that, the world being peaceful.
+/// `ConversionType.SPLIT_ON_DEATH.convert`. A dying slime loses its lead on its next tick, so here
+/// `checkDespawn` on peaceful removes it before that.
 #[test]
 fn a_splitting_slime_lets_go_of_its_rider_and_its_lead() {
     let mut d = GameData::from_json(json()).expect("game data");
@@ -1020,12 +964,12 @@ fn a_splitting_slime_lets_go_of_its_rider_and_its_lead() {
     assert_eq!(off.pos, [0.5, top, 0.5]);
 }
 
-/// `SilverfishWakeUpFriendsGoal`: a silverfish hurt by magic breaks infested blocks around it,
-/// from its own height outward, going on after each with even odds, and each lets a silverfish
-/// out; without mob griefing the blocks only turn back into stone.
+/// `SilverfishWakeUpFriendsGoal` goes on after each block with even odds. Without mob griefing the
+/// blocks only turn back into stone.
 #[test]
 fn a_hurt_silverfish_calls_its_friends() {
-    // `for (int xo = 0; xo <= 10 && xo >= -10; xo = (xo <= 0 ? 1 : 0) - xo)`, along x.
+    // The goal's order along x: `for (int xo = 0; xo <= 10 && xo >= -10; xo = (xo <= 0 ? 1 : 0) -
+    // xo)`.
     let order = [2, -2, 3, -3, 4, -4];
     let call = |griefing: bool, source: &str, seed: u64| {
         let mut d = GameData::from_json(json()).expect("game data");
@@ -1037,7 +981,7 @@ fn a_hurt_silverfish_calls_its_friends() {
         t.sim.seed(seed);
         t.fill((-8, 0, -8), (8, 0, 8), "obsidian");
         let me = t.summon("silverfish", [0.5, 1.0, 0.5], MobOptions::default());
-        // Walls and a roof keep it in its place.
+        // Walls and a roof keep the silverfish in its place.
         for (x, z) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
             t.put((x, 1, z), "obsidian");
         }
@@ -1069,6 +1013,6 @@ fn a_hurt_silverfish_calls_its_friends() {
     assert!(most > 1, "it does not always stop at the first");
     let (gone, fish, stone) = call(false, "minecraft:magic", 1);
     assert!(gone[0] == 1 && fish == 1 && stone);
-    // Neither an attacker nor `always_triggers_silverfish`.
+    // This damage has no attacker and is not in `always_triggers_silverfish`.
     assert_eq!(call(true, "minecraft:generic", 1).0, [0; 6]);
 }

@@ -1,7 +1,3 @@
-//! Mobs: the goal selector, the ambient sound timer, despawning, cows and silverfish. Expected
-//! draws and timings are worked out from the game's Java (named in each test), not recorded
-//! from a running game.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::goal::{Flags, Goal};
@@ -27,8 +23,6 @@ struct T {
 }
 
 impl T {
-    /// A sim on easy, the instance's difficulty, with no random ticks, and a stone floor with
-    /// grass on top from -16 to 16 at y 0.
     fn new() -> T {
         T::with_data(data())
     }
@@ -75,7 +69,6 @@ impl T {
     }
 }
 
-/// A goal for the selector tests: always usable, with the given flags; counts its ticks.
 #[derive(Clone, Debug)]
 struct Probe {
     name: &'static str,
@@ -105,13 +98,12 @@ impl Goal for Probe {
     }
 }
 
-/// `GoalSelector.tick`: of two usable goals wanting `MOVE`, only the one with the lower priority
-/// number runs; a goal wanting `LOOK` runs beside it; and when a higher priority goal wanting
-/// `MOVE` becomes usable, it stops the one running (`goalCanBeReplacedForAllFlags`).
+/// `GoalSelector.tick`: a flag goes to the usable goal with the lowest priority number, which may
+/// stop a running goal (`goalCanBeReplacedForAllFlags`).
 #[test]
 fn the_goal_selector_gives_each_flag_to_one_goal() {
     let mut t = T::new();
-    // The pig's own goals are taken away, so its selectors hold only what the test adds.
+    // Without the pig's own goals, the selectors hold only what the test adds.
     let pig = t.summon("pig", [0.5, 1.0, 0.5], MobOptions::default());
     let probe = |name, flags, usable| Probe { name, flags, usable, ticks: 0 };
     {
@@ -135,8 +127,8 @@ fn the_goal_selector_gives_each_flag_to_one_goal() {
     assert_eq!(m.goals.holder(Flags::MOVE), Some("panic"));
 }
 
-/// `Mob.serverAiStep` runs the full selector update only on ticks where `tickCount + getId()` is
-/// even (or the first two), and ticks running goals that do not need every tick only then.
+/// `Mob.serverAiStep` runs the full selector only when `tickCount + getId()` is even, or in the
+/// first two ticks.
 #[test]
 fn goals_tick_every_other_tick() {
     let mut t = T::new();
@@ -148,9 +140,9 @@ fn goals_tick_every_other_tick() {
     assert!((10..=11).contains(&ticks), "{ticks}");
 }
 
-/// `Mob.baseTick`: `random.nextInt(1000) < ambientSoundTime++` each tick; on a hit the time
-/// goes back to `-getAmbientSoundInterval()` (120 for an `Animal`) and `makeSound` draws the
-/// voice pitch (two `nextFloat`s). A cow with `NoAI` draws nothing else standing on grass.
+/// `Mob.baseTick`: when `random.nextInt(1000) < ambientSoundTime++`, the time goes back to
+/// `-getAmbientSoundInterval()`, which is 120 for an `Animal`, and `makeSound` draws two floats for
+/// the pitch.
 #[test]
 fn the_ambient_sound_timer_draws_every_tick() {
     let mut t = T::new();
@@ -176,9 +168,8 @@ fn the_ambient_sound_timer_draws_every_tick() {
     assert_eq!(t.sim.entity_random(cow).unwrap().next_long(), r.next_long());
 }
 
-/// `Mob.checkDespawn`: with no player in the level nothing despawns; a monster with a player
-/// more than 128 blocks away is gone at once (`MobCategory.MONSTER.getDespawnDistance`), while
-/// an `Animal` never is (`Animal.removeWhenFarAway`), nor a persistent mob.
+/// `Mob.checkDespawn` needs a player in the level. A monster is gone beyond
+/// `MobCategory.MONSTER.getDespawnDistance`, 128 blocks, but `Animal.removeWhenFarAway` is false.
 #[test]
 fn mobs_despawn_only_far_from_a_player() {
     let mut t = T::new();
@@ -193,8 +184,7 @@ fn mobs_despawn_only_far_from_a_player() {
     assert!(t.alive(kept) && t.alive(cow));
 }
 
-/// `checkDespawn` on peaceful discards a type marked `notInPeaceful` (`EntityTypes`), such as
-/// the silverfish, at its first tick, and keeps a cow.
+/// `checkDespawn` discards a type marked `notInPeaceful` in `EntityTypes`.
 #[test]
 fn peaceful_removes_monsters() {
     let mut data = GameData::from_json(json()).unwrap();
@@ -207,10 +197,9 @@ fn peaceful_removes_monsters() {
     assert!(t.alive(cow));
 }
 
-/// `/summon` makes the cow (the constructor's yaw from its own generator), then
-/// `Cow.finalizeSpawn` draws from the level's: `nextInt(1)` for the variant, `nextInt(2)` for the
-/// sound variant, then `Mob.finalizeSpawn`'s `triangle(0, 0.11485)` (two `nextDouble`s) for the
-/// follow range and `nextFloat() < 0.05F` for the left hand.
+/// `Cow.finalizeSpawn` draws `nextInt(1)` for the variant and `nextInt(2)` for the sound variant.
+/// `Mob.finalizeSpawn` then draws `triangle(0, 0.11485)` for the follow range and `nextFloat() <
+/// 0.05F` for the left hand.
 #[test]
 fn summoning_a_cow_draws_from_the_level() {
     let mut t = T::new();
@@ -224,8 +213,7 @@ fn summoning_a_cow_draws_from_the_level() {
     assert_eq!(t.sim.level_random().next_long(), r.next_long());
 }
 
-/// A cow left alone strolls about (`WaterAvoidingRandomStrollGoal` and `RandomLookAroundGoal`),
-/// and does not walk into the pond beside it: `LandRandomPos` only picks dry, stable blocks.
+/// `WaterAvoidingRandomStrollGoal` uses `LandRandomPos`, which picks only dry, stable blocks.
 #[test]
 fn a_cow_wanders_and_keeps_out_of_water() {
     let mut t = T::new();
@@ -246,8 +234,8 @@ fn a_cow_wanders_and_keeps_out_of_water() {
     assert!(moved > 2.0, "the cow stood still: {moved}");
 }
 
-/// `PanicGoal`: hurt by a type in `#panic_causes` (here `magic`), a cow runs off at twice its
-/// speed to a place `DefaultRandomPos.getPos(mob, 5, 4)` picks, and is `isPanicking` meanwhile.
+/// `PanicGoal` runs for a type in `#panic_causes`, here `magic`, to a place that
+/// `DefaultRandomPos.getPos(mob, 5, 4)` picks.
 #[test]
 fn a_hurt_cow_panics() {
     let mut t = T::new();
@@ -268,7 +256,7 @@ fn a_hurt_cow_panics() {
     assert!(d > 1.5, "the cow did not run: {d}");
 }
 
-/// A cow follows a player holding wheat (`TemptGoal`, `#cow_food`) and stops within 2.5 blocks.
+/// `TemptGoal` stops within 2.5 blocks.
 #[test]
 fn a_cow_follows_wheat() {
     let mut t = T::new();
@@ -281,8 +269,7 @@ fn a_cow_follows_wheat() {
     assert!(d < 4.0, "the cow is {d} from the player");
 }
 
-/// Silverfish target the nearest player they can see (`NearestAttackableTargetGoal`), path to it
-/// and bite it (`MeleeAttackGoal`, `doHurtTarget`: 1 attack damage, which easy leaves at 1).
+/// `doHurtTarget` deals 1 damage, which easy leaves at 1.
 #[test]
 fn a_silverfish_hunts_a_player() {
     let mut t = T::new();
@@ -302,7 +289,7 @@ fn a_silverfish_hunts_a_player() {
     assert_eq!(t.sim.living_by_id(player).unwrap().health, 19.0);
 }
 
-/// A creative player is no target (`LivingEntity.canBeSeenAsEnemy`).
+/// `LivingEntity.canBeSeenAsEnemy`.
 #[test]
 fn silverfish_leave_creative_players_alone() {
     let mut t = T::new();
@@ -312,8 +299,7 @@ fn silverfish_leave_creative_players_alone() {
     assert_eq!(t.sim.mob_by_id(fish).unwrap().target, None);
 }
 
-/// `SilverfishMergeWithStoneGoal`: with nothing to chase, a silverfish standing among stone
-/// crawls into a stone block beside it, which becomes infested stone.
+/// `SilverfishMergeWithStoneGoal`.
 #[test]
 fn an_idle_silverfish_hides_in_stone() {
     let mut t = T::new();
@@ -335,8 +321,7 @@ fn an_idle_silverfish_hides_in_stone() {
     assert!(infested);
 }
 
-/// `LivingOptions` still apply to mobs, and a mob summoned with `NoAI` neither moves nor turns
-/// its body (`Mob.isEffectiveAi`).
+/// `Mob.isEffectiveAi`.
 #[test]
 fn a_mob_without_ai_stays_put() {
     let mut t = T::new();
@@ -350,13 +335,10 @@ fn a_mob_without_ai_stays_put() {
     assert_eq!(t.pos(cow), [0.5, 1.0, 0.5]);
 }
 
-// Copper golems.
-
 fn stack(id: &str, count: u32) -> Stack {
     Stack { item: id.to_string(), count, max: 64, components: None }
 }
 
-/// A container block entity tag holding `count` of `id` in slot 0.
 fn items(id: &str, count: i32) -> rdk_core::nbt::Nbt {
     use rdk_core::nbt::Nbt;
     let item = Nbt::Compound(
@@ -371,7 +353,6 @@ fn items(id: &str, count: i32) -> rdk_core::nbt::Nbt {
     Nbt::Compound([("Items".to_string(), Nbt::List(vec![item]))].into_iter().collect())
 }
 
-/// The stacks in the container at `at`.
 fn chest_items(t: &T, at: (i32, i32, i32)) -> Vec<(String, u32)> {
     match t.sim.block_entity(Pos::new(at.0, at.1, at.2)).map(|b| &b.data) {
         Some(rdk_sim::world::Data::Container(inv)) => {
@@ -381,9 +362,7 @@ fn chest_items(t: &T, at: (i32, i32, i32)) -> Vec<(String, u32)> {
     }
 }
 
-/// `TransportItemsBetweenContainers`: after its first rest, a copper golem walks to the copper
-/// chest, holds it open for three seconds, takes 16 of its 20 stone, and puts them in the
-/// chest.
+/// `TransportItemsBetweenContainers` takes at most 16 items at a time.
 #[test]
 fn a_copper_golem_carries_items_from_a_copper_chest_to_a_chest() {
     use rdk_sim::mob::kinds::CopperGolemState;
@@ -412,12 +391,11 @@ fn a_copper_golem_carries_items_from_a_copper_chest_to_a_chest() {
 }
 
 /// `TransportItemTarget.getBlockEntityContainer` looks the container up again when the golem is
-/// done: a double chest whose other half got covered meanwhile has none, so it takes nothing and
-/// drops the target.
+/// done, and a double chest with one half covered has none.
 #[test]
 fn a_copper_golem_leaves_a_double_chest_covered_while_it_has_it_open() {
     let mut t = T::new();
-    // Facing west, north is clockwise of the left half: the halves are at z 0 and -1.
+    // Facing west, north is clockwise of the left half, so the halves are at z 0 and -1.
     t.put((4, 1, 0), "copper_chest[facing=west,type=left,waterlogged=false]");
     t.put((4, 1, -1), "copper_chest[facing=west,type=right,waterlogged=false]");
     for z in [0, -1] {
@@ -441,7 +419,7 @@ fn a_copper_golem_leaves_a_double_chest_covered_while_it_has_it_open() {
     assert_eq!(t.sim.copper_golem_state(g).unwrap().2, None);
 }
 
-/// `CopperGolem.thunderHit`: a bolt scrapes a stage of weathering off, but not off a waxed golem.
+/// `CopperGolem.thunderHit`. A `next_weathering_tick` of -2 marks a waxed golem.
 #[test]
 fn lightning_does_not_scrape_a_waxed_copper_golem() {
     for (tick, after) in [(-2, 2), (-1, 1)] {
@@ -458,8 +436,7 @@ fn lightning_does_not_scrape_a_waxed_copper_golem() {
     }
 }
 
-/// `TrappedChestBlockEntity.signalOpenCount`: a trapped chest a copper golem holds open powers
-/// the lamp beside it, which goes out after the golem lets go and the chest checks again.
+/// `TrappedChestBlockEntity.signalOpenCount`.
 #[test]
 fn a_trapped_chest_a_copper_golem_holds_open_gives_a_signal() {
     let mut t = T::new();
@@ -490,9 +467,8 @@ fn a_trapped_chest_a_copper_golem_holds_open_gives_a_signal() {
     assert_eq!(chest_items(&t, (-4, 1, 0)), [("minecraft:stone".to_string(), 5)]);
 }
 
-/// `CarvedPumpkinBlock.trySpawnGolem`: a carved pumpkin on weathered copper makes a weathered
-/// copper golem, and the copper becomes a weathered copper chest; honeycomb waxes it, and an
-/// axe takes the wax and then a stage off.
+/// `CarvedPumpkinBlock.trySpawnGolem`. An axe removes the wax first, and then one stage of
+/// weathering.
 #[test]
 fn a_copper_golem_is_built_weathered_and_waxed_and_scraped() {
     let mut t = T::new();
@@ -520,9 +496,8 @@ fn a_copper_golem_is_built_weathered_and_waxed_and_scraped() {
     assert_eq!(t.sim.copper_golem_state(g).unwrap().0, 1);
 }
 
-/// `CopperChestBlock.getFromCopperBlock`: the chest the golem's copper becomes joins a single
-/// copper chest beside it that faces its way, and both take the less weathered kind, unwaxed when
-/// only one of them is waxed; a chest that faces another way or a plain chest stays apart.
+/// `CopperChestBlock.getFromCopperBlock`: the new chest joins a single copper chest that faces the
+/// same way. Both take the less weathered kind, and are unwaxed unless both are waxed.
 #[test]
 fn a_copper_golems_chest_joins_the_copper_chest_beside_it() {
     let build = |beside: &str| {
@@ -534,7 +509,7 @@ fn a_copper_golems_chest_joins_the_copper_chest_beside_it() {
         [(0, 1, 0), (1, 1, 0)].map(|(x, y, z)| t.sim.data().name(t.sim.get(Pos::new(x, y, z))).to_string())
     };
     let chest = |id: &str, ty: &str, facing: &str| format!("{id}[facing={facing},type={ty},waterlogged=false]");
-    // Facing south, east is counterclockwise: the new chest is the right half.
+    // Facing south, east is counterclockwise, so the new chest is the right half.
     assert_eq!(
         build(&chest("waxed_exposed_copper_chest", "single", "south")),
         [chest("exposed_copper_chest", "right", "south"), chest("exposed_copper_chest", "left", "south")]
@@ -545,8 +520,7 @@ fn a_copper_golems_chest_joins_the_copper_chest_beside_it() {
     assert_eq!(build(&plain), [chest("oxidized_copper_chest", "single", "south"), plain]);
 }
 
-/// `WeatheringCopperGolemStatueBlock.useItemOn`: an axe on an unweathered statue brings back a
-/// copper golem facing its way.
+/// `WeatheringCopperGolemStatueBlock.useItemOn`.
 #[test]
 fn an_axe_brings_a_copper_golem_statue_to_life() {
     let mut t = T::new();
@@ -564,8 +538,7 @@ fn an_axe_brings_a_copper_golem_statue_to_life() {
     assert_eq!(t.sim.living_by_id(golem.uid).unwrap().y_rot, 270.0);
 }
 
-/// `CopperGolem.updateWeathering`: a fully oxidized golem standing in air sooner or later
-/// becomes an oxidized statue where it stands.
+/// `CopperGolem.updateWeathering`.
 #[test]
 fn an_oxidized_copper_golem_turns_into_a_statue() {
     let mut t = T::new();
@@ -594,8 +567,7 @@ fn an_oxidized_copper_golem_turns_into_a_statue() {
     assert!(name.starts_with("oxidized_copper_golem_statue"), "{name}");
 }
 
-/// A dispenser tag holding `count` of `id` in slot 0, with the components in `components`
-/// (SNBT) when given.
+/// `components` is SNBT.
 fn dispenser_load(id: &str, count: i32, components: Option<&str>) -> rdk_core::nbt::Nbt {
     use rdk_core::nbt::{Nbt, from_snbt};
     let mut item: std::collections::BTreeMap<String, Nbt> = [
@@ -611,8 +583,7 @@ fn dispenser_load(id: &str, count: i32, components: Option<&str>) -> rdk_core::n
     Nbt::Compound([("Items".to_string(), Nbt::List(vec![Nbt::Compound(item.into_iter().collect())]))].into_iter().collect())
 }
 
-/// A dispenser at (0, 1, 0) facing east holding `count` of `id` fires once, powered by a
-/// redstone block put behind it; the block in front is (1, 1, 0).
+/// Fires a dispenser at (0, 1, 0) once towards (1, 1, 0).
 fn fire(t: &mut T, id: &str, count: i32, components: Option<&str>) {
     t.put((0, 1, 0), "dispenser[facing=east,triggered=false]");
     t.sim.load_block_entity(Pos::new(0, 1, 0), dispenser_load(id, count, components));
@@ -621,7 +592,6 @@ fn fire(t: &mut T, id: &str, count: i32, components: Option<&str>) {
     t.sim.run(5);
 }
 
-/// The item entities about, by item and count.
 fn loose_items(t: &T) -> Vec<(String, u32)> {
     t.sim
         .entities()
@@ -634,8 +604,7 @@ fn loose_items(t: &T) -> Vec<(String, u32)> {
         .collect()
 }
 
-/// `EquipmentDispenseItemBehavior`: a saddle goes onto the pig in front, which then keeps it
-/// and stays; with no one in front it is thrown.
+/// `EquipmentDispenseItemBehavior`.
 #[test]
 fn a_dispenser_saddles_a_pig_in_front() {
     let mut t = T::new();
@@ -651,8 +620,7 @@ fn a_dispenser_saddles_a_pig_in_front() {
     assert_eq!(loose_items(&t), [("minecraft:saddle".to_string(), 1)]);
 }
 
-/// `SpawnEggItemBehavior`: the egg's cow appears in the middle of the block in front, standing
-/// on the ground, and the egg is used up.
+/// `SpawnEggItemBehavior`.
 #[test]
 fn a_dispensed_spawn_egg_makes_its_mob_in_front() {
     let mut t = T::new();
@@ -665,8 +633,7 @@ fn a_dispensed_spawn_egg_makes_its_mob_in_front() {
     assert_eq!(chest_items(&t, (0, 1, 0)), [("minecraft:cow_spawn_egg".to_string(), 1)]);
 }
 
-/// `MobBucketItem`: a bucket of a blue axolotl pours its water, lets the axolotl out as the
-/// bucket kept it, and leaves an empty bucket.
+/// `MobBucketItem`.
 #[test]
 fn a_dispensed_axolotl_bucket_lets_out_its_axolotl() {
     let mut t = T::new();
@@ -679,8 +646,7 @@ fn a_dispensed_axolotl_bucket_lets_out_its_axolotl() {
     assert_eq!(chest_items(&t, (0, 1, 0)), [("minecraft:bucket".to_string(), 1)]);
 }
 
-/// The chest behaviour: a tamed donkey in front takes the chest; an untamed one does not, so
-/// it is thrown.
+/// A dispenser puts a chest only on a tamed donkey, and otherwise throws it.
 #[test]
 fn a_dispenser_puts_a_chest_on_a_tamed_donkey() {
     let mut t = T::new();
@@ -697,7 +663,7 @@ fn a_dispenser_puts_a_chest_on_a_tamed_donkey() {
     assert_eq!(loose_items(&t), [("minecraft:chest".to_string(), 1)]);
 }
 
-/// `ShearsDispenseItemBehavior`: the sheep in front is sheared and the shears wear by one.
+/// `ShearsDispenseItemBehavior`.
 #[test]
 fn dispensed_shears_shear_a_sheep() {
     let mut t = T::new();
@@ -713,8 +679,7 @@ fn dispensed_shears_shear_a_sheep() {
     assert!(comps.contains("minecraft:damage") && comps.contains('1'), "{comps}");
 }
 
-/// `ShearsDispenseItemBehavior.tryShearBeehive`: a full hive gives three honeycomb and goes
-/// back to empty.
+/// `ShearsDispenseItemBehavior.tryShearBeehive`.
 #[test]
 fn dispensed_shears_take_honeycomb_from_a_full_hive() {
     let mut t = T::new();
@@ -724,7 +689,6 @@ fn dispensed_shears_take_honeycomb_from_a_full_hive() {
     assert_eq!(loose_items(&t), [("minecraft:honeycomb".to_string(), 3)]);
 }
 
-/// The glowstone behaviour: an anchor in front takes a charge.
 #[test]
 fn dispensed_glowstone_charges_a_respawn_anchor() {
     let mut t = T::new();
@@ -734,7 +698,6 @@ fn dispensed_glowstone_charges_a_respawn_anchor() {
     assert_eq!(chest_items(&t, (0, 1, 0)), [("minecraft:glowstone".to_string(), 1)]);
 }
 
-/// The honeycomb behaviour: a copper block in front is waxed.
 #[test]
 fn dispensed_honeycomb_waxes_copper() {
     let mut t = T::new();
@@ -743,7 +706,6 @@ fn dispensed_honeycomb_waxes_copper() {
     assert_eq!(t.block([1.5, 1.5, 0.5]), "minecraft:waxed_copper_block");
 }
 
-/// The potion behaviour: a water bottle turns dirt in front to mud and leaves a glass bottle.
 #[test]
 fn a_dispensed_water_bottle_turns_dirt_to_mud() {
     let mut t = T::new();
@@ -753,7 +715,6 @@ fn a_dispensed_water_bottle_turns_dirt_to_mud() {
     assert_eq!(chest_items(&t, (0, 1, 0)), [("minecraft:glass_bottle".to_string(), 1)]);
 }
 
-/// The armor stand behaviour: a stand appears in front, facing the way the dispenser does.
 #[test]
 fn a_dispenser_places_an_armor_stand_facing_its_way() {
     let mut t = T::new();
@@ -763,7 +724,7 @@ fn a_dispenser_places_an_armor_stand_facing_its_way() {
     assert!(chest_items(&t, (0, 1, 0)).is_empty());
 }
 
-/// `SulfurCubeBlockDispenseItemBehavior`: a sulfur cube in front swallows a block of stone.
+/// `SulfurCubeBlockDispenseItemBehavior`.
 #[test]
 fn a_sulfur_cube_swallows_a_dispensed_block() {
     let mut t = T::new();
@@ -774,7 +735,7 @@ fn a_sulfur_cube_swallows_a_dispensed_block() {
     assert_eq!(chest_items(&t, (0, 1, 0)), [("minecraft:stone".to_string(), 2)]);
 }
 
-/// The brush behaviour: an armadillo in front gives a scute and the brush wears by 16.
+/// The brush wears by 16.
 #[test]
 fn a_dispensed_brush_brushes_an_armadillo() {
     let mut t = T::new();
@@ -788,9 +749,8 @@ fn a_dispensed_brush_brushes_an_armadillo() {
     assert!(comps.is_some_and(|c| c.contains("16")));
 }
 
-/// `isPushable` in a vine: a zombie climbs and is not pushed; a spider climbs only what it bumps
-/// into (`Spider.onClimbable`), a horse and a phantom climb nothing, and a parrot is always
-/// pushable.
+/// `isPushable` is false for a climbing mob. A spider climbs only what it bumps into
+/// (`Spider.onClimbable`), a horse and a phantom never climb, and a parrot is always pushable.
 #[test]
 fn climbing_keeps_only_climbers_from_being_pushed() {
     for (id, pushed) in [("zombie", false), ("spider", true), ("horse", true), ("phantom", true), ("parrot", true)] {
@@ -815,8 +775,8 @@ fn climbing_keeps_only_climbers_from_being_pushed() {
     }
 }
 
-/// `Parrot.doPush` leaves players alone, so a player beside a parrot is pushed once a tick, by its
-/// own `pushEntities`, where a chicken pushes it a second time.
+/// `Parrot.doPush` ignores players, so only the player's own `pushEntities` pushes here. A chicken
+/// pushes a second time.
 #[test]
 fn a_parrot_does_not_push_a_player() {
     let push = |id: &str| {

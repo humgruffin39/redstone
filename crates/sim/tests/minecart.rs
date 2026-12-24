@@ -1,6 +1,4 @@
-//! Minecarts against the game's code: `OldMinecartBehavior` on rails, powered, detector and
-//! activator rails, container minecarts with hoppers and comparators, and how minecarts are put
-//! down. The expected numbers follow the game's arithmetic, worked out with its own `Vec3`.
+//! Expected values follow `OldMinecartBehavior`, worked out with the game's own `Vec3`.
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Dir, Pos};
@@ -58,7 +56,6 @@ impl T {
         self.sim.data().get(self.sim.get(Pos::new(at.0, at.1, at.2)), key).unwrap_or("-").to_string()
     }
 
-    /// Rails running east from `x0` to `x1` at z 0 on the stone.
     fn rails(&mut self, x0: i32, x1: i32) {
         for x in x0..=x1 {
             self.put((x, 1, 0), "rail[shape=east_west]");
@@ -186,7 +183,8 @@ fn a_furnace_minecart_pushes_itself_away_from_who_fed_it() {
     t.sim.run(1);
     assert_eq!((t.pos(cart)[0], t.vel(cart)[0]), (0.5, 0.96));
     t.sim.run(1);
-    // At most 0.2 a tick, and the push turns to follow the speed, down slope included.
+    // It moves at most 0.2 a tick, and the push turns to follow the speed, including its downward
+    // part.
     assert_eq!((t.pos(cart)[0], t.vel(cart)[0]), (0.7, 1.696447750168658));
     assert_eq!(t.cart(cart).push, [0.999133073092352, -0.04163054471218133, 0.0]);
     t.sim.run(2);
@@ -202,14 +200,14 @@ fn a_detector_rail_powers_while_a_minecart_passes_and_checks_again_after_20_tick
     t.put((4, 1, 1), "redstone_lamp");
     let cart = t.summon("minecart", [0.5, 1.0625, 0.5], [0.4, 0.0, 0.0]);
     t.sim.run(9);
-    // Its box reaches the detector's middle once it is past x 3.71.
+    // The minecart's box reaches the middle of the detector rail past x 3.71.
     assert!(t.pos(cart)[0] < 3.71);
     assert_eq!(t.prop((4, 1, 0), "powered"), "false");
     t.sim.run(1);
     assert!(t.pos(cart)[0] > 3.71);
     assert_eq!(t.prop((4, 1, 0), "powered"), "true");
     assert_eq!(t.prop((4, 1, 1), "lit"), "true");
-    // Long gone by then, but the rail only looks again on its tick.
+    // The minecart is gone by then, but the rail checks again only on its scheduled tick.
     t.sim.run(19);
     assert!(t.pos(cart)[0] > 4.8 + 0.49);
     assert_eq!(t.prop((4, 1, 0), "powered"), "true");
@@ -231,7 +229,7 @@ fn a_comparator_reads_a_chest_minecart_on_a_detector_rail() {
     assert_eq!(t.prop((2, 1, 0), "powered"), "true");
     // 14 full stacks of 27 slots: 1 + floor(14/27 * 14).
     assert_eq!(t.prop((2, 1, 2), "power"), "8");
-    // A full chest minecart slows less than an empty one: 0.98 + 7 * 0.001 as floats.
+    // The slowdown factor is 0.98 + 0.001 * (15 - signal), so an empty chest minecart slows least.
     let empty = t.summon("chest_minecart", [8.5, 1.0625, 0.5], [0.2, 0.0, 0.0]);
     t.rails(8, 12);
     t.sim.run(1);
@@ -248,7 +246,7 @@ fn a_hopper_minecart_takes_from_the_chest_above_and_the_hopper_below_takes_from_
     let cart = t.summon("hopper_minecart", [0.5, 1.0625, 0.5], [0.0; 3]);
     let state = |t: &mut T| (t.count_in((0, 2, 0)), t.cart_count(cart), t.count_in((0, 0, 0)));
     t.sim.run(1);
-    // One item a tick into the minecart, which has no cooldown; the hopper waits 8 ticks.
+    // The minecart has no cooldown and takes one item a tick, but the hopper waits 8 ticks.
     assert_eq!(state(&mut t), (2, 0, 1));
     t.sim.run(1);
     assert_eq!(state(&mut t), (1, 1, 1));
@@ -316,11 +314,11 @@ fn a_dispenser_puts_a_minecart_on_the_rail_in_front_or_below() {
     t.sim.run(4);
     let carts = t.carts();
     assert_eq!(carts.len(), 1);
-    // 1.125 from the dispenser's middle, settled onto the rail.
+    // 1.125 from the centre of the dispenser, then settled onto the rail.
     assert_eq!(carts[0].1, [1.625, 1.0625, 0.5]);
     assert_eq!(t.count_in((0, 1, 0)), 1);
 
-    // Facing an empty block over a rail, it puts the minecart 0.9 lower.
+    // Facing an empty block over a rail, the dispenser puts the minecart 0.9 lower.
     t.place((5, 2, 0), "dispenser[facing=east]");
     t.sim.load_block_entity(Pos::new(5, 2, 0), items("minecraft:hopper_minecart", 1));
     t.put((6, 1, 0), "rail[shape=east_west]");
@@ -381,8 +379,8 @@ fn a_minecart_blocks_placing_a_block_where_it_stands() {
     assert!(t.sim.place(Pos::new(2, 1, 0), s).is_none());
 }
 
-/// `Minecart.activateMinecart`: an empty minecart is shaken as if hit for 50, once until its
-/// `hurtTime` has run out, so any hit then breaks it.
+/// `Minecart.activateMinecart` shakes an empty minecart as if hit for 50, so any hit then breaks
+/// it.
 #[test]
 fn a_powered_activator_rail_leaves_a_minecart_ready_to_break() {
     for (powered, breaks) in [(true, true), (false, false)] {
@@ -398,8 +396,8 @@ fn a_powered_activator_rail_leaves_a_minecart_ready_to_break() {
     }
 }
 
-/// `getLastClientMoveIntent`: the rider's forward key adds a thousandth to a slow minecart, and
-/// lets it go on a powered rail with no power.
+/// `getLastClientMoveIntent`: the forward key adds 0.001 to a slow minecart, even on an unpowered
+/// powered rail.
 #[test]
 fn a_player_gets_a_minecart_going_with_the_movement_keys() {
     for forward in [true, false] {
@@ -412,7 +410,7 @@ fn a_player_gets_a_minecart_going_with_the_movement_keys() {
         assert!(t.sim.start_riding(p, cart));
         assert!(t.sim.set_player_input(p, rdk_sim::PlayerInput { forward, ..Default::default() }));
         t.sim.run(1);
-        // Facing south, and slowed by 0.997 as a ridden minecart is.
+        // Forward is south, and a ridden minecart slows by 0.997.
         let expected = if forward { 0.001 * 0.997f32 as f64 } else { 0.0 };
         assert!((t.vel(cart)[2].abs() - expected).abs() < 1.0e-9, "forward {forward}: {:?}", t.vel(cart));
         t.sim.run(20);
@@ -420,8 +418,8 @@ fn a_player_gets_a_minecart_going_with_the_movement_keys() {
     }
 }
 
-/// `MinecartTNT.shouldSourceDestroy`: fire and explosions light it however little they hurt;
-/// any other hit has to break it.
+/// `MinecartTNT.shouldSourceDestroy`: fire and explosions light it however small the damage, but
+/// any other hit must break it.
 #[test]
 fn fire_lights_a_tnt_minecart_without_breaking_it() {
     for (kind, lit) in [("in_fire", true), ("explosion", true), ("generic", false)] {
@@ -434,8 +432,7 @@ fn fire_lights_a_tnt_minecart_without_breaking_it() {
     }
 }
 
-/// `VehicleEntity.ignoreExplosion`: a mob's explosion leaves minecarts and boats alone when mobs
-/// may not grief.
+/// `VehicleEntity.ignoreExplosion`.
 #[test]
 fn a_creeper_breaks_vehicles_only_when_mobs_may_grief() {
     for griefing in [true, false] {
@@ -460,8 +457,8 @@ fn a_creeper_breaks_vehicles_only_when_mobs_may_grief() {
     }
 }
 
-/// `ContainerEntity.unpackChestVehicleLootTable`: a comparator reading the slots rolls the loot,
-/// and until then the minecart is slowed as if it were full.
+/// `ContainerEntity.unpackChestVehicleLootTable`. Until the loot is rolled, the minecart slows as
+/// if it were full.
 #[test]
 fn a_loot_minecart_rolls_its_loot_when_its_slots_are_read() {
     let loot = Some(("minecraft:chests/jungle_temple_dispenser".to_string(), 42));
@@ -482,8 +479,7 @@ fn a_loot_minecart_rolls_its_loot_when_its_slots_are_read() {
     assert_eq!(t.vel(coasting)[0], 0.2 * 0.98f32 as f64);
 }
 
-/// The first half of `HopperBlockEntity.tryMoveItems` pushes into a minecart's slots, which rolls
-/// the loot before the item goes in.
+/// `HopperBlockEntity.tryMoveItems` reads the minecart's slots first, which rolls the loot.
 #[test]
 fn a_hopper_fills_a_loot_minecart_after_rolling_its_loot() {
     let mut t = T::new();
@@ -493,12 +489,12 @@ fn a_hopper_fills_a_loot_minecart_after_rolling_its_loot() {
     t.cart(cart).loot = Some(("minecraft:chests/jungle_temple_dispenser".to_string(), 42));
     t.sim.run(3);
     assert_eq!(t.cart(cart).loot, None);
-    // The seven arrows the same seed gives a barrel, and the stone.
+    // The seven arrows that this seed gives, and the stone.
     assert_eq!(t.cart_count(cart), 8);
 }
 
-/// `ChiseledBookShelfBlockEntity.canTakeItem` looks through the slots of the hopper minecart
-/// that would take the book, which rolls its loot first.
+/// `ChiseledBookShelfBlockEntity.canTakeItem` reads the slots of the hopper minecart, which rolls
+/// the loot first.
 #[test]
 fn a_bookshelf_rolls_the_loot_of_the_hopper_minecart_under_it() {
     let mut t = T::new();
@@ -508,16 +504,16 @@ fn a_bookshelf_rolls_the_loot_of_the_hopper_minecart_under_it() {
     t.cart(cart).loot = Some(("minecraft:chests/jungle_temple_dispenser".to_string(), 42));
     t.sim.run(3);
     assert_eq!(t.cart(cart).loot, None);
-    // The seven arrows the same seed gives a barrel fill all five slots, so the book stays.
+    // The seven arrows that this seed gives fill all five slots, so the book stays.
     assert!(t.cart(cart).items.items.iter().all(Option::is_some));
     assert_eq!(t.cart_count(cart), 7);
     assert_eq!(t.prop((0, 2, 0), "slot_0_occupied"), "true");
-    // It was never taken out, which `last_interacted_slot` would show.
+    // `last_interacted_slot` would show that the book had been taken out.
     let shelf = rdk_core::nbt::to_snbt(&t.sim.block_entity_data(Pos::new(0, 2, 0)).unwrap());
     assert!(!shelf.contains("last_interacted_slot:0") && !shelf.contains("last_interacted_slot\":0"), "{shelf}");
 }
 
-/// `AbstractMinecartContainer.createMenu`: opening it rolls the loot, but not for a spectator.
+/// `AbstractMinecartContainer.createMenu` rolls the loot, but not for a spectator.
 #[test]
 fn a_player_opening_a_loot_minecart_rolls_its_loot() {
     let mut t = T::new();
@@ -532,8 +528,8 @@ fn a_player_opening_a_loot_minecart_rolls_its_loot() {
     assert_eq!((t.cart(cart).loot.clone(), t.cart_count(cart)), (None, 7));
 }
 
-/// `Player.interactOn`: a spectator opens a chest boat's menu instead of taking the free seat, and
-/// skips `interact`, which makes the `CONTAINER_OPEN` event.
+/// `Player.interactOn`: a spectator opens the menu but skips `interact`, which sends the
+/// `CONTAINER_OPEN` event.
 #[test]
 fn a_spectator_opens_a_chest_boat_unheard() {
     for spectator in [true, false] {
@@ -541,7 +537,7 @@ fn a_spectator_opens_a_chest_boat_unheard() {
         let boat = t.sim.summon_boat("minecraft:oak_chest_boat", [0.5, 1.0, 0.5], 0.0).unwrap();
         let sensor = Pos::new(-2, 1, 0);
         t.put((-2, 1, 0), "sculk_sensor");
-        // A crouching player takes no seat either.
+        // A crouching player does not take the free seat either.
         let opts = rdk_sim::PlayerOptions { spectator, crouching: !spectator, ..Default::default() };
         let p = t.sim.add_player([0.5, 1.0, 2.5], &opts);
         assert!(t.sim.player_open_vehicle(p, boat), "spectator: {spectator}");
@@ -554,8 +550,7 @@ fn a_spectator_opens_a_chest_boat_unheard() {
     }
 }
 
-/// `MinecartChest.stopOpen` makes its `CONTAINER_CLOSE` event where the cart was, whether a player
-/// broke it or lava did after the player's own tick.
+/// `MinecartChest.stopOpen` sends the `CONTAINER_CLOSE` event at the place where the minecart was.
 #[test]
 fn closing_a_lost_chest_minecart_is_heard() {
     for lava in [false, true] {
@@ -564,7 +559,7 @@ fn closing_a_lost_chest_minecart_is_heard() {
         let p = t.sim.add_player([0.5, 1.0, 2.5], &opts);
         let cart = t.summon("chest_minecart", [0.5, 1.0, 0.5], [0.0; 3]);
         assert!(t.sim.player_open_vehicle(p, cart));
-        // Hears only events of frequency 9, as `CONTAINER_CLOSE`.
+        // The sensor hears only events of frequency 9, such as `CONTAINER_CLOSE`.
         t.put((-2, 1, 0), "calibrated_sculk_sensor[facing=north]");
         t.put((-2, 1, 1), "target[power=9]");
         t.sim.run(5);
@@ -583,8 +578,8 @@ fn closing_a_lost_chest_minecart_is_heard() {
     }
 }
 
-/// `Entity.restituteMovementAfterCollisions` with `AbstractMinecart.getAirDrag`, 0.95: slime gives a
-/// minecart back four fifths of its speed, corrected for the part of the tick it fell.
+/// `Entity.restituteMovementAfterCollisions` with an `AbstractMinecart.getAirDrag` of 0.95: slime
+/// returns 0.8 of the speed, corrected for the part of the tick before the bounce.
 #[test]
 fn a_minecart_bounces_on_slime_with_its_own_air_drag() {
     let mut t = T::new();
@@ -597,8 +592,8 @@ fn a_minecart_bounces_on_slime_with_its_own_air_drag() {
     assert_eq!(t.vel(cart)[1], (portion * 0.04 - v) * drag * 0.8f32 as f64);
 }
 
-/// `OldMinecartBehavior.getKnownMovement` is no more than 0.4 either way across, and it is what
-/// `teleportSetPosition` adds a kept movement to and what a `movement` predicate reads.
+/// `OldMinecartBehavior.getKnownMovement` is at most 0.4 on each horizontal axis.
+/// `teleportSetPosition` and a `movement` predicate read it.
 #[test]
 fn a_minecart_is_known_to_go_no_faster_than_it_moves() {
     let known = |improved: bool, vel: [f64; 3], command: &str| {
@@ -617,17 +612,17 @@ fn a_minecart_is_known_to_go_no_faster_than_it_moves() {
     assert_eq!(run(false, tp).0, [0.4, 0.0, -0.4]);
     assert_eq!(run(true, tp).0, [1.0, 0.0, -2.0]);
     assert_eq!(known(false, [f64::NAN, 0.3, -2.0], tp).0, [0.0; 3]);
-    // Only what the place is relative in is kept.
+    // Only the relative axes keep their movement.
     assert_eq!(run(false, "tp @e[type=minecart] 3 ~5 ~").0, [0.0, 0.0, -0.4]);
 
-    // 8 blocks a second.
+    // 0.4 blocks a tick is 8 blocks a second.
     let slow = "execute as @e[type=minecart] if predicate {type:\"minecraft:entity_properties\",entity:\"this\",\
                 predicate:{movement:{x:{max:8.5}}}} run setblock ~ ~ ~ stone";
     assert!(run(false, slow).1);
     assert!(!run(true, slow).1);
 }
 
-/// `Leashable.checkElasticInteractions` pulls along with what its holder is known to do.
+/// `Leashable.checkElasticInteractions` uses the known movement of the holder.
 #[test]
 fn a_lead_on_a_fast_minecart_pulls_by_its_known_movement() {
     let pulled = |improved: bool, speed: f64| {
@@ -647,8 +642,8 @@ fn a_lead_on_a_fast_minecart_pulls_by_its_known_movement() {
     assert_ne!(pulled(true, -1.5), pulled(true, -0.4));
 }
 
-/// `EndGatewayBlock.getPortalDestination` keeps the movement, of which `teleportSetPosition` takes
-/// the known one: a minecart boosted past 0.4 comes out at 0.4, then slows on the rail there.
+/// `EndGatewayBlock.getPortalDestination` keeps the known movement, which is at most 0.4, and the
+/// rail at the exit then slows it.
 #[test]
 fn a_boosted_minecart_leaves_an_end_gateway_at_its_known_movement() {
     let mut t = T::new();
@@ -657,7 +652,7 @@ fn a_boosted_minecart_leaves_an_end_gateway_at_its_known_movement() {
     t.sim.load_block_entity(Pos::new(3, 1, 0), exit);
     t.rails(8, 16);
     let cart = t.summon("minecart", [2.7, 1.0, 0.5], [0.0; 3]);
-    // It touches the gateway, which takes it at its next tick.
+    // It touches the gateway, which takes it on its next tick.
     t.sim.run(1);
     assert!(t.pos(cart)[0] < 3.0);
     t.sim.entities_mut_for_tests().iter_mut().find(|e| e.uid == cart).unwrap().vel = [1.0, 0.0, 0.0];

@@ -1,5 +1,3 @@
-//! Where the game asks entities for their teams.
-
 use super::*;
 use rdk_sim::mob::kinds::DragonPhase;
 
@@ -7,7 +5,6 @@ fn ok(s: &mut Sim, command: &str) {
     assert_eq!(run(s, command), None, "{command}");
 }
 
-/// A world with a floor and the team `a`, whose members do not hurt or push each other.
 fn world(commands: &[&str]) -> Sim {
     let mut s = sim();
     ok(&mut s, "fill 0 0 0 47 0 47 stone");
@@ -18,7 +15,7 @@ fn world(commands: &[&str]) -> Sim {
     s
 }
 
-/// A player with a name of its own, which its team goes by.
+/// Teams identify players by name, so each player needs a unique one.
 fn player(s: &mut Sim, at: [f64; 3]) -> u64 {
     let uid = s.add_player(at, &PlayerOptions::default());
     s.set_player_name(uid, &format!("P{uid}"));
@@ -29,7 +26,6 @@ fn is(s: &mut Sim, condition: &str) -> bool {
     run(s, &format!("execute if {condition}")).is_none()
 }
 
-/// The first living entity of a type.
 fn uid(s: &Sim, id: &str) -> u64 {
     let id = format!("minecraft:{id}");
     s.entities().iter().map(|e| e.uid).find(|&u| s.living_by_id(u).is_some_and(|l| l.type_id() == id)).unwrap()
@@ -39,8 +35,8 @@ fn health(s: &Sim, uid: u64) -> f32 {
     s.living_by_id(uid).unwrap().health
 }
 
-/// The boat's `pushableBy`, and that of a minecart fast enough to pick things up. A slow one
-/// pushes other minecarts without asking (`OldMinecartBehavior.pushAndPickupEntities`).
+/// Boats and fast minecarts use `pushableBy` to pick up entities, but a slow minecart pushes other
+/// minecarts without it (`OldMinecartBehavior.pushAndPickupEntities`).
 #[test]
 fn vehicles_ask_whom_they_may_push() {
     for teamed in [false, true] {
@@ -67,7 +63,7 @@ fn vehicles_ask_whom_they_may_push() {
     }
 }
 
-/// `AbstractCubeMob`, `Pufferfish` and `EnderDragon` ask `doTeamsAllowDamage`.
+/// `AbstractCubeMob`, `Pufferfish` and `EnderDragon` call `doTeamsAllowDamage`.
 #[test]
 fn touching_mobs_spare_their_team() {
     let hurt = |mob: &str, teamed: bool| {
@@ -86,7 +82,7 @@ fn touching_mobs_spare_their_team() {
     for teamed in [false, true] {
         let mut s = world(&["summon pufferfish 5.5 1 5.5 {NoAI:1b}", "summon pig 5.6 1 5.5 {NoAI:1b}"]);
         let p = player(&mut s, [9.5, 1.0, 5.5]);
-        // The pig is touched by the fish's own tick, which no longer hunts its allies' team.
+        // On the fish's own tick only the pig is touched, so the test touches the player directly.
         if teamed {
             ok(&mut s, "team join a @e");
         }
@@ -105,7 +101,7 @@ fn touching_mobs_spare_their_team() {
         s.run(5);
         let golem = uid(&s, "iron_golem");
         assert_eq!(health(&s, golem) < 100.0, !teamed);
-        // A bite of 10 at the head; the wings do 5.
+        // The head bites for 10, and the wings do 5.
         s.run(20);
         let before = health(&s, golem);
         let head = s.dragon_parts(dragon)[0].aabb();
@@ -115,7 +111,7 @@ fn touching_mobs_spare_their_team() {
     }
 }
 
-/// `ConversionParams.team`, and `EvokerSummonSpellGoal`.
+/// `ConversionParams.team` and `EvokerSummonSpellGoal`.
 #[test]
 fn mobs_that_mobs_become_or_make_join_their_team() {
     let mut s = world(&["summon slime 5.5 1 5.5 {Size:1}", "team join a @e", "kill @e"]);
@@ -153,7 +149,7 @@ fn allies_depend_on_teams() {
     ok(&mut s, "team join a @e[type=vindicator]");
     assert!(s.is_allied_to(a, b));
 
-    // A tame wolf takes its owner's allies for its own, whatever its team is.
+    // A tame wolf uses its owner's alliances, whatever its own team is.
     let mut s = world(&["team add b", "summon wolf 5.5 1 5.5 {NoAI:1b}", "summon pig 7.5 1 5.5 {NoAI:1b}"]);
     player(&mut s, [0.5, 1.0, 5.5]);
     ok(&mut s, "data modify entity @e[type=wolf,limit=1] Owner set from entity @a[limit=1] UUID");
@@ -165,7 +161,7 @@ fn allies_depend_on_teams() {
     assert!(s.is_allied_to(wolf, pig));
 }
 
-/// `TargetGoal.canContinueToUse`: a target that joins the team is let go.
+/// `TargetGoal.canContinueToUse`.
 #[test]
 fn a_target_that_joins_the_team_is_let_go() {
     let mut s = world(&["summon iron_golem 5.5 1 5.5 {Tags:[t]}", "summon zombie 13.5 1 5.5 {NoAI:1b,IsBaby:0b}"]);
@@ -223,7 +219,7 @@ fn players_arrows_spears_and_wolves_spare_whom_they_may_not_harm() {
     }
 }
 
-/// `MobEffectUtil.addEffectToPlayersAround` leaves out the source's allies.
+/// `MobEffectUtil.addEffectToPlayersAround` skips the source's allies.
 #[test]
 fn an_elder_guardian_spares_its_team() {
     let mut s = world(&["fill 0 0 0 16 8 16 glass", "fill 1 1 1 15 7 15 water", "summon elder_guardian 8.5 2 8.5"]);
@@ -235,7 +231,7 @@ fn an_elder_guardian_spares_its_team() {
     assert_eq!((tired(ally), tired(foe)), (false, true));
 }
 
-/// `Scoreboard.entityRemoved`: what has died is off its team.
+/// `Scoreboard.entityRemoved`.
 #[test]
 fn the_dead_leave_their_team() {
     let mut s = world(&["summon cow 5.5 1 5.5 {NoAI:1b}", "team join a @e", "kill @e"]);
@@ -243,7 +239,7 @@ fn the_dead_leave_their_team() {
     assert_eq!(run(&mut s, "team empty a"), failed("commands.team.empty.unchanged"));
 }
 
-/// `ServerExplosion.hurtEntities`: `source.doTeamsAllowDamage(entity)`, here of primed TNT.
+/// `ServerExplosion.hurtEntities` calls `source.doTeamsAllowDamage(entity)`.
 #[test]
 fn an_explosion_spares_the_team_of_its_source() {
     for (joins, hurt) in [("@e", false), ("@e[type=cow]", true)] {

@@ -1,16 +1,14 @@
-//! TNT and explosions, checked against the game's own classes where the numbers are exact: the
-//! reference values in `data/explosion_rays.txt` come from a copy of
-//! `ServerExplosion.calculateExplodedPositions` and `getSeenPercent` run on the game's classes
-//! (`Blocks`, `BlockGetter.clip`, `HashSet<BlockPos>`, `Util.shuffle`, `LegacyRandomSource`), and
-//! the tosses and fuses from `PrimedTnt` with a `LegacyRandomSource` of a known seed.
+//! The values in `data/explosion_rays.txt` come from a copy of
+//! `ServerExplosion.calculateExplodedPositions` and `getSeenPercent` run on the game's classes. The
+//! tosses and fuses come from `PrimedTnt` with a seeded `LegacyRandomSource`.
 
 use rdk_core::data::{GameData, StateId, flags};
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::{EntityKind, NoteKind, Rules, Sim};
 use std::sync::{Arc, OnceLock};
 
-/// `Block.getExplosionResistance` and `isSolidRender` of the blocks these tests use, as the game
-/// gives them, for game data dumped before it held them.
+/// The game's `Block.getExplosionResistance` and `isSolidRender`, for game data dumped without
+/// them.
 const RESISTANCE: &[(&str, f32, bool)] = &[
     ("minecraft:stone", 6.0, true),
     ("minecraft:dirt", 0.5, true),
@@ -51,8 +49,7 @@ struct T {
 }
 
 impl T {
-    /// A world with no random ticks, so that only what is tested draws from `Level.random`, and a
-    /// stone floor at and below y 0.
+    /// Random ticks are off, because they would also draw from `Level.random`.
     fn new() -> T {
         let mut rules = Rules::detect(&data());
         rules.random_tick_speed = 0;
@@ -85,7 +82,7 @@ impl T {
         self.sim.data().name(self.sim.get(Pos::new(at.0, at.1, at.2))).to_string()
     }
 
-    /// The primed TNT alive, as (position, speed, fuse).
+    /// The position, speed and fuse of each primed TNT.
     fn tnt(&self) -> Vec<([f64; 3], [f64; 3], i32)> {
         self.sim
             .entities()
@@ -115,8 +112,8 @@ fn items(id: &str, count: i32) -> rdk_core::nbt::Nbt {
     Nbt::Compound([("Items".to_string(), Nbt::List(vec![item(0)]))].into_iter().collect())
 }
 
-/// The reference file: the blown positions in the game's order, then each TNT block's toss and
-/// fuse as `wasExploded` draws them, then the exposures.
+/// The reference file: the destroyed positions in the game's order, the toss and fuse that
+/// `wasExploded` draws for each TNT block, and the exposures.
 struct Rays {
     blown: Vec<Pos>,
     tnt: Vec<(Pos, f64, f64, i32)>,
@@ -143,8 +140,7 @@ fn rays() -> Rays {
     r
 }
 
-/// The world of the reference: a stone floor, obsidian, a water source and a stone block near
-/// the TNT, and two TNT blocks in reach.
+/// Must match the world that `data/explosion_rays.txt` was made with.
 fn reference_world() -> T {
     let mut t = T::new();
     t.put((2, 1, 0), "obsidian");
@@ -157,7 +153,7 @@ fn reference_world() -> T {
 
 #[test]
 fn powered_tnt_is_tossed_as_the_game_draws_and_keeps_an_eighty_tick_fuse() {
-    // Seeds and tosses from `new PrimedTnt` on a `LegacyRandomSource`.
+    // Seeds and tosses from `new PrimedTnt` with a `LegacyRandomSource`.
     let toss =
         [(1i64, 4581380272902167743i64, 4567673846488077946i64), (12345, -4643418829673749696, 4578602789275953751)];
     for (seed, vx, vz) in toss {
@@ -180,7 +176,7 @@ fn primed_tnt_falls_with_drag_and_stops_on_the_ground() {
     let mut t = T::new();
     t.sim.summon_tnt([0.5, 3.0, 0.5], [0.0, 0.0, 0.0], 80, 1);
     t.sim.run(1);
-    // `applyGravity`, the move, then the drag of `getAirDrag`.
+    // The order is `applyGravity`, the move, then the drag of `getAirDrag`.
     let dy = -0.04 * 0.98f32 as f64;
     assert_eq!(t.tnt()[0].0, [0.5, 3.0 - 0.04, 0.5]);
     assert_eq!(t.tnt()[0].1, [0.0, dy, 0.0]);
@@ -203,11 +199,11 @@ fn an_explosion_breaks_the_blocks_its_rays_reach_in_the_game_s_shuffled_order() 
         assert!(t.sim.data().states[t.sim.get(*p) as usize].has(flags::AIR), "{p:?} is blown");
     }
     assert_eq!(t.name((2, 1, 0)), "obsidian");
-    // Drops come in the shuffled order; TNT drops nothing and air is skipped.
+    // Drops come in the shuffled order. TNT and air drop nothing.
     let expected: Vec<Pos> = r.blown.iter().copied().filter(|p| p.y <= 0 || *p == Pos::new(0, 1, 2)).collect();
     let dropped: Vec<Pos> = t.sim.take_dropped().into_iter().map(|d| d.pos).collect();
     assert_eq!(dropped, expected);
-    // Each TNT block caught is lit with a short fuse, in the same order, from the same generator.
+    // The TNT blocks draw in the same order from the same generator.
     let tnt = t.tnt();
     assert_eq!(tnt.len(), r.tnt.len());
     for ((pos, vel, fuse), (at, vx, vz, f)) in tnt.iter().zip(&r.tnt) {
@@ -222,7 +218,7 @@ fn an_explosion_breaks_the_blocks_its_rays_reach_in_the_game_s_shuffled_order() 
 fn the_push_on_primed_tnt_follows_how_much_of_it_the_centre_sees() {
     let r = rays();
     let mut t = reference_world();
-    // The second TNT ticks first and comes to rest; then the first explodes.
+    // The second TNT ticks first and comes to rest, then the first explodes.
     t.sim.summon_tnt([1.3, 1.0, 2.6], [0.0, 0.0, 0.0], 100, 1);
     t.sim.summon_tnt([0.5, 1.0, 0.5], [0.0, 0.0, 0.0], 1, 2);
     t.sim.run(1);
@@ -253,8 +249,7 @@ fn tnt_in_water_breaks_nothing() {
     assert!(t.sim.take_dropped().is_empty());
 }
 
-/// TNT no player lit gives no experience, so a blown ore draws nothing; an infested block still
-/// lets out its silverfish.
+/// TNT that no player lit gives no experience, so a destroyed ore draws nothing.
 #[test]
 fn blown_infested_stone_lets_out_a_silverfish_and_ores_give_no_experience() {
     let run = |ore: &str| {
@@ -274,8 +269,7 @@ fn blown_infested_stone_lets_out_a_silverfish_and_ores_give_no_experience() {
         assert!(!notes.iter().any(|n| n.contains("experience")), "{notes:?}");
         t.tnt()
     };
-    // The TNT the blast catches is tossed by the same draws as beside gold ore, as hard, whose
-    // experience is a constant 0.
+    // Gold ore gives a constant 0 experience, so equal tosses mean that the lapis ore drew nothing.
     let tossed = run("lapis_ore");
     assert_eq!(tossed.len(), 1);
     assert_eq!(tossed, run("gold_ore"));
@@ -293,7 +287,7 @@ fn an_explosion_destroys_items_unless_they_resist_it() {
         .entities()
         .iter()
         .filter_map(|e| match &e.kind {
-            // The floor the blast breaks drops too; only the two thrown in count here.
+            // The broken floor also drops items, so only the two summoned kinds count.
             EntityKind::Item { stack, .. } if ["minecraft:stone", "minecraft:nether_star"].contains(&stack.item.as_str()) => {
                 Some((stack.item.clone(), e.vel))
             }
@@ -334,7 +328,7 @@ fn a_dispenser_fires_primed_tnt_in_front() {
     t.sim.run(5);
     let tnt = t.tnt();
     assert_eq!(tnt.len(), 1);
-    // Fired in the fourth tick's block ticks, it burns in that tick's entity pass and the next.
+    // The TNT spawns in the block ticks of the fourth tick, so it burns in that tick and the next.
     assert_eq!(tnt[0].2, 80 - 2);
     assert!((1.0..2.0).contains(&tnt[0].0[0]) && (0.0..1.0).contains(&tnt[0].0[2]), "in front: {:?}", tnt[0].0);
     match t.sim.block_entity(Pos::new(0, 1, 0)).map(|b| &b.data) {
@@ -357,8 +351,7 @@ fn a_charged_respawn_anchor_blows_up_with_fire_outside_the_nether() {
     assert!(t.name((0, 0, 0)) != "stone", "the floor under it breaks");
 }
 
-/// `Level.getEntities(source, box)` leaves out spectators, so an explosion that hurts and pushes a
-/// player in survival does neither to a spectator in the same place.
+/// `Level.getEntities(source, box)` skips spectators.
 #[test]
 fn an_explosion_passes_spectators_by() {
     for spectator in [false, true] {

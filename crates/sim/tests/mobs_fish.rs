@@ -1,7 +1,3 @@
-//! Fish and dolphins: `AbstractFish`, `AbstractSchoolingFish`, cod, salmon, pufferfish,
-//! tropical fish and `Dolphin`. Expected draws, sizes and timings are worked out from the game's
-//! Java (named in each test), not recorded from a running game.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::SpawnReason;
@@ -31,9 +27,8 @@ struct T {
 }
 
 impl T {
-    /// A sim on easy with no random ticks, a stone floor with grass on top from -16 to 16 at
-    /// y 0, and a walled pool of still water from x and z -4 to 4, y 1 to 4, with a stone ceiling
-    /// at y 5 when `roofed`.
+    /// The pool of still water is from -4 to 4 in x and z and from 1 to 4 in y. `roofed` adds a
+    /// stone ceiling at y 5.
     fn new(roofed: bool) -> T {
         let mut rules = Rules::detect(&data());
         rules.random_tick_speed = 0;
@@ -60,7 +55,7 @@ impl T {
         t
     }
 
-    /// A sim with only the grass floor.
+    /// Only the grass floor, without the pool.
     fn dry() -> T {
         let mut rules = Rules::detect(&data());
         rules.random_tick_speed = 0;
@@ -118,9 +113,8 @@ impl T {
     }
 }
 
-/// `Cod`'s goals: `AbstractFish.registerGoals` (panic, avoiding players, `FishSwimGoal`), then
-/// `AbstractSchoolingFish`'s `FollowFlockLeaderGoal`; a pufferfish has its puff goal in place of
-/// the flock goal; a dolphin its own long list, and a target goal.
+/// `AbstractFish.registerGoals`, then `FollowFlockLeaderGoal` of `AbstractSchoolingFish`. A
+/// pufferfish does not school.
 #[test]
 fn fish_and_dolphins_have_their_goals() {
     let mut t = T::new(false);
@@ -153,10 +147,8 @@ fn fish_and_dolphins_have_their_goals() {
     assert_eq!(targets, ["HurtByTargetGoal"]);
 }
 
-/// `/summon` of a cod: the constructor's draws are its own; `finalizeSpawn` is `Mob`'s alone
-/// (`AbstractSchoolingFish` only makes the school's group data): `triangle(0, 0.11485)` and
-/// `nextFloat() < 0.05F` from the level's generator. The flock goal's constructor drew its
-/// first wait, `nextInt(200)`, from the fish's own.
+/// `finalizeSpawn` is that of `Mob` alone: `triangle(0, 0.11485)` and `nextFloat() < 0.05F` from
+/// the level's generator. The flock goal draws its first wait from the fish's own generator.
 #[test]
 fn summoning_a_cod_draws_like_a_plain_mob() {
     let mut t = T::new(false);
@@ -166,14 +158,12 @@ fn summoning_a_cod_draws_like_a_plain_mob() {
     r.triangle(0.0, 0.11485000000000001);
     r.next_float();
     assert_eq!(t.sim.level_random().next_long(), r.next_long());
-    // `getMaxSpawnClusterSize`: 8, the leader's school size starts at 1.
     assert_eq!(t.sim.mob_by_id(cod).unwrap().school_size, 1);
 }
 
-/// `Salmon.finalizeSpawn`: `WeightedList.getRandom(this.random)` over small 30, medium 50,
-/// large 15 is `nextInt(95)` on the salmon's own generator, before `Mob.finalizeSpawn`'s draws
-/// on the level's. The size scales the 0.7 by 0.4 box and the 0.26 eye height
-/// (`getDefaultDimensions(pose).scale(boundingBoxScale)`).
+/// `Salmon.finalizeSpawn` draws `nextInt(95)` over the weights 30, 50 and 15 from the salmon's own
+/// generator, before `Mob.finalizeSpawn` draws from the level's. The size scales the 0.7 by 0.4
+/// box.
 #[test]
 fn a_salmon_draws_its_size_from_its_own_generator() {
     let mut t = T::new(false);
@@ -207,10 +197,9 @@ fn a_salmon_draws_its_size_from_its_own_generator() {
     assert!(seen.contains(&SalmonVariant::Small) || seen.contains(&SalmonVariant::Large));
 }
 
-/// `TropicalFish.finalizeSpawn`: after `Mob`'s draws, `nextFloat() < 0.9` on the level's
-/// generator picks one of the 22 common variants (`nextInt(22)`), else a random pattern
-/// (`nextInt(12)`), base color and pattern color (`nextInt(16)` each), and such a fish does not
-/// school. The variant packs the pattern's `packedId`, base color << 16, pattern color << 24.
+/// `TropicalFish.finalizeSpawn` draws after `Mob`: `nextFloat() < 0.9` picks one of 22 common
+/// variants, or else a random pattern and two colours, and such a fish does not school. The variant
+/// is the pattern's `packedId`, the base colour << 16 and the pattern colour << 24.
 #[test]
 fn a_tropical_fish_draws_its_variant_from_the_level() {
     let mut common = false;
@@ -241,7 +230,7 @@ fn a_tropical_fish_draws_its_variant_from_the_level() {
         }
     }
     assert!(common && rare);
-    // `COMMON_VARIANTS.get(0)`: stripey (large base 1, index 1: 257), orange (1) on gray (7).
+    // `COMMON_VARIANTS.get(0)` is stripey (large base 1, index 1: 257), orange (1) on grey (7).
     assert_eq!(common_tropical_variant(0), 257 | 1 << 16 | 7 << 24);
     let v = common_tropical_variant(13);
     assert_eq!(TROPICAL_PATTERNS[tropical_pattern(v)].0, "brinely");
@@ -249,10 +238,9 @@ fn a_tropical_fish_draws_its_variant_from_the_level() {
     assert_eq!((DYE_COLORS[b], DYE_COLORS[c]), ("lime", "light_blue"));
 }
 
-/// `WaterAnimal.handleAirSupply`: out of water a fish loses a breath each tick from where the
-/// tick started (`LivingEntity.baseTick` gives none back when the air is full), and from -20
-/// it takes 2 drowning damage and starts again from 0: a cod (3 health) is hurt at tick 320
-/// and dies at tick 340. On the way it flops (`AbstractFish.aiStep`): a hop of 0.4 up.
+/// `WaterAnimal.handleAirSupply`: on land a fish loses one air a tick, and at -20 it takes 2
+/// drowning damage and starts again from 0. A cod has 3 health, so it is hurt at tick 320 and dies
+/// at tick 340. `AbstractFish.aiStep` makes it hop by 0.4.
 #[test]
 fn a_fish_on_land_flops_and_suffocates() {
     let mut t = T::dry();
@@ -276,8 +264,7 @@ fn a_fish_on_land_flops_and_suffocates() {
     assert!(!t.alive(cod));
 }
 
-/// In water a fish's air stays full, and it is not pushed by the water
-/// (`WaterAnimal.isPushedByFluid`); it swims about (`FishSwimGoal`).
+/// `FishSwimGoal`.
 #[test]
 fn a_fish_in_water_breathes_and_swims() {
     let mut t = T::new(true);
@@ -294,9 +281,7 @@ fn a_fish_in_water_breathes_and_swims() {
     assert!(t.alive(cod));
 }
 
-/// `FollowFlockLeaderGoal` with `AbstractSchoolingFish`: cod in a pool form a school; the
-/// leader counts its followers, and those that follow do not swim at random
-/// (`canRandomSwim`).
+/// `FollowFlockLeaderGoal`: `school_size` of the leader includes the leader itself.
 #[test]
 fn cod_form_a_school() {
     let mut t = T::new(true);
@@ -317,10 +302,9 @@ fn cod_form_a_school() {
     assert!(schooled, "no school formed");
 }
 
-/// `Pufferfish.PufferfishPuffGoal` and `tick`: a player within 2 blocks starts the puffing;
-/// the first stage comes at once, the second once `inflateCounter` passes 40, and the box
-/// grows from 0.35 to 0.49 to 0.7 (`getScale`: 0.5, 0.7, 1.0 of 0.7). With the player gone,
-/// `deflateTimer` counts: a stage down past 60, the last past 100.
+/// `Pufferfish.PufferfishPuffGoal` starts for a player within 2 blocks. The second stage comes when
+/// `inflateCounter` passes 40, and `deflateTimer` takes a stage off past 60 and the last past 100.
+/// `getScale` is 0.5, 0.7 or 1.0 of 0.7.
 #[test]
 fn a_pufferfish_puffs_up_near_a_player() {
     let mut t = T::new(true);
@@ -339,11 +323,11 @@ fn a_pufferfish_puffs_up_near_a_player() {
     }
     assert!(puffed_at.is_some(), "the pufferfish did not puff");
     assert_eq!(t.size(fish), (0.7f32 * 0.7f32, 0.7f32 * 0.7f32));
-    // `inflateCounter` is 2 after the first stage; it must pass 40.
+    // `inflateCounter` is 2 after the first stage, and must pass 40.
     for _ in 0..38 {
         t.sim.run(1);
         if t.sim.living_by_id(player).is_some() {
-            // Keep the player beside the fish, which may swim off.
+            // The fish may swim off.
             let p = t.pos(fish);
             t.sim.move_player(player, [p[0] + 1.0, p[1], p[2]]);
         }
@@ -356,7 +340,7 @@ fn a_pufferfish_puffs_up_near_a_player() {
     }
     assert_eq!(t.fish(fish).puff_state, 2);
     assert_eq!(t.size(fish), (0.7, 0.7));
-    // Gone: the goal stops at its next update, then the timer runs.
+    // The goal stops at its next update, and then the timer runs.
     t.sim.move_player(player, [40.5, 1.0, 40.5]);
     let mut stages = Vec::new();
     for tick in 0..200 {
@@ -367,15 +351,13 @@ fn a_pufferfish_puffs_up_near_a_player() {
         }
     }
     assert_eq!(stages.iter().map(|s| s.1).collect::<Vec<_>>(), [2, 1, 0]);
-    // A stage down 62 ticks after the timer starts (past 60, counting from 0), and the next
-    // when it has passed 100.
+    // The timer passes 60 and then 100.
     let (one, zero) = (stages[1].0, stages[2].0);
     assert_eq!(zero - one, 40);
 }
 
-/// `Pufferfish.aiStep` and `touch`: a puffed-up fish hurts the scary mobs it touches for 1 more
-/// than its puff state and poisons them for 60 ticks a state; a cod, in
-/// `#not_scary_for_pufferfish`, is left alone.
+/// `Pufferfish.touch` deals 1 more than the puff state and poisons for 60 ticks a state. A cod is
+/// in `#not_scary_for_pufferfish`.
 #[test]
 fn a_puffed_up_pufferfish_stings_mobs() {
     let mut t = T::new(true);
@@ -393,8 +375,7 @@ fn a_puffed_up_pufferfish_stings_mobs() {
     assert!(c.effects.is_empty());
 }
 
-/// `Pufferfish.playerTouch`: a player touching a fish at puff state 1 takes 2 (easy leaves
-/// 2 as it is: `min(2 / 2 + 1, 2)`) and is poisoned for 60 ticks; a deflated fish does nothing.
+/// `Pufferfish.playerTouch` deals 2, which easy leaves as `min(2 / 2 + 1, 2)`.
 #[test]
 fn a_pufferfish_stings_a_player_who_touches_it() {
     let mut t = T::new(true);
@@ -408,8 +389,7 @@ fn a_pufferfish_stings_a_player_who_touches_it() {
     assert_eq!(l.effects.iter().find(|e| e.id == "minecraft:poison").unwrap().duration, 60);
 }
 
-/// `Bucketable.bucketMobPickup`: only a water bucket scoops a fish up; the bucket carries its
-/// health (`saveDefaultDataToBucketTag`) and a salmon's size, and the fish is gone.
+/// `Bucketable.bucketMobPickup` and `saveDefaultDataToBucketTag`.
 #[test]
 fn a_water_bucket_scoops_up_a_fish() {
     let mut t = T::new(false);
@@ -425,9 +405,8 @@ fn a_water_bucket_scoops_up_a_fish() {
     assert!(t.sim.living_by_id(salmon).is_none());
 }
 
-/// `Mob.checkDespawn` with `AbstractFish.removeWhenFarAway` and `requiresCustomPersistence`: a
-/// fish more than 64 blocks from the nearest player is gone (`WATER_AMBIENT`), unless it came
-/// from a bucket.
+/// `AbstractFish.removeWhenFarAway` and `requiresCustomPersistence`. The despawn distance of
+/// `WATER_AMBIENT` is 64 blocks.
 #[test]
 fn fish_from_buckets_do_not_despawn() {
     let mut t = T::new(false);
@@ -440,23 +419,21 @@ fn fish_from_buckets_do_not_despawn() {
     assert!(t.sim.living_by_id(kept).is_some());
 }
 
-/// `Dolphin`: `TOTAL_AIR_SUPPLY` 4800, and its baby is 0.65 the size with an eye height of
-/// 0.09375 (`BABY_DIMENSIONS`).
+/// `TOTAL_AIR_SUPPLY` is 4800, and `BABY_DIMENSIONS` scales by 0.65.
 #[test]
 fn a_dolphin_holds_its_breath_long() {
     let mut t = T::new(true);
     let dolphin = t.summon("dolphin", [0.5, 2.0, 0.5], MobOptions::default());
     assert_eq!(t.sim.living_by_id(dolphin).unwrap().air, 4800);
-    // Under the roof it never surfaces: a breath a tick (`decreaseAirSupply`, no respiration).
+    // Under the roof it cannot surface, so it loses one air a tick (`decreaseAirSupply`).
     t.sim.run(50);
     assert_eq!(t.sim.living_by_id(dolphin).unwrap().air, 4750);
     let baby = t.summon("dolphin", [1.5, 2.0, 0.5], MobOptions { age: Some(-24000), ..Default::default() });
     assert_eq!(t.size(baby), (0.9f32 * 0.65f32, 0.6f32 * 0.65f32));
 }
 
-/// `Dolphin.tick` out of water: a moistness a tick off 2400, and on the ground a flop: x and z
-/// pushes `(nextFloat() * 2 - 1) * 0.2F` and a yaw `nextFloat() * 360` from its own generator,
-/// with 0.5 up. Out of water a breath refills it (`increaseAirSupply` gives the full 4800).
+/// `Dolphin.tick`: out of water it loses one of 2400 moistness a tick and flops with 0.5 up.
+/// `increaseAirSupply` gives the full 4800 at once.
 #[test]
 fn a_dolphin_on_land_dries_out_and_flops() {
     let mut t = T::dry();
@@ -471,15 +448,14 @@ fn a_dolphin_on_land_dries_out_and_flops() {
         hopped |= t.pos(dolphin)[1] > 1.3;
     }
     assert!(hopped, "the dolphin never flopped");
-    // Dry, it is hurt a point a tick (`dryOut`), past its damage cooldown.
+    // Without moistness it takes 1 damage a tick (`dryOut`), in spite of the damage cooldown.
     t.sim.dolphin_ext_mut(dolphin).unwrap().moistness = 1;
     let before = t.sim.living_by_id(dolphin).unwrap().health;
     t.sim.run(1);
     assert_eq!(t.sim.living_by_id(dolphin).unwrap().health, before - 1.0);
 }
 
-/// `Dolphin.DolphinSwimWithPlayerGoal`: a swimming player within 10 gets Dolphin's Grace for
-/// 100 ticks when the dolphin starts swimming with it; a player who is not swimming gets none.
+/// `Dolphin.DolphinSwimWithPlayerGoal` needs a swimming player within 10 blocks.
 #[test]
 fn a_dolphin_gives_a_swimming_player_its_grace() {
     let mut t = T::new(true);
@@ -496,10 +472,9 @@ fn a_dolphin_gives_a_swimming_player_its_grace() {
     assert!(graced, "no dolphin's grace");
 }
 
-/// `Dolphin.mobInteract` with a fish: an adult gets `GOT_FISH`, and
-/// `DolphinSwimToTreasureGoal` starts, finds no structure (the simulator has none, and says
-/// so), is stuck and forgets the fish. A baby fed a fish grows a tenth of the way up
-/// (`getSpeedUpSecondsWhenFeeding`).
+/// `Dolphin.mobInteract` sets `GOT_FISH`. `DolphinSwimToTreasureGoal` then finds no structure,
+/// because the simulator has none and notes it, and forgets the fish. A baby instead grows by
+/// `getSpeedUpSecondsWhenFeeding`.
 #[test]
 fn a_fed_dolphin_looks_for_treasure() {
     let mut t = T::new(true);
@@ -517,9 +492,8 @@ fn a_fed_dolphin_looks_for_treasure() {
     assert_eq!(t.sim.mob_by_id(baby).unwrap().forced_age_timer, 40);
 }
 
-/// `Mob.aiStep`'s looting with `Dolphin.pickUpItem`, then `MoveToItemGoal` and
-/// `PlayWithItemsGoal`: a dolphin takes an item it touches in the water into its mouth (with a
-/// guaranteed drop) and later tosses it away, the item unpickable for 40 ticks.
+/// `Dolphin.pickUpItem` gives the item a guaranteed drop, and `PlayWithItemsGoal` later tosses it
+/// with a pickup delay of 40 ticks.
 #[test]
 fn a_dolphin_plays_with_items() {
     let mut t = T::new(true);
@@ -545,9 +519,8 @@ fn a_dolphin_plays_with_items() {
     assert_eq!(items, 1);
 }
 
-/// `MobBucketItem.checkExtraContent` and `AbstractFish.loadFromBucketTag`: a fish poured out of
-/// a bucket is from a bucket, and so stays where a wild one more than 64 blocks from the nearest
-/// player goes at once.
+/// `MobBucketItem.checkExtraContent` and `AbstractFish.loadFromBucketTag`. A wild fish more than 64
+/// blocks from the nearest player despawns at once.
 #[test]
 fn a_fish_out_of_a_bucket_stays() {
     for id in ["cod", "salmon", "pufferfish", "tropical_fish"] {
@@ -569,7 +542,7 @@ fn a_fish_out_of_a_bucket_stays() {
     }
 }
 
-/// `Dolphin.PlayWithItemsGoal.drop`: `setThrower(Dolphin.this)` on what it tosses.
+/// `Dolphin.PlayWithItemsGoal.drop` calls `setThrower(Dolphin.this)`.
 #[test]
 fn a_dolphin_is_the_thrower_of_what_it_tosses() {
     let mut t = T::new(true);

@@ -1,6 +1,3 @@
-//! What a crafter makes of the recipes that look at more than the kinds of their items, against
-//! what `assemble` and `getRemainingItems` of each give in the game's code.
-
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
 use rdk_core::{BlockState, Dir, Pos};
@@ -21,7 +18,6 @@ fn data() -> Arc<GameData> {
     .clone()
 }
 
-/// A crafter with a lever beside it, facing a barrel.
 fn sim() -> Sim {
     let data = data();
     let mut sim = Sim::new(data.clone(), Rules::detect(&data));
@@ -37,7 +33,7 @@ fn sim() -> Sim {
     sim
 }
 
-/// `(slot, item, components)`, with `item*n` for more than one.
+/// `(slot, item, components)`, where `item*n` is a stack of `n`.
 type Item<'a> = (usize, &'a str, &'a str);
 
 fn tag((slot, item, components): Item) -> String {
@@ -46,7 +42,6 @@ fn tag((slot, item, components): Item) -> String {
     format!("{{Slot:{slot}b,id:\"minecraft:{id}\",count:{count}{components}}}")
 }
 
-/// What the block entity at `pos` holds: slot, `item*n` and components.
 fn held(sim: &Sim, pos: Pos) -> Vec<(usize, String, Option<Nbt>)> {
     let Some(Data::Container(inv)) = sim.block_entity(pos).map(|b| &b.data) else { panic!("a container") };
     let stacks = inv.items.iter().enumerate().filter_map(|(slot, st)| Some((slot, st.as_ref()?)));
@@ -58,7 +53,7 @@ fn held(sim: &Sim, pos: Pos) -> Vec<(usize, String, Option<Nbt>)> {
         .collect()
 }
 
-/// Puts the items in the crafter and pulls the lever twice; what is in the barrel then.
+/// Crafts once with the items in the crafter, and returns what the barrel then holds.
 fn craft(sim: &mut Sim, items: &[Item]) -> Vec<(usize, String, Option<Nbt>)> {
     let load = |sim: &mut Sim, pos, items: &str| {
         sim.load_block_entity(pos, from_snbt(&format!("{{Items:[{items}]}}")).unwrap());
@@ -73,7 +68,7 @@ fn craft(sim: &mut Sim, items: &[Item]) -> Vec<(usize, String, Option<Nbt>)> {
     out
 }
 
-/// Checks that a grid makes the first of `out` and leaves the rest behind, in this order.
+/// Checks that the barrel gets exactly `out` in this order, the result before the remaining items.
 fn makes(items: &[Item], out: &[(&str, &str)]) {
     let mut sim = sim();
     let got = craft(&mut sim, items);
@@ -94,7 +89,8 @@ fn makes(items: &[Item], out: &[(&str, &str)]) {
 #[test]
 fn two_worn_items_are_mended_into_one() {
     makes(&[(0, "iron_sword", ""), (1, "iron_sword", "")], &[("iron_sword", "")]);
-    // 50 and 10 of 250 left, and a twentieth of 250 more. Only curses stay.
+    // The swords have 50 and 10 of 250 uses left, and mending adds a twentieth of 250. Only curses
+    // stay.
     let worn = "{\"minecraft:damage\":200,\"minecraft:enchantments\":{\"minecraft:sharpness\":3,\"minecraft:vanishing_curse\":1}}";
     makes(
         &[(2, "iron_sword", worn), (6, "iron_sword", "{\"minecraft:damage\":240,\"minecraft:custom_name\":\"x\"}")],
@@ -114,14 +110,14 @@ fn two_worn_items_are_mended_into_one() {
     makes(&[(0, "iron_sword", ""), (1, "iron_sword", ""), (2, "iron_sword", "")], &[]);
 }
 
-/// `RecipeCache` does not look at the sizes of the stacks, which mending does.
+/// `RecipeCache` ignores stack sizes, but mending checks them.
 #[test]
 fn a_crafter_takes_a_grid_it_knows_from_its_cache() {
     let two: [Item; 2] = [(0, "iron_sword", ""), (1, "iron_sword", "")];
     let mut sim = sim();
     assert_eq!(craft(&mut sim, &[(0, "iron_sword*2", ""), two[1]]), []);
     assert_eq!(craft(&mut sim, &two), []);
-    // Ten other grids later it is forgotten.
+    // The cache holds ten grids, so ten others push this one out.
     for damage in 1..=10 {
         let worn = format!("{{\"minecraft:damage\":{damage}}}");
         assert_eq!(craft(&mut sim, &[(0, "iron_sword", &worn), two[1]]).len(), 1);
@@ -260,7 +256,7 @@ fn a_stew_has_the_effect_of_its_flower() {
     );
 }
 
-/// Only the world's saved maps tell how large a map is, so nothing is made up.
+/// Extending a map depends on its scale, which only the world's saved maps contain.
 #[test]
 fn a_map_the_world_would_have_saved_is_noted() {
     let mut sim = sim();

@@ -1,7 +1,3 @@
-//! The overworld's custom spawners: `PhantomSpawner`, `PatrolSpawner`, `CatSpawner`,
-//! `VillageSiege` and `WanderingTraderSpawner`. Expected draws and outcomes are worked out from
-//! the game's Java, not recorded from a running game.
-
 use rdk_core::data::GameData;
 use rdk_core::{Area, BlockState, Pos};
 use rdk_sim::{LegacyRandom, PlayerOptions, PoiType, Rules, Sim};
@@ -9,12 +5,12 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-/// Noon and midnight of the sixth day, past the first 120000 ticks, when no patrol comes.
+/// Noon and midnight of the sixth day. No patrol comes in the first 120000 ticks.
 const NOON: i64 = 5 * 24000 + 6000;
 const MIDNIGHT: i64 = 5 * 24000 + 18000;
 
-/// Game data with the biome `minecraft:test`, in which nothing spawns by itself, and with the
-/// game rules `on` true and the other spawning rules false; `hard` in `on` is the difficulty.
+/// In the biome `minecraft:test` nothing spawns naturally. `on` lists the spawning rules to enable,
+/// and `hard` in it sets the difficulty.
 fn data(on: &[&str]) -> Arc<GameData> {
     static MADE: Mutex<BTreeMap<String, Arc<GameData>>> = Mutex::new(BTreeMap::new());
     let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
@@ -40,7 +36,6 @@ fn data(on: &[&str]) -> Arc<GameData> {
         .clone()
 }
 
-/// A world on a stone floor from -64 to 64 at y 70, with a player on its middle.
 fn world(on: &[&str], biome: &str, clock: i64, seed: u64) -> (Sim, u64) {
     let d = data(on);
     let mut rules = Rules::detect(&d);
@@ -62,7 +57,6 @@ fn world(on: &[&str], biome: &str, clock: i64, seed: u64) -> (Sim, u64) {
     (s, p)
 }
 
-/// The living mobs of type `id`: entity id and where.
 fn of(s: &Sim, id: &str) -> Vec<(u64, [f64; 3])> {
     let alive = s.entities().iter().filter(|e| e.alive);
     alive
@@ -71,9 +65,8 @@ fn of(s: &Sim, id: &str) -> Vec<(u64, [f64; 3])> {
         .collect()
 }
 
-/// `PhantomSpawner`: at 72000 ticks since rest `nextInt(value) >= 72000` never holds; far past
-/// it, it nearly always does, and the phantoms come 20 to 34 above the player and up to 10 aside.
-/// Sleeping or dying starts the count again.
+/// `PhantomSpawner`: `nextInt(value) >= 72000` never holds up to 72000 ticks since rest, and nearly
+/// always far above it. Phantoms spawn 20 to 34 blocks above the player and up to 10 to the side.
 #[test]
 fn phantoms_come_for_the_sleepless() {
     let on = &["spawn_mobs", "spawn_monsters", "spawn_phantoms"];
@@ -90,18 +83,17 @@ fn phantoms_come_for_the_sleepless() {
     };
     assert!(run(71990).iter().all(|c| c.is_empty()));
     let came = run(1_000_000_000);
-    // `isHarderThan(nextFloat() * 3)`: the difficulty is easy, at least 0.75, so a quarter or
-    // more pass.
+    // `isHarderThan(nextFloat() * 3)`: easy difficulty is at least 0.75, so a quarter or more pass.
     assert!(came.iter().any(|c| !c.is_empty()), "{came:?}");
     for (_, at) in came.iter().flatten() {
         assert!((90.0..107.0).contains(&at[1]) && at[0].abs() < 12.0 && at[2].abs() < 12.0, "{at:?}");
     }
-    // `1 + nextInt(difficulty + 1)`: one or two on easy.
+    // `1 + nextInt(difficulty + 1)` gives one or two on easy.
     assert!(came.iter().all(|c| c.len() <= 2));
 }
 
-/// The phantom's draws in order, from `PhantomSpawner.tick`, on the level's generator after the
-/// spawning chunks' and before the cat's.
+/// `PhantomSpawner.tick` draws from the level's generator, after the chunk spawning and before the
+/// cat spawner.
 #[test]
 fn a_new_phantom_delay_is_drawn_at_the_first_tick() {
     let on = &["spawn_mobs", "spawn_monsters", "spawn_phantoms"];
@@ -109,7 +101,7 @@ fn a_new_phantom_delay_is_drawn_at_the_first_tick() {
     let (mut b, _) = world(&["spawn_mobs", "spawn_monsters"], "test", NOON, 4);
     a.tick();
     b.tick();
-    // By day only the delay is drawn: `nextInt(60)`, one step of the generator more.
+    // By day only the delay is drawn: `nextInt(60)`, one step of the generator.
     let next = |s: &Sim| s.level_random();
     let mut after = Vec::new();
     let mut r: LegacyRandom = next(&b);
@@ -120,8 +112,8 @@ fn a_new_phantom_delay_is_drawn_at_the_first_tick() {
     assert_eq!(after.iter().position(|l| *l == next(&a).next_long()), Some(1));
 }
 
-/// Each delay is `(60 + nextInt(60)) * 20` ticks: phantoms come only at ticks a multiple of 20
-/// after the last draw, and the second draw is 1200 to 2380 ticks after the count began.
+/// Each delay is `(60 + nextInt(60)) * 20` ticks, so the second draw comes after 1200 to 2380
+/// ticks, at a multiple of 20.
 #[test]
 fn phantoms_wait_one_to_two_minutes() {
     let on = &["spawn_mobs", "spawn_monsters", "spawn_phantoms", "hard"];
@@ -139,15 +131,14 @@ fn phantoms_wait_one_to_two_minutes() {
             }
         }
     }
-    // On hard at least three draws in four bring some.
+    // On hard, at least three draws in four spawn phantoms.
     assert!(second.len() >= 2, "{second:?}");
     assert!(second.iter().all(|t| t % 20 == 0 && *t >= 1200), "{second:?}");
     assert!(second.iter().any(|t| *t != second[0]), "{second:?}");
 }
 
-/// `PatrolSpawner`: by day, one time in five when the timer ends, `ceil(effective difficulty) + 1`
-/// pillagers with one leader, on the ground 24 to 47 blocks away on each axis (the later ones up
-/// to 4 further a step). None in the first 120000 ticks, at night or in the mushroom fields.
+/// `PatrolSpawner`: one attempt in five spawns `ceil(effective difficulty) + 1` pillagers, 24 to 47
+/// blocks away on each axis. Each later one is up to 4 blocks further.
 #[test]
 fn patrols_come_by_day() {
     let on = &["spawn_mobs", "spawn_monsters", "spawn_patrols"];
@@ -169,7 +160,7 @@ fn patrols_come_by_day() {
     let came = run("test", NOON);
     assert!((2..=16).contains(&came.len()), "{} of 40", came.len());
     for patrol in &came {
-        // Easy: an effective difficulty of 0.75 to 1.5, so two or three.
+        // Easy has an effective difficulty of 0.75 to 1.5, so two or three come.
         assert!((2..=3).contains(&patrol.len()), "{patrol:?}");
         for (k, at) in patrol.iter().enumerate() {
             let most = 47.0 + 4.0 * k as f64 + 1.0;
@@ -183,7 +174,7 @@ fn patrols_come_by_day() {
     assert!(run("mushroom_fields", NOON).is_empty());
 }
 
-/// `CatSpawner.spawnInHut`: a persistent cat in a swamp hut's piece that has none within 16.
+/// `CatSpawner.spawnInHut` needs a swamp hut without a cat within 16 blocks.
 #[test]
 fn a_swamp_hut_gets_one_cat() {
     let mut came = 0;
@@ -204,7 +195,6 @@ fn a_swamp_hut_gets_one_cat() {
     assert!(of(&s, "minecraft:cat").is_empty(), "no hut and no village");
 }
 
-/// Beds with their heads claimed about the middle of the world.
 fn village(s: &mut Sim, beds: i32) {
     for k in 0..beds {
         let head = Pos::new(2 + 2 * k, 71, 2);
@@ -217,7 +207,7 @@ fn village(s: &mut Sim, beds: i32) {
     }
 }
 
-/// `CatSpawner.spawnInVillage`: with more than four claimed beds within 48; the cat may despawn.
+/// `CatSpawner.spawnInVillage` needs more than four claimed beds within 48 blocks.
 #[test]
 fn a_village_with_five_beds_gets_cats() {
     let cats = |beds: i32| {
@@ -230,15 +220,16 @@ fn a_village_with_five_beds_gets_cats() {
     assert_eq!(cats(5), [false]);
 }
 
-/// `VillageSiege`: at 18000 one night in ten turns into a siege: a zombie every third tick, up to
-/// twenty tries, in the village.
+/// `VillageSiege`: at 18000, one night in ten starts a siege with up to twenty attempts to spawn a
+/// zombie, one every third tick.
 #[test]
 fn zombies_besiege_a_village_at_midnight() {
     let mut sieges = 0;
     for seed in 0..40 {
         let (mut s, _) = world(&["spawn_mobs", "spawn_monsters"], "test", MIDNIGHT - 1, seed);
         village(&mut s, 1);
-        // The clock stands still: one tick at the marker, then on.
+        // The clock does not advance, so the test sets it to the siege time for one tick and then
+        // past it.
         s.set_clock(MIDNIGHT);
         s.tick();
         s.set_clock(MIDNIGHT + 1);
@@ -256,13 +247,12 @@ fn zombies_besiege_a_village_at_midnight() {
     assert!((1..=10).contains(&sieges), "{sieges} of 40");
 }
 
-/// `WanderingTraderSpawner`: every 1200 ticks the saved delay falls by 1200; at 0 it is 24000
-/// again and the chance grows by 25 up to 75, unless a trader comes. The trader comes with two
-/// llamas on leads, leaves after 48000 ticks and is drawn on a generator of its own.
+/// `WanderingTraderSpawner`: when the delay reaches 0 it restarts at 24000, and the chance grows by
+/// 25 up to 75 unless a trader spawns. It has its own generator.
 #[test]
 fn a_wandering_trader_comes_in_time() {
     let on = &["spawn_mobs", "spawn_wandering_traders"];
-    // Seeds with and without the one-in-ten draw.
+    // Seed 41 passes the one-in-ten draw, and seed 0 does not.
     for (seed, comes) in [(0, false), (41, true)] {
         let (mut s, _) = world(on, "test", NOON, seed);
         s.set_wandering_trader_data(1200, 75);
@@ -276,7 +266,7 @@ fn a_wandering_trader_comes_in_time() {
         assert_eq!(traders.len(), comes as usize);
         for (trader, at) in traders {
             assert!(at[0].abs() < 49.5 && at[2].abs() < 49.5);
-            // 48000, less the tick it has had.
+            // The delay starts at 48000, and one tick has passed.
             assert_eq!(s.trader_by_id(trader).unwrap().despawn_delay, 47999);
             let llamas = of(&s, "minecraft:trader_llama");
             assert_eq!(llamas.len(), 2);

@@ -1,6 +1,3 @@
-//! Clicking in menus: `AbstractContainerMenu.doClick`, and the slots of the containers redstone
-//! reads and feeds. Expected values are worked out from the game's Java.
-
 use rdk_core::data::GameData;
 use rdk_core::nbt::from_snbt;
 use rdk_core::{BlockState, Pos};
@@ -41,7 +38,6 @@ fn stack(sim: &Sim, item: &str, count: u32) -> Stack {
     Stack { count, ..sim.held(item) }
 }
 
-/// A player with `block`'s menu open and `hotbar` in its first slots.
 fn open(sim: &mut Sim, block: &str, creative: bool, hotbar: &[(&str, u32)]) -> u64 {
     put(sim, AT, block);
     let p = sim.add_player([1.5, 1.0, 1.5], &PlayerOptions { creative, ..Default::default() });
@@ -53,7 +49,6 @@ fn open(sim: &mut Sim, block: &str, creative: bool, hotbar: &[(&str, u32)]) -> u
     p
 }
 
-/// The item and count in slot `n` of the menu.
 fn at(sim: &Sim, p: u64, n: usize) -> (String, u32) {
     let st = sim.player_menu_slots(p)[n].clone();
     st.map_or((String::new(), 0), |s| (s.item.trim_start_matches("minecraft:").to_string(), s.count))
@@ -63,7 +58,7 @@ fn held(sim: &Sim, p: u64) -> u32 {
     sim.player_carried(p).map_or(0, |s| s.count)
 }
 
-/// Whether the player knows the recipe: only one it does not can be given.
+/// `recipe give` fails for a recipe that the player already knows.
 fn knows(sim: &mut Sim, recipe: &str) -> bool {
     !sim.run_command(Pos::new(0, 1, 0), &format!("recipe give @p minecraft:{recipe}")).is_empty()
 }
@@ -73,7 +68,8 @@ fn thrown(sim: &Sim) -> Vec<u32> {
     sim.entities().iter().filter_map(|e| count(&e.kind)).collect()
 }
 
-/// A barrel's hotbar starts at slot 54. The second button takes half rounded up and puts one.
+/// The hotbar of a barrel menu starts at slot 54. The second button takes half, rounded up, and
+/// places one.
 #[test]
 fn plain_clicks_take_put_swap_and_throw() {
     let mut sim = sim();
@@ -82,7 +78,6 @@ fn plain_clicks_take_put_swap_and_throw() {
     assert_eq!((held(&sim, p), at(&sim, p, 54).1), (3, 2));
     sim.player_click(p, 0, 1, Input::Pickup);
     assert_eq!((held(&sim, p), at(&sim, p, 0).1), (2, 1));
-    // A different item trades places with the cursor.
     sim.player_click(p, 55, 0, Input::Pickup);
     assert_eq!((held(&sim, p), at(&sim, p, 55)), (7, ("stone".into(), 2)));
     sim.player_click(p, OUTSIDE, 1, Input::Pickup);
@@ -92,7 +87,7 @@ fn plain_clicks_take_put_swap_and_throw() {
     assert!(!sim.player_click(p, 63, 0, Input::Pickup));
 }
 
-/// `getQuickCraftPlaceCount`: ten over three slots is three each with one left; a drag over a
+/// `getQuickCraftPlaceCount`: ten over three slots is three each with one left. A drag over a
 /// single slot is a plain click.
 #[test]
 fn a_drag_shares_puts_one_or_fills() {
@@ -113,7 +108,6 @@ fn a_drag_shares_puts_one_or_fills() {
     assert_eq!((held(&sim, p), at(&sim, p, 0).1), (64, 5));
 }
 
-/// A double click gathers from partly filled slots before full ones, up to a full stack.
 #[test]
 fn a_double_click_gathers_partial_stacks_first() {
     let mut sim = sim();
@@ -122,7 +116,7 @@ fn a_double_click_gathers_partial_stacks_first() {
     sim.player_click(p, 55, 0, Input::PickupAll);
     assert_eq!((held(&sim, p), at(&sim, p, 54).1, at(&sim, p, 56).1), (64, 30, 0));
     assert_eq!(at(&sim, p, 57).1, 3);
-    // Closing gives the cursor's stack back: what fits joins the 30 in the hand.
+    // Closing returns the cursor's stack, which joins the 30 in the hand as far as it fits.
     assert!(sim.player_close_container(p));
     let bag = sim.player_inventory(p);
     assert_eq!((bag[0].as_ref().unwrap().count, bag[1].as_ref().unwrap().count), (64, 30));
@@ -143,8 +137,8 @@ fn number_keys_trade_and_the_drop_key_throws() {
     assert_eq!(thrown(&sim), [1, 8]);
 }
 
-/// `CrafterBlockEntity.getRedstoneSignal` counts the full and the turned off slots; only an empty
-/// slot can be turned off, and then takes nothing by hand.
+/// `CrafterBlockEntity.getRedstoneSignal` counts both full and disabled slots. Only an empty slot
+/// can be disabled.
 #[test]
 fn a_crafter_s_slots_turn_off_and_show_what_it_makes() {
     let mut sim = sim();
@@ -153,14 +147,13 @@ fn a_crafter_s_slots_turn_off_and_show_what_it_makes() {
     let p = open(&mut sim, "crafter", false, &[("oak_log", 3)]);
     assert!(sim.player_set_crafter_slot(p, 0, false));
     assert!(sim.player_set_crafter_slot(p, 1, false));
-    // A shift-click passes the slots turned off.
     assert_eq!(sim.player_quick_move(p, 36), 3);
     assert_eq!((at(&sim, p, 2).1, at(&sim, p, 45)), (3, ("oak_planks".into(), 4)));
     assert!(!sim.player_set_crafter_slot(p, 2, false));
     sim.run(4);
     let power = |sim: &Sim| sim.data().get(sim.get(OUTPUT), "power").unwrap().to_string();
     assert_eq!(power(&sim), "3");
-    // The result is only shown.
+    // The result slot only shows the result.
     sim.player_click(p, 45, 0, Input::Pickup);
     assert_eq!(held(&sim, p), 0);
     sim.player_click(p, 2, 0, Input::Pickup);
@@ -185,8 +178,8 @@ fn a_dispenser_tells_its_comparator_of_a_click() {
     assert_eq!(sim.data().get(sim.get(OUTPUT), "power"), Some("2"));
 }
 
-/// `AbstractFurnaceMenu.quickMoveStack` and `FurnaceFuelSlot`: what smelts goes on top, fuel
-/// below, one bucket at most; `FurnaceResultSlot` takes nothing and gives the experience.
+/// `AbstractFurnaceMenu.quickMoveStack`, `FurnaceFuelSlot` and `FurnaceResultSlot`. The fuel slot
+/// holds at most one bucket.
 #[test]
 fn a_furnace_sorts_shift_clicks_and_gives_its_experience() {
     let mut sim = sim();
@@ -199,7 +192,7 @@ fn a_furnace_sorts_shift_clicks_and_gives_its_experience() {
     assert_eq!(sim.player_quick_move(p, 30), 5);
     assert_eq!(sim.player_quick_move(p, 31), 6);
     assert_eq!((at(&sim, p, 0).1, at(&sim, p, 1).1), (5, 6));
-    // Dirt neither smelts nor burns: it goes up to the rows.
+    // Dirt neither smelts nor burns, so it moves to the main inventory.
     assert_eq!(sim.player_quick_move(p, 35), 8);
     assert_eq!(at(&sim, p, 3), ("dirt".into(), 8));
     sim.player_click(p, 1, 0, Input::Throw);
@@ -210,7 +203,7 @@ fn a_furnace_sorts_shift_clicks_and_gives_its_experience() {
     sim.player_click(p, 2, 0, Input::Pickup);
     assert_eq!((held(&sim, p), at(&sim, p, 2).1), (2, 10));
     sim.player_click(p, 33, 0, Input::Pickup);
-    // Ten at 0.7 each is exactly seven, where the player stands.
+    // Ten at 0.7 each give exactly seven, at the player's position.
     assert_eq!(sim.player_quick_move(p, 2), 10);
     let orbs: Vec<_> = sim
         .entities()
@@ -218,12 +211,13 @@ fn a_furnace_sorts_shift_clicks_and_gives_its_experience() {
         .filter_map(|e| if let EntityKind::ExperienceOrb { value, .. } = e.kind { Some((value, e.pos)) } else { None })
         .collect();
     assert_eq!(orbs, [(7, [1.5, 1.0, 1.5])]);
-    // `awardUsedRecipesAndPopExperience` teaches what it cooked by.
+    // `awardUsedRecipesAndPopExperience` also unlocks the recipes used.
     assert!(knows(&mut sim, "iron_ingot_from_smelting_raw_iron"));
     assert!(!knows(&mut sim, "gold_ingot_from_smelting_raw_gold"));
 }
 
-/// `BrewingStandMenu`: a bottle slot holds one, and blaze powder is fuel before it is a reagent.
+/// `BrewingStandMenu`: a bottle slot holds one item, and blaze powder goes to the fuel slot before
+/// the ingredient slot.
 #[test]
 fn a_brewing_stand_sorts_shift_clicks() {
     let mut sim = sim();
@@ -236,8 +230,8 @@ fn a_brewing_stand_sorts_shift_clicks() {
     assert_eq!(have, want.map(|(i, c)| (i.to_string(), c)));
 }
 
-/// A lectern's page of three gives 1, 8 and 15, each turn a pulse of two ticks out of the block
-/// below, and its book comes out into the inventory.
+/// The pages of a book of three give 1, 8 and 15, and each turn powers the block below for two
+/// ticks.
 #[test]
 fn a_lectern_turns_pages_and_gives_its_book() {
     let mut sim = sim();
@@ -264,7 +258,7 @@ fn a_lectern_turns_pages_and_gives_its_book() {
     assert_eq!(state(&sim).2, "true");
     sim.run(6);
     assert_eq!(state(&sim), want("8", "false", "false"));
-    // Past the last page is the last page, and staying there gives no pulse.
+    // A page past the end selects the last page, and staying there gives no pulse.
     sim.player_menu_button(p, 105);
     sim.run(7);
     sim.player_menu_button(p, 2);
@@ -277,7 +271,6 @@ fn a_lectern_turns_pages_and_gives_its_book() {
     assert!(!sim.player_has_container_open(p, AT));
 }
 
-/// A chest minecart opens as a chest and a hopper minecart as a hopper; both close out of reach.
 #[test]
 fn a_minecart_s_slots_open_until_it_is_out_of_reach() {
     let mut sim = sim();
@@ -300,8 +293,7 @@ fn a_minecart_s_slots_open_until_it_is_out_of_reach() {
     assert_eq!(sim.player_menu_slots(p).len(), 46);
 }
 
-/// `ResultSlot.onTake`: a shift-click crafts until the grid runs out, milk leaves its buckets in
-/// the grid, and closing gives the grid back.
+/// `ResultSlot.onTake` leaves the empty buckets in the grid.
 #[test]
 fn a_crafting_table_crafts_and_keeps_buckets() {
     let mut sim = sim();
@@ -310,7 +302,6 @@ fn a_crafting_table_crafts_and_keeps_buckets() {
     sim.player_click(p, 41, 0, Input::Pickup);
     sim.player_click(p, 5, 0, Input::Pickup);
     assert_eq!(at(&sim, p, 0), ("oak_planks".into(), 4));
-    // A right click still takes the whole result, and it cannot be put back.
     sim.player_click(p, 0, 1, Input::Pickup);
     assert_eq!((held(&sim, p), at(&sim, p, 5).1), (4, 4));
     sim.player_click(p, 0, 0, Input::Pickup);
@@ -318,7 +309,7 @@ fn a_crafting_table_crafts_and_keeps_buckets() {
     sim.player_click(p, 41, 0, Input::Pickup);
     sim.player_click(p, 0, 0, Input::QuickMove);
     assert_eq!((at(&sim, p, 0).1, at(&sim, p, 5).1, at(&sim, p, 41).1), (0, 0, 20));
-    // Cake: three milk buckets, sugar around an egg, three wheat.
+    // A cake needs three milk buckets, sugar around an egg, and three wheat.
     for (n, item) in [(1, "milk_bucket"), (2, "milk_bucket"), (3, "milk_bucket")] {
         let st = stack(&sim, item, 1);
         sim.set_player_inventory_slot(p, 8, Some(st));
@@ -338,8 +329,8 @@ fn a_crafting_table_crafts_and_keeps_buckets() {
     assert_eq!((count("minecraft:cake"), count("minecraft:bucket")), (1, 3));
 }
 
-/// `InventoryMenu`: armor and a shield go on by shift-click, one a slot; a binding curse holds
-/// them, and the grid of four crafts.
+/// `InventoryMenu`: an armour slot and the shield slot take one item each, and a binding curse
+/// keeps it there.
 #[test]
 fn the_inventory_screen_wears_and_crafts() {
     let mut sim = sim();
@@ -358,7 +349,7 @@ fn the_inventory_screen_wears_and_crafts() {
     assert_eq!(sim.player_quick_move(p, 8), 0);
     sim.player_click(p, 8, 0, Input::Pickup);
     assert_eq!((held(&sim, p), at(&sim, p, 8).1), (0, 1));
-    // The pumpkin goes on the head by hand, and only there.
+    // A click puts the pumpkin in the head slot, but not in the chest slot.
     sim.player_click(p, 38, 0, Input::Pickup);
     sim.player_click(p, 6, 0, Input::Pickup);
     assert_eq!((held(&sim, p), at(&sim, p, 6).1), (1, 0));
@@ -372,7 +363,7 @@ fn the_inventory_screen_wears_and_crafts() {
     assert_eq!((held(&sim, p), at(&sim, p, 1).1, at(&sim, p, 44).0), (1, 0, "crafting_table".into()));
 }
 
-/// `openCustomInventoryScreen`: the inventory key opens what the player rides once it is tame.
+/// `openCustomInventoryScreen` works only on a tame mount.
 #[test]
 fn a_rider_opens_the_inventory_of_a_tame_mount() {
     let mut sim = sim();
@@ -388,7 +379,7 @@ fn a_rider_opens_the_inventory_of_a_tame_mount() {
     assert_eq!(sim.player_menu_slots(p).len(), 38);
 }
 
-/// `HorseInventoryMenu`: a donkey's saddle and chests; with chests put on it is another container.
+/// `HorseInventoryMenu`: adding chests replaces the container, which closes the menu.
 #[test]
 fn a_donkey_carries_a_saddle_and_chests() {
     let mut sim = sim();
@@ -407,7 +398,8 @@ fn a_donkey_carries_a_saddle_and_chests() {
     assert_eq!(at(&sim, p, 0).0, "saddle");
     let donkey_item = |sim: &Sim, s| sim.living_by_id(donkey).unwrap().item(s).map(|s| s.item.clone());
     assert_eq!(donkey_item(&sim, Slot::Saddle).as_deref(), Some("minecraft:saddle"));
-    // Only a horse wears the armor; with no chests the click moves it between rows.
+    // Only a horse wears horse armour. Without chests, the click moves it between the rows of the
+    // inventory.
     sim.player_quick_move(p, 30);
     assert_eq!((at(&sim, p, 1).1, at(&sim, p, 2).0), (0, "diamond_horse_armor".into()));
     sim.mob_ext_mut::<HorseExt>(i).unwrap().inventory = vec![None; 15];
@@ -423,8 +415,8 @@ fn a_donkey_carries_a_saddle_and_chests() {
     assert_eq!((held(&sim, p), donkey_item(&sim, Slot::Saddle)), (1, None));
 }
 
-/// `BundleItem.overrideStackedOnOther` and `overrideOtherStackedOnMe`: a bundle holds one stack's
-/// weight, newest first; a right click takes out the first or the picked one.
+/// `BundleItem.overrideStackedOnOther` and `overrideOtherStackedOnMe`: a right click takes out the
+/// newest item, or the selected one.
 #[test]
 fn a_bundle_takes_and_gives_items_by_clicks() {
     let mut sim = sim();
@@ -433,18 +425,18 @@ fn a_bundle_takes_and_gives_items_by_clicks() {
         let st = stack(&sim, item, n);
         sim.set_player_inventory_slot(p, slot, Some(st));
     }
-    // The bundle on the cursor takes the 40 stone, 6 of the 16 eggs (24/64 left) and no box.
+    // The bundle takes the 40 stone and 6 of the 16 eggs, which fill the last 24/64, but no shulker
+    // box.
     sim.player_click(p, 9, 0, Input::Pickup);
     for slot in [10, 11, 12] {
         sim.player_click(p, slot, 0, Input::Pickup);
     }
     assert_eq!([10, 11, 12].map(|n| at(&sim, p, n).1), [0, 10, 1]);
     assert_eq!(held(&sim, p), 1);
-    // A right click puts the last taken down.
+    // A right click puts down the item taken in last.
     sim.player_click(p, 13, 1, Input::Pickup);
     assert_eq!(at(&sim, p, 13), ("egg".into(), 6));
     sim.player_click(p, 9, 0, Input::Pickup);
-    // Then what is on the cursor goes in the bundle lying there.
     sim.player_click(p, 13, 0, Input::Pickup);
     sim.player_click(p, 9, 0, Input::Pickup);
     assert_eq!((held(&sim, p), at(&sim, p, 9).0), (0, "bundle".into()));
@@ -456,12 +448,12 @@ fn a_bundle_takes_and_gives_items_by_clicks() {
     sim.player_click(p, 9, 1, Input::Pickup);
     assert_eq!(held(&sim, p), 6);
     sim.player_click(p, 14, 0, Input::Pickup);
-    // Emptied, it is as a new one.
+    // An empty bundle stores no components.
     assert_eq!(sim.player_menu_slots(p)[9].as_ref().unwrap().components, None);
 }
 
-/// `BundleItem`: the pitch of each sound but the failed insert's is a draw of the level's
-/// generator.
+/// `BundleItem` draws a pitch from the level's generator for each sound, except for a failed
+/// insert.
 #[test]
 fn a_bundle_s_sounds_draw_their_pitch() {
     let mut sim = sim();
@@ -471,7 +463,8 @@ fn a_bundle_s_sounds_draw_their_pitch() {
         sim.set_player_inventory_slot(p, slot, Some(st));
     }
     sim.player_click(p, 9, 0, Input::Pickup);
-    // In, refused, out; then the bundle down, dirt in from the cursor, and out onto it.
+    // Insert, refused insert, remove, bundle down, dirt up, insert from the cursor, remove onto the
+    // cursor.
     let clicks = [(10, 0, 1), (11, 0, 0), (10, 1, 1), (9, 0, 0), (12, 0, 0), (9, 0, 1), (9, 1, 1)];
     for (n, (slot, button, draws)) in clicks.into_iter().enumerate() {
         let mut random = sim.level_random().clone();
@@ -484,8 +477,7 @@ fn a_bundle_s_sounds_draw_their_pitch() {
     assert_eq!((at(&sim, p, 10).1, held(&sim, p)), (4, 2));
 }
 
-/// `LecternBlockEntity.getPageInRange` keeps a book without pages at page 0, so no turn gives a
-/// pulse, whether the book was put down or loaded.
+/// `LecternBlockEntity.getPageInRange` keeps a book without pages at page 0.
 #[test]
 fn a_book_without_pages_gives_no_pulse() {
     for page in [None, Some(""), Some(",Page:0"), Some(",Page:3"), Some(",Page:-1")] {
@@ -509,7 +501,7 @@ fn a_book_without_pages_gives_no_pulse() {
     }
 }
 
-/// `Player.remove` closes the menus of a dead player 20 ticks on, and drops what they held.
+/// `Player.remove` closes the menu 20 ticks after the death.
 #[test]
 fn a_dead_player_s_cursor_drops() {
     let mut sim = sim();

@@ -1,7 +1,3 @@
-//! Experience orbs, area effect clouds, lightning, end crystals, evoker fangs, ominous item
-//! spawners, markers, interactions and displays, checked against numbers worked out from the
-//! game's code.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::world::Stack;
@@ -24,7 +20,6 @@ struct T {
 }
 
 impl T {
-    /// A stone floor at y = 0; seed 1.
     fn new() -> T {
         let data = data();
         let mut sim = Sim::new(data.clone(), Rules::detect(&data));
@@ -68,7 +63,6 @@ impl T {
         self.sim.entities().iter().filter(|e| e.alive && f(&e.kind)).collect()
     }
 
-    /// Runs until `f` holds and gives the number of ticks it took, at most `n`.
     fn ticks_until(&mut self, n: u64, f: impl Fn(&T) -> bool) -> Option<u64> {
         for k in 1..=n {
             self.sim.run(1);
@@ -94,8 +88,7 @@ fn orbs(t: &T) -> Vec<(i32, i32)> {
         .collect()
 }
 
-/// `ExperienceOrb.tick` for an orb let go in the air: gravity of 0.03, then the move, then a drag
-/// of `0.98F` on its speed.
+/// `ExperienceOrb.tick`: gravity of 0.03, then the move, then a drag of `0.98F`.
 #[test]
 fn an_experience_orb_falls_with_its_gravity_and_drag() {
     let mut t = T::new();
@@ -112,7 +105,7 @@ fn an_experience_orb_falls_with_its_gravity_and_drag() {
     }
 }
 
-/// An orb comes to rest on the floor and is gone on its 6000th tick (`LIFETIME`).
+/// `LIFETIME` is 6000 ticks.
 #[test]
 fn an_experience_orb_lasts_six_thousand_ticks() {
     let mut t = T::new();
@@ -123,8 +116,8 @@ fn an_experience_orb_lasts_six_thousand_ticks() {
     assert!(t.entity(uid).is_none());
 }
 
-/// `scanForMerges` on the first tick (`tickCount % 20 == 1`): orbs of the same value whose ids
-/// are forty apart join the one that ticks first; one id apart they stay.
+/// `scanForMerges` runs when `tickCount % 20 == 1`, and merges orbs of the same value only if their
+/// ids are forty apart.
 #[test]
 fn experience_orbs_whose_ids_are_forty_apart_merge() {
     let mut t = T::new();
@@ -144,9 +137,9 @@ fn experience_orbs_whose_ids_are_forty_apart_merge() {
     }
 }
 
-/// `unstuckIfPossible` with `findFreePosition`: an orb awarded at (0.5, 1.8, 0.5), its box in
-/// the stone at (0, 1, 0), may move its middle up to a quarter block; the stone grown by the
-/// orb's half size reaches y = 2.25, so the middle goes to (0.5, 2.25, 0.5) and its feet to 2.0.
+/// `unstuckIfPossible` uses `findFreePosition`, which moves the centre by at most a quarter block.
+/// The stone grown by half the orb's size ends at y 2.25, so the centre goes there and the feet to
+/// 2.0.
 #[test]
 fn an_awarded_orb_in_a_block_is_pushed_to_the_nearest_free_spot() {
     let mut t = T::new();
@@ -157,7 +150,7 @@ fn an_awarded_orb_in_a_block_is_pushed_to_the_nearest_free_spot() {
     assert_eq!(orb[0].pos, [0.5, 2.0, 0.5]);
 }
 
-/// `ExperienceOrb.award` splits 11 into orbs of 7, 3 and 1 (`getExperienceValue`).
+/// `ExperienceOrb.award` splits 11 by `getExperienceValue`.
 #[test]
 fn experience_is_awarded_in_the_games_sizes() {
     let mut t = T::new();
@@ -167,7 +160,7 @@ fn experience_is_awarded_in_the_games_sizes() {
     assert_eq!(values, vec![1, 3, 7]);
 }
 
-/// `ThrownExperienceBottle.onHit`: 3 + `nextInt(5)` + `nextInt(5)` experience in orbs.
+/// `ThrownExperienceBottle.onHit`: 3 + `nextInt(5)` + `nextInt(5)`.
 #[test]
 fn a_dispensed_bottle_o_enchanting_leaves_three_to_eleven_experience() {
     let mut t = T::new();
@@ -196,8 +189,8 @@ fn items_nbt(id: &str) -> rdk_core::nbt::Nbt {
     Nbt::Compound([("Items".to_string(), Nbt::List(vec![item]))].into_iter().collect())
 }
 
-/// The lingering potion's cloud (`ThrownLingeringPotion.onHitAsPotion`): radius 3, waiting 10
-/// ticks, then shrinking by `-3.0F / 600` each tick until under 0.5 (`AreaEffectCloud.serverTick`).
+/// `ThrownLingeringPotion.onHitAsPotion`: radius 3, a wait of 10 ticks, then a change of `-3.0F /
+/// 600` a tick. `AreaEffectCloud.serverTick` removes the cloud below 0.5.
 #[test]
 fn a_lingering_cloud_waits_then_shrinks_away() {
     let mut t = T::new();
@@ -205,8 +198,8 @@ fn a_lingering_cloud_waits_then_shrinks_away() {
     let cloud =
         Cloud { radius_on_use: -0.5, duration: 600, wait_time: 10, radius_per_tick: per_tick, ..Cloud::default() };
     let uid = t.sim.summon_area_effect_cloud([0.5, 1.0, 0.5], cloud);
-    // Ticks 1 to 9 wait; from tick 10 the radius shrinks, and the tick it would go under 0.5 it
-    // is gone instead.
+    // The radius shrinks from tick 10, and the cloud disappears on the tick that would take it
+    // below 0.5.
     let mut radius = 3.0f32;
     let mut gone_at = 0;
     for tick in 10.. {
@@ -231,8 +224,7 @@ fn a_lingering_cloud_waits_then_shrinks_away() {
     assert!(t.entity(uid).is_none());
 }
 
-/// A dispensed lingering potion of poison leaves a cloud where it breaks; one of water does not
-/// (`PotionContents.hasEffects`).
+/// `PotionContents.hasEffects` is false for water.
 #[test]
 fn a_lingering_potion_with_effects_leaves_a_cloud() {
     for (potion, cloud) in [("minecraft:poison", true), ("minecraft:water", false)] {
@@ -277,8 +269,7 @@ fn a_lingering_potion_with_effects_leaves_a_cloud() {
     }
 }
 
-/// `LightningBolt.powerLightningRod`: a strike on a rod powers it, and it turns off 8 ticks later
-/// (`LightningRodBlock.onLightningStrike`).
+/// `LightningBolt.powerLightningRod` and `LightningRodBlock.onLightningStrike`.
 #[test]
 fn lightning_powers_the_rod_it_strikes_for_eight_ticks() {
     let mut t = T::new();
@@ -290,8 +281,7 @@ fn lightning_powers_the_rod_it_strikes_for_eight_ticks() {
     assert_eq!(off, Some(8));
 }
 
-/// `clearCopperOnLightningStrike`: oxidized copper struck goes back to `copper_block`
-/// (`WeatheringCopper.getFirst`); waxed copper stays.
+/// `clearCopperOnLightningStrike` uses `WeatheringCopper.getFirst`, and leaves waxed copper alone.
 #[test]
 fn lightning_takes_struck_copper_back_to_unweathered() {
     for (block, after) in [("oxidized_cut_copper", "cut_copper"), ("waxed_oxidized_copper", "waxed_oxidized_copper")] {
@@ -303,7 +293,7 @@ fn lightning_takes_struck_copper_back_to_unweathered() {
     }
 }
 
-/// `LightningBolt.spawnFire`: on normal and hard, fire where it strikes, on the stone.
+/// `LightningBolt.spawnFire`.
 #[test]
 fn lightning_sets_fire_where_it_strikes_on_normal_and_hard() {
     let mut t = T::new();
@@ -311,14 +301,14 @@ fn lightning_sets_fire_where_it_strikes_on_normal_and_hard() {
     t.sim.summon_lightning([0.5, 1.0, 0.5], false);
     t.sim.run(1);
     assert_eq!(t.name((0, 1, 0)).starts_with("fire"), burns);
-    // A bolt only for show sets nothing alight.
+    // A bolt that is only visual sets no fire.
     let mut t = T::new();
     t.sim.summon_lightning([0.5, 1.0, 0.5], true);
     t.sim.run(1);
     assert_eq!(t.name((0, 1, 0)), "air");
 }
 
-/// `Entity.thunderHit`: five damage takes an orb's five health.
+/// `Entity.thunderHit` deals 5 damage, and an orb has 5 health.
 #[test]
 fn lightning_destroys_an_experience_orb_beside_it() {
     let mut t = T::new();
@@ -328,8 +318,7 @@ fn lightning_destroys_an_experience_orb_beside_it() {
     assert!(t.entity(orb).is_none());
 }
 
-/// `EndCrystal.hurtServer`: lightning breaks it and it blows up with a power of 6, which takes
-/// the stone under it.
+/// `EndCrystal.hurtServer` explodes with a power of 6.
 #[test]
 fn lightning_blows_up_an_end_crystal() {
     let mut t = T::new();
@@ -342,7 +331,7 @@ fn lightning_blows_up_an_end_crystal() {
     assert_eq!(t.name((0, 0, 0)), "air");
 }
 
-/// `EvokerFangs.tick`: after the warm-up, 22 more ticks of life and gone the next.
+/// `EvokerFangs.tick`: 22 ticks of life after the warm-up, and gone on the next.
 #[test]
 fn evoker_fangs_go_after_their_warm_up_and_life() {
     let mut t = T::new();
@@ -351,8 +340,8 @@ fn evoker_fangs_go_after_their_warm_up_and_life() {
     assert_eq!(gone, Some(5 + 23));
 }
 
-/// `OminousItemSpawner`: between 60 and 120 ticks (`nextIntBetweenInclusive(60, 120)`) it drops
-/// its item where it is, or shoots a projectile straight down, and is gone.
+/// `OminousItemSpawner` waits `nextIntBetweenInclusive(60, 120)` ticks, then drops its item or
+/// shoots a projectile straight down.
 #[test]
 fn an_ominous_item_spawner_lets_its_item_go_in_time() {
     let mut t = T::new();
@@ -369,8 +358,7 @@ fn an_ominous_item_spawner_lets_its_item_go_in_time() {
     assert!(arrows[0].vel[1] < -1.0, "{:?}", arrows[0].vel);
 }
 
-/// Markers, interactions and displays are `isIgnoringBlockTriggers`: a wooden plate, which
-/// counts every other entity, does not feel them; an orb then shows that it works.
+/// These entities are `isIgnoringBlockTriggers`. The orb at the end shows that the plate works.
 #[test]
 fn markers_interactions_and_displays_press_no_plate() {
     let mut t = T::new();
@@ -388,8 +376,8 @@ fn markers_interactions_and_displays_press_no_plate() {
     assert_eq!(t.prop((0, 1, 0), "powered"), "true");
 }
 
-/// `ExperienceOrb.setUnderLavaMovement` draws from `syncronizedRandom`, seeded by its UUID and the
-/// game time: the same orb jumps out of lava the same way in any world.
+/// `ExperienceOrb.setUnderLavaMovement` draws from `syncronizedRandom`, which is seeded by the UUID
+/// and the game time.
 #[test]
 fn an_orb_s_jump_from_lava_follows_its_uuid() {
     let jump = |seed: i64, last: i32| {

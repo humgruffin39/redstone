@@ -1,6 +1,3 @@
-//! Water beside blue ice, brittle and frosted ice, icicles and ice crystals. Expected values are
-//! worked out from the game's Java, not recorded from a running game.
-
 use rdk_core::data::GameData;
 use rdk_core::{Area, BlockState, Dir, Pos};
 use rdk_sim::{Rules, Sim};
@@ -16,7 +13,6 @@ fn data() -> Arc<GameData> {
     .clone()
 }
 
-/// A sim with a stone floor at y 0, where nothing ticks at random.
 fn sim() -> Sim {
     let mut s = Sim::new(data(), Rules { random_tick_speed: 0, ..Rules::detect(&data()) });
     s.seed(1);
@@ -37,7 +33,7 @@ fn put(s: &mut Sim, at: (i32, i32, i32), text: &str) {
     s.put(Pos::new(at.0, at.1, at.2), b);
 }
 
-/// Sets a block as the game would, with its `onPlace` and updates.
+/// Unlike [`put`], runs `onPlace` and block updates.
 fn set(s: &mut Sim, at: (i32, i32, i32), text: &str) {
     let b = id(s, text);
     s.set(Pos::new(at.0, at.1, at.2), b);
@@ -47,8 +43,7 @@ fn name(s: &Sim, at: (i32, i32, i32)) -> String {
     s.data().name(s.get(Pos::new(at.0, at.1, at.2))).to_string()
 }
 
-/// `LiquidBlock.shouldSpreadLiquid`: water put beside blue ice freezes at once and never flows,
-/// in the four horizontal directions only.
+/// `LiquidBlock.shouldSpreadLiquid` checks only the four horizontal directions.
 #[test]
 fn water_put_beside_blue_ice_freezes() {
     for at in [(1, 1, 0), (-1, 1, 0), (0, 1, 1), (0, 1, -1)] {
@@ -68,8 +63,8 @@ fn water_put_beside_blue_ice_freezes() {
     }
 }
 
-/// The same for water that flows there, and (`neighborChanged`) for water that blue ice is put
-/// beside. Lava stays as it is without soul soil.
+/// `neighborChanged` freezes water when blue ice is placed beside it. Lava needs soul soil to
+/// react.
 #[test]
 fn flowing_and_standing_water_freeze_beside_blue_ice() {
     let mut s = sim();
@@ -88,8 +83,7 @@ fn flowing_and_standing_water_freeze_beside_blue_ice() {
     assert_eq!(name(&s, (0, 1, 0)), "lava[level=0]");
 }
 
-/// An overworld or Nether in the dark of a roofless night, where every block of a section is
-/// picked about once a tick.
+/// A world without block light or a roof, where random ticks pick each block about once a tick.
 fn quick(dimension: rdk_sim::Dimension) -> Sim {
     let mut rules = Rules { random_tick_speed: 4096, ..Rules::detect(&data()) };
     rules.set_dimension(&data(), dimension);
@@ -101,7 +95,7 @@ fn quick(dimension: rdk_sim::Dimension) -> Sim {
 const DOWN: &str = "vertical_direction=down,waterlogged=false]";
 const UP: &str = "vertical_direction=up,waterlogged=false]";
 
-/// Hangs icicles from `at` down, `n` of them.
+/// Hangs `n` icicles down from `at`.
 fn hang(s: &mut Sim, at: (i32, i32, i32), n: i32) {
     for i in 0..n {
         let thickness = match n - i {
@@ -118,9 +112,8 @@ fn icicles(s: &Sim, x: i32, ys: std::ops::RangeInclusive<i32>) -> usize {
     ys.filter(|&y| name(s, (x, y, 0)).starts_with("icicle")).count()
 }
 
-/// `IcicleBlock.canGrow` and `getMaxGrowthLength`: an icicle grows from packed ice only, and the
-/// tip is looked for up to 4 long, so that it ends at 5. It needs no water, and sends up no
-/// stalagmite.
+/// `IcicleBlock.canGrow` and `getMaxGrowthLength`: only packed ice grows icicles. The tip is
+/// searched up to 4 blocks down, so growth ends at 5.
 #[test]
 fn an_icicle_grows_down_from_packed_ice_to_five_long() {
     let mut s = quick(rdk_sim::Dimension::Overworld);
@@ -136,8 +129,7 @@ fn an_icicle_grows_down_from_packed_ice_to_five_long() {
     assert_eq!((icicles(&s, 4, 2..=11), icicles(&s, 8, 2..=11)), (1, 1));
 }
 
-/// `IcicleBlock.shouldMergeTips`: an icicle that grows toward one standing below it leaves both
-/// as they are, where pointed dripstone would merge.
+/// `IcicleBlock.shouldMergeTips`: unlike pointed dripstone, icicles never merge.
 #[test]
 fn icicles_that_meet_do_not_merge() {
     let mut s = quick(rdk_sim::Dimension::Overworld);
@@ -151,14 +143,14 @@ fn icicles_that_meet_do_not_merge() {
     assert_eq!(name(&s, (0, 2, 0)), up);
 }
 
-/// `IcicleBlock.wouldMelt`: block light above 4, magma one or two below, or the Nether. The one
-/// it hangs from stays, and the rest falls.
+/// `IcicleBlock.wouldMelt`: block light above 4, magma one or two blocks below, or the Nether. The
+/// topmost icicle stays.
 #[test]
 fn a_melting_icicle_falls_but_for_its_start() {
     use rdk_sim::Dimension::{Overworld, TheNether};
     for (what, dimension, at, melts) in [
         ("air", Overworld, (3, 9, 0), false),
-        // At the lower one, 9 blocks on, the torch's 14 is 5, and one further it is 4.
+        // The torch's light of 14 is 5 at the lower icicle 9 blocks away, and 4 one block further.
         ("torch", Overworld, (8, 9, 0), true),
         ("torch", Overworld, (9, 9, 0), false),
         ("magma_block", Overworld, (0, 7, 0), true),
@@ -181,8 +173,7 @@ fn a_melting_icicle_falls_but_for_its_start() {
     }
 }
 
-/// `IcicleBlock.randomTick`: a standing icicle breaks where it melts, but for the one it stands
-/// from, and drops itself.
+/// `IcicleBlock.randomTick`: all but the lowest icicle breaks.
 #[test]
 fn a_melting_standing_icicle_breaks() {
     let mut s = quick(rdk_sim::Dimension::TheNether);
@@ -195,7 +186,7 @@ fn a_melting_standing_icicle_breaks() {
     assert!(!s.entities().iter().any(|e| matches!(e.kind, rdk_sim::EntityKind::FallingBlock { .. })));
 }
 
-/// `IcicleBlock.getStateForPlacement`: `attached` when it hangs from or stands on another block.
+/// `IcicleBlock.getStateForPlacement`.
 #[test]
 fn a_placed_icicle_knows_whether_it_is_attached() {
     let mut s = sim();
@@ -215,8 +206,7 @@ fn a_placed_icicle_knows_whether_it_is_attached() {
     }
 }
 
-/// `IcicleBlock.fallOn`: a fall onto a standing icicle hurts as one onto pointed dripstone does,
-/// more than one onto stone.
+/// `IcicleBlock.fallOn`.
 #[test]
 fn a_fall_onto_an_icicle_hurts_as_one_onto_dripstone() {
     let left = |block: &str| {
@@ -232,8 +222,7 @@ fn a_fall_onto_an_icicle_hurts_as_one_onto_dripstone() {
     assert!(icicle < left("stone") - 5.0, "{icicle}");
 }
 
-/// `AbstractCrystalClusterBlock`: an ice crystal keeps to a sturdy face, holds water, and gives
-/// off light 4.
+/// `AbstractCrystalClusterBlock`.
 #[test]
 fn an_ice_crystal_sits_on_a_face_and_breaks_with_it() {
     let mut s = sim();
@@ -248,7 +237,7 @@ fn an_ice_crystal_sits_on_a_face_and_breaks_with_it() {
     assert!(s.place(Pos::new(5, 5, 0), want).is_none(), "nothing behind it");
 }
 
-/// `ReplaceDisk.apply` goes through `BlockPos.betweenClosed`: a row along x, then the next z.
+/// `ReplaceDisk.apply` uses `BlockPos.betweenClosed`, which goes along x first and then z.
 #[test]
 fn frost_walking_freezes_row_by_row() {
     let mut s = sim();

@@ -1,7 +1,3 @@
-//! The End's mobs and the night's: the ender dragon, shulkers, phantoms, vexes, bats and
-//! endermites. Expected values are worked out from the game's Java code paths (named in each
-//! test), not recorded from a running game.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::from_snbt;
 use rdk_core::{BlockState, Dir, Pos};
@@ -26,8 +22,6 @@ struct T {
 }
 
 impl T {
-    /// A sim on the instance's difficulty (easy), with no random ticks, and a stone floor with
-    /// grass on top from -16 to 16 at y 0.
     fn new() -> T {
         let data = data();
         let mut rules = Rules::detect(&data);
@@ -82,7 +76,6 @@ impl T {
         self.sim.entities().iter().filter(|e| e.alive && matches!(&e.kind, EntityKind::Living(l) if l.id == id)).count()
     }
 
-    /// Runs up to `max` ticks until `f` holds; the ticks it took.
     fn until(&mut self, max: u32, f: impl Fn(&T) -> bool) -> Option<u32> {
         for n in 1..=max {
             self.sim.run(1);
@@ -94,10 +87,7 @@ impl T {
     }
 }
 
-// Endermite.
-
-/// `Endermite.aiStep`: `life` counts the ticks lived, and at `MAX_LIFE` (2400) it is discarded,
-/// unless it is persistent.
+/// `Endermite.aiStep` discards it when `life` reaches `MAX_LIFE`, 2400, unless it is persistent.
 #[test]
 fn endermite_lives_two_minutes_unless_persistent() {
     let mut t = T::new();
@@ -111,8 +101,8 @@ fn endermite_lives_two_minutes_unless_persistent() {
     assert!(t.alive(kept));
 }
 
-/// `Endermite.tick`: `yBodyRot = getYRot()` first, and the body control later turns it toward
-/// the head; with no AI, nothing turns the head, so the body ends at the yaw.
+/// `Endermite.tick` sets `yBodyRot = getYRot()`. Without AI nothing turns the head, so the body
+/// stays at the yaw.
 #[test]
 fn endermite_body_follows_yaw() {
     let mut t = T::new();
@@ -123,11 +113,8 @@ fn endermite_body_follows_yaw() {
     assert_eq!(l.y_body_rot, l.y_rot);
 }
 
-// Bat.
-
-/// `Bat.tick`: a resting bat hangs with its top at the top of its block,
-/// `Mth.floor(getY()) + 1.0 - getBbHeight()` (0.9 tall), and stays put under a conducting block.
-/// `Bat.customServerAiStep`: a player within 4 (`BAT_RESTING_TARGETING`) wakes it.
+/// `Bat.tick` holds a resting bat at `Mth.floor(getY()) + 1.0 - getBbHeight()`, and it is 0.9 tall.
+/// `Bat.customServerAiStep` wakes it for a player within 4 blocks (`BAT_RESTING_TARGETING`).
 #[test]
 fn bat_hangs_and_wakes_for_a_player() {
     let mut t = T::new();
@@ -144,8 +131,8 @@ fn bat_hangs_and_wakes_for_a_player() {
     assert!(!t.sim.bat_is_resting(bat), "woken by the player 2 blocks away");
 }
 
-/// With the block above gone, `customServerAiStep` sets it flying at once; flying, it never
-/// rests under air (`isRedstoneConductor` of the block above).
+/// `customServerAiStep` needs `isRedstoneConductor` of the block above, both to rest and to stay at
+/// rest.
 #[test]
 fn bat_wakes_without_a_ceiling() {
     let mut t = T::new();
@@ -156,7 +143,7 @@ fn bat_wakes_without_a_ceiling() {
     assert!(t.alive(bat));
 }
 
-/// `Bat.hurtServer`: a hurt wakes a resting bat.
+/// `Bat.hurtServer`.
 #[test]
 fn bat_wakes_when_hurt() {
     let mut t = T::new();
@@ -168,9 +155,7 @@ fn bat_wakes_when_hurt() {
     assert!(!t.sim.bat_is_resting(bat));
 }
 
-// Vex.
-
-/// `Vex.tick`: a limited life counts down and at 0 it starves for 1 and waits 20 more ticks.
+/// `Vex.tick`: when the limited life reaches 0, the vex starves for 1 and waits 20 more ticks.
 #[test]
 fn vex_starves_when_its_life_is_up() {
     let mut t = T::new();
@@ -186,8 +171,7 @@ fn vex_starves_when_its_life_is_up() {
     assert_eq!(t.health(vex), 12.0, "and again 20 ticks later");
 }
 
-/// `Vex.tick` sets `noGravity` after each tick, so an idle vex with no AI does not fall; it
-/// passes through blocks while ticking (`noPhysics`).
+/// `Vex.tick` sets `noGravity` after each tick.
 #[test]
 fn vex_floats_and_passes_through_blocks() {
     let mut t = T::new();
@@ -199,9 +183,8 @@ fn vex_floats_and_passes_through_blocks() {
     assert_eq!(t.pos(vex)[1], y);
 }
 
-/// `VexChargeAttackGoal`: with a target more than 2 blocks away, now and then
-/// (`nextInt(reducedTickDelay(7)) == 0`) it charges at its eyes, and when its box meets the
-/// target's it hits (`doHurtTarget`) and stops charging.
+/// `VexChargeAttackGoal` starts if `nextInt(reducedTickDelay(7)) == 0` and the target is more than
+/// 2 blocks away. The charge ends when the boxes meet.
 #[test]
 fn vex_charges_and_stabs() {
     let mut t = T::new();
@@ -214,10 +197,8 @@ fn vex_charges_and_stabs() {
     assert!(!t.sim.vex_charging(vex), "and the charge ends with the hit");
 }
 
-// Phantom.
-
-/// `Phantom.getDefaultDimensions` scales by `1 + 0.15 * size`, and a size change sets the
-/// attack damage to `6 + size` (`updatePhantomSizeInfo`).
+/// `Phantom.getDefaultDimensions` scales by `1 + 0.15 * size`, and `updatePhantomSizeInfo` sets the
+/// attack damage to `6 + size`.
 #[test]
 fn phantom_size() {
     let mut t = T::new();
@@ -234,8 +215,8 @@ fn phantom_size() {
     assert_eq!(t.sim.phantom_size(ph), Some(64));
 }
 
-/// `Phantom.finalizeSpawn`: the anchor is five above where it spawned. With no target it
-/// circles (`PhantomCircleAroundAnchorGoal`): the move target is on a circle round the anchor.
+/// `Phantom.finalizeSpawn` puts the anchor five blocks above the spawn, and
+/// `PhantomCircleAroundAnchorGoal` circles it.
 #[test]
 fn phantom_circles_its_anchor() {
     let mut t = T::new();
@@ -249,13 +230,12 @@ fn phantom_circles_its_anchor() {
     assert!(!t.sim.phantom_swooping(ph));
 }
 
-/// `PhantomAttackPlayerTargetGoal` picks the player below, `PhantomAttackStrategyGoal` turns
-/// to `SWOOP` after its sweep delay, and `PhantomSweepAttackGoal` dives; when the boxes meet it
-/// bites for its 2 attack damage (on easy, `min(2 / 2 + 1, 2)` = 2) and circles again.
+/// `PhantomAttackStrategyGoal` changes to `SWOOP`, and `PhantomSweepAttackGoal` bites when the
+/// boxes meet. On easy the attack damage of 2 stays `min(2 / 2 + 1, 2)` = 2.
 #[test]
 fn phantom_swoops_and_bites() {
     let mut t = T::new();
-    // Night, or it burns in the sun and gives up each swoop when hurt (`wasHurtRecently`).
+    // By day it burns in the sun, and it gives up each swoop when hurt (`wasHurtRecently`).
     t.sim.set_clock(18000);
     let player = t.sim.add_player([0.5, 1.0, 0.5], &PlayerOptions::default());
     let ph = t.spawn("phantom", [0.5, 20.0, 0.5]);
@@ -265,10 +245,7 @@ fn phantom_swoops_and_bites() {
     assert!(!t.sim.phantom_swooping(ph), "back to circling after the bite");
 }
 
-// Shulker.
-
-/// `Shulker.setPos`: always at the bottom centre of a block (`floor(x) + 0.5, floor(y + 0.5),
-/// floor(z) + 0.5`), attached by its bottom (`DEFAULT_ATTACH_FACE`), closed, and still.
+/// `Shulker.setPos` uses `floor(x) + 0.5`, `floor(y + 0.5)` and `floor(z) + 0.5`.
 #[test]
 fn shulker_sits_in_its_block() {
     let mut t = T::new();
@@ -280,18 +257,18 @@ fn shulker_sits_in_its_block() {
     assert_eq!(t.pos(sh), [2.5, 1.0, -3.5]);
 }
 
-/// `ShulkerPeekGoal`: with no target it now and then opens to 30; `updatePeekAmount` opens it
-/// 0.05 a tick, its box grows out of its face (`getProgressAabb`), and it closes again, taking
-/// the `covered` armour (+20) when it does.
+/// `ShulkerPeekGoal` opens to 30, and `updatePeekAmount` moves by 0.05 a tick. The box grows out of
+/// the face (`getProgressAabb`), and the `covered` armour of 20 comes back when it closes.
 #[test]
 fn shulker_peeks() {
     let mut t = T::new();
     let sh = t.summon("shulker", [0.5, 1.0, 0.5]);
     assert!(t.until(2000, |t| t.sim.shulker_peek(sh) == Some(30)).is_some(), "it peeks");
-    // The target is `30 * 0.01F`, which the steps of 0.05 are clamped to.
+    // The target is `30 * 0.01F`, to which the steps of 0.05 are clamped.
     assert!(t.until(10, |t| t.sim.shulker_open_amount(sh) == Some(30.0f32 * 0.01)).is_some());
     let open = t.sim.shulker_open_amount(sh).unwrap();
-    // `getPhysicalPeek`, with `Math.sin` for `Mth.sin`'s table (close to 1e-4).
+    // `getPhysicalPeek`, with `Math.sin` for the table of `Mth.sin`, so it is accurate only to
+    // about 1e-4.
     let phys = 0.5 - ((0.5 + open) * std::f32::consts::PI).sin() * 0.5;
     let b = t.aabb(sh);
     let want = progress_aabb(1.0, Dir::Up, phys, t.pos(sh));
@@ -300,8 +277,8 @@ fn shulker_peeks() {
     assert_eq!(t.sim.living_by_id(sh).unwrap().attributes.value("minecraft:armor"), 20.0);
 }
 
-/// `Shulker.tick`: with nothing to hold on to (`canStayAt` fails for every face) it
-/// `teleportSomewhere`s, to a block centre within 8 it can hold on to.
+/// `Shulker.tick` calls `teleportSomewhere` when `canStayAt` fails for every face. It goes at most
+/// 8 blocks each way.
 #[test]
 fn shulker_teleports_when_its_block_goes() {
     let mut t = T::new();
@@ -319,12 +296,9 @@ fn shulker_teleports_when_its_block_goes() {
     assert!(!t.sim.data().block_of(t.sim.get(at)).id.ends_with("air"), "held by {at:?}");
 }
 
-/// `ShulkerNearestAttackGoal` targets the player; `ShulkerAttackGoal` opens fully (100) and
-/// fires a `ShulkerBullet` from its centre once its `attackTime` of 20 has run down. (The
-/// `LookAtPlayerGoal` at priority 1 takes the look flag from it now and then, closing it.)
-/// A hurt by a bullet while open (`hitByShulkerBullet`) teleports it, and with no other shulker
-/// near (`failureChance` (1 - 1) / 5 = 0) always leaves a new one where it was. Stone every third
-/// layer gives `teleportSomewhere` places to go on two layers in three.
+/// `ShulkerAttackGoal` opens fully and shoots when its `attackTime` of 20 has run down.
+/// `hitByShulkerBullet` teleports an open shulker, and with no other shulker near the
+/// `failureChance` is (1 - 1) / 5 = 0. The stone layers give `teleportSomewhere` places to go.
 #[test]
 fn shulker_shoots_and_splits() {
     let mut t = T::new();
@@ -354,8 +328,8 @@ fn shulker_shoots_and_splits() {
     assert_eq!(new.pos, [0.5, 1.0, 0.5]);
 }
 
-/// `Shulker.tick`: one attached by its bottom steps on the brittle ice below, which cracks once
-/// every 24 ticks; one attached to the block beside it does not.
+/// `Shulker.tick`: a shulker attached by its bottom steps on the block below, and brittle ice
+/// cracks once every 24 ticks.
 #[test]
 fn a_shulker_cracks_the_brittle_ice_below_it() {
     for (face, cracked) in [("0b", true), ("4b", false)] {
@@ -371,7 +345,7 @@ fn a_shulker_cracks_the_brittle_ice_below_it() {
     }
 }
 
-/// `Shulker.hurtServer`: closed, an `AbstractArrow` (here a trident) does nothing.
+/// `Shulker.hurtServer` ignores an `AbstractArrow` while closed, and a trident is one.
 #[test]
 fn closed_shulker_ignores_arrows() {
     let mut t = T::new();
@@ -381,10 +355,7 @@ fn closed_shulker_ignores_arrows() {
     assert_eq!(t.health(sh), 30.0);
 }
 
-// Ender dragon.
-
-/// `EnderDragon`'s constructor makes eight parts, each an entity with its own id after the
-/// dragon's, so the next entity's id is nine on.
+/// The constructor of `EnderDragon` makes eight parts, each with its own id after the dragon's.
 #[test]
 fn dragon_parts_take_ids() {
     let mut t = T::new();
@@ -398,10 +369,9 @@ fn dragon_parts_take_ids() {
     assert_eq!(next, d + 9);
 }
 
-/// `EnderDragonPhaseManager`'s constructor starts it hovering, which holds where it is
-/// (`DragonHoverPhase`); `/data`'s `DragonPhase` 0 is the holding pattern, which flies it round
-/// the inner rings of nodes (radius 40 and 20, at least at 73) with no fight, up to 20 above
-/// a node.
+/// `EnderDragonPhaseManager` starts with `DragonHoverPhase`. Phase 0 is the holding pattern, which
+/// without a fight flies round the inner rings of nodes (radius 40 and 20, at least at y 73), up to
+/// 20 above a node.
 #[test]
 fn dragon_hovers_then_holds_a_pattern() {
     let mut t = T::new();
@@ -416,16 +386,15 @@ fn dragon_hovers_then_holds_a_pattern() {
     let r = (target[0] * target[0] + target[2] * target[2]).sqrt();
     assert!((r - 20.0).abs() <= 1.5 || (r - 40.0).abs() <= 1.5, "on an inner ring: {target:?}");
     assert!((73.0..=93.0).contains(&target[1]), "{target:?}");
-    // Its parts follow it: the body half a block behind its middle.
+    // The body is half a block behind the dragon's middle.
     let body = &t.sim.dragon_parts(d)[2];
     let p = t.pos(d);
     assert!(((body.pos[0] - p[0]).powi(2) + (body.pos[2] - p[2]).powi(2)).sqrt() < 0.51);
 }
 
-/// `DragonLandingPhase`: at the podium (the floor's top at the fight origin, here 0 0 0) it
-/// sits to scan (`SITTING_SCANNING`); `DragonSittingScanningPhase` with nobody about takes off
-/// after 100 ticks (`TAKEOFF`). A phase changed in `doServerTick` ticks again at once
-/// (`aiStep`), so the landing tick is the first of the 100.
+/// `DragonLandingPhase` ends at the podium, here the floor at the fight origin, and
+/// `DragonSittingScanningPhase` takes off after 100 ticks without a player. `aiStep` ticks a
+/// changed phase again at once, so the landing tick is the first of the 100.
 #[test]
 fn dragon_lands_scans_and_takes_off() {
     let mut t = T::new();
@@ -439,10 +408,9 @@ fn dragon_lands_scans_and_takes_off() {
     assert_eq!(t.sim.dragon_phase(d), Some(DragonPhase::Takeoff));
 }
 
-/// `DragonSittingScanningPhase`: a player within 20 and level with it makes it roar after 25
-/// ticks (`SITTING_ATTACKING`), and 41 ticks of that (`attackingTicks++ >= 40`) bring the flame
-/// (`SITTING_FLAMING`), whose cloud comes on its tenth tick. Each new phase also ticks on the
-/// tick it starts (`aiStep` runs a changed phase's `doServerTick` again).
+/// `DragonSittingScanningPhase` roars after 25 ticks with a player within 20 blocks, and the flame
+/// follows after 41 more (`attackingTicks++ >= 40`). `aiStep` ticks a changed phase again at once,
+/// so each phase also ticks on the tick it starts.
 #[test]
 fn dragon_sits_roars_and_flames() {
     let mut t = T::new();
@@ -465,8 +433,8 @@ fn dragon_sits_roars_and_flames() {
     assert_eq!(clouds(&t), 1, "the flame on the tenth tick");
 }
 
-/// `EnderDragon.checkCrystals`: now and then (`nextInt(10) == 0`) the nearest crystal within 32
-/// becomes its crystal, which then heals it a point every tick that is a multiple of 10.
+/// `EnderDragon.checkCrystals` picks the nearest crystal within 32 when `nextInt(10) == 0`. It
+/// heals 1 at every multiple of 10 ticks.
 #[test]
 fn dragon_heals_from_its_crystal() {
     let mut t = T::new();
@@ -479,9 +447,9 @@ fn dragon_heals_from_its_crystal() {
     assert_eq!(t.health(d), h + 10.0);
 }
 
-/// `EnderDragon.hurt`: the body takes `damage / 4 + min(damage, 1)`; only a player's damage
-/// (or `always_hurts_ender_dragons`) hurts it. Not sitting, a killing blow leaves it at 1 to die
-/// (`handleKillingBlow`: `DYING`).
+/// `EnderDragon.hurt`: the body takes `damage / 4 + min(damage, 1)`, and only from a player or
+/// `always_hurts_ender_dragons`. `handleKillingBlow` leaves a dragon that is not sitting at 1
+/// health.
 #[test]
 fn dragon_hurt_and_killing_blow() {
     let mut t = T::new();
@@ -499,9 +467,8 @@ fn dragon_hurt_and_killing_blow() {
     assert!(t.alive(d));
 }
 
-/// `DragonDeathPhase` at the podium sets its health to 0; `EnderDragon.tickDeath` then raises
-/// it 0.1 a tick and gives 40 experience every fifth tick after 150 and 100 at 200, when it is
-/// gone: 500 in all.
+/// `DragonDeathPhase` sets the health to 0 at the podium. `EnderDragon.tickDeath` then gives 40
+/// experience every fifth tick after 150, and 100 at 200.
 #[test]
 fn dragon_dies_at_the_podium() {
     let mut t = T::new();
@@ -527,9 +494,9 @@ fn dragon_dies_at_the_podium() {
     assert_eq!(xp, 500);
 }
 
-/// `DragonSittingFlamingPhase`: the breath of a sitting dragon is a cloud of instant damage. It
-/// waits 20 ticks (`AreaEffectCloud.DEFAULT_WAIT_TIME`), then hurts by `(int)(0.5 * 6 + 0.5)`
-/// every 20 (`reapplicationDelay`), and goes with the phase.
+/// `DragonSittingFlamingPhase` makes a cloud of instant damage. It waits 20 ticks
+/// (`AreaEffectCloud.DEFAULT_WAIT_TIME`), then hurts by `(int)(0.5 * 6 + 0.5)` every 20
+/// (`reapplicationDelay`).
 #[test]
 fn a_sitting_dragon_s_breath_hurts() {
     let mut t = T::new();
@@ -542,7 +509,7 @@ fn a_sitting_dragon_s_breath_hurts() {
     };
     t.until(12, |t| cloud(t).is_some()).expect("a cloud");
     let at = cloud(&t).unwrap();
-    // Away from the head, on the side it breathes to.
+    // Away from the head, on the side that the dragon breathes to.
     let len = ((at[0] - 0.5).powi(2) + (at[2] - 0.5).powi(2)).sqrt();
     let to = [at[0] + (at[0] - 0.5) / len * 2.0, at[1], at[2] + (at[2] - 0.5) / len * 2.0];
     let still = MobOptions { no_ai: true, ..MobOptions::default() };
@@ -559,21 +526,19 @@ fn a_sitting_dragon_s_breath_hurts() {
     }
     assert_eq!(hits.iter().map(|h| h.1).collect::<Vec<_>>(), [3.0, 3.0, 3.0], "{hits:?}");
     assert!((19..=21).contains(&hits[0].0) && hits[1].0 - hits[0].0 == 20 && hits[2].0 - hits[1].0 == 20, "{hits:?}");
-    // The phase ends 200 ticks after it began, and `end` takes the cloud away.
+    // The phase ends after 200 ticks, and `end` removes the cloud.
     t.until(140, |t| t.sim.dragon_phase(d) != Some(DragonPhase::SittingFlaming)).expect("the next phase");
     t.sim.run(1);
     assert!(cloud(&t).is_none());
 }
-
-// The dragon's parts, which are struck in its place.
 
 fn part(t: &T, dragon: u64, k: usize) -> ([f64; 6], u64) {
     let p = &t.sim.dragon_parts(dragon)[k];
     (p.aabb(), p.id)
 }
 
-/// `Player.attack` on an `EnderDragonPart`: a fist's 1 hurts in full at the head and as
-/// `1 / 4 + min(1, 1)` at a wing.
+/// `Player.attack` on an `EnderDragonPart`: a fist's 1 hurts in full at the head, and as `1 / 4 +
+/// min(1, 1)` at a wing.
 #[test]
 fn a_player_hits_the_part_it_aims_at() {
     for (k, harm) in [(0, 1.0), (6, 1.25)] {
@@ -591,8 +556,8 @@ fn a_player_hits_the_part_it_aims_at() {
     }
 }
 
-/// `ProjectileUtil.getEntityHitResult` finds the parts, which are not living: an arrow hurts the
-/// dragon and does not stick in it.
+/// `ProjectileUtil.getEntityHitResult` finds the parts. They are not living, so the arrow does not
+/// stick.
 #[test]
 fn an_arrow_hits_a_part_of_the_dragon() {
     let mut t = T::new();
@@ -606,12 +571,12 @@ fn an_arrow_hits_a_part_of_the_dragon() {
     let arrow = t.sim.summon_projectile(arrow, above, [0.0, -3.0, 0.0], Some(p)).unwrap();
     t.sim.run(1);
     assert!(!t.sim.entities().iter().any(|e| e.uid == arrow && e.alive));
-    // `ceil(3 * 2) = 6` to the body.
+    // The arrow deals `ceil(3 * 2) = 6` to the body.
     assert_eq!(t.health(d), 200.0 - (6.0 / 4.0 + 1.0));
     assert_eq!(t.sim.living_by_id(d).unwrap().arrows, 0);
 }
 
-/// `ServerExplosion.hurtEntities` reaches a part though the dragon itself stands too far off.
+/// `ServerExplosion.hurtEntities` reaches the part, although the dragon itself is too far away.
 #[test]
 fn an_explosion_hurts_the_dragon_by_a_part() {
     let mut t = T::new();
@@ -629,9 +594,8 @@ fn an_explosion_hurts_the_dragon_by_a_part() {
     assert!(t.health(d) < 200.0);
 }
 
-/// `EntitySectionStorage.forEachAccessibleNonEmptySection`: a search looks in the sections up to
-/// 2 blocks across from its box, so one beside a huge slime misses it when it stands in a
-/// section further off.
+/// `EntitySectionStorage.forEachAccessibleNonEmptySection` searches only the sections up to 2
+/// blocks across from the box, so it misses a huge slime that stands in a section further away.
 #[test]
 fn a_search_misses_a_huge_slime_in_a_far_section() {
     for (x, hit) in [(1.0, false), (9.0, true)] {
@@ -647,8 +611,8 @@ fn a_search_misses_a_huge_slime_in_a_far_section() {
     }
 }
 
-/// Puts a player holding `item` `off` blocks out from the middle of part `k`, on the side away
-/// from the dragon, looking at it.
+/// Puts a player `off` blocks out from the centre of part `k`, on the side away from the dragon,
+/// looking at it.
 fn facing_part(t: &mut T, dragon: u64, k: usize, off: f64, item: &str) -> u64 {
     let (b, _) = part(t, dragon, k);
     let mid = [(b[0] + b[3]) / 2.0, (b[1] + b[4]) / 2.0, (b[2] + b[5]) / 2.0];
@@ -659,7 +623,7 @@ fn facing_part(t: &mut T, dragon: u64, k: usize, off: f64, item: &str) -> u64 {
     let main_hand = Some(t.sim.held(item));
     let feet = [mid[0] + out[0] * off, mid[1] - 1.62, mid[2] + out[1] * off];
     let p = t.sim.add_player(feet, &PlayerOptions { main_hand, creative: true, ..Default::default() });
-    // It looks along `-out`: `(-sin(yaw), cos(yaw))`.
+    // The view is along `-out`, which is `(-sin(yaw), cos(yaw))`.
     t.sim.set_player_rotation(p, out[0].atan2(-out[1]).to_degrees() as f32, 0.0);
     p
 }
@@ -671,8 +635,8 @@ fn sitting_dragon(t: &mut T) -> u64 {
     d
 }
 
-/// `ProjectileUtil.getHitEntitiesAlong` finds the parts: a thrust of 1 and iron's 2 at the head,
-/// which takes it in full, though the dragon itself cannot be hit.
+/// `ProjectileUtil.getHitEntitiesAlong` finds the parts. The head takes the 1 of the thrust and the
+/// 2 of iron in full.
 #[test]
 fn a_spear_thrusts_at_the_dragon_s_head() {
     let mut t = T::new();
@@ -685,8 +649,8 @@ fn a_spear_thrusts_at_the_dragon_s_head() {
     assert_eq!(before - t.health(d), 3.0);
 }
 
-/// `FishingHook.setHookedEntity` takes a part, which it follows at `getY(0.8)` and holds even
-/// when the dragon is gone, as an `EnderDragonPart` is never removed.
+/// `FishingHook.setHookedEntity` takes a part and follows it at `getY(0.8)`. An `EnderDragonPart`
+/// is never removed, so the hook holds even after the dragon is gone.
 #[test]
 fn a_bobber_hooks_a_part_of_the_dragon() {
     let mut t = T::new();
@@ -717,7 +681,7 @@ fn a_bobber_hooks_a_part_of_the_dragon() {
     assert!((0..3).all(|k| (at[k] - last[k]).abs() < 0.2), "{at:?} {last:?}");
 }
 
-/// `FishingHook.retrieve`: 5 damage to the rod for a part, as for any entity but an item.
+/// `FishingHook.retrieve` damages the rod by 5 for any entity except an item.
 #[test]
 fn reeling_in_a_part_wears_the_rod() {
     let mut t = T::new();
@@ -732,14 +696,13 @@ fn reeling_in_a_part_wears_the_rod() {
     assert_eq!(damage_value(&rod), 5);
 }
 
-/// `onPeekAmountChange` moves what the lid meets by each type's own `move`: a minecart feels the
-/// blocks it comes into at once (`AbstractMinecart.move`), before its next tick, and an item frame
-/// breaks (`BlockAttachedEntity.move`).
+/// `onPeekAmountChange` uses each type's own `move`: `AbstractMinecart.move` applies the blocks it
+/// enters at once, before its next tick, and `BlockAttachedEntity.move` breaks an item frame.
 #[test]
 fn an_opening_shulker_pushes_things_their_own_way() {
     let mut t = T::new();
     t.put((-1, 1, 0), "stone");
-    // Before the shulker, so each tick ends with the push.
+    // The minecart comes before the shulker, so each tick ends with the push.
     let cart = t.sim.summon_minecart("minecart", [1.495, 1.0, 0.5], [0.0; 3]).unwrap();
     let sh = t.summon("shulker", [0.5, 1.0, 0.5]);
     t.sim.shulker_set_attach_face(sh, Dir::West);

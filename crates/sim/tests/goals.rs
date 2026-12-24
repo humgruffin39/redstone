@@ -1,6 +1,4 @@
-//! The shared goals of `net.minecraft.world.entity.ai.goal`, on a pig (whose AI is not copied, so
-//! its selectors hold only what a test adds). Expected draws and outcomes are worked out from the
-//! game's Java (named in each test), not recorded from a running game.
+//! The shared goals of `net.minecraft.world.entity.ai.goal`, tested on a pig without its own goals.
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
@@ -28,7 +26,6 @@ struct T {
 }
 
 impl T {
-    /// A sim with no random ticks and a stone floor with grass on top from -16 to 16 at y 0.
     fn new() -> T {
         let data = data();
         let mut rules = Rules::detect(&data);
@@ -61,7 +58,6 @@ impl T {
 
     fn pig(&mut self, at: [f64; 3], opts: MobOptions) -> u64 {
         let pig = self.sim.summon_mob("pig", at, &opts).expect("a pig");
-        // A stand-in mob: the pig's own goals are taken away, leaving only the test's.
         let m = self.sim.mob_by_id_mut(pig).unwrap();
         m.goals = Default::default();
         m.targets = Default::default();
@@ -82,9 +78,8 @@ impl T {
     }
 }
 
-/// `EatBlockGoal.canUse`: `nextInt(adjustedTickDelay(1000))` (500 for an adult, as the goal
-/// does not tick every tick, so `reducedTickDelay` halves it) must be 0, and then a mob
-/// standing on a grass block may eat.
+/// `EatBlockGoal.canUse` draws `nextInt(adjustedTickDelay(1000))`. The goal does not tick every
+/// tick, so `reducedTickDelay` halves it to 500.
 #[test]
 fn eat_block_draws_one_in_five_hundred() {
     let mut t = T::new();
@@ -102,9 +97,7 @@ fn eat_block_draws_one_in_five_hundred() {
     assert_eq!(t.sim.entity_random(pig).unwrap().next_long(), r.next_long());
 }
 
-/// `EatBlockGoal`: a baby (`nextInt(25)`, `adjustedTickDelay(50)`) eats the grass block under
-/// it within a few hundred ticks; `adjustedTickDelay(4)` goal ticks before the end of its
-/// `adjustedTickDelay(40)` the block turns to dirt.
+/// A baby draws `nextInt(25)`, from `adjustedTickDelay(50)`.
 #[test]
 fn a_baby_eats_the_grass_under_it() {
     let mut t = T::new();
@@ -114,8 +107,7 @@ fn a_baby_eats_the_grass_under_it() {
     assert_eq!(t.block((0, 0, 0)), "minecraft:dirt");
 }
 
-/// `AvoidEntityGoal`: a player within 8 blocks makes the mob path to a spot
-/// `DefaultRandomPos.getPosAway(mob, 16, 7, player)` picks, further from the player than it is.
+/// `AvoidEntityGoal` uses `DefaultRandomPos.getPosAway(mob, 16, 7, player)`.
 #[test]
 fn a_mob_avoids_a_player() {
     let mut t = T::new();
@@ -127,8 +119,6 @@ fn a_mob_avoids_a_player() {
     assert!(t.dist(pig, player) > before + 1.0, "{} -> {}", before, t.dist(pig, player));
 }
 
-/// `SitWhenOrderedToGoal`: a tame mob ordered to sit, on the ground and out of water, stops and
-/// sits (`setInSittingPose(true)`); told to stand, it gets up.
 #[test]
 fn a_tame_mob_sits_when_ordered() {
     let mut t = T::new();
@@ -147,10 +137,9 @@ fn a_tame_mob_sits_when_ordered() {
     assert!(!t.sim.mob_by_id(pig).unwrap().sitting);
 }
 
-/// `TamableAnimal.tryToTeleportToOwner`: up to 10 tries of `nextIntBetweenInclusive(-3, 3)` for
-/// x and z, and, when either is 2 or more off, `nextIntBetweenInclusive(-1, 1)` for y. On flat
-/// ground only y 0 is `WALKABLE` (below is the grass block, above is open), so the first such
-/// try with y 0 wins, and the mob lands on the block's center.
+/// `TamableAnimal.tryToTeleportToOwner`: 10 tries of `nextIntBetweenInclusive(-3, 3)` for x and z,
+/// then `nextIntBetweenInclusive(-1, 1)` for y if x or z is at least 2 away. On flat ground only y
+/// 0 is `WALKABLE`.
 #[test]
 fn a_tame_mob_teleports_beside_its_owner() {
     let mut t = T::new();
@@ -177,8 +166,7 @@ fn a_tame_mob_teleports_beside_its_owner() {
     assert_eq!(t.sim.entity_random(pig).unwrap().next_long(), r.next_long());
 }
 
-/// `FollowOwnerGoal`: an owner further than the start distance is walked to, or, 12 blocks or
-/// more away, teleported to.
+/// `FollowOwnerGoal` teleports from 12 blocks away, and walks below that.
 #[test]
 fn a_tame_mob_follows_its_owner() {
     let mut t = T::new();
@@ -193,14 +181,12 @@ fn a_tame_mob_follows_its_owner() {
     assert!(t.dist(pig, player) < 5.0, "{}", t.dist(pig, player));
 }
 
-/// `RemoveBlockGoal`: with mob griefing on, the mob walks onto the nearest block of the type
-/// with air above it, bobs there and removes it after 60 ticks of the goal.
+/// `RemoveBlockGoal` removes the block after 60 goal ticks on it.
 #[test]
 fn a_mob_removes_a_block() {
     let mut t = T::new();
-    // On the block already: walking there, `moveTo(x, y, z, speed)` paths to within 1 block
-    // (reach 1), which leaves a pig, whose width keeps it off the block's center, more than
-    // `acceptedDistance` 1 from the target, so it would never be done.
+    // The pig starts on the block. `moveTo(x, y, z, speed)` stops within 1 block of it, which
+    // leaves a pig further from the centre than `acceptedDistance`, so it would never finish.
     t.put((4, 0, 2), "sand");
     let pig = t.pig([4.5, 1.0, 2.5], MobOptions::default());
     t.sim.mob_by_id_mut(pig).unwrap().goals.add(1, RemoveBlockGoal::new("minecraft:sand", 1.0, 3));
@@ -208,8 +194,7 @@ fn a_mob_removes_a_block() {
     assert_eq!(t.block((4, 0, 2)), "minecraft:air");
 }
 
-/// `FollowFlockLeaderGoal`'s constructor draws its first wait:
-/// `reducedTickDelay(200 + nextInt(200) % 20)`.
+/// The constructor of `FollowFlockLeaderGoal` draws `reducedTickDelay(200 + nextInt(200) % 20)`.
 #[test]
 fn the_flock_goal_draws_when_made() {
     let mut t = T::new();
@@ -221,8 +206,8 @@ fn the_flock_goal_draws_when_made() {
     assert_eq!(t.sim.entity_random(pig).unwrap().next_long(), r.next_long());
 }
 
-/// `NearestHealableRaiderTargetGoal.canUse`: with no cooldown, `nextBoolean()` first; a mob
-/// without an active raid then gives up, drawing nothing else.
+/// `NearestHealableRaiderTargetGoal.canUse`: without an active raid, `nextBoolean()` is the only
+/// draw.
 #[test]
 fn a_healer_draws_a_boolean_before_asking_for_a_raid() {
     let mut t = T::new();
@@ -237,10 +222,9 @@ fn a_healer_draws_a_boolean_before_asking_for_a_raid() {
     assert_eq!(t.sim.entity_random(pig).unwrap().next_long(), r.next_long());
 }
 
-/// `GolemRandomStrollInVillageGoal.getPosition` draws from the level's generator:
-/// `nextFloat() < 0.3F` goes anywhere (`LandRandomPos`, from the mob's own); otherwise another
-/// `nextFloat()` picks villagers or points of interest first, and with neither about it goes
-/// anywhere too. A triggered stroll skips its interval draw.
+/// `GolemRandomStrollInVillageGoal.getPosition` draws `nextFloat() < 0.3F` from the level's
+/// generator to go anywhere, and otherwise another `nextFloat()` for villagers or points of
+/// interest. A triggered stroll skips the interval draw.
 #[test]
 fn the_golem_stroll_draws_from_the_level() {
     let mut t = T::new();
@@ -258,9 +242,8 @@ fn the_golem_stroll_draws_from_the_level() {
     }
 }
 
-/// `Mob.getTarget` gives no spectator (`asValidTarget`), so a melee attacker stops following one.
-/// `MeleeAttackGoal.stop` clears only what `getTarget` gives, so the player is the target again
-/// once it plays on.
+/// `Mob.getTarget` returns no spectator (`asValidTarget`), and `MeleeAttackGoal.stop` clears only
+/// what `getTarget` returns, so the old target comes back when the player leaves spectator mode.
 #[test]
 fn a_melee_attacker_stops_following_a_spectator() {
     let mut t = T::new();

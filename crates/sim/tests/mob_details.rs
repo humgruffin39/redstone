@@ -1,7 +1,3 @@
-//! Details of single mobs that the other files leave out: riding, digging, block breaking order,
-//! dimension heights, controls and targets. Expected values are worked out from the game's Java
-//! (named in each test), not recorded from a running game.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Dir, Pos};
 use rdk_sim::mob::brain::behaviors::poi::interact_with_door;
@@ -30,7 +26,6 @@ struct T {
 }
 
 impl T {
-    /// A sim on easy with no random ticks, and a stone floor from -12 to 12 at y 0.
     fn new() -> T {
         T::within(data(), Dimension::Overworld)
     }
@@ -65,13 +60,13 @@ impl T {
         }
     }
 
-    /// Made as by `EntityType.create`, without `finalizeSpawn`.
+    /// Like `EntityType.create`, without `finalizeSpawn`.
     fn create(&mut self, id: &str, at: [f64; 3]) -> u64 {
         let opts = MobOptions { reason: None, ..Default::default() };
         self.sim.summon_mob(id, at, &opts).expect("a mob")
     }
 
-    /// The same with `NoAI`.
+    /// Like `create`, with `NoAI`.
     fn still(&mut self, id: &str, at: [f64; 3]) -> u64 {
         let opts = MobOptions { reason: None, no_ai: true, ..Default::default() };
         self.sim.summon_mob(id, at, &opts).expect("a mob")
@@ -98,10 +93,8 @@ fn stack(item: &str) -> Stack {
     Stack { item: item.into(), count: 1, max: 1, components: None }
 }
 
-// Riding.
-
-/// `CamelHusk.isMobControlled` is `getFirstPassenger() instanceof Mob`: a slime, which steers
-/// nothing (`#non_controlling_rider`), still keeps a lead off it.
+/// `CamelHusk.isMobControlled` is `getFirstPassenger() instanceof Mob`, so it includes a slime,
+/// which steers nothing (`#non_controlling_rider`).
 #[test]
 fn any_mob_on_a_camel_husk_keeps_a_lead_off() {
     for rider in [None, Some("slime"), Some("zombie")] {
@@ -118,8 +111,8 @@ fn any_mob_on_a_camel_husk_keeps_a_lead_off() {
     }
 }
 
-/// `Strider.getControllingPassenger` asks `isSaddled`, `hasValidEquippableItemForSlot(SADDLE)`:
-/// a stone in the saddle slot is no saddle.
+/// `Strider.getControllingPassenger` calls `isSaddled`, which needs
+/// `hasValidEquippableItemForSlot(SADDLE)`.
 #[test]
 fn a_strider_is_steered_only_with_a_saddle() {
     for (item, steers) in [("minecraft:stone", false), ("minecraft:saddle", true)] {
@@ -135,8 +128,7 @@ fn a_strider_is_steered_only_with_a_saddle() {
     }
 }
 
-/// `AbstractSkeleton.rideTick` and `Drowned.rideTick` turn the rider's body as that of the
-/// `PathfinderMob` it steers.
+/// `AbstractSkeleton.rideTick` and `Drowned.rideTick`.
 #[test]
 fn a_riding_skeletons_body_turns_with_its_mount() {
     for rider in ["skeleton", "drowned"] {
@@ -154,8 +146,7 @@ fn a_riding_skeletons_body_turns_with_its_mount() {
     }
 }
 
-/// `Shulker.startRiding` sets its face to `DOWN` first and `Shulker.stopRiding` its `yBodyRot`
-/// to 0.
+/// `Shulker.startRiding` sets the face to `DOWN`, and `Shulker.stopRiding` sets `yBodyRot` to 0.
 #[test]
 fn a_shulker_that_rides_holds_on_downward() {
     let mut t = T::new();
@@ -169,7 +160,7 @@ fn a_shulker_that_rides_holds_on_downward() {
     assert_eq!(t.sim.living_by_id(sh).unwrap().y_body_rot, 0.0);
 }
 
-/// `Shulker.teleportSomewhere` calls `Entity.unRide`, which ejects what rides it.
+/// `Shulker.teleportSomewhere` calls `Entity.unRide`, which ejects the rider.
 #[test]
 fn a_teleporting_shulker_drops_its_rider() {
     let mut t = T::new();
@@ -186,7 +177,7 @@ fn a_teleporting_shulker_drops_its_rider() {
     assert_eq!(t.sim.vehicle_of(rider), None);
 }
 
-/// `HappyGhastBodyRotationControl.clientTick`: ridden, its head and body turn the way it faces.
+/// `HappyGhastBodyRotationControl.clientTick`.
 #[test]
 fn a_ridden_happy_ghast_looks_where_it_faces() {
     let mut t = T::new();
@@ -201,10 +192,8 @@ fn a_ridden_happy_ghast_looks_where_it_faces() {
     assert_eq!((l.y_head_rot, l.y_body_rot), (90.0, 90.0));
 }
 
-// Ghasts.
-
-/// `RandomFloatAroundGoal.chooseRandomPositionWithRestriction` asks `Mob.isWithinHome(Vec3)`,
-/// which measures from the middle of the home's block.
+/// `RandomFloatAroundGoal.chooseRandomPositionWithRestriction` calls `Mob.isWithinHome(Vec3)`,
+/// which measures from the centre of the home's block.
 #[test]
 fn a_ghast_floats_within_its_home_by_its_blocks_middle() {
     for seed in 0..150 {
@@ -221,9 +210,9 @@ fn a_ghast_floats_within_its_home_by_its_blocks_middle() {
     }
 }
 
-/// `GhastMoveControl.canReach` visits only the blocks the box sweeps through
-/// (`BlockGetter.forEachBlockIntersectedBetween`): a bush off its diagonal way, though in the
-/// box around the whole way, does not stop a happy ghast.
+/// `GhastMoveControl.canReach` visits only the blocks that the box sweeps through
+/// (`BlockGetter.forEachBlockIntersectedBetween`). The first bush is off the diagonal way, but in
+/// the box around it.
 #[test]
 fn a_happy_ghast_flies_past_what_is_off_its_way() {
     for (bush, flies) in [((12, 21, -1), true), ((6, 21, 6), false)] {
@@ -237,7 +226,7 @@ fn a_happy_ghast_flies_past_what_is_off_its_way() {
     }
 }
 
-/// `HappyGhast.adultGhastSetup` makes a new `GhastMoveControl`, which wants nowhere.
+/// `HappyGhast.adultGhastSetup` makes a new `GhastMoveControl`.
 #[test]
 fn a_grown_happy_ghast_forgets_where_it_was_going() {
     let mut t = T::new();
@@ -249,8 +238,8 @@ fn a_grown_happy_ghast_forgets_where_it_was_going() {
     assert!(!t.sim.mob(i).move_control.has_wanted());
 }
 
-/// `Entity.isInClouds` needs a `CLOUD_COLOR` that is not clear, which only the overworld sets:
-/// a happy ghast at cloud height heals each 20 ticks there and each 600 elsewhere.
+/// `Entity.isInClouds` needs a visible `CLOUD_COLOR`, which only the overworld sets. A happy ghast
+/// heals every 20 ticks in clouds, and every 600 elsewhere.
 #[test]
 fn only_the_overworlds_clouds_heal_a_happy_ghast() {
     for (dimension, health) in [(Dimension::Overworld, 12.0), (Dimension::TheEnd, 10.0)] {
@@ -262,11 +251,9 @@ fn only_the_overworlds_clouds_heal_a_happy_ghast() {
     }
 }
 
-// Turning.
-
-/// `Evoker.EvokerAttackSpellGoal.performSpellCasting` places its line of fangs with
-/// `Mth.atan2`, `Mth.cos` and `Mth.sin`, whose tables give these places (from the game's own
-/// code, for a target 6 east and 2.75 south) and not those of `Math`.
+/// `Evoker.EvokerAttackSpellGoal.performSpellCasting` uses the tables of `Mth.atan2`, `Mth.cos` and
+/// `Mth.sin`, which differ from `Math`. The places come from the game's own code, for a target 6
+/// east and 2.75 south.
 #[test]
 fn an_evokers_fangs_stand_where_the_games_tables_put_them() {
     let mut t = T::new();
@@ -290,8 +277,8 @@ fn an_evokers_fangs_stand_where_the_games_tables_put_them() {
     assert_eq!(at[15], [18.68096399307251, 1.0, 8.833820700645447]);
 }
 
-/// `Turtle.TurtleMoveControl.tick` turns by `Mth.atan2`: -11.30986 toward 0.25 east and 1.25
-/// south, where `Math.atan2` gives -11.309937.
+/// `Turtle.TurtleMoveControl.tick` uses `Mth.atan2`, which gives -11.30986 here, where `Math.atan2`
+/// gives -11.309937.
 #[test]
 fn a_turtle_turns_by_the_games_atan2() {
     let mut t = T::new();
@@ -304,18 +291,16 @@ fn a_turtle_turns_by_the_games_atan2() {
     t.sim.living_by_id_mut(u).unwrap().y_rot = 0.0;
     t.sim.mob_mut(i).move_control.set_wanted_position(0.75, p[1], 1.75, 1.0);
     t.sim.mob_kind(i).custom_move_tick(&mut t.sim, i);
-    // `MoveControl.rotlerp` keeps it from 0 to 360.
+    // `MoveControl.rotlerp` keeps the yaw from 0 to 360.
     assert_eq!(t.sim.living_by_id(u).unwrap().y_rot, -11.30986 + 360.0);
 }
 
-// Blocks.
-
-/// `WitherBoss.customServerAiStep` breaks `BlockPos.betweenClosed`, along x, then y, then z: the
-/// dirt to the north goes before the planks to the south, though those are further west.
+/// `WitherBoss.customServerAiStep` breaks in the order of `BlockPos.betweenClosed`: along x, then
+/// y, then z.
 #[test]
 fn a_wither_breaks_blocks_from_north_to_south() {
     let mut t = T::new();
-    // Bedrock, which is `#wither_immune`, keeps it in its block.
+    // Bedrock is `#wither_immune`, so it keeps the wither in its block.
     t.fill((-1, 5, -1), (1, 5, 1), "bedrock");
     for (x, z) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
         t.fill((x, 1, z), (x, 4, z), "bedrock");
@@ -330,7 +315,7 @@ fn a_wither_breaks_blocks_from_north_to_south() {
     assert_eq!(t.items(), ["minecraft:dirt", "minecraft:oak_planks"]);
 }
 
-/// `Ravager.aiStep` breaks leaves in the same order, so what the northern ones drop comes first.
+/// `Ravager.aiStep` breaks in the order of `BlockPos.betweenClosed`.
 #[test]
 fn a_ravager_breaks_leaves_from_north_to_south() {
     let mut drops = 0;
@@ -353,7 +338,7 @@ fn a_ravager_breaks_leaves_from_north_to_south() {
 }
 
 /// `Bee.BeeLocateHiveGoal.findNearbyHivesWithSpace` sorts what `PoiManager.getInRange` streams,
-/// chunk by chunk along x and then z: of two hives as near, the one in the northern chunk wins.
+/// chunk by chunk along x and then z.
 #[test]
 fn a_bee_takes_the_first_of_two_hives_as_near() {
     let mut t = T::new();
@@ -368,9 +353,9 @@ fn a_bee_takes_the_first_of_two_hives_as_near() {
     assert_eq!(found, Some(Pos::new(0, 5, -10)));
 }
 
-/// `DrownedGoToBeachGoal.isValidTarget` asks `BlockState.entityCanStandOn`, whether the
-/// collision shape fills the face: soul sand, 14 high, does not, though it is sturdy. The goal
-/// needs `getY() >= getSeaLevel() - 3`, which 30 is in the nether (32) and not in the overworld.
+/// `DrownedGoToBeachGoal.isValidTarget` calls `BlockState.entityCanStandOn`: soul sand is sturdy,
+/// but its collision shape does not fill the face. The goal also needs `getY() >= getSeaLevel() -
+/// 3`, and the sea level of the Nether is 32.
 #[test]
 fn a_drowned_goes_to_a_beach_it_can_stand_on() {
     let cases = [
@@ -392,8 +377,7 @@ fn a_drowned_goes_to_a_beach_it_can_stand_on() {
     }
 }
 
-/// `PowderSnowBlock.getCollisionShape` is whole for an entity in leather boots above it, so to a
-/// drowned wearing them powder snow is a beach.
+/// `PowderSnowBlock.getCollisionShape` is full for an entity above it in leather boots.
 #[test]
 fn powder_snow_is_a_beach_to_a_drowned_in_leather_boots() {
     for boots in ["minecraft:leather_boots", "minecraft:iron_boots"] {
@@ -413,8 +397,8 @@ fn powder_snow_is_a_beach_to_a_drowned_in_leather_boots() {
     }
 }
 
-/// `Entity.distanceTo` rounds each difference to a float before it squares them, which here
-/// comes out just under the frog's 1.75 where rounding at the end gives 1.75 itself.
+/// `Entity.distanceTo` rounds each difference to a float before squaring, which gives slightly less
+/// than 1.75 here. Rounding at the end gives 1.75.
 #[test]
 fn distances_are_worked_out_in_floats() {
     let mut t = T::new();
@@ -425,8 +409,8 @@ fn distances_are_worked_out_in_floats() {
     assert_eq!((t.sim.distance_to(i, j) < 1.75, exact < 1.75), (true, false));
 }
 
-/// `EndermanLookForPlayerGoal.isAngerInducing` leaves out a player riding the enderman
-/// (`hasIndirectPassenger`), however it stares, and one riding what rides it.
+/// `EndermanLookForPlayerGoal.isAngerInducing` excludes a player for which `hasIndirectPassenger`
+/// is true.
 #[test]
 fn an_enderman_minds_no_stare_from_its_riders() {
     use rdk_sim::mob::kinds::EndermanLookForPlayerGoal;
@@ -440,7 +424,7 @@ fn an_enderman_minds_no_stare_from_its_riders() {
         if riding {
             assert!(t.sim.start_riding(pig, e));
         }
-        // Straight down at its eyes.
+        // Straight down at the enderman's eyes.
         t.sim.set_player_rotation(p, 0.0, 90.0);
         let i = t.idx(e);
         assert_eq!(t.sim.has_indirect_passenger(i, t.idx(p)), riding);
@@ -448,8 +432,8 @@ fn an_enderman_minds_no_stare_from_its_riders() {
     }
 }
 
-/// `Wolf.applyTamingSideEffects` lowers a wild wolf's maximum to 8 as it loads, but its health
-/// comes down only with `refreshDirtyAttributes`, at the end of its tick.
+/// `Wolf.applyTamingSideEffects` lowers the maximum to 8 on load, but the health follows only with
+/// `refreshDirtyAttributes` at the end of the tick.
 #[test]
 fn a_loaded_wild_wolf_keeps_its_health_until_it_ticks() {
     let mut t = T::new();
@@ -462,8 +446,8 @@ fn a_loaded_wild_wolf_keeps_its_health_until_it_ticks() {
     assert_eq!(health(&t), 8.0);
 }
 
-/// `Goat.dropHorn` draws its speeds with `Mth.randomBetween`, `nextFloat() * (max - min) + min` in
-/// floats, where `0.7F - 0.3F` is not `0.4F`.
+/// `Goat.dropHorn` uses `Mth.randomBetween`, `nextFloat() * (max - min) + min` in floats, where
+/// `0.7F - 0.3F` is not `0.4F`.
 #[test]
 fn a_dropped_horn_flies_at_the_games_speed() {
     let mut seen = 0;
@@ -477,7 +461,7 @@ fn a_dropped_horn_flies_at_the_games_speed() {
             continue;
         }
         let vel = t.sim.entities().iter().find(|e| matches!(e.kind, EntityKind::Item { .. })).unwrap().vel;
-        // RANDOM: `nextBoolean()` with both horns, then the three speeds.
+        // `nextBoolean()` if both horns are there, then the three speeds.
         if left && right {
             r.next_bool();
         }
@@ -488,8 +472,8 @@ fn a_dropped_horn_flies_at_the_games_speed() {
     assert!(seen > 10, "{seen}");
 }
 
-/// `Sniffer.onDiggingComplete` remembers `getOnPos()`, `getOnPos(1.0E-5F)`: the carpet it stands
-/// on, not the block 0.2 below its feet.
+/// `Sniffer.onDiggingComplete` remembers `getOnPos()`, which is `getOnPos(1.0E-5F)`, not the block
+/// 0.2 below its feet.
 #[test]
 fn a_sniffer_remembers_the_block_it_stands_on() {
     let mut t = T::new();
@@ -508,10 +492,8 @@ fn a_sniffer_remembers_the_block_it_stands_on() {
     assert_eq!(explored.map(|p| p.y), Some(1), "{explored:?}");
 }
 
-// Heights of the dimension.
-
-/// `TeleportRandomlyConsumeEffect.apply` clamps to `getMinY() + getLogicalHeight() - 1`, 127 in
-/// the nether: from a platform above that, chorus fruit always takes its eater below.
+/// `TeleportRandomlyConsumeEffect.apply` clamps to `getMinY() + getLogicalHeight() - 1`, which is
+/// 127 in the Nether.
 #[test]
 fn chorus_fruit_goes_no_higher_than_the_nethers_logical_height() {
     for (dimension, always_down) in [(Dimension::TheNether, true), (Dimension::Overworld, false)] {
@@ -532,7 +514,7 @@ fn chorus_fruit_goes_no_higher_than_the_nethers_logical_height() {
     }
 }
 
-/// `PathNavigation.createPath` gives no path below `level.getMinY()`, which is 0 in the nether.
+/// `PathNavigation.createPath` gives no path below `level.getMinY()`, which is 0 in the Nether.
 #[test]
 fn no_path_starts_below_the_nether() {
     for (dimension, found) in [(Dimension::TheNether, false), (Dimension::Overworld, true)] {
@@ -545,8 +527,7 @@ fn no_path_starts_below_the_nether() {
     }
 }
 
-/// `Biome.getHeightAdjustedTemperature(pos, seaLevel)`: it falls above `seaLevel + 17`, which is
-/// 49 for the nether's 32 and 17 for the end's 0.
+/// `Biome.getHeightAdjustedTemperature(pos, seaLevel)` falls above `seaLevel + 17`.
 #[test]
 fn the_temperature_falls_above_the_dimensions_sea_level() {
     let c = Climate { has_precipitation: true, temperature: 0.2, temperature_modifier: TemperatureModifier::None };
@@ -554,16 +535,15 @@ fn the_temperature_falls_above_the_dimensions_sea_level() {
         let sea = d.kind().sea_level;
         let fall = |y| c.temperature_at(Pos::new(17, y, -3), sea);
         assert_eq!(fall(sea + 17), 0.2, "{d:?}");
-        // The noise at (17, -3) is positive, so it falls from the next block on.
+        // The noise at (17, -3) is positive, so the temperature falls from the next block on.
         assert!(fall(sea + 18) < 0.2, "{d:?}");
         let overworld = c.temperature_at(Pos::new(17, 103, -3), 63);
         assert!((fall(sea + 40) - overworld).abs() < 1.0e-6, "{d:?}");
     }
 }
 
-/// `Phantom.PhantomAttackStrategyGoal.setAnchorAboveTarget` keeps the anchor above
-/// `getSeaLevel()`: 20 to 39 over a player at 1 is raised to 64 in the overworld and left alone
-/// in the end.
+/// `Phantom.PhantomAttackStrategyGoal.setAnchorAboveTarget` puts the anchor 20 to 39 above the
+/// player, but always above `getSeaLevel()`.
 #[test]
 fn a_phantoms_anchor_stays_above_the_dimensions_sea() {
     for (dimension, ys) in [(Dimension::Overworld, 64..=64), (Dimension::TheEnd, 21..=40)] {
@@ -582,10 +562,8 @@ fn a_phantoms_anchor_stays_above_the_dimensions_sea() {
     }
 }
 
-// Paths, targets and memories.
-
-/// `InteractWithDoor` reads the `PATH` memory, whose path stays after the navigation has dropped
-/// its own, until `MoveToTargetSink` sets it again.
+/// `InteractWithDoor` reads the `PATH` memory, which keeps its path after the navigation has
+/// dropped it.
 #[test]
 fn a_villager_opens_the_door_on_the_path_it_remembers() {
     let mut t = T::new();
@@ -613,8 +591,7 @@ fn a_villager_opens_the_door_on_the_path_it_remembers() {
     assert_eq!(t.sim.data().get(s, "open"), Some("true"));
 }
 
-/// `SocializeAtBell` asks `NearestVisibleLivingEntities` for a villager, which tests the line of
-/// sight: one behind a wall is not walked up to.
+/// `SocializeAtBell` uses `NearestVisibleLivingEntities`, which tests the line of sight.
 #[test]
 fn a_villager_greets_only_whom_it_sees_at_the_bell() {
     for (wall, greets) in [(true, false), (false, true)] {
@@ -635,7 +612,7 @@ fn a_villager_greets_only_whom_it_sees_at_the_bell() {
         b.erase(Memory::InteractionTarget);
         let mut task = OneShot::boxed(SocializeAtBell);
         let time = t.sim.game_time() as i64;
-        // RANDOM: it goes ahead on `nextInt(100) == 0`.
+        // It proceeds only if `nextInt(100) == 0`.
         let met = (0..3000).any(|_| {
             task.try_start(&mut t.sim, i, time);
             t.sim.brain(i).has_memory(Memory::InteractionTarget)
@@ -647,8 +624,7 @@ fn a_villager_greets_only_whom_it_sees_at_the_bell() {
     }
 }
 
-/// `LivingEntity.resolveMobResponsibleForDamage` leaves out `#no_anger`, so a villager hurt that
-/// way (`Villager.setLastHurtByMob`) bears no grudge.
+/// `LivingEntity.resolveMobResponsibleForDamage` excludes `#no_anger`.
 #[test]
 fn a_villager_bears_no_grudge_for_harm_without_anger() {
     for (kind, reputation) in [("minecraft:mob_attack_no_aggro", 0), ("minecraft:mob_attack", -25)] {
@@ -660,8 +636,7 @@ fn a_villager_bears_no_grudge_for_harm_without_anger() {
     }
 }
 
-/// `HurtByTargetGoal.alertOthers` skips those allied to the attacker (`isAlliedTo`): another
-/// pillager does not turn on the vindicator that hit the first, but does on a zombie.
+/// `HurtByTargetGoal.alertOthers` skips mobs that are allied to the attacker (`isAlliedTo`).
 #[test]
 fn allies_of_the_attacker_are_not_alerted() {
     for (attacker, alerted) in [("vindicator", false), ("zombie", true)] {
@@ -678,8 +653,8 @@ fn allies_of_the_attacker_are_not_alerted() {
     }
 }
 
-/// `MoveControl.isWalkable` asks `NodeEvaluator.getPathType(mob, pos)` of the one block, not of
-/// all the mob would fill: a low ceiling does not stop it strafing sideways, a hole does.
+/// `MoveControl.isWalkable` asks `NodeEvaluator.getPathType(mob, pos)` for one block only, not for
+/// all the blocks that the mob would fill.
 #[test]
 fn a_mob_strafes_under_a_low_ceiling_and_not_over_a_hole() {
     for (hole, right) in [(false, 0.5), (true, 0.0)] {
@@ -696,8 +671,8 @@ fn a_mob_strafes_under_a_low_ceiling_and_not_over_a_hole() {
     }
 }
 
-/// `PanicGoal.canUse` looks for water only if `isOnFire()`, which a mob that is fire immune never
-/// is, whatever its `remainingFireTicks`.
+/// `PanicGoal.canUse` looks for water only if `isOnFire()`, which is never true for a mob that is
+/// immune to fire.
 #[test]
 fn only_a_burning_mob_panics_toward_water() {
     for (id, to_water) in [("pig", true), ("strider", false)] {
@@ -716,9 +691,8 @@ fn only_a_burning_mob_panics_toward_water() {
     }
 }
 
-/// `Zombie.doHurtTarget`: burning (`isOnFire`) and bare-handed it sets its target alight with
-/// `igniteForSeconds(2 * (int)difficulty)`, 80 ticks at 2.25, which `burning_time` scales. A
-/// zombified piglin is fire immune and never burns.
+/// `Zombie.doHurtTarget`: `igniteForSeconds(2 * (int)difficulty)` is 80 ticks at a difficulty of
+/// 2.25, and `burning_time` halves it here. A zombified piglin is immune to fire.
 #[test]
 fn a_burning_zombie_ignites_its_target_for_its_burning_time() {
     let mut d = load();
@@ -728,7 +702,7 @@ fn a_burning_zombie_ignites_its_target_for_its_burning_time() {
         let mut t = T::within(d.clone(), Dimension::Overworld);
         t.sim.set_clock(0);
         let z = t.still(id, [0.5, 1.0, 0.5]);
-        // RANDOM: `random.nextFloat() < difficulty * 0.3F`, 0.675.
+        // The chance is `difficulty * 0.3F`, which is 0.675.
         let lit = (0..12).map(|_| {
             let golem = t.still("iron_golem", [2.0, 1.0, 0.5]);
             t.sim.living_by_id_mut(golem).unwrap().attributes.set_base("minecraft:burning_time", 0.5);

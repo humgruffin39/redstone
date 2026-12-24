@@ -1,5 +1,3 @@
-//! `/team` and `/bossbar`, texts, and what teams change for entities.
-
 use super::*;
 
 fn ok(s: &mut Sim, command: &str) {
@@ -18,11 +16,11 @@ fn team_makes_changes_and_ends_teams() {
     assert_eq!(result(&mut s, "team join red a"), 1);
     assert_eq!(result(&mut s, "team join red b"), 1);
     assert_eq!(result(&mut s, "team list red"), 2);
-    // Joining takes a holder off its last team, and joining again counts too.
+    // Joining moves a holder from its old team, and joining again still counts.
     assert_eq!(result(&mut s, "team join blue b"), 1);
     assert_eq!(result(&mut s, "team join blue b"), 1);
     assert_eq!((result(&mut s, "team list red"), result(&mut s, "team list blue")), (1, 1));
-    // Leaving no team is a success of nothing.
+    // Leaving without a team succeeds with a result of 0.
     assert_eq!(result(&mut s, "team leave nobody"), 0);
     assert_eq!(result(&mut s, "team leave b"), 1);
     assert_eq!(result(&mut s, "team list blue"), 0);
@@ -56,7 +54,7 @@ fn team_options_are_refused_when_nothing_changes() {
     twice("deathMessageVisibility hideForOwnTeam", "deathMessageVisibility.unchanged");
     twice("collisionRule pushOwnTeam", "collisionRule.unchanged");
     assert_eq!(result(&mut s, r#"team modify red prefix "[R]""#), 1);
-    // A team's first name is its id, written any way.
+    // The default display name is the id, and texts are compared after parsing.
     ok(&mut s, "team add blue");
     let same = failed("commands.team.option.name.unchanged");
     assert_eq!(run(&mut s, r#"team modify blue displayName {text:"blue"}"#), same);
@@ -75,7 +73,7 @@ fn texts_are_read_and_resolved() {
         r#"{type:"nbt",nbt:"a.b",storage:"x:y",interpret:true}"#,
         r#"["",{text:"a",extra:["b"]}]"#,
         r#"{text:"a",click_event:{action:"run_command",command:"/say"}}"#,
-        // The first contents that fit count, so a bad one beside them does not matter.
+        // The first content type that parses wins, so the bad selector is ignored.
         r#"{text:"a",selector:"@x"}"#,
     ];
     for text in good {
@@ -132,7 +130,7 @@ fn bossbars_keep_numbers_and_players() {
     assert_eq!(result(&mut s, "bossbar get a players"), 1);
     assert_eq!(result(&mut s, "bossbar set a players"), 0);
 
-    // `store` puts in even what `set` refuses.
+    // `store` accepts values that `set` refuses.
     ok(&mut s, "execute store result bossbar a max run time set 5");
     ok(&mut s, "execute store success bossbar a value run time set 6");
     assert_eq!((result(&mut s, "bossbar get a value"), result(&mut s, "bossbar get a max")), (1, 5));
@@ -150,7 +148,7 @@ fn a_new_bossbar_draws_from_the_level() {
     };
     let plain = {
         let mut s = sim();
-        // A long is two draws of 32 bits.
+        // A long takes two 32-bit draws.
         for _ in 0..4 {
             result(&mut s, "random value 0..1000000");
         }
@@ -190,7 +188,7 @@ fn collision_rules_keep_entities_from_pushing() {
     assert!(moved(&["team modify a collisionRule pushOtherTeams", same]));
 }
 
-/// `Entity.doTeamsAllowDamage`, by way of `ServerPlayer.canHarmPlayer` and explosions.
+/// `Entity.doTeamsAllowDamage`, reached through `ServerPlayer.canHarmPlayer` and explosions.
 #[test]
 fn friendly_fire_spares_the_team() {
     let mut s = sim();
@@ -223,12 +221,11 @@ fn friendly_fire_spares_the_team() {
     assert!(!hurt(true));
 }
 
-/// `Entity.isAlliedTo`, and `TamableAnimal.getTeam` and `Shulker.ShulkerDefenseAttackGoal`.
+/// `Entity.isAlliedTo`, `TamableAnimal.getTeam` and `Shulker.ShulkerDefenseAttackGoal`.
 #[test]
 fn mobs_on_a_team_spare_it_and_shulkers_defend_it() {
     let mut s = sim();
     ok(&mut s, "team add a");
-    // A golem goes for a zombie, unless it is one of its own.
     let hunts = |s: &mut Sim, hunter: &str, team: &str| {
         run(s, "kill @e[type=!player]");
         s.run(25);
@@ -250,7 +247,7 @@ fn mobs_on_a_team_spare_it_and_shulkers_defend_it() {
     assert!(hunts(&mut s, "shulker", "@e[type=shulker]"));
     assert!(!hunts(&mut s, "shulker", "@e[type=!player]"));
 
-    // A tame animal has its owner's team, and the dead leave theirs.
+    // A tame animal is on its owner's team, and dead entities leave their team.
     run(&mut s, "kill @e[type=!player]");
     s.run(25);
     let player = s.add_player([0.5, 1.0, 5.5], &PlayerOptions::default());

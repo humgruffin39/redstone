@@ -1,6 +1,3 @@
-//! Nether folk: piglins, piglin brutes, hoglins and zoglins. Expected draws and outcomes are
-//! worked out from the game's Java (named in each test), not recorded from a running game.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::mob::brain::{Activity, Memory};
@@ -23,8 +20,7 @@ struct T {
 }
 
 impl T {
-    /// A sim with no random ticks and a netherrack floor from -16 to 16 at y 0, where piglins
-    /// do (`zombify`) or do not turn.
+    /// `zombify` is whether piglins turn here.
     fn new(zombify: bool) -> T {
         let data = data();
         let mut rules = Rules::detect(&data);
@@ -114,18 +110,15 @@ fn stack(item: &str, count: u32) -> Stack {
     Stack { item: item.into(), count, max: 64, components: None }
 }
 
-/// `Mob.finalizeSpawn`'s own draws on the level's generator.
+/// `Mob.finalizeSpawn` draws the follow range and the left hand.
 fn mob_finalize(r: &mut LegacyRandom) {
     r.triangle(0.0, 0.11485000000000001);
     r.next_float();
 }
 
-// --- piglin ------------------------------------------------------------------------------------
-
-/// `Piglin.finalizeSpawn` on the level's generator: the baby check (`nextFloat() < 0.2`), the
-/// first hunt put off (`TIME_BETWEEN_HUNTS.sample`), an adult's four gold armor draws, the
-/// enchanting draws for each filled slot, then `Mob`'s. The weapon comes from the piglin's own
-/// generator.
+/// `Piglin.finalizeSpawn` draws the baby check, `TIME_BETWEEN_HUNTS.sample`, an adult's four rolls
+/// for gold armour and the enchanting of each filled slot, and `Mob` draws last. The weapon comes
+/// from the piglin's own generator.
 #[test]
 fn a_spawned_piglin_draws_age_hunt_armor_and_enchanting_from_the_level() {
     let mut t = T::new(false);
@@ -140,7 +133,7 @@ fn a_spawned_piglin_draws_age_hunt_armor_and_enchanting_from_the_level() {
                 worn.push(slot);
             }
         }
-        // The weapon in the main hand, then the feet, legs, chest and head that are worn.
+        // The weapon in the main hand, and then the worn feet, legs, chest and head.
         r.next_float();
         for slot in [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head] {
             if worn.contains(&slot) {
@@ -162,9 +155,8 @@ fn a_spawned_piglin_draws_age_hunt_armor_and_enchanting_from_the_level() {
     assert!(t.has_memory(p, Memory::HuntedRecently));
 }
 
-/// `Piglin.mobInteract`: an adult takes one gold ingot, admires it for 119 ticks
-/// (`ADMIRE_DURATION`), then barters it away (`stopHoldingOffHandItem(true)`) for what the
-/// `piglin_bartering` table gives, thrown out.
+/// `Piglin.mobInteract`: `ADMIRE_DURATION` is 119 ticks, and `stopHoldingOffHandItem(true)` then
+/// barters with the `piglin_bartering` table.
 #[test]
 fn a_piglin_takes_a_gold_ingot_admires_it_and_barters() {
     let mut t = T::new(false);
@@ -175,12 +167,12 @@ fn a_piglin_takes_a_gold_ingot_admires_it_and_barters() {
     assert_eq!(t.sim.living_by_id(pl).unwrap().equipment[Slot::MainHand as usize].as_ref().unwrap().count, 4);
     assert_eq!(t.held(p, Slot::OffHand).as_deref(), Some("minecraft:gold_ingot"));
     assert!(t.has_memory(p, Memory::AdmiringItem));
-    // Admiring now, it takes no other.
+    // A piglin that is admiring takes no other ingot.
     assert!(!t.sim.interact_mob(p, pl, Slot::MainHand));
     t.sim.run(130);
     assert_eq!(t.held(p, Slot::OffHand), None);
     assert!(!t.has_memory(p, Memory::AdmiringItem));
-    // What it throws goes toward the player, who picks it up once its pickup delay is out.
+    // It throws towards the player, who may have picked the items up already.
     let mut got: Vec<String> = t.items().into_iter().map(|(i, _)| i).collect();
     let inv = t.sim.player_inventory(pl);
     got.extend(inv.iter().enumerate().filter(|&(n, _)| n != 0).filter_map(|(_, s)| s.as_ref().map(|s| s.item.clone())));
@@ -188,7 +180,7 @@ fn a_piglin_takes_a_gold_ingot_admires_it_and_barters() {
     assert!(got.iter().all(|i| i != "minecraft:gold_ingot"));
 }
 
-/// A baby piglin admires nothing a player hands it (`canAdmire` wants an adult).
+/// `canAdmire` needs an adult.
 #[test]
 fn a_baby_piglin_takes_no_gold_from_the_hand() {
     let mut t = T::new(false);
@@ -200,7 +192,7 @@ fn a_baby_piglin_takes_no_gold_from_the_hand() {
     }
 }
 
-/// `PiglinAi.pickUpItem`: a gold nugget stack is taken whole into the inventory.
+/// `PiglinAi.pickUpItem` takes a stack of gold nuggets whole.
 #[test]
 fn a_piglin_picks_up_gold_nuggets_into_its_inventory() {
     let mut t = T::new(false);
@@ -213,8 +205,7 @@ fn a_piglin_picks_up_gold_nuggets_into_its_inventory() {
     assert!(t.items().is_empty());
 }
 
-/// `AbstractPiglin.customServerAiStep`: where piglins zombify, one becomes a zombified piglin
-/// after 300 ticks, with nausea for 10 seconds, keeping its equipment.
+/// `AbstractPiglin.customServerAiStep` converts after 300 ticks.
 #[test]
 fn a_piglin_turns_into_a_zombified_piglin_where_piglins_zombify() {
     let mut t = T::new(true);
@@ -231,7 +222,6 @@ fn a_piglin_turns_into_a_zombified_piglin_where_piglins_zombify() {
     assert_eq!(t.held(z[0], Slot::MainHand), weapon);
 }
 
-/// `IsImmuneToZombification` keeps it a piglin.
 #[test]
 fn an_immune_piglin_stays_a_piglin() {
     let mut t = T::new(true);
@@ -241,8 +231,7 @@ fn an_immune_piglin_stays_a_piglin() {
     assert!(t.alive(p));
 }
 
-/// `PiglinAi.findNearestValidAttackTarget`: a piglin goes for a player who wears no gold
-/// (`NEAREST_TARGETABLE_PLAYER_NOT_WEARING_GOLD`) and leaves one in a golden helmet alone.
+/// `PiglinAi.findNearestValidAttackTarget` uses `NEAREST_TARGETABLE_PLAYER_NOT_WEARING_GOLD`.
 #[test]
 fn a_piglin_attacks_players_without_gold_armor() {
     let mut t = T::new(false);
@@ -262,7 +251,7 @@ fn a_piglin_attacks_players_without_gold_armor() {
     assert!(t.sim.brain(i).is_active(Activity::Fight));
 }
 
-/// `PiglinBrute.finalizeSpawn`: home where it spawns and a golden axe.
+/// `PiglinBrute.finalizeSpawn`.
 #[test]
 fn a_brute_spawns_with_a_golden_axe_and_a_home() {
     let mut t = T::new(false);
@@ -271,10 +260,7 @@ fn a_brute_spawns_with_a_golden_axe_and_a_home() {
     assert!(t.has_memory(b, Memory::Home));
 }
 
-// --- hoglin ------------------------------------------------------------------------------------
-
-/// `Hoglin.customServerAiStep`: where piglins zombify, a hoglin becomes a zoglin after 300
-/// ticks, with nausea.
+/// `Hoglin.customServerAiStep` converts after 300 ticks.
 #[test]
 fn a_hoglin_turns_into_a_zoglin_where_piglins_zombify() {
     let mut t = T::new(true);
@@ -286,19 +272,18 @@ fn a_hoglin_turns_into_a_zoglin_where_piglins_zombify() {
     assert!(t.sim.living_by_id(z[0]).unwrap().has_effect("minecraft:nausea"));
 }
 
-/// `HoglinSpecificSensor`: a hoglin finds a warped fungus (`hoglin_repellents`) within 8.
+/// `HoglinSpecificSensor` finds `hoglin_repellents` within 8 blocks.
 #[test]
 fn a_hoglin_keeps_away_from_warped_fungus() {
     let mut t = T::new(false);
     let h = t.adult("hoglin", [0.5, 1.0, 0.5]);
     t.put((2, 1, 0), "warped_fungus");
-    // `Sensor`s scan every 20 ticks from a drawn start.
+    // A `Sensor` scans every 20 ticks from a drawn start.
     t.sim.run(25);
     assert!(t.has_memory(h, Memory::NearestRepellent));
 }
 
-/// `Hoglin.doHurtTarget` / `HoglinBase.hurtAndThrowTarget`: an adult hoglin goes for a player
-/// and throws them up.
+/// `Hoglin.doHurtTarget` and `HoglinBase.hurtAndThrowTarget`.
 #[test]
 fn a_hoglin_attacks_and_throws_a_player() {
     let mut t = T::new(false);
@@ -314,7 +299,7 @@ fn a_hoglin_attacks_and_throws_a_player() {
     assert!(t.sim.living_by_id(pl).unwrap().health < before);
 }
 
-/// `Zoglin`: attacks anything living but zoglins and creepers.
+/// A `Zoglin` attacks anything living except zoglins and creepers.
 #[test]
 fn a_zoglin_attacks_other_mobs() {
     let mut t = T::new(false);
@@ -328,14 +313,11 @@ fn a_zoglin_attacks_other_mobs() {
     assert_eq!(t.sim.brain(i).get_entity(Memory::AttackTarget), Some(pig));
 }
 
-// --- strider -----------------------------------------------------------------------------------
-
 impl T {
     fn pos(&self, uid: u64) -> [f64; 3] {
         self.sim.entities().iter().find(|e| e.uid == uid).expect("the entity").pos
     }
 
-    /// A pool of lava sources from -3 to 3 in place of the floor.
     fn lava_pool(&mut self) {
         for x in -3..=3 {
             for z in -3..=3 {
@@ -345,9 +327,8 @@ impl T {
     }
 }
 
-/// `Strider.finalizeSpawn` for an adult on the level's generator: `nextInt(30)` for a
-/// zombified piglin rider, `nextInt(10)` for a baby strider rider, then `Mob`'s. With neither,
-/// nothing rides it.
+/// `Strider.finalizeSpawn` draws `nextInt(30)` for a zombified piglin as the rider, and
+/// `nextInt(10)` for a baby strider. `Mob` draws last.
 #[test]
 fn a_spawned_strider_draws_for_a_rider_from_the_level() {
     let mut t = T::new(false);
@@ -361,7 +342,7 @@ fn a_spawned_strider_draws_for_a_rider_from_the_level() {
     assert!(t.sim.entities().iter().all(|e| t.sim.vehicle_of(e.uid) != Some(s)));
 }
 
-/// The rider needs `ServerLevel.isSpawningMonsters`, both `spawn_mobs` and `spawn_monsters`; else
+/// `ServerLevel.isSpawningMonsters` needs both `spawn_mobs` and `spawn_monsters`, or else
 /// `nextInt(10)` is drawn. On peaceful `EntityType.create` gives none, and nothing more is drawn.
 #[test]
 fn a_strider_s_rider_needs_monsters_to_spawn() {
@@ -373,7 +354,7 @@ fn a_strider_s_rider_needs_monsters_to_spawn() {
         d.settings.game_rules.insert("spawn_monsters".into(), "true".into());
         let rules = Rules::detect(&d);
         let mut sim = Sim::new(Arc::new(d), rules);
-        // The first `nextInt(30)` is 0, the `nextInt(10)` after it is not.
+        // The first `nextInt(30)` is 0, but the `nextInt(10)` after it is not.
         let seed = (0..).find(|&seed| {
             sim.seed(seed);
             let mut r = sim.level_random();
@@ -394,8 +375,8 @@ fn a_strider_s_rider_needs_monsters_to_spawn() {
     assert_eq!(run("true", "easy").0, 2);
 }
 
-/// `LiquidBlock.getCollisionShape` with `Strider.getLiquidCollisionShape`: a strider stands on
-/// a lava source half a block up, warm (`isSuffocating` false), where it would sink otherwise.
+/// `LiquidBlock.getCollisionShape` with `Strider.getLiquidCollisionShape`, which is half a block
+/// high.
 #[test]
 fn a_strider_stands_on_lava_and_is_warm_there() {
     let mut t = T::new(false);
@@ -407,7 +388,7 @@ fn a_strider_stands_on_lava_and_is_warm_there() {
     assert_eq!(t.sim.strider_suffocating(s), Some(false));
 }
 
-/// `Strider.tick`: off warm blocks and out of lava it is cold and slowed by a third.
+/// `Strider.tick` slows a cold strider by 0.34.
 #[test]
 fn a_strider_on_cold_ground_suffocates_and_slows() {
     let mut t = T::new(false);
@@ -423,8 +404,7 @@ fn a_strider_on_cold_ground_suffocates_and_slows() {
     assert!((speed - 0.175f32 as f64 * (1.0 - 0.34f32 as f64)).abs() < 1e-6, "{speed}");
 }
 
-/// `Strider.mobInteract`: a saddle goes on, and then an empty hand gets on; a player holding a
-/// warped fungus on a stick steers it (`getControllingPassenger`).
+/// `Strider.mobInteract`.
 #[test]
 fn a_saddled_strider_takes_a_rider() {
     let mut t = T::new(false);

@@ -1,12 +1,9 @@
-//! `/function`, `/return`, `/schedule`, `execute if function` and macros.
-
 use super::*;
 
 fn ok(s: &mut Sim, command: &str) {
     assert_eq!(run(s, command), None, "{command}");
 }
 
-/// A world with the functions given and the objective `o`.
 fn world(functions: &[(&str, &str)]) -> Sim {
     let mut s = sim();
     ok(&mut s, "scoreboard objectives add o dummy");
@@ -17,7 +14,7 @@ fn world(functions: &[(&str, &str)]) -> Sim {
     s
 }
 
-/// The success and the result of a command, or -1 for each that is not told.
+/// The stored success and result of a command, with -1 for each that is not stored.
 fn told_by(s: &mut Sim, command: &str) -> (i32, i32) {
     ok(s, "scoreboard players set success o -1");
     ok(s, "scoreboard players set result o -1");
@@ -43,12 +40,12 @@ fn a_function_runs_its_lines_until_it_returns() {
     ]);
     assert_eq!(told_by(&mut s, "function a:returns"), (1, 7));
     assert_eq!(n(&s), 2);
-    // One that ends without returning tells nothing.
+    // A function that ends without a return stores nothing.
     assert_eq!(told_by(&mut s, "function a:none"), (-1, -1));
     assert_eq!(told_by(&mut s, "function a:empty"), (-1, -1));
     assert_eq!(told_by(&mut s, "function a:fails"), (0, 0));
     assert_eq!(n(&s), 3);
-    // A function's return ends that function only; `return run` ends its caller too.
+    // The return of a function ends only that function, but `return run` also ends its caller.
     assert_eq!(told_by(&mut s, "function a:outer"), (1, 7));
     assert_eq!(n(&s), 3 + 2 + 1 + 2);
 }
@@ -61,23 +58,22 @@ fn return_gives_a_command_its_result() {
     ok(&mut s, "summon pig 5 1 5");
     ok(&mut s, "summon pig 7 1 5");
     assert_eq!(told_by(&mut s, "return run execute if entity @e[type=pig]"), (1, 2));
-    // Only the first of the sources runs.
+    // `return run` stops after the first source.
     ok(&mut s, &format!("return run execute as @e[type=pig] run {ADD}"));
     assert_eq!(n(&s), 1);
-    // A function that does not return is a failure for `return run`.
+    // `return run` fails when the function does not return.
     s.add_function("a:run", "return run function a:none").unwrap();
     assert_eq!(told_by(&mut s, "function a:run"), (0, 0));
-    // So is no source at all.
+    // It also fails when there is no source.
     s.add_function("a:nobody", &format!("return run execute as @e[type=cow] run {ADD}\n{ADD}")).unwrap();
     assert_eq!(told_by(&mut s, "function a:nobody"), (0, 0));
     assert_eq!(n(&s), 2);
     assert_eq!(run(&mut s, "return run").map(|e| e.0), Some(ErrorKind::Syntax));
-    // Whatever else `return run` runs, nothing comes after it.
     s.add_function("a:plain", &format!("return run {ADD}\n{ADD}")).unwrap();
     assert_eq!(told_by(&mut s, "function a:plain"), (1, 3));
     assert_eq!(n(&s), 3);
     ok(&mut s, "scoreboard players set n o 2");
-    // What is left of a forked command goes with the first return.
+    // The first return discards the rest of a forked command.
     s.add_function("a:each", &format!("{ADD}\nexecute as @e[type=pig] run return 3\n{ADD}")).unwrap();
     assert_eq!(told_by(&mut s, "function a:each"), (1, 3));
     assert_eq!(n(&s), 3);
@@ -90,19 +86,19 @@ fn a_tag_runs_its_functions_and_adds_up_what_they_return() {
     s.add_function_tag("a:inner", &["a:three"]);
     s.add_function_tag("a:empty", &[]);
     assert_eq!(told_by(&mut s, "function #a:all"), (1, 5));
-    // With `return run` the first to return ends it.
+    // With `return run`, the first function that returns ends the tag.
     s.add_function("a:first", "return run function #a:all").unwrap();
     assert_eq!(told_by(&mut s, "function a:first"), (1, 2));
     assert_eq!(n(&s), 1);
     assert_eq!(run(&mut s, "function #a:empty"), failed("commands.function.scheduled.no_functions: #a:empty"));
-    // `TagLoader.tryBuildTag` gives up a tag that lacks one of its functions or tags.
+    // `TagLoader.tryBuildTag` drops a tag that lacks one of its entries.
     s.add_function_tag("a:lacks", &["a:two", "a:gone"]);
     s.add_function_tag("a:outer", &["a:two", "#a:lacks"]);
     for tag in ["a:lacks", "a:outer"] {
         let none = failed(&format!("commands.function.scheduled.no_functions: #{tag}"));
         assert_eq!(run(&mut s, &format!("function #{tag}")), none);
     }
-    // The game would know what the simulator was not given, so it says so.
+    // The game may have a function that the simulator was not given.
     let (kind, _) = run(&mut s, "function a:unknown").unwrap();
     assert_eq!(kind, ErrorKind::Unsupported);
     assert!(s.notes().iter().any(|n| n.what.contains("`a:unknown`")));
@@ -126,7 +122,7 @@ fn a_macro_fills_in_its_arguments() {
     assert!(why(&mut s, "function a:m {who:n,by:x}").contains("commands.function.error.parse: a:m"));
     assert_eq!(n(&s), 7);
 
-    // `DecimalFormat("#")` leaves out the 0 before the point, and keeps 15 decimals.
+    // `DecimalFormat("#")` omits the 0 before the point and keeps 15 decimals.
     s.add_function("a:text", "$data modify storage a:s out set value \"$(v)\"").unwrap();
     for (given, text) in [
         ("0.5d", ".5"), ("-0.5d", "-.5"), ("0.0d", "0"), ("1.0f", "1"), ("0.1f", ".100000001490116"),
@@ -166,19 +162,18 @@ fn a_condition_asks_what_functions_return() {
     let holds = |s: &mut Sim, test: &str| told_by(s, &format!("execute {test} run return 9")) == (1, 9);
     assert!(holds(&mut s, "if function a:yes") && !holds(&mut s, "unless function a:yes"));
     assert!(!holds(&mut s, "if function a:no") && holds(&mut s, "unless function a:no"));
-    // One that returns nothing counts as 0.
+    // A function that returns nothing counts as 0.
     assert!(!holds(&mut s, "if function a:none") && holds(&mut s, "unless function a:none"));
-    // Of a tag, the first to return decides.
+    // In a tag, the first function that returns decides.
     s.add_function_tag("a:both", &["a:none", "a:no", "a:yes"]);
     assert!(!holds(&mut s, "if function #a:both"));
-    // Each source is asked by itself.
     for tag in ["t", "u", "t"] {
         ok(&mut s, &format!("summon pig 5 1 5 {{Tags:[{tag}]}}"));
     }
     ok(&mut s, "scoreboard players set n o 0");
     run(&mut s, &format!("execute as @e[type=pig] if function a:pig run {ADD}"));
     assert_eq!(n(&s), 2);
-    // Every result is tested, and the source goes on once for each that passes.
+    // Every result is tested, and the source continues once for each that passes.
     s.add_function("a:each", "execute as @e[type=pig] run return 1").unwrap();
     s.add_function("a:mixed", "execute as @e[type=pig,tag=t] run return 1\nreturn -2").unwrap();
     for (test, times) in [("if function a:each", 3), ("unless function a:each", 0), ("if function a:mixed", 2)] {
@@ -186,7 +181,6 @@ fn a_condition_asks_what_functions_return() {
         run(&mut s, &format!("execute {test} run {ADD}"));
         assert_eq!(n(&s), times, "{test}");
     }
-    // It is a condition only, not a command.
     assert_eq!(run(&mut s, "execute if function a:yes").map(|e| e.0), Some(ErrorKind::Syntax));
 }
 
@@ -202,7 +196,7 @@ fn schedule_runs_functions_later() {
     assert_eq!(n(&s), 1);
     s.run(5);
     assert_eq!(n(&s), 1);
-    // It replaces what is scheduled unless it is to be appended.
+    // Without `append`, a new schedule replaces the earlier ones.
     ok(&mut s, "schedule function a:one 1t");
     ok(&mut s, "schedule function a:one 2t append");
     ok(&mut s, "schedule function a:one 2t append");
@@ -239,11 +233,11 @@ fn functions_stop_at_the_most_commands() {
     let mut s = world(&[("a:loop", &format!("{ADD}\nfunction a:loop"))]);
     ok(&mut s, "gamerule max_command_sequence_length 10");
     ok(&mut s, "function a:loop");
-    // Each round costs one for the call and one for the line.
+    // Each round costs one command for the call and one for the line.
     assert_eq!(n(&s), 5);
 }
 
-/// An exception that is no `CommandSyntaxException` leaves `runCommandQueue`, with all it holds.
+/// An exception other than `CommandSyntaxException` leaves `runCommandQueue` and drops its queue.
 #[test]
 fn a_crash_ends_all_that_is_queued() {
     let table = r#"{pools:[{rolls:1,entries:[{type:"item",name:"stone"}]}]}"#;

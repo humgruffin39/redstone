@@ -1,6 +1,3 @@
-//! What a saved entity's `NoGravity`, `Invulnerable` and `Silent` do when it is not living, and what
-//! an interaction entity remembers. Expected values are read from the methods each test names.
-
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
 use rdk_core::{BlockState, Pos};
@@ -17,7 +14,6 @@ fn data() -> Arc<GameData> {
     .clone()
 }
 
-/// A stone floor from -8 to 8 at y 0.
 fn sim() -> Sim {
     let mut sim = Sim::new(data(), Rules::detect(&data()));
     sim.seed(5);
@@ -55,7 +51,7 @@ fn field(sim: &Sim, uid: u64, key: &str) -> Option<Nbt> {
 
 const STONE: &str = "Item:{id:\"minecraft:stone\",count:1}";
 
-/// `Entity.getGravity`: none with `NoGravity`, which is saved again.
+/// `Entity.getGravity`.
 #[test]
 fn what_has_no_gravity_hangs_in_the_air() {
     let kinds = [
@@ -78,8 +74,7 @@ fn what_has_no_gravity_hangs_in_the_air() {
     }
 }
 
-/// `Entity.isInvulnerableToBase`: an invulnerable item, orb, minecart or boat outlasts an explosion
-/// that ends the others.
+/// `Entity.isInvulnerableToBase`.
 #[test]
 fn what_is_invulnerable_outlasts_an_explosion() {
     let kinds = [format!("id:item,{STONE}"), "id:experience_orb,Value:1s".into(), "id:minecart".into(), "id:oak_boat".into()];
@@ -94,8 +89,8 @@ fn what_is_invulnerable_outlasts_an_explosion() {
     }
 }
 
-/// `Interaction.skipAttackInteraction` and `interact`: who hit it and who used it last, and when;
-/// `getLastAttacker` and `getTarget` are what `execute on` finds.
+/// `Interaction.skipAttackInteraction` and `interact` save the player and the time, which `execute
+/// on` reads through `getLastAttacker` and `getTarget`.
 #[test]
 fn an_interaction_remembers_who_hit_and_used_it() {
     let mut s = sim();
@@ -127,8 +122,7 @@ fn an_interaction_remembers_who_hit_and_used_it() {
     assert_eq!(field(&s, copy, "attack"), field(&s, it, "attack"));
 }
 
-/// `Interaction.getLastAttacker` and `getTarget` go through `Level.getPlayerByUUID`: a mob whose
-/// UUID is saved there is not found.
+/// `Interaction.getLastAttacker` and `getTarget` use `Level.getPlayerByUUID`.
 #[test]
 fn an_interaction_finds_only_players() {
     let mut s = sim();
@@ -141,8 +135,8 @@ fn an_interaction_finds_only_players() {
     assert!(s.entities().iter().find(|e| e.uid == pig).unwrap().tags.is_empty());
 }
 
-/// `PrimedTnt.tick` goes on after `handlePortal`: TNT whose fuse runs out in the tick it leaves
-/// explodes where it was as well.
+/// `PrimedTnt.tick` continues after `handlePortal`, so TNT whose fuse ends in the tick it leaves
+/// also explodes here.
 #[test]
 fn tnt_that_leaves_as_its_fuse_ends_explodes_here_too() {
     for (fuse, explodes) in [(2, true), (3, false)] {
@@ -156,8 +150,8 @@ fn tnt_that_leaves_as_its_fuse_ends_explodes_here_too() {
     }
 }
 
-/// `Entity.isFreezing` of what is not living: powder snow freezes it a tick at a time, it is saved,
-/// and only fire or lava thaws it, with a hiss (`playEntityOnFireExtinguishedSound`).
+/// `Entity.isFreezing` for non-living entities: only fire or lava thaws them, and
+/// `playEntityOnFireExtinguishedSound` draws two floats.
 #[test]
 fn a_frozen_item_thaws_in_fire_with_a_hiss() {
     for (block, ticks, after, hisses) in

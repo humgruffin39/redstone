@@ -1,6 +1,3 @@
-//! The conduit: when its frame makes it work, whom it gives its power and what it attacks.
-//! Expected values are read from `ConduitBlockEntity`.
-
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
 use rdk_core::{BlockState, Pos};
@@ -17,7 +14,6 @@ fn data() -> Arc<GameData> {
     .clone()
 }
 
-/// The conduit, in the middle of a tank.
 const AT: Pos = Pos::new(0, 10, 0);
 
 fn put(sim: &mut Sim, at: Pos, text: &str) {
@@ -25,7 +21,7 @@ fn put(sim: &mut Sim, at: Pos, text: &str) {
     sim.put(at, s);
 }
 
-/// The places of the three rings of the frame.
+/// The three rings of the frame.
 fn frame() -> Vec<Pos> {
     let mut out = Vec::new();
     for a in -2..=2i32 {
@@ -43,7 +39,7 @@ fn frame() -> Vec<Pos> {
     out
 }
 
-/// A tank of water 11 blocks wide with a conduit in it and `n` blocks of its frame.
+/// A water tank 11 blocks wide with a conduit and the first `n` blocks of its frame.
 fn sim(n: usize) -> Sim {
     let mut sim = Sim::new(data(), Rules::detect(&data()));
     sim.seed(3);
@@ -70,7 +66,7 @@ fn health(sim: &Sim, uid: u64) -> f32 {
     sim.living_by_id(uid).map_or(0.0, |l| l.health)
 }
 
-/// `updateShape`: 16 of the 42 blocks of the frame make it work, and all the water about it.
+/// `updateShape` needs 16 of the 42 frame blocks and water all around the conduit.
 #[test]
 fn a_conduit_works_with_sixteen_blocks_of_its_frame() {
     assert_eq!(frame().len(), 42);
@@ -84,12 +80,11 @@ fn a_conduit_works_with_sixteen_blocks_of_its_frame() {
     }
 }
 
-/// `applyEffects`: 13 seconds of conduit power, for players in water within 16 blocks for each
-/// seven of the frame. A player who stands dry has none.
+/// `applyEffects`: the range is 16 blocks for each seven frame blocks.
 #[test]
 fn a_conduit_gives_its_power_to_players_in_water_within_its_range() {
     let still = PlayerOptions { creative: true, flying: true, ..Default::default() };
-    // Sixteen blocks reach 32 blocks; the pools are 31 and 32 blocks off.
+    // Sixteen frame blocks reach 32 blocks. The pools are 31 and 32 blocks away.
     let mut s = sim(16);
     for x in [31, 32] {
         put(&mut s, Pos::new(x, 10, 0), "water");
@@ -101,8 +96,7 @@ fn a_conduit_gives_its_power_to_players_in_water_within_its_range() {
     assert_eq!([near, far, dry].map(power), [true, false, false]);
 }
 
-/// `updateAndAttackTarget`: with its whole frame it takes 4 health every two seconds from one
-/// hostile mob in water within 8 blocks, and saves which.
+/// `updateAndAttackTarget`: a whole frame deals 4 damage every two seconds within 8 blocks.
 #[test]
 fn a_whole_conduit_attacks_a_hostile_mob_in_water() {
     for (n, id, falls) in [(42, "minecraft:drowned", true), (41, "minecraft:drowned", false), (42, "minecraft:cod", false)] {
@@ -122,8 +116,7 @@ fn a_whole_conduit_attacks_a_hostile_mob_in_water() {
     }
 }
 
-/// `updateDestroyTarget`: a target that is not there leaves none, and only the next time is
-/// another looked for.
+/// `updateDestroyTarget` clears a missing target, and only the next turn selects a new one.
 #[test]
 fn a_conduit_that_loses_its_target_waits_a_turn() {
     let mut s = sim(42);
@@ -136,8 +129,8 @@ fn a_conduit_that_loses_its_target_waits_a_turn() {
     assert_eq!(health(&s, mob), full - 4.0);
 }
 
-/// `selectNewTarget` looks through a box reaching 8 blocks each way, `updateDestroyTarget` keeps
-/// what is within 8 blocks of the conduit: a mob in the corner is hurt every other time.
+/// `selectNewTarget` searches a box that reaches 8 blocks each way, but `updateDestroyTarget` drops
+/// a target more than 8 blocks away, so a mob in the corner is hurt every other turn.
 #[test]
 fn a_conduit_loses_a_target_in_the_corner_of_its_box() {
     let mut s = sim(42);

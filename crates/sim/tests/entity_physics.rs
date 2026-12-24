@@ -1,6 +1,3 @@
-//! How entities move against shapes, and what pushes them. Expected values are worked out from
-//! the game's Java, not recorded from a running game.
-
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::world::Stack;
@@ -25,7 +22,6 @@ fn put(sim: &mut Sim, at: (i32, i32, i32), block: &str) {
     sim.put(Pos::new(at.0, at.1, at.2), s);
 }
 
-/// A sim with a stone floor from -8 to 8 at y 0 and no random ticks.
 fn floor() -> Sim {
     let data = data();
     let mut rules = Rules::detect(&data);
@@ -44,8 +40,8 @@ fn pos(sim: &Sim, uid: u64) -> [f64; 3] {
     sim.entities().iter().find(|e| e.uid == uid).expect("the entity").pos
 }
 
-/// Snow of seven layers collides up to 0.75 high, which `Shapes.create` puts on a grid of
-/// quarters. What is stuck in it falls to the next quarter, not through to the floor.
+/// Seven layers of snow collide up to 0.75, and `Shapes.create` uses a grid of quarters. An entity
+/// stuck in the shape falls to the next quarter, not to the floor.
 #[test]
 fn what_is_stuck_in_a_block_rests_on_the_grid_inside_it() {
     let mut sim = floor();
@@ -58,8 +54,8 @@ fn what_is_stuck_in_a_block_rests_on_the_grid_inside_it() {
     assert_eq!(pos(&sim, m)[1], 1.25);
 }
 
-/// `Block.pushEntitiesUp` collides a block down from a block higher. A zombie with only its head
-/// in the farmland that turns to dirt is below the shape already and stays where it is.
+/// `Block.pushEntitiesUp` collides downwards from one block higher. A zombie with only its head in
+/// the block is already below the shape, so it is not lifted.
 #[test]
 fn a_block_growing_over_a_head_does_not_lift_its_owner() {
     let mut sim = floor();
@@ -72,8 +68,7 @@ fn a_block_growing_over_a_head_does_not_lift_its_owner() {
     assert_eq!(pos(&sim, z)[1], 1.0);
 }
 
-/// `Creaking.push` does nothing while it may not move, so the minecart it touches is pushed away
-/// and does not push it.
+/// `Creaking.push` does nothing while the creaking cannot move, so only the minecart is pushed.
 #[test]
 fn a_minecart_does_not_push_a_frozen_creaking() {
     let mut sim = floor();
@@ -88,14 +83,12 @@ fn a_minecart_does_not_push_a_frozen_creaking() {
     assert_eq!(pos(&sim, c), at);
 }
 
-// A player's own speed on the server.
-
 fn vel(sim: &Sim, uid: u64) -> [f64; 3] {
     sim.entities().iter().find(|e| e.uid == uid).expect("the entity").vel
 }
 
-/// `Player.travel` runs on the server too and leaves its speed: held in the air by its client, a
-/// player gains `(v - 0.08) * 0.98F` a tick, and one flying keeps 0.6 of what it had.
+/// `Player.travel` also runs on the server: a player that its client holds in the air gains `(v -
+/// 0.08) * 0.98F` a tick, and a flying one keeps 0.6 of its speed.
 #[test]
 fn the_server_moves_a_player_s_speed() {
     let mut sim = floor();
@@ -114,9 +107,9 @@ fn the_server_moves_a_player_s_speed() {
     assert_eq!(vel(&sim, p)[1], (first - 0.08) * drag * 0.6);
 }
 
-/// `getFluidFallingAdjustedMovement`: in water a player sinks by a sixteenth of its gravity,
-/// unless it sprints. A swimmer is drawn toward where it looks (`Player.travel`), here straight
-/// down: `(-1 - 0) * 0.085` before the water's 0.8.
+/// `getFluidFallingAdjustedMovement` sinks a player by a sixteenth of its gravity unless it
+/// sprints. `Player.travel` pulls a swimmer towards its look direction, here `(-1 - 0) * 0.085`
+/// before the water's 0.8.
 #[test]
 fn a_player_sinks_in_water_unless_it_sprints() {
     for (sprinting, swims, expected) in
@@ -137,13 +130,13 @@ fn a_player_sinks_in_water_unless_it_sprints() {
     }
 }
 
-/// `CurrentAccumulator.applyTo`: a current pushes a player by the mean of the flows it stands in,
-/// and anything else by their direction alone.
+/// `CurrentAccumulator.applyTo` averages the flows for a player, and normalises them for any other
+/// entity.
 #[test]
 fn a_current_pushes_a_player_by_its_mean() {
     let push = |player: bool| {
         let mut sim = floor();
-        // Shallow water, whose flow counts for as much as it is deep under 0.4.
+        // In water shallower than 0.4, the flow is scaled by the depth.
         put(&mut sim, (0, 1, 0), "water[level=6]");
         put(&mut sim, (1, 1, 0), "water[level=7]");
         for (x, z) in [(-1, 0), (2, 0), (0, 1), (0, -1), (1, 1), (1, -1)] {
@@ -161,8 +154,8 @@ fn a_current_pushes_a_player_by_its_mean() {
     assert!(own > 0.0 && own < 0.5 * other, "{own} {other}");
 }
 
-/// `Player.maybeBackOffFromEdge`: the server cuts the step of a sneaking player short where it
-/// would drop, in steps of 0.05, so a step far past the edge is taken back.
+/// `Player.maybeBackOffFromEdge` shortens the step of a sneaking player in steps of 0.05, so the
+/// server rejects a step far past the edge.
 #[test]
 fn a_sneaking_player_stops_at_an_edge() {
     for (crouching, flying) in [(true, false), (false, false), (true, true)] {
@@ -181,7 +174,7 @@ fn a_sneaking_player_stops_at_an_edge() {
     }
 }
 
-/// `Player.makeStuckInBlock` lets a flying player through a cobweb.
+/// `Player.makeStuckInBlock`.
 #[test]
 fn a_cobweb_does_not_hold_a_flying_player() {
     for flying in [false, true] {
@@ -194,7 +187,7 @@ fn a_cobweb_does_not_hold_a_flying_player() {
     }
 }
 
-/// `ServerExplosion.hurtEntities`: no explosion pushes a flying player.
+/// `ServerExplosion.hurtEntities`.
 #[test]
 fn an_explosion_does_not_push_a_flying_player() {
     for flying in [false, true] {
@@ -211,8 +204,7 @@ fn an_explosion_does_not_push_a_flying_player() {
     }
 }
 
-/// `ServerPlayer.isFallDamageResettingPortal`: a step through an end gateway forgets the fall of a
-/// player.
+/// `ServerPlayer.isFallDamageResettingPortal`.
 #[test]
 fn a_gateway_ends_a_player_s_fall() {
     for (block, fell) in [("air", 4.0), ("end_gateway", 2.0)] {
@@ -226,19 +218,15 @@ fn a_gateway_ends_a_player_s_fall() {
     }
 }
 
-// Gliding.
-
-/// A player in the air at (0.5, `y`, 0.5) looking level to the south, gliding with `item` on its
-/// chest if it can.
+/// Returns `None` if the player cannot glide with `item` on its chest.
 fn glider(sim: &mut Sim, y: f64, item: Stack) -> Option<u64> {
     let p = sim.add_player([0.5, y, 0.5], &PlayerOptions::default());
     sim.living_by_id_mut(p).unwrap().equipment[Slot::Chest as usize] = Some(item);
     sim.player_start_gliding(p).then_some(p)
 }
 
-/// `updateFallFlyingMovement` from rest, looking level: gravity less its lift is `-0.08 * 0.25`,
-/// a tenth of which turns into speed forward, less a tenth and the drag. `getBlockSpeedFactor`
-/// leaves a glider's speed alone over soul sand.
+/// `updateFallFlyingMovement` from rest, looking level: gravity minus lift is `-0.08 * 0.25`, and a
+/// tenth of it becomes forward speed. `getBlockSpeedFactor` ignores soul sand for a glider.
 #[test]
 fn a_glider_turns_its_fall_into_speed() {
     for ground in ["stone", "soul_sand"] {
@@ -253,8 +241,7 @@ fn a_glider_turns_its_fall_into_speed() {
     }
 }
 
-/// `handleFallFlyingCollisions`: a glider flung at a wall loses its speed there and is hurt by ten
-/// times that less 3.
+/// `handleFallFlyingCollisions` deals ten times the lost speed minus 3.
 #[test]
 fn a_glider_is_hurt_by_a_wall() {
     let mut sim = floor();
@@ -270,8 +257,8 @@ fn a_glider_is_hurt_by_a_wall() {
     assert!(sim.living_by_id(p).unwrap().health < 20.0);
 }
 
-/// `LivingEntity.canGlideUsing` asks for the `GLIDER` component on what is worn where
-/// `EQUIPPABLE` says, not for an elytra.
+/// `LivingEntity.canGlideUsing` needs the `GLIDER` component in the slot that `EQUIPPABLE` names,
+/// not an elytra.
 #[test]
 fn any_worn_glider_glides() {
     let with = |sim: &Sim, item: &str, c: &str| Stack { components: Some(c.into()), ..sim.held(item) };
@@ -294,8 +281,8 @@ fn any_worn_glider_glides() {
     assert!(!sim.player_start_gliding(p), "it flies");
 }
 
-/// `Shapes.collide` gives nothing once less than 1e-7 is left and shapes remain, but what the
-/// last one leaves however little. `Cursor3D` comes to the stone, further along z, last.
+/// `Shapes.collide` returns 0 when less than 1e-7 is left and shapes remain, but keeps any
+/// remainder after the last shape. `Cursor3D` visits the stone last, because it is further along z.
 #[test]
 fn blocks_are_met_along_x_first() {
     let mut sim = floor();
@@ -307,8 +294,8 @@ fn blocks_are_met_along_x_first() {
     assert_eq!((at[0], at[1]), (1.25, 5.0));
 }
 
-/// `PistonHeadBlock.SHAPES`: a long head facing up is the one facing north turned, whose grid
-/// across has planes only at the sides of its arm. What is stuck in its plate stops there.
+/// `PistonHeadBlock.SHAPES` rotates the north shape, so the grid of a head facing up has planes
+/// only at the sides of its arm. An entity stuck in the plate stops there.
 #[test]
 fn a_piston_head_facing_up_keeps_the_grid_of_one_facing_north() {
     let mut sim = floor();
@@ -320,7 +307,7 @@ fn a_piston_head_facing_up_keeps_the_grid_of_one_facing_north() {
     assert!((x - (0.375 - half)).abs() < 1e-9, "{x}");
 }
 
-/// `Player.onClimbable` is false for one that flies, so `isPushable` holds for it in a vine.
+/// `Player.onClimbable` is false while flying, so `isPushable` is true in a vine.
 #[test]
 fn a_flying_player_in_a_vine_is_pushed() {
     for flying in [false, true] {
@@ -333,8 +320,8 @@ fn a_flying_player_in_a_vine_is_pushed() {
     }
 }
 
-/// Starts a piston carrying a stone block west into `at`. The block is half way after one tick,
-/// all the way after two, and lands in the third.
+/// Starts a piston that pushes a stone block west into the given position. The block is half way
+/// after one tick, all the way after two, and lands in the third.
 fn carry(sim: &mut Sim, (x, y, z): (i32, i32, i32)) {
     put(sim, (x + 1, y, z), "stone");
     put(sim, (x + 2, y, z), "piston[extended=false,facing=west]");
@@ -342,10 +329,9 @@ fn carry(sim: &mut Sim, (x, y, z): (i32, i32, i32)) {
     sim.set(Pos::new(x + 3, y, z), power);
 }
 
-/// `Entity.moveTowardsClosestSpace` asks `isCollisionShapeFullBlock(level, pos)`, and a moving
-/// piston has a dynamic shape: a block that has come all the way fills its place a tick before it
-/// lands. An item caught among such blocks has only up to go, at 0.1 to 0.3 with the air's drag;
-/// while the one to the north is still half way, the item goes there instead.
+/// `Entity.moveTowardsClosestSpace` uses `isCollisionShapeFullBlock(level, pos)`, which is already
+/// true for a moving block one tick before it lands. With all sides full the item goes up at 0.1 to
+/// 0.3 times drag, and otherwise towards the late block.
 #[test]
 fn an_item_caught_by_moving_blocks_goes_where_none_has_arrived() {
     for (late, up) in [(false, true), (true, false)] {
@@ -370,8 +356,8 @@ fn an_item_caught_by_moving_blocks_goes_where_none_has_arrived() {
     }
 }
 
-/// `HopperBlockEntity.suckInItems` asks the same of the block above: one that has come all the
-/// way keeps the hopper from the items lying in it, and one half way does not.
+/// `HopperBlockEntity.suckInItems` uses the same check, so a fully extended moving block covers the
+/// hopper and a half-way one does not.
 #[test]
 fn a_block_that_has_come_all_the_way_covers_a_hopper() {
     for (ticks, taken) in [(1, 1), (2, 0)] {
@@ -389,7 +375,7 @@ fn a_block_that_has_come_all_the_way_covers_a_hopper() {
     }
 }
 
-/// `IceBall` is a `ThrowableItemProjectile` with the gravity they all have.
+/// `IceBall` has the default gravity of `ThrowableItemProjectile`.
 #[test]
 fn a_loaded_ice_ball_flies_as_a_snowball_does() {
     let mut sim = floor();
@@ -406,9 +392,8 @@ fn a_loaded_ice_ball_flies_as_a_snowball_does() {
     assert_eq!(snow[1..], ice[1..]);
 }
 
-/// `EntityFluidInteraction.applyCurrentsTo` judges the speed an entity would have with the push,
-/// not the one it has: a slow current's push of 0.0023333333333333335 grows to
-/// 0.0045000000000000005 only if both together stay under 0.003.
+/// `EntityFluidInteraction.applyCurrentsTo` checks the speed including the push: a push of
+/// 0.0023333333333333335 grows to 0.0045000000000000005 only if the sum stays under 0.003.
 #[test]
 fn a_weak_current_pushes_harder_what_it_nearly_stops() {
     let ground = 0.98 * 0.7;
@@ -419,7 +404,7 @@ fn a_weak_current_pushes_harder_what_it_nearly_stops() {
         for (x, z) in [(-1, 0), (2, 0), (0, 1), (0, -1), (1, 1), (1, -1)] {
             put(&mut sim, (x, 1, z), "stone");
         }
-        // `PrimedTnt.tick` slows it by 0.98 and on the ground by 0.7, then feels the fluids.
+        // `PrimedTnt.tick` applies drag of 0.98 and ground friction of 0.7 before the fluids.
         sim.summon_tnt([0.5, 1.0, 0.5], [before / ground, 0.0, 0.0], 80, 5000);
         sim.run(1);
         let x = vel(&sim, 5000)[0];
@@ -427,8 +412,7 @@ fn a_weak_current_pushes_harder_what_it_nearly_stops() {
     }
 }
 
-/// `LivingEntity.jumpOutOfFluid`: only what jumps, swims or is ridden hops over a wall that it
-/// swims against.
+/// `LivingEntity.jumpOutOfFluid` needs an entity that jumps, swims or is ridden.
 #[test]
 fn only_a_jumping_entity_hops_out_of_water() {
     for jumping in [false, true] {
@@ -451,8 +435,8 @@ fn only_a_jumping_entity_hops_out_of_water() {
     }
 }
 
-/// `EntityFluidInteraction.getFluidsToJumpIn` judges each fluid by its own depth: an entity on the
-/// ground in shallow lava and deep water swims up by 0.04 and does not leap.
+/// `EntityFluidInteraction.getFluidsToJumpIn` checks the depth of each fluid separately, so the
+/// entity swims up by 0.04 instead of jumping.
 #[test]
 fn shallow_lava_does_not_hide_deep_water_from_a_jump() {
     let mut sim = floor();
@@ -467,7 +451,7 @@ fn shallow_lava_does_not_hide_deep_water_from_a_jump() {
     assert!(y > 1.0 && y < 1.05, "{y}");
 }
 
-/// `ServerExplosion.hurtEntities` pushes nothing that rides.
+/// `ServerExplosion.hurtEntities` skips the push for passengers.
 #[test]
 fn an_explosion_does_not_push_a_rider() {
     for rides in [false, true] {
@@ -485,7 +469,7 @@ fn an_explosion_does_not_push_a_rider() {
     }
 }
 
-/// `IcicleBlock.fallOn`: its tip hurts as a stalagmite does.
+/// `IcicleBlock.fallOn`.
 #[test]
 fn an_icicle_pointing_up_hurts_as_pointed_dripstone_does() {
     let health = |block: &str| {
@@ -501,7 +485,7 @@ fn an_icicle_pointing_up_hurts_as_pointed_dripstone_does() {
     assert!(icicle < 14.0, "{icicle}");
 }
 
-/// `BrittleIceBlock.stepOn`, which `Entity.applyEffectsFromBlocks` calls for what stands on it.
+/// `BrittleIceBlock.stepOn`, called by `Entity.applyEffectsFromBlocks`.
 #[test]
 fn an_entity_standing_on_brittle_ice_cracks_it() {
     let mut sim = floor();

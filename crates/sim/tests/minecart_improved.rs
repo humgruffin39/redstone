@@ -1,6 +1,5 @@
-//! Minecarts in a world with the `minecart_improvements` experiment (`NewMinecartBehavior`).
-//! `data/minecart_improved.txt` holds what the game's own class does on rails alone; the rest is worked
-//! out from its code and from `AbstractMinecart`'s.
+//! `data/minecart_improved.txt` holds what the game's `NewMinecartBehavior` does on rails. Other
+//! expected values follow its code and that of `AbstractMinecart`.
 
 use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::{Nbt, from_snbt, path};
@@ -24,7 +23,7 @@ struct T {
 }
 
 impl T {
-    /// An empty world where minecarts go at most `speed` blocks a second.
+    /// `speed` is in blocks a second.
     fn new(speed: i32) -> T {
         let data = data();
         let mut rules = Rules::detect(&data);
@@ -37,13 +36,11 @@ impl T {
         self.sim.put(Pos::new(at.0, at.1, at.2), s);
     }
 
-    /// A rail on a stone.
     fn rail(&mut self, at: (i32, i32, i32), text: &str) {
         self.put((at.0, at.1 - 1, at.2), "stone");
         self.put(at, text);
     }
 
-    /// Rails from `x0` to `x1` along x, at y 1 and z 0.
     fn rails(&mut self, x0: i32, x1: i32) {
         for x in x0..=x1 {
             self.rail((x, 1, 0), "rail[shape=east_west]");
@@ -95,7 +92,7 @@ fn close(a: [f64; 3], b: [f64; 3], by: f64) -> bool {
     (0..3).all(|k| (a[k] - b[k]).abs() <= by)
 }
 
-/// Yaw and pitch, as the entity saves them.
+/// Yaw and pitch.
 fn rotation(t: &T, uid: u64) -> [f32; 2] {
     let tag = t.sim.entity_data(uid).expect("saved");
     match path(&tag, &["Rotation"]) {
@@ -107,8 +104,6 @@ fn rotation(t: &T, uid: u64) -> [f32; 2] {
     }
 }
 
-/// Speeds, places and turns on flat rails, round corners, over hills, through a dip, along powered
-/// rails and off the end.
 #[test]
 fn minecarts_go_along_their_rails_as_the_game_s_own_class_takes_them() {
     let mut cart: Option<(T, u64, String)> = None;
@@ -150,11 +145,10 @@ fn minecarts_go_along_their_rails_as_the_game_s_own_class_takes_them() {
     assert_eq!(checked, 150);
 }
 
-/// The same minecart without the experiment: 0.4 blocks a tick at most, whatever the rule says.
+/// Without the experiment a minecart moves at most 0.4 blocks a tick, whatever the rule says.
 #[test]
 fn the_experiment_is_off_unless_the_data_or_the_rules_say_so() {
-    // As the bench mod writes it for a world without and with the experiment. Data from before it
-    // was dumped lacks the field.
+    // The bench mod writes this field, but older data lacks it.
     let with = |on: bool| {
         let mut json: serde_json::Value = serde_json::from_str(&text()).unwrap();
         json["minecart_improvements"] = on.into();
@@ -177,7 +171,7 @@ fn the_experiment_is_off_unless_the_data_or_the_rules_say_so() {
     assert_eq!(rules.max_minecart_speed, 20);
 }
 
-/// `GameRules.MAX_MINECART_SPEED` requires the feature: 1 to 1000, 8 at first.
+/// `GameRules.MAX_MINECART_SPEED` is from 1 to 1000.
 #[test]
 fn the_speed_rule_is_there_only_with_the_experiment() {
     let mut t = T::new(8);
@@ -198,8 +192,8 @@ fn the_speed_rule_is_there_only_with_the_experiment() {
     }
 }
 
-/// `getMaxSpeed` in water is half of it, and a furnace minecart's half of that dry and three
-/// quarters wet. The rider of a minecart keeps it going longer (`getSlowdownFactor`).
+/// `getMaxSpeed` halves in water. For a furnace minecart it is half of that when dry, and three
+/// quarters when wet. A rider changes `getSlowdownFactor`.
 #[test]
 fn water_a_furnace_and_a_rider_change_how_fast_it_goes() {
     for (kind, wet, first) in [
@@ -219,7 +213,7 @@ fn water_a_furnace_and_a_rider_change_how_fast_it_goes() {
             t.put((x, 1, 0), "stone");
         }
         let cart = t.summon(kind, [0.5, 1.1, 0.5], [0.0; 3]);
-        // The first tick finds the water.
+        // The first tick detects the water.
         t.sim.run(1);
         t.entity_mut(cart).vel = [3.0, 0.0, 0.0];
         let from = t.pos(cart)[0];
@@ -237,8 +231,8 @@ fn water_a_furnace_and_a_rider_change_how_fast_it_goes() {
     assert!((t.vel(cart)[0] - 0.5 * 0.997).abs() < 1.0e-12, "{:?}", t.vel(cart));
 }
 
-/// `calculateSlopeSpeed` pulls a fifth as hard in water, which `AbstractMinecart` slows it in by
-/// another twentieth.
+/// `calculateSlopeSpeed` pulls a fifth as hard in water, and `AbstractMinecart` then slows the
+/// minecart by another twentieth.
 #[test]
 fn a_slope_pulls_less_under_water() {
     for (wet, pull) in [(false, 0.0078125 * 0.975), (true, 0.0078125 * 0.2 * 0.975 * 0.95f32 as f64)] {
@@ -255,8 +249,8 @@ fn a_slope_pulls_less_under_water() {
     }
 }
 
-/// `calculatePlayerInputSpeed`: a thousandth the way the player means to go, over an unpowered
-/// powered rail too.
+/// `calculatePlayerInputSpeed` adds 0.001 in the direction of the player's input, even on an
+/// unpowered powered rail.
 #[test]
 fn a_player_gets_a_minecart_going() {
     let mut t = T::new(8);
@@ -271,8 +265,6 @@ fn a_player_gets_a_minecart_going() {
     assert!((t.vel(cart)[2] - 0.001 * 0.997).abs() < 1.0e-12, "{:?}", t.vel(cart));
 }
 
-/// Every block of the way counts within one tick: the detector rail it runs over, the activator
-/// rail that locks a hopper minecart and one further on that lets it go again.
 #[test]
 fn a_fast_minecart_meets_every_rail_it_runs_over() {
     let mut t = T::new(200);
@@ -291,8 +283,7 @@ fn a_fast_minecart_meets_every_rail_it_runs_over() {
     assert!(t.sim.minecart_mut(cart).unwrap().enabled);
 }
 
-/// `MinecartHopper.makeStepAlongTrack`: it looks for an item at every step, not only where the
-/// tick ends, and takes one a tick.
+/// `MinecartHopper.makeStepAlongTrack` looks for an item at every step, and takes one a tick.
 #[test]
 fn a_fast_hopper_minecart_picks_up_what_it_passes() {
     let mut t = T::new(200);
@@ -307,8 +298,8 @@ fn a_fast_hopper_minecart_picks_up_what_it_passes() {
     assert_eq!(held, 1);
 }
 
-/// `pickupEntities` minds no speed, and `pushOtherMinecart` no direction. A minecart that runs
-/// into another shoves it a twentieth of a block a tick, as its own speed is gone by then.
+/// `pickupEntities` needs no minimum speed. `pushOtherMinecart` gives only 0.05 a tick, because the
+/// minecart's own speed is gone by then.
 #[test]
 fn a_slow_minecart_picks_up_and_a_minecart_shoves_another() {
     let mut t = T::new(8);
@@ -324,21 +315,21 @@ fn a_slow_minecart_picks_up_and_a_minecart_shoves_another() {
     let still = t.summon("chest_minecart", [2.0, 1.1, 0.5], [0.0; 3]);
     let cart = t.summon("chest_minecart", [0.7, 1.1, 0.5], [0.4, 0.0, 0.0]);
     t.sim.run(1);
-    // They touch at 0.98 apart.
+    // Minecarts touch at 0.98 apart.
     assert!((t.pos(cart)[0] - 1.02).abs() < 1.0e-6, "{:?}", t.pos(cart));
     assert!((t.vel(still)[0] - 0.05).abs() < 1.0e-6, "{:?}", t.vel(still));
     t.sim.run(40);
     assert!(t.pos(still)[0] > 3.0 && t.pos(still)[0] - t.pos(cart)[0] > 0.979, "{:?} {:?}", t.pos(still), t.pos(cart));
 }
 
-/// `AbstractMinecart.move` goes on only when `pushAndPickupEntities` pushed nothing. A mob the
-/// minecart ran into is pushed as soon as it rides, so the minecart stops short for this tick.
+/// `AbstractMinecart.move` stops for the tick if `pushAndPickupEntities` pushed something, and a
+/// mob is pushed as soon as it rides.
 #[test]
 fn a_minecart_stops_for_a_tick_at_what_it_picks_up() {
     let mut t = T::new(8);
     t.rails(-1, 12);
     let cart = t.summon("minecart", [0.5, 1.1, 0.5], [0.4, 0.0, 0.0]);
-    // 0.9 wide, it stops the minecart at 0.7.
+    // The pig is 0.9 wide, so it stops the minecart at 0.7.
     t.sim.summon_mob("pig", [1.64, 1.1, 0.5], &MobOptions { no_ai: true, ..Default::default() }).unwrap();
     t.sim.run(1);
     assert_eq!(t.riders(cart), 1);
@@ -347,7 +338,7 @@ fn a_minecart_stops_for_a_tick_at_what_it_picks_up() {
     assert!(t.pos(cart)[0] > 1.0, "{:?}", t.pos(cart));
 }
 
-/// `pushOtherMinecart` shoves a minecart across its own rail too.
+/// `pushOtherMinecart` ignores the direction of the other minecart's rail.
 #[test]
 fn a_minecart_shoves_one_that_stands_across_its_way() {
     let mut t = T::new(8);
@@ -359,7 +350,7 @@ fn a_minecart_shoves_one_that_stands_across_its_way() {
     assert!((t.vel(still)[0] - 0.05).abs() < 1.0e-6, "{:?}", t.vel(still));
 }
 
-/// `MinecartItem.useOn` settles a new minecart onto its rail, and puts none where one is.
+/// `MinecartItem.useOn`.
 #[test]
 fn minecart_items_settle_on_the_rail_and_never_share_it() {
     let mut t = T::new(8);
@@ -381,7 +372,8 @@ fn minecart_items_settle_on_the_rail_and_never_share_it() {
     }
 }
 
-/// `MinecartDispenseItemBehavior`, whose minecart `createMinecart` settles onto the rail too.
+/// `MinecartDispenseItemBehavior` also uses `createMinecart`, which settles the minecart onto the
+/// rail.
 #[test]
 fn a_dispenser_settles_its_minecart_on_the_rail() {
     let mut t = T::new(8);
@@ -394,13 +386,13 @@ fn a_dispenser_settles_its_minecart_on_the_rail() {
     t.sim.run(4);
     let carts = t.carts();
     assert_eq!(carts.len(), 1);
-    // 1.625 along, 0.725 up the slope; it then has a tick or so to start rolling back.
+    // It starts 1.625 along and 0.725 up the slope, and then has about a tick to roll back.
     assert!(carts[0][0] <= 1.625 && carts[0][0] > 1.55, "{carts:?}");
     assert!((carts[0][1] - (carts[0][0] + 0.1)).abs() < 1.0e-4, "{carts:?}");
 }
 
-/// `AbstractMinecart.move`: one a piston moves no longer counts as on its rails, so the next tick
-/// puts it on them again and turns it along them.
+/// `AbstractMinecart.move`: a minecart moved by a piston no longer counts as on its rails, so the
+/// next tick turns it along them again.
 #[test]
 fn a_piston_takes_a_minecart_off_its_rails() {
     let mut t = T::new(8);
@@ -426,8 +418,8 @@ fn a_piston_takes_a_minecart_off_its_rails() {
     assert_eq!(rotation(&t, cart)[0] % 180.0, 0.0);
 }
 
-/// `readAdditionalSaveData`: `FlippedRotation`, and `HasTicked`, which holds `firstTick` and here
-/// decides whether the minecart is put on its rail before gravity and speed count.
+/// `readAdditionalSaveData` reads `FlippedRotation` and `HasTicked`. `HasTicked` holds `firstTick`,
+/// which decides whether the minecart goes onto its rail before gravity and speed apply.
 #[test]
 fn a_saved_minecart_goes_on_as_it_was() {
     let mut t = T::new(16);
@@ -453,7 +445,7 @@ fn a_saved_minecart_goes_on_as_it_was() {
     assert!(u.sim.minecart_mut(again).unwrap().flipped);
     t.sim.run(10);
     u.sim.run(10);
-    // `onRails` is not saved, so the slope takes the loaded one a hair up or down once more.
+    // `onRails` is not saved, so the slope moves the loaded minecart slightly once more.
     assert!(close(t.pos(cart), u.pos(again), 1.0e-5), "{:?} and {:?}", t.pos(cart), u.pos(again));
     assert_eq!(t.vel(cart), u.vel(again));
     assert_eq!(rotation(&t, cart), rotation(&u, again));
@@ -461,7 +453,7 @@ fn a_saved_minecart_goes_on_as_it_was() {
     for (ticked, turned) in [("1b", true), ("0b", false)] {
         let mut t = T::new(8);
         t.rail((0, 1, 0), "activator_rail[shape=north_south]");
-        // Already counted as on rails, it is only turned along them on a first tick.
+        // A minecart that already counts as on rails turns along them only on a first tick.
         t.command(&format!("summon minecart 0.5 1.1 0.5 {{HasTicked:{ticked},Rotation:[33f,0f]}}"));
         let uid = t.sim.entities().iter().find(|e| matches!(e.kind, EntityKind::Minecart(_))).unwrap().uid;
         t.sim.minecart_mut(uid).unwrap().on_rails = true;
@@ -470,8 +462,8 @@ fn a_saved_minecart_goes_on_as_it_was() {
     }
 }
 
-/// `getMotionDirection` is the way the minecart faces, not a quarter turn from it, so a rider gets
-/// off elsewhere.
+/// `getMotionDirection` is the way the minecart faces, but a quarter turn from it without the
+/// experiment.
 #[test]
 fn a_rider_gets_off_by_the_way_the_minecart_faces() {
     let place = |improved: bool| {
@@ -484,21 +476,22 @@ fn a_rider_gets_off_by_the_way_the_minecart_faces() {
                 t.put((x, 0, z), "stone");
             }
         }
-        // Off rails, so it keeps its yaw of 0, south.
+        // Off rails it keeps its yaw of 0, which is south.
         let cart = t.summon("minecart", [0.5, 1.0, 0.5], [0.0; 3]);
         let pig = t.sim.summon_mob("pig", [0.5, 1.0, 0.5], &MobOptions { no_ai: true, ..Default::default() }).unwrap();
         assert!(t.sim.start_riding(pig, cart));
         t.command("ride @e[type=pig,limit=1] dismount");
         t.pos(pig)
     };
-    // `offsetsForDirection` tries the right hand first: west of south, north of west.
+    // `offsetsForDirection` tries the right side first: west when facing south, and north when
+    // facing west.
     assert_eq!(place(true), [-0.5, 1.0, 0.5]);
     assert_eq!(place(false), [0.5, 1.0, -0.5]);
 }
 
-/// `stepAlongTrack` finds no way (`normalize` gives zero) to an end nearer than 1e-5, which
-/// rounding makes of a whole number this far out. The move is then NaN: it goes nowhere, counts as
-/// a collision that takes the speed, and `setDeltaMovement` drops the rest.
+/// `stepAlongTrack` gets zero from `normalize` for an end nearer than 1e-5, which rounding causes
+/// this far out. The move is then NaN: it goes nowhere and counts as a collision, and
+/// `setDeltaMovement` drops the rest.
 #[test]
 fn a_minecart_with_no_way_to_go_stops_with_a_finite_speed() {
     let mut t = T::new(8);
@@ -511,7 +504,7 @@ fn a_minecart_with_no_way_to_go_stops_with_a_finite_speed() {
     assert_eq!(t.vel(cart), [0.0; 3]);
 }
 
-/// A minecart going west to east is turned to a pitch of -0.0, which its saved tag holds as 0.0.
+/// The game turns this minecart to a pitch of -0.0, but saves 0.0.
 #[test]
 fn a_flat_minecart_is_saved_with_a_pitch_of_zero() {
     let mut t = T::new(8);

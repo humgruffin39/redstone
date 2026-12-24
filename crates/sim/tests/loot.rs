@@ -1,7 +1,3 @@
-//! What broken blocks drop, by their loot tables in the game data: tools, enchantments, silk
-//! touch and fortune, explosions and their decay, and the block entities whose contents go with the
-//! item.
-
 use rdk_core::data::GameData;
 use rdk_core::nbt::{Nbt, from_snbt};
 use rdk_core::{BlockState, Pos};
@@ -28,7 +24,6 @@ struct T {
 }
 
 impl T {
-    /// A floor of bedrock at y 0, which nothing breaks.
     fn new(seed: u64) -> T {
         let data = data();
         let mut sim = Sim::new(data.clone(), Rules::detect(&data));
@@ -47,7 +42,6 @@ impl T {
         self.sim.put(p(at), s);
     }
 
-    /// A full stack of `item`, with the enchantments given as `id: level` pairs.
     fn tool(&self, item: &str, enchantments: &[(&str, i32)]) -> Stack {
         let mut st = self.sim.held(item);
         if !enchantments.is_empty() {
@@ -61,12 +55,10 @@ impl T {
         assert!(self.sim.mine_with(p(at), Some(tool)));
     }
 
-    /// The stacks the loot tables gave since the last call, as recorded.
     fn drops(&mut self) -> Vec<(String, u32)> {
         self.sim.take_dropped().into_iter().flat_map(|d| d.items).collect()
     }
 
-    /// The items lying in the world, by id and count.
     fn items(&self) -> Vec<(String, u32)> {
         self.sim
             .entities()
@@ -123,7 +115,7 @@ fn fortune_multiplies_ore_drops_by_chance_and_silk_touch_keeps_the_ore() {
         counts.insert(d[0].1);
         assert!(t.sim.notes().iter().any(|n| n.kind == NoteKind::Random && n.what.contains("diamond_ore drops")));
     }
-    // `ore_drops` at fortune III: one to four.
+    // `ore_drops` at fortune III gives one to four.
     assert!(counts.iter().all(|c| (1..=4).contains(c)), "{counts:?}");
     assert!(counts.len() > 1, "{counts:?}");
 
@@ -171,7 +163,7 @@ fn snow_gives_a_snowball_a_layer_only_to_an_entity() {
     t.mine((0, 1, 0), &shovel);
     assert_eq!(t.drops(), one("snowball", 3));
 
-    // With the block under it gone, it breaks by its shape update, with no entity, and
+    // Without its support, snow breaks through a shape update without an entity, so
     // `entity_properties` fails.
     t.put((2, 1, 0), "dirt");
     t.put((2, 2, 0), "snow[layers=1]");
@@ -198,8 +190,8 @@ fn a_tnt_explosion_drops_every_block_merged_into_stacks_of_sixteen() {
     let broken = dropped.len();
     let given: u32 = dropped.iter().flat_map(|d| d.items.iter()).map(|i| i.1).sum();
     assert!(broken > 20, "{broken} blocks broke");
-    // `tnt_explosion_drop_decay` is off by default, so TNT gives no explosion radius to the loot
-    // tables, and every block drops.
+    // `tnt_explosion_drop_decay` is off by default, so the loot tables get no explosion radius and
+    // every block drops.
     assert_eq!(given as usize, broken);
     let lying: u32 = t.items().iter().filter(|i| i.0 == "minecraft:dirt").map(|i| i.1).sum();
     assert_eq!(lying, given, "every drop lies in the world");
@@ -222,7 +214,6 @@ fn a_shulker_box_takes_its_items_with_it() {
     let Some(Nbt::List(slots)) = m.get("minecraft:container") else { panic!("{m:?}") };
     assert_eq!(slots.len(), 1);
 
-    // An empty one is a plain shulker box.
     t.put((1, 1, 0), "shulker_box[facing=up]");
     t.sim.load_block_entity(p((1, 1, 0)), Nbt::Compound(Default::default()));
     t.mine((1, 1, 0), &pick);

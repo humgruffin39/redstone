@@ -1,7 +1,3 @@
-//! Illagers, the witch, the ravager, the wandering trader, golems, creepers, endermen and the
-//! wither. Expected draws and timings are worked out from the game's Java (named in each test),
-//! not recorded from a running game.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::EntityKind;
@@ -26,8 +22,6 @@ struct T {
 }
 
 impl T {
-    /// A sim on easy, the instance's difficulty, with no random ticks, and a stone floor with
-    /// grass on top from -16 to 16 at y 0.
     fn new() -> T {
         let data = data();
         let mut rules = Rules::detect(&data);
@@ -78,7 +72,6 @@ impl T {
         self.sim.living_by_id(uid).expect("the entity").health
     }
 
-    /// The living entities of type `id`.
     fn living(&self, id: &str) -> Vec<u64> {
         let of = |e: &&rdk_sim::Entity| matches!(&e.kind, EntityKind::Living(l) if l.id == id);
         self.sim.entities().iter().filter(of).map(|e| e.uid).collect()
@@ -92,7 +85,6 @@ impl T {
         self.count(|k| matches!(k, EntityKind::Arrow { .. }))
     }
 
-    /// The item entities holding `item`, counted by stack size.
     fn items(&self, item: &str) -> u32 {
         let mut n = 0;
         for e in self.sim.entities() {
@@ -120,11 +112,9 @@ impl T {
     }
 }
 
-/// `Pillager.finalizeSpawn` draws from the level's generator: `Mob.enchantSpawnedEquipment` for
-/// the crossbow (`nextFloat() < 0.25 * specialMultiplier`), `Pillager.enchantSpawnedWeapon`'s
-/// `nextInt(300)`, nothing for the four empty armor slots, then
-/// `PatrollingMonster.finalizeSpawn`'s leader roll (`nextFloat() < 0.06F`, a command spawn is no
-/// patrol), then `Mob.finalizeSpawn`'s `triangle(0, 0.11485)` and `nextFloat() < 0.05F`.
+/// `Pillager.finalizeSpawn` draws `nextFloat()` in `Mob.enchantSpawnedEquipment` for the crossbow,
+/// then `nextInt(300)` in `Pillager.enchantSpawnedWeapon`, and nothing for the empty armour slots.
+/// `PatrollingMonster.finalizeSpawn` then draws the leader roll, and `Mob` draws last.
 #[test]
 fn summoning_a_pillager_draws_from_the_level() {
     let mut t = T::new();
@@ -142,8 +132,7 @@ fn summoning_a_pillager_draws_from_the_level() {
     assert_eq!(t.sim.raider_by_id(p).unwrap().patrol_leader, leader);
 }
 
-/// A seed whose leader roll comes under 0.06 makes a patrol leader with the ominous banner on its
-/// head, which `setDropChance(HEAD, 2.0F)` always drops.
+/// The leader roll is the third draw. `setDropChance(HEAD, 2.0F)` always drops the banner.
 #[test]
 fn a_patrol_leader_wears_the_ominous_banner() {
     let mut found = false;
@@ -169,8 +158,7 @@ fn a_patrol_leader_wears_the_ominous_banner() {
     assert!(found);
 }
 
-/// `RangedCrossbowAttackGoal`: a pillager targets a player, charges its crossbow and shoots;
-/// an arrow flies and the crossbow is empty again.
+/// `RangedCrossbowAttackGoal`.
 #[test]
 fn a_pillager_shoots_a_player() {
     let mut t = T::new();
@@ -180,9 +168,7 @@ fn a_pillager_shoots_a_player() {
     assert!(shot.is_some(), "the pillager never shot");
 }
 
-/// Illagers are allies (`AbstractIllager.considersEntityAsAlly`, `#illager_friends`), so a
-/// vindicator named Johnny, which goes for any living thing, still leaves a pillager alone, but
-/// goes for a cow.
+/// `AbstractIllager.considersEntityAsAlly` with `#illager_friends`.
 #[test]
 fn johnny_attacks_anything_but_illagers() {
     let mut t = T::new();
@@ -196,7 +182,6 @@ fn johnny_attacks_anything_but_illagers() {
     assert!(hit.is_some(), "Johnny left the cow alone");
 }
 
-/// A plain vindicator ignores the cow: only Johnny attacks any living thing.
 #[test]
 fn a_vindicator_leaves_cows_alone() {
     let mut t = T::new();
@@ -213,10 +198,9 @@ fn fangs(t: &T) -> usize {
     t.count(|k| matches!(k, EntityKind::EvokerFangs { .. }))
 }
 
-/// `EvokerSummonSpellGoal` (priority 4) comes before the fangs: with a target and no vexes about,
-/// `nextInt(8) + 1 > 0` always holds, so the first spell summons three vexes, a block up and
-/// within two blocks of the evoker. Each is the evoker's, bound to where it came, and lives
-/// `20 * (30 + nextInt(90))` ticks; owner and vex are allies.
+/// `EvokerSummonSpellGoal` comes before the fangs, and without vexes `nextInt(8) + 1 > 0` always
+/// holds. Each vex appears a block up and within two blocks of the evoker, and lives `20 * (30 +
+/// nextInt(90))` ticks.
 #[test]
 fn an_evoker_summons_vexes_first() {
     let mut t = T::new();
@@ -236,7 +220,7 @@ fn an_evoker_summons_vexes_first() {
         let origin = s.bound_origin.expect("an origin");
         assert!((origin.x as f64 + 0.5 - p[0]).abs() < 0.5 && (origin.z as f64 + 0.5 - p[2]).abs() < 0.5);
         assert_eq!(origin.y, 2);
-        // It may have had its first tick.
+        // The vex may have had its first tick.
         let life = s.limited_life_ticks;
         assert!(s.has_limited_life && (599..=2380).contains(&life) && (life % 20 == 0 || life % 20 == 19), "{life}");
         let (i, j) = (t.sim.entity_index(e).unwrap(), t.sim.entity_index(v).unwrap());
@@ -247,9 +231,8 @@ fn an_evoker_summons_vexes_first() {
     assert!(!t.sim.is_allied_to(i, j), "a vex of nobody's is no ally");
 }
 
-/// `EvokerAttackSpellGoal`: further than 3 off, sixteen fangs in a line toward the target (or
-/// two rings, 5 and 8, closer by); the fangs under the player bite it 8 ticks after their
-/// warm-up with indirect magic (`EvokerFangs.dealDamageTo`).
+/// `EvokerAttackSpellGoal` makes a line of sixteen fangs, or two rings of 5 and 8 when the target
+/// is within 3 blocks. `EvokerFangs.dealDamageTo` bites 8 ticks after the warm-up.
 #[test]
 fn evoker_fangs_bite_the_target() {
     let mut t = T::new();
@@ -263,8 +246,8 @@ fn evoker_fangs_bite_the_target() {
     assert!(bitten.is_some(), "the fangs missed");
 }
 
-/// `EvokerFangs` without an owner (as `/summon` makes them) bite anything on them with 6 magic
-/// damage at warm-up -8, and are gone 22 ticks after the warm-up.
+/// `EvokerFangs` without an owner deal 6 magic damage at warm-up -8, and disappear 22 ticks after
+/// the warm-up.
 #[test]
 fn unowned_fangs_bite_with_magic() {
     let mut t = T::new();
@@ -280,9 +263,8 @@ fn unowned_fangs_bite_with_magic() {
     assert!(!t.sim.entities().iter().any(|e| e.uid == f));
 }
 
-/// `IllusionerMirrorSpellGoal` (priority 4) goes first once it has a target: 1200 ticks of
-/// invisibility. The blindness spell needs a local difficulty over normal, which easy never is.
-/// Then it shoots arrows with its bow (`RangedBowAttackGoal`).
+/// `IllusionerMirrorSpellGoal` comes first. The blindness spell needs a local difficulty above
+/// normal, which easy never has.
 #[test]
 fn an_illusioner_turns_invisible_and_shoots() {
     let mut t = T::new();
@@ -295,10 +277,9 @@ fn an_illusioner_turns_invisible_and_shoots() {
     assert!(t.sim.living_by_id(p).unwrap().effect("minecraft:blindness").is_none());
 }
 
-/// `Ravager.aiStep`: bumping into leaves with mob griefing on (`horizontalCollision`), it
-/// breaks every leaves block within 0.2 of it (`destroyBlock(pos, true, this)`). Leaves cost it
-/// nothing to path through (`setPathfindingMalus(LEAVES, 0)`), so it walks into a hedge on its
-/// way to a player it sees over the top.
+/// `Ravager.aiStep` breaks leaves within 0.2 of it on a `horizontalCollision`.
+/// `setPathfindingMalus(LEAVES, 0)` lets it walk into the hedge on its way to the player, whom it
+/// sees over the top.
 #[test]
 fn a_ravager_tramples_leaves() {
     let mut t = T::new();
@@ -317,8 +298,7 @@ fn a_ravager_tramples_leaves() {
     assert_eq!(t.items("minecraft:oak_leaves"), 0, "leaves drop nothing without shears");
 }
 
-/// `CropBlock.entityInside`: a ravager standing in wheat breaks it, dropping what it would by
-/// hand; a zombie standing in it does not.
+/// `CropBlock.entityInside`.
 #[test]
 fn a_ravager_tramples_crops() {
     let mut t = T::new();
@@ -335,9 +315,8 @@ fn a_ravager_tramples_crops() {
     assert_eq!(t.block((4, 1, 0)), "minecraft:wheat");
 }
 
-/// `Ravager.doHurtTarget` sets `attackTick` to 10, which keeps it still (`isImmobile`) for ten
-/// ticks; `Ravager.aiStep` takes one off in the tick of the bite, after `serverAiStep`. It bites
-/// for 12 attack damage, which easy scales to `12 / 2 + 1 = 7`.
+/// `Ravager.doHurtTarget` sets `attackTick` to 10, and `Ravager.aiStep` takes one off in the same
+/// tick. Easy scales the 12 attack damage to `12 / 2 + 1 = 7`.
 #[test]
 fn a_ravager_bites_and_stands_still() {
     let mut t = T::new();
@@ -349,9 +328,8 @@ fn a_ravager_bites_and_stands_still() {
     assert_eq!(t.sim.ravager_ticks(r).unwrap().0, 9);
 }
 
-/// `blockedByItem`: half the time (`nextDouble() < 0.5`) a stun of 40 ticks, after which
-/// `roarTick` is 20 and at 10 it roars: 6 attack damage to the living within 4 but illagers, and
-/// a shove for all but players.
+/// `blockedByItem` stuns for 40 ticks if `nextDouble() < 0.5`. `roarTick` then starts at 20, and at
+/// 10 the roar deals 6 damage to the living within 4 blocks, except illagers.
 #[test]
 fn a_stunned_ravager_roars() {
     let mut seed = None;
@@ -383,8 +361,8 @@ fn a_stunned_ravager_roars() {
     assert_eq!(t.health(p), 24.0);
 }
 
-/// `Witch.performRangedAttack`: a player 6 off (under 8, so no slowness) with 20 health (at least
-/// 8) gets a splash potion of poison.
+/// `Witch.performRangedAttack`: poison needs a target with at least 8 health, and slowness comes
+/// first only from 8 blocks away.
 #[test]
 fn a_witch_throws_poison_at_a_healthy_player() {
     let mut t = T::new();
@@ -399,13 +377,13 @@ fn a_witch_throws_poison_at_a_healthy_player() {
     let thrown = t.run_until(400, |t| potion(t).is_some());
     assert!(thrown.is_some(), "no potion");
     assert!(potion(&t).unwrap().contains("minecraft:poison"), "{:?}", potion(&t));
-    // `new ThrownSplashPotion(level, witch, stack)`: it is the witch's.
+    // `new ThrownSplashPotion(level, witch, stack)`.
     let thrown = |e: &&rdk_sim::Entity| matches!(&e.kind, EntityKind::Thrown { .. });
     let uid = t.sim.entities().iter().find(thrown).unwrap().uid;
     assert_eq!(t.sim.owner_of(uid), Some(w));
 }
 
-/// `Witch.getDamageAfterMagicAbsorb`: `#witch_resistant_to` (magic among them) hurts it for 15%.
+/// `Witch.getDamageAfterMagicAbsorb` takes 15% of `#witch_resistant_to`, which includes magic.
 #[test]
 fn witches_resist_magic() {
     let mut t = T::new();
@@ -414,8 +392,8 @@ fn witches_resist_magic() {
     assert!((t.health(w) - (26.0 - 10.0 * 0.15)).abs() < 1.0e-4, "{}", t.health(w));
 }
 
-/// `Witch.aiStep`: hurt, it sooner or later (`nextFloat() < 0.05F`) drinks a potion of healing:
-/// 32 ticks with the potion in hand and 0.25 less speed, then 4 health back (`instant_health`).
+/// `Witch.aiStep` starts to drink if `nextFloat() < 0.05F`. After 32 ticks `instant_health` heals
+/// 4.
 #[test]
 fn a_hurt_witch_drinks_healing() {
     let mut t = T::new();
@@ -427,20 +405,19 @@ fn a_hurt_witch_drinks_healing() {
     assert!(held.unwrap().components.unwrap().contains("minecraft:healing"));
     let before = t.health(w);
     let done = t.run_until(40, |t| !t.sim.witch_drinking(w).unwrap().0).expect("still drinking");
-    // `usingTime-- <= 0` holds on the 33rd tick after the one that started it.
+    // `usingTime-- <= 0` holds on the 33rd tick after the one that started the drink.
     assert_eq!(done, 32);
     t.sim.run(1);
     assert!(t.health(w) >= before + 4.0 - 1.0e-4, "{} after {before}", t.health(w));
     assert_eq!(t.sim.witch_drinking(w).unwrap().1, None);
 }
 
-/// `Witch.aiStep` takes the potion with `setItemSlot`: a potion is not equippable, so
-/// `LivingEntity.onEquipItem` makes an `unequip` game event (frequency 4) as the drink starts and
-/// another as it ends.
+/// `Witch.aiStep` uses `setItemSlot`. A potion is not equippable, so `LivingEntity.onEquipItem`
+/// sends an `unequip` event (frequency 4) at the start and at the end of the drink.
 #[test]
 fn a_sensor_hears_a_witch_take_and_put_away_its_potion() {
     let mut t = T::new();
-    // Facing north, so the input is on the south side.
+    // The sensor faces north, so its input is on the south side.
     t.put((3, 1, 0), "calibrated_sculk_sensor[facing=north]");
     t.put((3, 1, 1), "target[power=4]");
     let active = |t: &T| {
@@ -454,15 +431,14 @@ fn a_sensor_hears_a_witch_take_and_put_away_its_potion() {
     assert!(start.is_some(), "no drink");
     assert!(!active(&t));
     assert!(t.run_until(20, active).is_some(), "the start is not heard");
-    // `ACTIVE_TICKS` is 10 and the cooldown another 10, before the 33rd tick.
+    // `ACTIVE_TICKS` is 10 and the cooldown another 10, which end before the 33rd tick.
     assert!(t.run_until(32, |t| !t.sim.witch_drinking(w).unwrap().0).is_some(), "still drinking");
     assert!(!active(&t));
     assert!(t.run_until(20, active).is_some(), "the end is not heard");
 }
 
-/// `UseItemGoal` with a potion of invisibility when it is dark outside (`isDarkOutside`): 32
-/// ticks of drinking, then `PotionContents.onConsume` gives 3600 ticks of invisibility; by day
-/// the milk bucket clears it again (`ClearAllStatusEffectsConsumeEffect`).
+/// `UseItemGoal` depends on `isDarkOutside`. The potion takes 32 ticks and gives 3600 ticks of
+/// invisibility, and milk has `ClearAllStatusEffectsConsumeEffect`.
 #[test]
 fn a_wandering_trader_drinks_invisibility_at_night_and_milk_by_day() {
     let mut t = T::new();
@@ -477,8 +453,7 @@ fn a_wandering_trader_drinks_invisibility_at_night_and_milk_by_day() {
     assert!(milk.is_some(), "no milk");
 }
 
-/// `WanderingTrader.maybeDespawn`: the delay counts down each tick and the trader is gone when it
-/// reaches 0, but not while it trades.
+/// `WanderingTrader.maybeDespawn` does not count down while it trades.
 #[test]
 fn a_wandering_trader_leaves_when_its_time_is_up() {
     let mut t = T::new();
@@ -487,7 +462,8 @@ fn a_wandering_trader_leaves_when_its_time_is_up() {
     let p = t.sim.add_player([2.5, 1.0, 0.5], &PlayerOptions::default());
     t.sim.trader_set_despawn_delay(w, 10);
     assert!(t.sim.trader_interact(w, p));
-    // `updateTrades`: 2 it buys, 2 uncommon and 5 common; what it buys pays emeralds.
+    // `updateTrades` adds 2 offers that the trader buys for emeralds, then 2 uncommon and 5 common
+    // ones.
     let offers = t.sim.trader_offers(w);
     assert_eq!(offers.len(), 9);
     assert!(offers[..2].iter().all(|o| o.result.item == "minecraft:emerald"), "{offers:?}");
@@ -501,7 +477,7 @@ fn a_wandering_trader_leaves_when_its_time_is_up() {
     assert!(t.sim.living_by_id(w).is_none());
 }
 
-/// `AvoidEntityGoal(Pillager, 15)`: a trader keeps away from a pillager.
+/// `AvoidEntityGoal(Pillager, 15)`.
 #[test]
 fn a_wandering_trader_flees_pillagers() {
     let mut t = T::new();
@@ -512,8 +488,7 @@ fn a_wandering_trader_flees_pillagers() {
     assert!(t.pos(w)[0] > 3.0, "{:?}", t.pos(w));
 }
 
-/// `CarvedPumpkinBlock.trySpawnGolem`: a pumpkin on a T of iron blocks clears it and makes a
-/// player-created iron golem in the middle of the column's bottom block.
+/// `CarvedPumpkinBlock.trySpawnGolem`.
 #[test]
 fn a_pumpkin_on_iron_blocks_makes_an_iron_golem() {
     let mut t = T::new();
@@ -531,7 +506,7 @@ fn a_pumpkin_on_iron_blocks_makes_an_iron_golem() {
     }
 }
 
-/// `IronGolem.mobInteract` with an iron ingot heals 25, and only while hurt.
+/// `IronGolem.mobInteract` heals 25.
 #[test]
 fn an_iron_ingot_repairs_an_iron_golem() {
     let mut t = T::new();
@@ -539,14 +514,13 @@ fn an_iron_ingot_repairs_an_iron_golem() {
     assert!(!t.sim.iron_golem_repair(g));
     assert!(t.sim.damage_entity(g, "generic", 60.0));
     assert_eq!(t.health(g), 40.0);
-    // `getCrackiness`: 40 of 100 is under 0.5, so medium (2).
+    // `getCrackiness`: 40 of 100 is under 0.5, so it is medium (2).
     assert_eq!(t.sim.iron_golem_crackiness(g), Some(2));
     assert!(t.sim.iron_golem_repair(g));
     assert_eq!(t.health(g), 65.0);
 }
 
-/// `NearestAttackableTargetGoal(Mob, .., enemy and not a creeper)`: an iron golem goes for a
-/// zombie and hits it hard (`IronGolem.doHurtTarget`), but leaves a creeper alone.
+/// `NearestAttackableTargetGoal` of the golem takes enemies, but no creeper.
 #[test]
 fn an_iron_golem_attacks_a_zombie_but_not_a_creeper() {
     let mut t = T::new();
@@ -560,7 +534,7 @@ fn an_iron_golem_attacks_a_zombie_but_not_a_creeper() {
     assert_eq!(t.health(c), 20.0);
 }
 
-/// `SnowGolem.aiStep`: it leaves snow where it stands; `shear` takes its pumpkin, which drops.
+/// `SnowGolem.aiStep` and `shear`.
 #[test]
 fn a_snow_golem_leaves_snow_and_can_be_sheared() {
     let mut t = T::new();
@@ -573,7 +547,7 @@ fn a_snow_golem_leaves_snow_and_can_be_sheared() {
     assert!(!t.sim.shear_mob(g, None, None));
 }
 
-/// `SnowGolem.performRangedAttack`: a snow golem throws snowballs at a zombie.
+/// `SnowGolem.performRangedAttack`.
 #[test]
 fn a_snow_golem_throws_snowballs() {
     let mut t = T::new();
@@ -585,8 +559,7 @@ fn a_snow_golem_throws_snowballs() {
     assert!(thrown.is_some(), "no snowball");
 }
 
-/// `SwellGoal` and `Creeper.tick`: next to a player it swells for 30 ticks (`maxSwell`) and
-/// explodes, hurting the player, and is gone.
+/// `SwellGoal` and `Creeper.tick`: `maxSwell` is 30 ticks.
 #[test]
 fn a_creeper_explodes_next_to_a_player() {
     let mut t = T::new();
@@ -595,12 +568,12 @@ fn a_creeper_explodes_next_to_a_player() {
     let swelling = t.run_until(100, |t| t.sim.creeper_by_id(c).is_some_and(|k| k.swell > 0));
     assert!(swelling.is_some(), "it never swelled");
     let gone = t.run_until(40, |t| t.sim.living_by_id(c).is_none());
-    // The first tick of swelling was seen above: 29 more ticks reach 30.
+    // The first tick of swelling was seen above, so 29 more ticks reach 30, counted here from 0.
     assert_eq!(gone, Some(28));
     assert!(t.health(p) < 20.0);
 }
 
-/// `Creeper.thunderHit`: lightning charges a creeper (and hurts it for 5).
+/// `Creeper.thunderHit`.
 #[test]
 fn lightning_charges_a_creeper() {
     let mut t = T::new();
@@ -611,8 +584,7 @@ fn lightning_charges_a_creeper() {
     assert!(t.sim.creeper_by_id(c).unwrap().powered);
 }
 
-/// `Creeper.mobInteract` with flint and steel (`ignite`): lit, it swells to its end with no
-/// target: 30 ticks.
+/// `Creeper.mobInteract` calls `ignite`, and the creeper then swells for 30 ticks without a target.
 #[test]
 fn an_ignited_creeper_explodes() {
     let mut t = T::new();
@@ -622,8 +594,8 @@ fn an_ignited_creeper_explodes() {
     assert_eq!(gone, Some(29));
 }
 
-/// `EndermanTakeBlockGoal`: dirt is `#enderman_holdable`, so an enderman walled in by it picks
-/// some up before long (from its feet up, within 2 across), carrying its default state.
+/// `EndermanTakeBlockGoal` takes a `#enderman_holdable` block within 2 blocks across, from its feet
+/// up.
 #[test]
 fn an_enderman_picks_up_dirt() {
     let mut t = T::new();
@@ -654,7 +626,7 @@ fn an_enderman_picks_up_dirt() {
     assert_eq!(dirt, 15);
 }
 
-/// `Enderman.hurtServer`: a projectile's damage does not hurt it; it teleports away instead.
+/// `Enderman.hurtServer`.
 #[test]
 fn an_enderman_dodges_projectiles() {
     let mut t = T::new();
@@ -665,8 +637,7 @@ fn an_enderman_dodges_projectiles() {
     assert_ne!(t.pos(e), [0.5, 1.0, 0.5]);
 }
 
-/// `Enderman.isSensitiveToWater`: in water it is hurt (`drown`, 1), and, hurt by no living
-/// thing, nine times in ten teleports.
+/// `Enderman.isSensitiveToWater`: the `drown` damage is 1.
 #[test]
 fn water_hurts_an_enderman() {
     let mut t = T::new();
@@ -677,15 +648,14 @@ fn water_hurts_an_enderman() {
     assert_eq!(t.health(e), 39.0);
 }
 
-/// `EndermanLookForPlayerGoal` with `isBeingStaredBy`: a player looking straight at its eyes
-/// from 5 blocks becomes its target after `adjustedTickDelay(5)`.
+/// `EndermanLookForPlayerGoal` uses `isBeingStaredBy`, and waits for `adjustedTickDelay(5)`.
 #[test]
 fn an_enderman_turns_on_a_player_who_stares() {
     let mut t = T::new();
     t.sim.set_clock(18000);
     let e = t.summon("enderman", [0.5, 1.0, 0.5]);
     let p = t.sim.add_player([0.5, 1.0, -4.5], &PlayerOptions::default());
-    // Looking along +z (yaw 0), up at its eyes: 2.55 against the player's 1.62.
+    // Along +z (yaw 0) and up at the enderman's eyes, at 2.55 against the player's 1.62.
     let dy = 2.55f64 - 1.62;
     let x_rot = -(dy / 5.0).atan().to_degrees() as f32;
     let l = t.sim.living_by_id_mut(p).unwrap();
@@ -696,9 +666,8 @@ fn an_enderman_turns_on_a_player_who_stares() {
     assert!(t.sim.enderman_by_id(e).unwrap().creepy);
 }
 
-/// `WitherSkullBlock.checkSpawn`: three wither skeleton skulls on a T of soul sand make a
-/// wither, charging (`makeInvulnerable`: 220 ticks at a third of 300 health); it heals 10 every
-/// 10 ticks meanwhile, takes no harm, and bursts (a power 7 explosion) when the charge runs out.
+/// `WitherSkullBlock.checkSpawn` calls `makeInvulnerable`: 220 ticks from a third of 300 health.
+/// The wither heals 10 every 10 ticks, and then explodes with a power of 7.
 #[test]
 fn a_built_wither_charges_and_bursts() {
     let mut t = T::new();

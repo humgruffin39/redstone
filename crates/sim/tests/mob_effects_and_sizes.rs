@@ -1,6 +1,3 @@
-//! What the `infested` effect, the `scale` attribute, growing up and a fox's food do to mobs,
-//! with expected values worked out from the game's code.
-
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::world::Stack;
@@ -22,7 +19,6 @@ struct T {
 }
 
 impl T {
-    /// A stone floor from -16 to 16 at y 0.
     fn new() -> T {
         let data = data();
         let mut rules = Rules::detect(&data);
@@ -43,7 +39,6 @@ impl T {
         self.sim.put(Pos::new(at.0, at.1, at.2), s);
     }
 
-    /// A mob without AI, past its first tick.
     fn mob(&mut self, id: &str, at: [f64; 3], age: Option<i32>) -> u64 {
         let opts = MobOptions { no_ai: true, reason: None, age, ..Default::default() };
         let uid = self.sim.summon_mob(id, at, &opts).unwrap();
@@ -64,7 +59,7 @@ impl T {
         self.sim.entities()[self.at(uid)].pos
     }
 
-    /// Width and height of its box.
+    /// Width and height.
     fn size(&self, uid: u64) -> (f64, f64) {
         let b = self.sim.entities()[self.at(uid)].aabb();
         (b[3] - b[0], b[4] - b[1])
@@ -79,9 +74,8 @@ fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1.0e-5
 }
 
-/// `InfestedMobEffect`: `nextFloat() <= 0.1`, then `1 + nextInt(2)` silverfish from half its
-/// height, each `nextFloat()` turned. The hit draws before the effect does, so what comes out
-/// is compared over many hits.
+/// `InfestedMobEffect`: `nextFloat() <= 0.1`, then `1 + nextInt(2)` silverfish. The hit draws
+/// before the effect does, so the test counts over many hits.
 #[test]
 fn a_hurt_infested_mob_lets_out_silverfish() {
     let mut bursts = Vec::new();
@@ -96,7 +90,7 @@ fn a_hurt_infested_mob_lets_out_silverfish() {
         if n > 0 {
             bursts.push(n);
             let e = t.sim.entities().last().unwrap();
-            // Half of a cow's 1.4, and 0.3 of a level look: any way, but no faster.
+            // Half of the cow's height of 1.4, and 0.3 of a level look.
             assert!(near(e.pos[1], 1.0 + 1.4f32 as f64 / 2.0), "{:?}", e.pos);
             assert!(near((e.vel[0].powi(2) + e.vel[2].powi(2)).sqrt(), 0.3), "{:?}", e.vel);
             assert!(near(e.vel[1], 0.0));
@@ -109,7 +103,7 @@ fn a_hurt_infested_mob_lets_out_silverfish() {
     assert!(bursts.contains(&1) && bursts.contains(&2));
 }
 
-/// `getDimensions(pose).scale(getScale())`: the box and the eyes.
+/// `getDimensions(pose).scale(getScale())`.
 #[test]
 fn scale_changes_a_mobs_size() {
     let mut t = T::new();
@@ -117,7 +111,8 @@ fn scale_changes_a_mobs_size() {
     assert!(near(t.size(cow).0, 0.9) && near(t.size(cow).1, 1.4));
     t.scale(cow, 2.0);
     assert!(near(t.size(cow).0, 1.8) && near(t.size(cow).1, 2.8), "{:?}", t.size(cow));
-    // Grown on a floor it goes to the free place nearest its old center: standing on the floor.
+    // A mob that grows goes to the free place nearest its old centre, which here is standing on the
+    // floor.
     assert!(near(t.pos(cow)[1], 1.0), "{:?}", t.pos(cow));
     t.scale(cow, 0.5);
     assert!(near(t.size(cow).0, 0.45) && near(t.size(cow).1, 0.7));
@@ -136,8 +131,7 @@ fn some_types_bound_their_scale() {
     assert_eq!(t.size(g), before);
 }
 
-/// `AgeableMob.onSyncedDataUpdated(DATA_BABY_ID)`: a calf grown up beside a wall is moved out
-/// of it, 0.45 (half a cow) from the wall's face.
+/// `AgeableMob.onSyncedDataUpdated(DATA_BABY_ID)`. Half a cow is 0.45 wide.
 #[test]
 fn a_mob_growing_up_is_moved_out_of_a_wall() {
     let mut t = T::new();
@@ -155,7 +149,7 @@ fn a_mob_growing_up_is_moved_out_of_a_wall() {
     assert!((p[0] - (1.0 - 0.45)).abs() < 1.0e-4, "{p:?}");
 }
 
-/// `canBeABaby` is false for parrots, slimes and magma cubes, whatever age they are given.
+/// `canBeABaby` is false for these types.
 #[test]
 fn a_type_that_is_never_a_baby_stays_grown() {
     let mut t = T::new();
@@ -165,8 +159,8 @@ fn a_type_that_is_never_a_baby_stays_grown() {
     }
 }
 
-/// `AgeableMob.ageBoundaryReached` and `AbstractBoat.hasEnoughSpaceFor`: a cow (0.9) stays in a
-/// boat (1.375), a hoglin does whatever its size, and a horse (1.3964844) gets off.
+/// `AgeableMob.ageBoundaryReached` and `AbstractBoat.hasEnoughSpaceFor`: a boat is 1.375 wide, a
+/// cow 0.9 and a horse 1.3964844. A hoglin stays whatever its size.
 #[test]
 fn a_mob_grown_too_wide_leaves_its_boat() {
     let rides = |id: &str| {
@@ -203,7 +197,7 @@ fn fox_that_ate(item: &str, components: Option<String>) -> (T, u64) {
     panic!("the fox did not eat {item}");
 }
 
-/// `TeleportRandomlyConsumeEffect`: within 8 blocks each way, onto the floor, a teleport.
+/// `TeleportRandomlyConsumeEffect` teleports within 8 blocks each way.
 #[test]
 fn a_fox_teleports_after_eating_chorus_fruit() {
     let mut t = T::new();
@@ -213,12 +207,11 @@ fn a_fox_teleports_after_eating_chorus_fruit() {
     let p = t.pos(fox);
     assert!((p[0] - 0.5).abs() <= 8.0 && (p[2] - 0.5).abs() <= 8.0);
     assert!((p[0] - 0.5).abs() > 1.0e-3 || (p[2] - 0.5).abs() > 1.0e-3, "{p:?}");
-    // `randomTeleport` keeps the fraction of the drawn height above the floor's block.
+    // `randomTeleport` keeps the fraction of the drawn height.
     assert!((1.0..2.0).contains(&p[1]), "{p:?}");
 }
 
-/// A fox eating honey loses its poison (`RemoveStatusEffectsConsumeEffect`), and one eating a
-/// suspicious stew gets the stew's effects.
+/// Honey has `RemoveStatusEffectsConsumeEffect`.
 #[test]
 fn a_fox_feels_what_it_eats() {
     let (t, fox) = fox_that_ate("minecraft:honey_bottle", None);

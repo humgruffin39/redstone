@@ -1,6 +1,3 @@
-//! Behaviour checks against what the game does, using the game data of the josanism profile.
-//! The data comes from `cargo test -p rdk-real -- --ignored`, which starts the server once.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{Area, BlockState, Dir, Pos};
 use rdk_sim::{Rules, Sim, Wires};
@@ -368,7 +365,6 @@ fn a_piston_traces_back_to_the_lever_that_moved_it() {
     });
 }
 
-/// Sand dug out from under falls, and the change where it lands goes back through the entity.
 #[test]
 fn causes_follow_a_falling_block_and_a_random_tick() {
     use rdk_core::Area;
@@ -392,14 +388,13 @@ fn causes_follow_a_falling_block_and_a_random_tick() {
     let first = chain.last().unwrap();
     assert_eq!((first.via, first.pos), (Via::Action, Pos::new(0, 4, 0)), "{chain:?}");
     assert_eq!(rdk_sim::split(&h, &h), None);
-    // With the first step let go of, what is left still belongs to the same changes.
+    // Forgetting the first step must keep the rest of the chain.
     t.sim.forget_causes(t.sim.causes_kept() - 1);
     let left = t.sim.history(&changes);
     let mut kept = chain[..chain.len() - 1].to_vec();
     kept.last_mut().unwrap().start = Some(rdk_sim::Start::Forgotten);
     assert_eq!(left.why_changed(landed.pos, None).unwrap(), kept);
 
-    // A lit ore goes out at a random tick, which starts the chain.
     let mut t = T::with(rdk_sim::Rules { random_tick_speed: 400, ..T::new(Wires::Vanilla).sim.rules().clone() });
     t.sim.trace_causes(true);
     t.put((4, 1, 0), "redstone_ore[lit=true]");
@@ -422,10 +417,10 @@ fn causes_let_go_are_not_taken_for_later_ones() {
     let old = t.sim.take_changes().last().and_then(|c| c.cause).expect("a traced change");
     t.sim.forget_causes(0);
     assert_eq!(t.sim.causes_kept(), 0);
-    // The repeater's tick was scheduled by a step that is gone.
+    // The scheduled tick of the repeater belongs to a forgotten step.
     t.sim.run(9);
     let change = t.sim.take_changes().into_iter().find(|c| c.pos == Pos::new(1, 1, 0)).expect("the repeater turns on");
-    // By now there are more steps than when the old ones went.
+    // Creates more steps than existed when the old ones were forgotten, so that ids could collide.
     for _ in 0..old {
         t.use_at((0, 1, 0));
     }
@@ -455,7 +450,7 @@ fn sand_falls_onto_stone_but_breaks_on_a_slab() {
     assert_eq!(t.name((0, 6, 0)), "sand");
     t.sim.run(1);
     assert_eq!(t.name((0, 6, 0)), "air", "falls on its second tick");
-    // Five blocks down, gaining 0.04 a tick and losing 2% to drag, it lands 16 ticks later.
+    // It falls five blocks with 0.04 gravity and 2% drag, and lands 16 ticks later.
     t.sim.run(15);
     assert_eq!(t.name((0, 1, 0)), "air");
     t.sim.run(1);
@@ -613,7 +608,7 @@ fn scaffolding_counts_its_distance_and_breaks_when_its_support_goes() {
     assert_eq!(t.name((0, 2, 0)), "scaffolding[bottom=false,distance=0,waterlogged=false]");
     assert_eq!(t.name((2, 2, 0)), "scaffolding[bottom=true,distance=2,waterlogged=false]");
     assert!(t.sim.mine(Pos::new(0, 1, 0)));
-    // They count each other up, one step a tick, until they reach 7 and break.
+    // The distances rise by one step a tick until they reach 7.
     t.sim.run(20);
     assert_eq!(t.name((0, 2, 0)), "air");
     assert_eq!(t.name((2, 2, 0)), "air");
@@ -666,7 +661,7 @@ fn powered_shelves_link_up_three_in_a_row() {
     for x in 0..4 {
         t.put((x, 1, 0), "oak_shelf[facing=south,powered=false,side_chain=unconnected,waterlogged=false]");
     }
-    // Powered one by one from the east; facing south, west is their left.
+    // Facing south, west is the left side of a shelf.
     for x in (0..4).rev() {
         t.place((x, 1, -1), "redstone_block");
     }
@@ -763,7 +758,7 @@ fn a_brewing_stand_shows_its_bottles_and_brews_in_400_ticks() {
     assert_eq!(t.prop((0, 1, 0), "has_bottle_0"), "true");
     assert_eq!(t.prop((0, 1, 0), "has_bottle_1"), "false");
     assert_eq!(t.prop((0, 1, 0), "has_bottle_2"), "true");
-    // The fuel went into the stand at once; the wart is used when the brew ends.
+    // The fuel is consumed at once, and the wart when the brew ends.
     assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![
         ("potion".to_string(), 1),
         ("potion".to_string(), 1),
@@ -781,7 +776,7 @@ fn a_brewing_stand_shows_its_bottles_and_brews_in_400_ticks() {
     assert!(potion.contains("minecraft:awkward"), "{potion}");
 }
 
-/// The recipe `brewing/potion_awkward_ice_ball`.
+/// The recipe is `brewing/potion_awkward_ice_ball`.
 #[test]
 fn an_ice_ball_brews_a_potion_of_freezing() {
     let mut t = T::new(Wires::Vanilla);
@@ -801,8 +796,8 @@ fn an_ice_ball_brews_a_potion_of_freezing() {
     assert!(inv.items[3].is_none());
 }
 
-/// `ItemStack.MAP_CODEC` knows `count` alone: a stack written the way of 1.20.4 and before is one
-/// item, which a comparator measures.
+/// `ItemStack.MAP_CODEC` reads only `count`, so a stack in the format of 1.20.4 and earlier is a
+/// single item.
 #[test]
 fn an_old_count_is_not_read() {
     for (key, signal) in [("count:41", "2"), ("Count:41b", "1")] {
@@ -818,9 +813,8 @@ fn an_old_count_is_not_read() {
     }
 }
 
-/// `FireworkRocketRecipe.assemble`: three rockets with the fuel's flights and the explosions of the
-/// stars in the order of the grid; one without an explosion adds none. What equals the item's own
-/// component is not kept.
+/// `FireworkRocketRecipe.assemble` lists the explosions in grid order and skips stars without one.
+/// A component equal to the item's default is not stored.
 #[test]
 fn a_crafter_makes_rockets_of_paper_gunpowder_and_stars() {
     let star = |slot: u8, shape: &str| {
@@ -918,7 +912,7 @@ fn a_furnace_smelts_in_200_ticks_and_lights_while_it_burns() {
     let mut t = T::new(Wires::Vanilla);
     t.place((0, 1, 0), "furnace[facing=north]");
     let tag = rdk_core::nbt::from_snbt(
-        // As the game saves a furnace given its input: the total already set to the recipe's.
+        // The game saves a furnace with the recipe's total already set.
         r#"{cooking_total_time:200,Items:[{Slot:0b,id:"minecraft:raw_iron",count:2},{Slot:1b,id:"minecraft:coal",count:1}]}"#,
     )
     .unwrap();
@@ -930,9 +924,8 @@ fn a_furnace_smelts_in_200_ticks_and_lights_while_it_burns() {
     assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![("raw_iron".to_string(), 1), ("iron_ingot".to_string(), 1)]);
 }
 
-/// `getBurnDuration` and `getSpeedMultiplier` over coal's `COOKING_FUEL` in a blast furnace:
-/// `cooking/time_coal` divides 1600 by 2 and `cooking/speed_default` gives 2 where
-/// `block/fast_cooking` matches, so the 200-tick blasting recipe takes `ceil(200 / 2)` = 100.
+/// `getBurnDuration` and `getSpeedMultiplier`: in a blast furnace `cooking/time_coal` divides 1600
+/// by 2 and `cooking/speed_default` gives 2, so the 200-tick recipe takes 100 ticks.
 #[test]
 fn a_blast_furnace_burns_coal_twice_as_fast() {
     let mut t = T::new(Wires::Vanilla);
@@ -1017,23 +1010,20 @@ fn cane_flowers_beds_and_banners_go_with_what_holds_them() {
 #[test]
 fn plants_keep_to_the_ground_their_own_class_allows() {
     let mut t = T::new(Wires::Vanilla);
-    // A stem whose pumpkin goes turns back into a grown stem.
+    // An attached stem turns back into a grown stem without its pumpkin.
     t.put((0, 1, 0), "farmland[moisture=7]");
     t.put((0, 2, 0), "attached_pumpkin_stem[facing=east]");
     t.put((1, 2, 0), "pumpkin");
     assert!(t.sim.mine(Pos::new(1, 2, 0)));
     assert_eq!(t.name((0, 2, 0)), "pumpkin_stem[age=7]");
-    // Cocoa goes with its log.
     t.put((3, 2, 0), "jungle_log[axis=y]");
     t.put((3, 2, 1), "cocoa[age=0,facing=north]");
     assert!(t.sim.mine(Pos::new(3, 2, 0)));
     assert_eq!(t.name((3, 2, 1)), "air");
-    // Hanging roots go with the block above.
     t.put((5, 3, 0), "dirt");
     t.put((5, 2, 0), "hanging_roots[waterlogged=false]");
     assert!(t.sim.mine(Pos::new(5, 3, 0)));
     assert_eq!(t.name((5, 2, 0)), "air");
-    // A fungus stays on nylium and goes when it is mined away.
     t.put((7, 1, 0), "crimson_nylium");
     t.put((7, 2, 0), "crimson_fungus");
     t.place((8, 1, 0), "stone");
@@ -1066,8 +1056,7 @@ fn an_item_on_a_tripwire_powers_both_hooks() {
     assert_eq!(t.prop((4, 1, 0), "powered"), "true");
 }
 
-/// `TripWireBlock.entityInside` checks only the entity in it: a bat, which ignores block
-/// triggers, trips nothing.
+/// `TripWireBlock.entityInside` checks only the entity inside, and a bat ignores block triggers.
 #[test]
 fn a_bat_in_a_tripwire_trips_nothing() {
     let mut t = T::new(Wires::Vanilla);
@@ -1117,7 +1106,6 @@ fn big_dripleaf_tilts_under_an_item_and_power_sets_it_back() {
     assert_eq!(t.prop((0, 3, 0), "tilt"), "full");
     t.sim.run(100);
     assert_eq!(t.prop((0, 3, 0), "tilt"), "none");
-    // A signal sets a tilted leaf back at once.
     t.put((3, 1, 0), "dirt");
     t.put((3, 2, 0), "big_dripleaf[facing=north,tilt=partial,waterlogged=false]");
     t.place((4, 2, 0), "redstone_block");
@@ -1201,7 +1189,7 @@ fn dripstone_thickens_and_a_stalagmite_breaks_off_its_ground() {
     assert_eq!(t.prop((2, 1, 0), "thickness"), "tip", "it waits for its tick");
     t.sim.run(1);
     assert_eq!(t.name((2, 1, 0)), "air");
-    // A stalactite whose ceiling goes waits two ticks, then falls.
+    // A stalactite falls two ticks after its ceiling is removed.
     assert!(t.sim.mine(Pos::new(0, 5, 0)));
     t.sim.run(1);
     assert_eq!(t.name((0, 4, 0)), "pointed_dripstone[thickness=frustum,vertical_direction=down,waterlogged=false]");
@@ -1218,7 +1206,7 @@ fn a_stalactite_falls_whole_and_its_tip_carries_the_damage() {
     t.put((0, 11, 0), "pointed_dripstone[thickness=base,vertical_direction=down,waterlogged=false]");
     t.put((0, 10, 0), "pointed_dripstone[thickness=frustum,vertical_direction=down,waterlogged=false]");
     t.put((0, 9, 0), tip);
-    // A stalagmite standing under it is not part of the chain.
+    // The stalagmite below is not part of the chain.
     t.put((0, 8, 0), "pointed_dripstone[thickness=tip,vertical_direction=up,waterlogged=false]");
     t.sim.schedule_tick(Pos::new(0, 11, 0), 1);
     t.sim.run(1);
@@ -1238,7 +1226,7 @@ fn a_stalactite_falls_whole_and_its_tip_carries_the_damage() {
             _ => None,
         })
         .collect();
-    // Three long, but it hurts as one of six.
+    // The chain is three long, but it hurts as one of six.
     assert_eq!(
         falling,
         [("base".to_string(), None), ("frustum".to_string(), None), ("tip".to_string(), Some((6.0, 40)))]
@@ -1280,8 +1268,8 @@ fn a_test_block_keeps_its_power_and_a_start_block_gives_its_own() {
     t.use_at((1, 1, 0));
     assert_eq!(be_flag(&t, (0, 1, 0), "powered"), Some("Byte(0)".into()));
 
-    // A start block is powered only by a running test, here by its saved tag; it is no signal
-    // source, but powers what reads its signal, until its tick resets it.
+    // Only a running test powers a start block, here through its saved tag. It powers neighbours
+    // that read its signal until its tick resets it.
     t.place((4, 1, 0), "test_block[mode=start]");
     let tag = rdk_core::nbt::from_snbt(r#"{mode:"start",powered:1b,message:""}"#).unwrap();
     t.sim.load_block_entity(Pos::new(4, 1, 0), tag);
@@ -1308,7 +1296,6 @@ fn a_structure_block_keeps_its_power_and_without_a_name_does_nothing() {
     t.use_at((1, 1, 0));
     assert_eq!(be_flag(&t, (0, 1, 0), "powered"), Some("Byte(0)".into()));
 
-    // A corner block does nothing in the world.
     t.place((4, 1, 0), "structure_block[mode=corner]");
     t.place((5, 1, 0), "lever[face=floor,facing=east]");
     t.use_at((5, 1, 0));
@@ -1316,8 +1303,8 @@ fn a_structure_block_keeps_its_power_and_without_a_name_does_nothing() {
     assert_eq!(t.sim.notes().iter().filter(|n| n.what.contains("structure")).count(), 0);
 }
 
-/// The data holds a moved block's shapes as at the origin, where pointed dripstone sits 2 pixels
-/// toward the north west: its hanging tip, `Block.column(6, 5, 16)`, spans 5 to 11 pixels.
+/// The data stores offset shapes at the origin, where pointed dripstone is shifted 2 pixels to the
+/// north west. Its hanging tip is `Block.column(6, 5, 16)`, from 5 to 11 pixels.
 #[test]
 fn the_data_holds_offset_shapes_as_at_the_origin() {
     let t = T::new(Wires::Vanilla);
@@ -1348,7 +1335,7 @@ fn a_long_stalactite_hurts_by_its_length() {
             _ => None,
         })
         .collect();
-    // A merged tip ends the chain too.
+    // A merged tip also ends the chain.
     assert_eq!(hurts, [(9.0, 40)]);
     assert_eq!(t.sim.entities().len(), 9);
 }
@@ -1671,7 +1658,7 @@ fn a_repeating_command_block_runs_every_tick_while_powered() {
     assert!(t.sim.scheduled().is_empty(), "unpowered and not automatic, it stops");
 }
 
-/// The kinds of the entities alive, as short names: `falling:<block>` or `item:<item>`.
+/// Short names of the live entities, such as `falling:<block>` or `item:<item>`.
 fn entity_names(t: &T) -> Vec<String> {
     t.sim
         .entities()
@@ -1690,7 +1677,7 @@ fn sand_landing_on_a_torch_drops_as_an_item() {
     let mut t = T::new(Wires::Vanilla);
     t.place((0, 1, 0), "torch");
     t.place((0, 3, 0), "sand");
-    // Falls on tick 2; two blocks down, the tenth entity tick reaches the stone, in the torch.
+    // The sand starts to fall on tick 2, and its tenth entity tick reaches the stone.
     t.sim.run(10);
     assert_eq!(entity_names(&t), ["falling:sand"]);
     t.sim.run(1);
@@ -1703,7 +1690,7 @@ fn concrete_powder_falling_into_water_hardens() {
     let mut t = T::new(Wires::Vanilla);
     t.put((0, 1, 0), "water");
     t.place((0, 4, 0), "white_concrete_powder");
-    // Once its feet are below y 2 it stands in the water, which counts as landing.
+    // Once its feet are below y 2 it is in the water, which counts as landing.
     t.sim.run(10);
     assert_eq!(t.name((0, 1, 0)), "water[level=0]");
     t.sim.run(1);
@@ -1716,8 +1703,8 @@ fn fast_concrete_powder_stops_in_water_it_passes_through() {
     let mut t = T::new(Wires::Vanilla);
     t.place((0, 60, 0), "white_concrete_powder");
     t.put((0, 6, 0), "oak_sign[rotation=0,waterlogged=true]");
-    // Faster than a block a tick, its 61st tick takes it from y 7.42 past the sign's water to
-    // 5.99; the ray back finds the water, where the sign cannot be replaced.
+    // It moves more than a block a tick: its 61st tick goes from y 7.42 past the sign's water to
+    // 5.99. The clip back finds the water, but the sign cannot be replaced.
     t.sim.run(62);
     assert_eq!(entity_names(&t), ["falling:white_concrete_powder"]);
     t.sim.run(1);
@@ -1755,7 +1742,7 @@ fn sand_stands_on_powder_snow_unless_it_falls_far() {
     t.put((0, 1, 0), "powder_snow");
     t.put((2, 1, 0), "powder_snow");
     t.place((0, 4, 0), "sand");
-    // From four blocks up it has fallen more than 2.5 and meets the snow's lower falling shape.
+    // From four blocks up it falls more than 2.5 and meets the lower falling shape of the snow.
     t.place((2, 6, 0), "sand");
     t.sim.run(30);
     assert_eq!(t.name((0, 2, 0)), "sand");
@@ -1766,7 +1753,7 @@ fn sand_stands_on_powder_snow_unless_it_falls_far() {
 
 #[test]
 fn a_falling_anvil_cracks_by_chance_and_a_damaged_one_breaks() {
-    // Two blocks down, `fallDistanceInt` is 1: one in ten cracks.
+    // After two blocks `fallDistanceInt` is 1, so one in ten cracks.
     let (mut cracked, mut broken) = (0, 0);
     for seed in 0..400 {
         let mut t = T::new(Wires::Vanilla);
@@ -1804,14 +1791,14 @@ fn a_falling_block_is_in_the_way_of_placing() {
 fn sand_falling_into_the_void_drops_after_a_hundred_ticks() {
     let mut t = T::new(Wires::Vanilla);
     t.place((40, 0, 0), "sand");
-    // Below the world after 69 ticks, but it gives up only when its time passes 100.
+    // It is below the world after 69 ticks, but drops only when its time exceeds 100.
     t.sim.run(101);
     assert_eq!(entity_names(&t), ["falling:sand"]);
     t.sim.run(1);
     assert_eq!(entity_names(&t), ["item:sand"]);
 }
 
-/// Walls around a channel from (0, 1, 0) to (3, 1, 0), so that a fluid in it flows one way.
+/// Walls around the channel from (0, 1, 0) to (3, 1, 0), so that a fluid flows one way.
 fn channel(t: &mut T) {
     for x in -1..=4 {
         t.put((x, 1, -1), "stone");
@@ -1821,9 +1808,8 @@ fn channel(t: &mut T) {
     t.put((4, 1, 0), "stone");
 }
 
-/// `FlowingFluid.spreadTo`: water and lava alike break a block with its drops
-/// (`Level.destroyBlock(pos, true)`), which leaves air, and then flow in. Breaking is heard
-/// (`BLOCK_DESTROY`).
+/// `FlowingFluid.spreadTo` breaks the block with drops (`Level.destroyBlock(pos, true)`), which
+/// leaves air and sends `BLOCK_DESTROY`, and then flows in.
 #[test]
 fn flowing_water_and_lava_break_what_is_in_their_way_and_then_flow_in() {
     for fluid in ["water[level=0]", "lava[level=0]"] {
@@ -1839,7 +1825,7 @@ fn flowing_water_and_lava_break_what_is_in_their_way_and_then_flow_in() {
         let dust = |e: &&rdk_sim::Entity| {
             matches!(&e.kind, rdk_sim::EntityKind::Item { stack, .. } if stack.item == "minecraft:redstone")
         };
-        // The dust that lava lets drop burns in it soon after.
+        // The dropped redstone soon burns in the lava.
         let (mut heard, mut dropped) = (false, 0);
         for _ in 0..34 {
             t.sim.run(1);
@@ -1855,8 +1841,8 @@ fn flowing_water_and_lava_break_what_is_in_their_way_and_then_flow_in() {
     }
 }
 
-/// `LavaFluid.isFastLava` in the Nether: a step every 10 ticks, losing one level a block, where
-/// the overworld's takes 30 and loses two.
+/// `LavaFluid.isFastLava`: lava flows every 10 ticks and loses one level a block, instead of 30
+/// ticks and two levels.
 #[test]
 fn lava_in_the_nether_flows_fast_and_far() {
     for (dimension, delay, next) in
@@ -1874,7 +1860,7 @@ fn lava_in_the_nether_flows_fast_and_far() {
     }
 }
 
-/// `BucketItem.emptyContents` where `WATER_EVAPORATES`: the bucket empties and no water is left.
+/// `BucketItem.emptyContents` with `WATER_EVAPORATES`.
 #[test]
 fn a_dispensed_water_bucket_dries_up_in_the_nether() {
     let mut rules = Rules::detect(&data());
@@ -1889,8 +1875,8 @@ fn a_dispensed_water_bucket_dries_up_in_the_nether() {
     assert_eq!(dispenser_items(&t, (0, 1, 0)), vec![("bucket".to_string(), 1)]);
 }
 
-/// `DaylightDetectorBlock.getTicker` gives none in a dimension without sky light, so an inverted
-/// detector, which would read 15 there, stays as it was put.
+/// `DaylightDetectorBlock.getTicker` returns none without sky light. A ticking inverted detector
+/// would read 15 there.
 #[test]
 fn a_daylight_detector_does_not_tick_in_the_nether() {
     let mut rules = Rules::detect(&data());
@@ -1901,8 +1887,8 @@ fn a_daylight_detector_does_not_tick_in_the_nether() {
     assert_eq!(t.prop((0, 1, 0), "power"), "3");
 }
 
-/// `FallingBlockEntity.causeFallDamage`: an anvil deals `floor(ceil(fall - 1) * 2)` to the
-/// living entity it lands on, 4 after the 2.5 blocks down to a slab. Sand deals none.
+/// `FallingBlockEntity.causeFallDamage`: an anvil deals `floor(ceil(fall - 1) * 2)`, which is 4
+/// after 2.5 blocks.
 #[test]
 fn a_falling_anvil_hurts_what_it_lands_on() {
     for (block, hurts) in [("anvil[facing=north]", true), ("sand", false)] {
@@ -1916,7 +1902,6 @@ fn a_falling_anvil_hurts_what_it_lands_on() {
     }
 }
 
-/// The game data with one game rule set.
 fn data_with_rule(rule: &str, on: bool) -> GameData {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
     let mut d = GameData::from_json(&std::fs::read_to_string(path).expect("game data")).expect("game data");
@@ -1924,7 +1909,7 @@ fn data_with_rule(rule: &str, on: bool) -> GameData {
     d
 }
 
-/// `FallingBlockEntity.tick` drops nothing with `entity_drops` off.
+/// `FallingBlockEntity.tick`.
 #[test]
 fn a_broken_falling_block_drops_only_with_entity_drops() {
     for on in [true, false] {
@@ -1940,7 +1925,8 @@ fn a_broken_falling_block_drops_only_with_entity_drops() {
     }
 }
 
-/// `DirectionalPlaceContext.canPlace` asks `SnowLayerBlock.canBeReplaced`, true for one layer only.
+/// `DirectionalPlaceContext.canPlace` uses `SnowLayerBlock.canBeReplaced`, which is true for one
+/// layer only.
 #[test]
 fn a_dispensed_shulker_box_replaces_a_single_snow_layer_only() {
     for (layers, placed) in [(1, true), (2, false)] {
@@ -1956,8 +1942,7 @@ fn a_dispensed_shulker_box_replaces_a_single_snow_layer_only() {
     }
 }
 
-/// `ServerExplosion.canTriggerBlocks`: a breeze's wind charge flips no lever with `mob_griefing`
-/// off, a player's does.
+/// `ServerExplosion.canTriggerBlocks`: only a breeze's wind charge depends on `mob_griefing`.
 #[test]
 fn a_breezes_wind_charge_triggers_blocks_only_with_mob_griefing() {
     for (breeze, griefing, flips) in [(true, true, true), (true, false, false), (false, false, true)] {
@@ -1983,8 +1968,7 @@ fn a_breezes_wind_charge_triggers_blocks_only_with_mob_griefing() {
     }
 }
 
-/// `Level.getEntities` passes spectators by: a wire one stands in lets go as if it were not there,
-/// a piston leaves it where it is, and a falling anvil hurts neither it nor a creative player.
+/// `Level.getEntities` skips spectators.
 #[test]
 fn spectators_hold_no_tripwire_and_are_not_pushed_or_crushed() {
     let ghost = rdk_sim::PlayerOptions { spectator: true, ..Default::default() };

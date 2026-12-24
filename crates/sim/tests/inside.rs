@@ -1,7 +1,3 @@
-//! What blocks do to the entities in them, and block entities that tick on their own, against the
-//! game's code: cauldrons, powder snow, frogspawn, portals and end gateways, campfires, vaults and
-//! potent sulfur geysers.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::{IntArray, Nbt};
 use rdk_core::{BlockState, Pos};
@@ -32,7 +28,6 @@ fn tag(fields: Vec<(&str, Nbt)>) -> Nbt {
 }
 
 impl T {
-    /// A stone floor at y 0.
     fn new() -> T {
         let data = data();
         let mut sim = Sim::new(data.clone(), Rules::detect(&data));
@@ -58,7 +53,7 @@ impl T {
         self.sim.data().name(self.sim.get(p(at))).to_string()
     }
 
-    /// An item of `id` at `at`, still, with the game's entity id `eid`.
+    /// `eid` is the game's entity id, which decides on which ticks a resting item moves.
     fn item(&mut self, id: &str, at: [f64; 3], eid: u64) -> u64 {
         self.sim.summon_item(at, [0.0; 3], id, 1, eid);
         eid
@@ -172,7 +167,7 @@ fn falling_sand_breaks_frogspawn() {
     t.sim.run(40);
     assert_eq!(t.name((0, 2, 0)), "air");
     assert_eq!(t.name((0, 1, 0)), "sand");
-    // Broken without drops.
+    // Frogspawn breaks without drops.
     assert!(t.items().is_empty());
 }
 
@@ -193,7 +188,7 @@ fn an_end_portal_takes_only_what_reaches_its_middle() {
     let mut t = T::new();
     t.put((0, 1, 0), "end_portal");
     t.put((2, 1, 0), "end_portal");
-    // Lying on the floor, below the portal's 6 to 12 pixels.
+    // The item lies on the floor, below the portal's shape from 6 to 12 pixels.
     let lying = t.item("minecraft:stone", [0.5, 1.0, 0.5], 1000);
     let falling = t.item("minecraft:stone", [2.5, 1.5, 0.5], 1001);
     t.sim.run(5);
@@ -218,7 +213,7 @@ fn an_end_gateway_cools_down_and_sends_one_item_to_the_exact_exit() {
     t.item("minecraft:stone", [0.5, 1.0, 0.5], 1000);
     t.item("minecraft:dirt", [0.5, 1.0, 0.5], 1001);
     t.sim.run(1);
-    // Entering starts the cooldown at 40, and the gateway's own tick takes one off.
+    // Entering sets the cooldown to 40, and the gateway's own tick takes one off.
     assert_eq!(t.gateway_cooldown((0, 1, 0)), 39);
     assert_eq!(t.sim.entities()[0].pos, [0.5, 1.0, 0.5]);
     t.sim.run(1);
@@ -234,8 +229,8 @@ fn an_end_gateway_cools_down_and_sends_one_item_to_the_exact_exit() {
     assert_eq!(t.sim.entities()[1].pos, [100.5, 70.0, 100.5]);
 }
 
-/// `DoubleTag.byteValue` holds 256 to 127, which `getBooleanOr` takes for true; the byte of an
-/// int is its low bits, here 0.
+/// `DoubleTag.byteValue` clamps 256 to 127, which `getBooleanOr` reads as true. An int keeps its
+/// low byte, here 0.
 #[test]
 fn a_gateway_reads_its_exact_teleport_as_a_byte() {
     for (value, exact) in [(Nbt::Double(256.0), true), (Nbt::Int(256), false)] {
@@ -253,7 +248,7 @@ fn a_gateway_reads_its_exact_teleport_as_a_byte() {
 fn an_end_gateway_lands_on_the_first_tallest_full_block_near_the_exit() {
     let mut t = T::new();
     gateway(&mut t, [20, 70, 20], false);
-    // Ties favour the smallest x, then the smallest z.
+    // Ties prefer the smallest x, then the smallest z.
     t.put((15, 12, 24), "glass");
     t.put((15, 12, 25), "stone");
     t.put((16, 12, 15), "stone");
@@ -275,7 +270,7 @@ fn an_end_gateway_with_no_landing_stops_a_pearl_three_blocks_above_the_exit() {
     t.put((-19, -64, 30), "stone");
     t.put((-20, 60, 30), "bedrock");
     t.sim.summon_ender_pearl([0.5, 1.5, 0.5], [0.25, 0.1, 0.0]);
-    // A throwable processes its portal after moving in the same tick.
+    // A throwable enters the portal after moving in the same tick.
     t.sim.run(1);
     assert_eq!(t.sim.entities()[0].pos, [-19.5, 53.0, 30.5]);
     assert_eq!(t.sim.entities()[0].vel, [0.0; 3]);
@@ -418,7 +413,7 @@ fn a_lit_campfire_drops_what_it_has_cooked() {
     assert_eq!(t.items(), vec![("minecraft:cooked_beef".to_string(), 1)]);
     assert_eq!(t.be_field((0, 1, 0), "Items"), Some(Nbt::List(vec![])));
     let e = t.sim.entities().iter().find(|e| e.alive).unwrap();
-    // `Containers.dropItemStack`: somewhere in the campfire's block, above its floor.
+    // `Containers.dropItemStack`.
     assert!((0.125..0.875).contains(&e.pos[0]) && (0.125..0.875).contains(&e.pos[2]));
 }
 
@@ -432,7 +427,7 @@ fn an_unlit_campfire_loses_two_ticks_of_progress_a_tick() {
     t.sim.run(2);
     assert_eq!(ints(t.be_field((0, 1, 0), "CookingTimes"))[0], 0);
     assert!(t.items().is_empty());
-    // `Math.max(0, cookingTime)`: no less than none, whatever the total.
+    // `Math.max(0, cookingTime)`: the total does not matter.
     t.sim.load_block_entity(p((0, 1, 0)), campfire_tag("minecraft:beef", 5, -7));
     t.sim.run(1);
     assert_eq!(ints(t.be_field((0, 1, 0), "CookingTimes"))[0], 0);
@@ -476,7 +471,7 @@ fn an_ejecting_vault_throws_out_its_rewards_last_first_then_goes_inactive() {
     t.sim.load_block_entity(p((0, 1, 0)), tag(vec![("server_data", server)]));
     t.sim.run(1);
     assert_eq!(t.items(), vec![("minecraft:emerald".to_string(), 1)]);
-    // `Vec3.atBottomCenterOf(pos).relative(UP, 1.2)`, an eighth lower for a throw up.
+    // `Vec3.atBottomCenterOf(pos).relative(UP, 1.2)`, minus an eighth when throwing upwards.
     let e = t.sim.entities().iter().find(|e| e.alive).unwrap();
     assert_eq!(e.pos, [0.5, 1.0 + 1.2 - 0.125, 0.5]);
     t.sim.run(19);
@@ -506,14 +501,14 @@ fn an_erupting_geyser_pushes_up_what_rises_slowly_above_it() {
     let mut t = geyser("erupting");
     let slow = t.item("minecraft:stone", [0.5, 6.0, 0.5], 1000);
     t.sim.run(1);
-    // Gravity and drag first, in the item's own tick, then the push.
+    // Gravity and drag apply in the item's own tick, before the push.
     let expected = -0.04 * 0.98f32 as f64 + 0.2f32 as f64;
     assert_eq!(vel(&t, slow)[1], expected);
 
     let mut t = geyser("erupting");
     t.sim.summon_item([0.5, 6.0, 0.5], [0.0, 1.0, 0.0], "minecraft:stone", 1, 1001);
     t.sim.run(1);
-    // Two blocks of water push only what rises slower than 0.5 a tick.
+    // With two blocks of water, only entities that rise slower than 0.5 a tick are pushed.
     assert_eq!(vel(&t, 1001)[1], (1.0 - 0.04) * 0.98f32 as f64);
 }
 
@@ -541,7 +536,7 @@ fn a_dormant_geyser_erupts_when_its_countdown_runs_out() {
 fn a_dormant_geyser_draws_its_wait_from_the_world_seed() {
     let mut t = geyser("dormant");
     t.sim.run(20);
-    // `10 * (waterBlocks - 1) + nextIntBetweenInclusive(15, 30)`, less the count on the same tick.
+    // `10 * (waterBlocks - 1) + nextIntBetweenInclusive(15, 30)`, minus one for the same tick.
     let Some(Nbt::Int(n)) = t.be_field((0, 1, 0), "countdown") else { panic!("no countdown") };
     assert!((24..=39).contains(&n), "{n}");
     let mut again = geyser("dormant");
@@ -549,7 +544,7 @@ fn a_dormant_geyser_draws_its_wait_from_the_world_seed() {
     assert_eq!(again.be_field((0, 1, 0), "countdown"), Some(Nbt::Int(n)));
 }
 
-/// `Entity.checkInsideBlocks` stops for what is not alive, which a dying mob is not.
+/// `Entity.checkInsideBlocks` stops for an entity that is not alive, such as a dying mob.
 #[test]
 fn a_dying_mob_presses_no_plate() {
     for health in [10.0, 0.0] {
@@ -576,8 +571,8 @@ fn a_cobweb_does_not_hold_a_wither() {
     }
 }
 
-/// `RedStoneOreBlock.interact` sparks even when lit: two floats of the level's generator for each of
-/// the five sides that are not solid.
+/// `RedStoneOreBlock.interact` draws two floats from the level's generator for each of the five
+/// non-solid sides.
 #[test]
 fn touching_lit_redstone_ore_draws_for_its_sparks() {
     let mut t = T::new();
@@ -590,8 +585,8 @@ fn touching_lit_redstone_ore_draws_for_its_sparks() {
     assert_eq!(t.sim.level_random().next_float(), expected.next_float());
 }
 
-/// `Shapes.joinIsNotEmpty`: 0.5e-7 of an item inside a slab, once its box is deflated, is no
-/// collision, so `ItemEntity.tick` does not push it out.
+/// `Shapes.joinIsNotEmpty`: once its box is deflated, the item is only 0.5e-7 inside the slab,
+/// which is not a collision for `ItemEntity.tick`.
 #[test]
 fn an_item_a_hair_inside_a_slab_is_not_pushed_out() {
     let mut t = T::new();
@@ -602,7 +597,7 @@ fn an_item_a_hair_inside_a_slab_is_not_pushed_out() {
     assert!(e.vel[1] < 0.05, "{:?}", e.vel);
 }
 
-/// `ItemEntity.tick` compares the water's height with `0.1F`, a little over 0.1.
+/// `ItemEntity.tick` compares the water height with `0.1F`, which is slightly more than 0.1.
 #[test]
 fn an_item_barely_in_water_still_falls() {
     let mut t = T::new();
@@ -614,7 +609,7 @@ fn an_item_barely_in_water_still_falls() {
     assert!(e.vel[1] < 0.0, "{:?}", e.vel);
 }
 
-/// `Entity.checkBelowWorld`: 64 blocks under the world an item is gone.
+/// `Entity.checkBelowWorld` removes entities 64 blocks below the world.
 #[test]
 fn an_item_far_below_the_world_is_gone() {
     let mut t = T::new();
@@ -623,8 +618,8 @@ fn an_item_far_below_the_world_is_gone() {
     assert!(!t.alive(item));
 }
 
-/// `PowderSnowBlock.entityInside` goes by `getKnownMovement`, which for a player is the step its
-/// client reported and not the speed the server holds.
+/// `PowderSnowBlock.entityInside` uses `getKnownMovement`, which for a player is the step its
+/// client reported, not its speed on the server.
 #[test]
 fn a_player_wading_through_powder_snow_may_throw_a_snowflake() {
     for (wades, thrown) in [(true, true), (false, false)] {

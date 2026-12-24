@@ -1,17 +1,14 @@
-//! `/place`, `/locate poi`, and what a selector with a box finds of an ender dragon.
-
 use super::*;
 
 fn ok(s: &mut Sim, command: &str) {
     assert_eq!(run(s, command), None, "{command}");
 }
 
-/// The block at a place, without its properties.
 fn kind(s: &Sim, at: (i32, i32, i32)) -> String {
     state(s, at).split('[').next().unwrap().to_string()
 }
 
-/// A row to the east: gold, an oak stair facing north, and an armour stand over the gold.
+/// From west to east: gold with an armour stand on top, and an oak stair facing north.
 const ROW: &str = r#"{size:[2,1,1],DataVersion:5141,
     entities:[{pos:[0.5,1.0,0.5],blockPos:[0,1,0],nbt:{id:"minecraft:armor_stand"}}],
     palette:[{id:"minecraft:gold_block"},{id:"minecraft:oak_stairs",properties:{facing:"north"}}],
@@ -31,11 +28,10 @@ fn templates_are_placed() {
     ok(&mut s, "execute if block 2 1 10 oak_stairs[facing=north]");
     ok(&mut s, "place template my:row 6 1 10 none front_back");
     ok(&mut s, "execute if block 5 1 10 oak_stairs[facing=north]");
-    // Without a position it goes to the sender.
     ok(&mut s, "place template my:row");
     assert_eq!(kind(&s, (0, 1, 0)), "gold_block");
 
-    // Integrity leaves blocks out by the seed: the same ones each time.
+    // The seed decides which blocks integrity leaves out.
     let kept = |s: &mut Sim, seed: i32| {
         run(s, "fill 10 1 10 11 1 10 air");
         ok(s, &format!("place template my:row 10 1 10 none none 0.5 {seed}"));
@@ -49,7 +45,7 @@ fn templates_are_placed() {
     assert_eq!(s.notes().len(), before + 1);
     assert_eq!(result(&mut s, "place template my:row 10 1 10 none none 0 1"), 1);
 
-    // A strict one updates nothing: a torch keeps standing on no floor.
+    // `strict` skips updates, so the torch stays without support.
     put(&mut s, (14, 1, 10), "stone");
     put(&mut s, (14, 2, 10), "torch");
     let air = r#"{size:[1,1,1],entities:[],DataVersion:5141,palette:[{id:"minecraft:air"}],blocks:[{pos:[0,0,0],state:0}]}"#;
@@ -75,7 +71,7 @@ fn features_are_placed() {
     put(&mut s, (5, 0, 5), "grass_block");
     assert_eq!(result(&mut s, "place feature oak 5 1 5"), 1);
     assert_eq!(kind(&s, (5, 1, 5)), "oak_log");
-    // The trunk is in the way of another.
+    // The stone blocks the trunk.
     put(&mut s, (9, 0, 5), "stone");
     put(&mut s, (9, 2, 5), "stone");
     let fails = failed("commands.place.feature.failed");
@@ -99,7 +95,7 @@ fn points_of_interest_are_located() {
     assert_eq!(result(&mut s, "locate poi farmer"), 5);
     assert_eq!(result(&mut s, "locate poi minecraft:librarian"), 7);
     assert_eq!(result(&mut s, "locate poi #acquirable_job_site"), 5);
-    // The height does not count.
+    // The distance ignores the height.
     assert_eq!(result(&mut s, "execute positioned 3 9 3 run locate poi farmer"), 1);
     let none = failed("commands.locate.poi.not_found: #minecraft:bee_home");
     assert_eq!(run(&mut s, "locate poi #bee_home"), none);
@@ -109,7 +105,7 @@ fn points_of_interest_are_located() {
     assert_eq!(syntax(&mut s, "locate poi #none"), unknown);
 }
 
-/// `Level.getEntities(type, box, ...)` offers the parts of each dragon in the box.
+/// `Level.getEntities(type, box, ...)` also returns the parts of each dragon in the box.
 #[test]
 fn a_box_finds_the_parts_of_a_dragon() {
     let mut s = sim();
@@ -136,19 +132,20 @@ fn a_box_finds_the_parts_of_a_dragon() {
         let options = if options.starts_with("type") { near.replace("type=ender_dragon", options) } else { format!("{near},{options}") };
         assert_eq!(count(&mut s, &format!("@e[{options}]")), expected, "{options}");
     }
-    // A corner of the dragon's own box holds none of them, the head's middle only it.
+    // The far corner of the dragon's own box contains no part, and the middle of the head contains
+    // only the head.
     let uid = s.entities().iter().find(|e| e.tags.iter().any(|t| t == "a")).unwrap().uid;
     let at = s.entities().iter().find(|e| e.uid == uid).unwrap().pos;
     let corner = format!("@e[x={},y={},z={},dx=0]", at[0] + 6.8, at[1] + 6.8, at[2] + 6.8);
     assert_eq!(count(&mut s, &corner), 1);
-    // The distance is to each part's own place.
     let parts: Vec<[f64; 3]> = s.dragon_parts(uid).into_iter().map(|p| p.pos).collect();
     let [x, y, z] = *parts.last().unwrap();
     let off = |p: [f64; 3]| ((p[0] - x).powi(2) + (p[1] - y).powi(2) + (p[2] - z).powi(2)).sqrt();
     let far = parts.iter().chain([&at]).filter(|&&p| off(p) >= 3.0).count() as i32;
     assert!((1..=8).contains(&far));
     assert_eq!(count(&mut s, &format!("@e[type=ender_dragon,x={x},y={y},z={z},distance=3..60]")), far);
-    // They come right after their dragon: a pig to the west is before it, one to the east after.
+    // The parts come right after their dragon: the west pig is before them and the east pig is
+    // after.
     ok(&mut s, "summon pig -20 60 10 {NoAI:1b,NoGravity:1b,Tags:[west]}");
     ok(&mut s, "summon pig 50 60 10 {NoAI:1b,NoGravity:1b,Tags:[east]}");
     ok(&mut s, "execute as @e[x=10,y=60,z=10,distance=..60,limit=1] run tag @s add first");

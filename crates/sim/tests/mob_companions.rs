@@ -1,6 +1,3 @@
-//! Clouds that give their effects, jockeys and traps, baby happy ghasts, parrots on shoulders
-//! and neutral mobs that forgive, with expected values worked out from the game's code.
-
 use rdk_core::data::GameData;
 use rdk_core::{BlockState, Pos};
 use rdk_sim::world::Stack;
@@ -23,7 +20,6 @@ struct T {
 }
 
 impl T {
-    /// A stone floor from -16 to 16 at y 0.
     fn new() -> T {
         let data = data();
         let mut rules = Rules::detect(&data);
@@ -73,14 +69,14 @@ impl T {
     }
 }
 
-/// `AreaEffectCloud.serverTick`: every fifth tick after its wait it gives its effects, their time
-/// scaled (`floor(900 * 0.25F)`), to who is within its radius, loses `radiusOnUse` for each, and
-/// leaves them alone for 20 ticks.
+/// `AreaEffectCloud.serverTick`: every fifth tick after its wait, the cloud gives its effects for
+/// `floor(900 * 0.25F)` ticks and loses `radiusOnUse` for each target, which it then spares for 20
+/// ticks.
 #[test]
 fn a_lingering_cloud_poisons_who_stands_in_it() {
     let mut t = T::new();
     let near = t.still("pig", [0.5, 1.0, 0.5]);
-    // Its box touches the cloud's, but it stands 3.3 off.
+    // Its box touches the cloud's, but it is 3.3 blocks from the centre.
     let far = t.still("pig", [3.8, 1.0, 0.5]);
     let per_tick = -3.0f32 / 600.0;
     let cloud = t.sim.summon_area_effect_cloud(
@@ -110,8 +106,8 @@ fn a_lingering_cloud_poisons_who_stands_in_it() {
     assert!(!t.sim.living_by_id(far).unwrap().has_effect("minecraft:poison"));
 }
 
-/// `applyInstantaneousEffect` with a scale of a half: harming hurts by `(int)(0.5 * 6 + 0.5)` and
-/// heals the undead by `(int)(0.5 * 4 + 0.5)`.
+/// `applyInstantaneousEffect` with a scale of a half: `(int)(0.5 * 6 + 0.5)` of harm, or `(int)(0.5
+/// * 4 + 0.5)` of healing for the undead.
 #[test]
 fn a_cloud_of_harming_acts_at_half_strength() {
     let mut t = T::new();
@@ -125,7 +121,7 @@ fn a_cloud_of_harming_acts_at_half_strength() {
     assert_eq!(t.health(zombie), 7.0);
 }
 
-/// `Zombie.finalizeSpawn`: a baby that rides a chicken makes it a chicken jockey's.
+/// `Zombie.finalizeSpawn`.
 #[test]
 fn a_chicken_under_a_baby_zombie_is_a_jockey_s() {
     let mut t = T::new();
@@ -140,8 +136,7 @@ fn a_chicken_under_a_baby_zombie_is_a_jockey_s() {
     panic!("no jockey");
 }
 
-/// `SkeletonTrapGoal`: with a player near, the trap's horse and three more carry skeletons, and
-/// `setInvulnerableTime(60)` keeps each from harm for a while.
+/// `SkeletonTrapGoal` adds three more horses, and `setInvulnerableTime(60)` protects the riders.
 #[test]
 fn a_skeleton_trap_springs_unhurt_riders() {
     let mut t = T::new();
@@ -168,7 +163,7 @@ fn baby() -> MobOptions {
     MobOptions { age: Some(-24000), reason: None, ..Default::default() }
 }
 
-/// `HappyGhastAi`: a baby follows a player holding its food (`FollowTemptation`), stopping 3 off.
+/// `HappyGhastAi` uses `FollowTemptation`, which stops 3 blocks away.
 #[test]
 fn a_baby_happy_ghast_follows_a_snowball() {
     let mut t = T::new();
@@ -185,8 +180,7 @@ fn a_baby_happy_ghast_follows_a_snowball() {
     assert!(flat(&t) < 5.0, "{}", flat(&t));
 }
 
-/// `HappyGhastAi.initIdleActivity`: left alone a baby strolls (`RandomStroll.fly`), and a grown one
-/// has no brain running.
+/// `HappyGhastAi.initIdleActivity` uses `RandomStroll.fly`.
 #[test]
 fn a_baby_happy_ghast_flies_about() {
     let mut t = T::new();
@@ -200,7 +194,7 @@ fn a_baby_happy_ghast_flies_about() {
     assert!(far > 1.5, "{far}");
 }
 
-/// A tame parrot of `owner`'s where the player stands, on its shoulder.
+/// Puts a tame parrot on the shoulder of `owner`.
 fn shoulder(t: &mut T, owner: u64) {
     let at = t.pos(owner);
     let p = t.summon("parrot", at, MobOptions { reason: None, ..Default::default() });
@@ -220,7 +214,7 @@ fn shoulder(t: &mut T, owner: u64) {
     panic!("it never landed");
 }
 
-/// `ServerPlayer.setGameMode`: a player that becomes a spectator lets its parrots off.
+/// `ServerPlayer.setGameMode`.
 #[test]
 fn a_parrot_leaves_the_shoulder_of_a_new_spectator() {
     let mut t = T::new();
@@ -233,8 +227,8 @@ fn a_parrot_leaves_the_shoulder_of_a_new_spectator() {
     assert_eq!(t.sim.parrots_on_shoulders(owner), 0);
 }
 
-/// `ServerPlayer.removeEntitiesOnShoulder`: hurt within 20 ticks of its landing the player keeps
-/// the parrot; later it is off, at `y + 0.7F`, as it was.
+/// `ServerPlayer.removeEntitiesOnShoulder` keeps a parrot for 20 ticks after it lands, and later
+/// puts it down at `y + 0.7F`.
 #[test]
 fn a_parrot_leaves_the_shoulder_of_a_hurt_player() {
     let mut t = T::new();
@@ -255,7 +249,7 @@ fn a_parrot_leaves_the_shoulder_of_a_hurt_player() {
     assert_eq!(t.health(p), 4.0);
 }
 
-/// `ServerPlayer.handleShoulderEntities`: standing in water sends the parrot off.
+/// `ServerPlayer.handleShoulderEntities`.
 #[test]
 fn a_parrot_leaves_the_shoulder_in_water() {
     let mut t = T::new();
@@ -269,8 +263,7 @@ fn a_parrot_leaves_the_shoulder_in_water() {
     assert_eq!(t.of_type("minecraft:parrot").len(), 1);
 }
 
-/// `NeutralMob.playerDied`: a zombified piglin angry with a player forgives them as they die; one
-/// angry with someone else does not.
+/// `NeutralMob.playerDied`.
 #[test]
 fn neutral_mobs_forgive_a_dead_player() {
     let mut t = T::new();
@@ -289,7 +282,7 @@ fn neutral_mobs_forgive_a_dead_player() {
     assert_eq!(t.sim.mob_by_id(other).unwrap().anger_target, Some(near));
 }
 
-/// `LandOnOwnersShoulderGoal.canUse`: not on an owner that flies, even one at the ground.
+/// `LandOnOwnersShoulderGoal.canUse`.
 #[test]
 fn a_parrot_does_not_land_on_a_flying_owner() {
     let mut t = T::new();
