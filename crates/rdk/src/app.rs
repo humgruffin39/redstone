@@ -1,5 +1,3 @@
-//! What lasts between calls: the game data, the worlds by name, and the real server once started.
-
 use crate::tools;
 use anyhow::{Context, Result, anyhow, bail};
 use rdk_bench::{Op, Saved, Setup, World, game_data};
@@ -13,13 +11,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-/// The most changes a world remembers; the oldest half goes when there are more.
+/// The older half goes when there are more.
 const MOST_CHANGES: usize = 1_000_000;
-/// The most steps of causes a world remembers; the older half goes when there are more.
+/// The older half goes when there are more.
 const MOST_CAUSES: usize = 1_000_000;
-/// How many ticks run between two looks at how much is remembered.
+/// Ticks between two looks at how much is remembered.
 const STRETCH: u32 = 500;
-/// The longest a call may be told to take.
 const MOST_SECONDS: u64 = 86_400;
 
 pub struct App {
@@ -27,15 +24,13 @@ pub struct App {
     data: Option<Arc<GameData>>,
     pub worlds: BTreeMap<String, Bench>,
     server: Option<Server>,
-    /// Set from another thread to end the ticks that run now.
+    /// Set from another thread to end the running ticks.
     pub stop: Arc<AtomicBool>,
-    /// Whether `stop` was set because the call took as long as it may.
+    /// Whether `stop` was set because the call ran out of time.
     pub late: Arc<AtomicBool>,
-    /// How long a call may take that does not say so itself.
+    /// For calls that do not set `seconds`.
     pub limit: Option<Duration>,
-    /// Told how work that takes long goes on.
     pub tell: Tell,
-    /// How often to tell it.
     pub every: Option<Duration>,
     pub work: Arc<Work>,
 }
@@ -43,7 +38,6 @@ pub struct App {
 /// Takes how much is done, of how much, and what to say about it.
 pub type Tell = Arc<dyn Fn(u64, u64, &str) + Send + Sync>;
 
-/// How far the call that runs is.
 #[derive(Default)]
 pub struct Work {
     pub steps: AtomicU64,
@@ -57,7 +51,7 @@ impl Work {
         [&self.steps, &self.all_steps, &self.cases, &self.all_cases].iter().for_each(|n| n.store(0, Ordering::Relaxed));
     }
 
-    /// How long `left` steps take if `done` of them took `took`, and `least` at the least.
+    /// Extrapolates from `done` steps in `took` to `left` steps, but gives no less than `least`.
     pub fn guess(took: Duration, done: f64, left: f64, least: Duration) -> Option<String> {
         let s = (done > 0.0).then(|| (took.as_secs_f64() * left / done).max(least.as_secs_f64()))?;
         Some(if s < 100.0 { format!("about {:.0} s", s.max(1.0)) } else { format!("about {:.0} min", s / 60.0) })
@@ -77,25 +71,23 @@ impl Work {
     }
 }
 
-/// How much longer than it may take a call is told of: what does not heed `stop` may hang.
+/// How long after its limit a call still reports progress: what does not heed `stop` may hang.
 const PATIENCE: Duration = Duration::from_secs(600);
 
-/// One world with how it came to be.
 pub struct Bench {
     pub world: World<'static>,
     pub setup: Setup,
     pub seed: u64,
-    /// Everything done to it since it was made, for the real game to repeat.
+    /// Everything done since the world was made, for the real game to repeat.
     pub ops: Vec<Arc<Op>>,
     pub log: Log,
     pub saves: BTreeMap<String, Save>,
-    /// How many of its notes were shown.
+    /// How many of the notes were shown.
     pub told: usize,
     /// The dimensions of the world but the one it is in.
     pub others: Vec<Other>,
 }
 
-/// What a [`Bench`] keeps for a dimension its world is not in now.
 #[derive(Clone)]
 pub struct Other {
     pub dimension: Dimension,
@@ -111,7 +103,7 @@ pub struct Save {
     pub tick: u64,
 }
 
-/// The block changes of a world, numbered from its start.
+/// Numbered from the start of the world.
 #[derive(Clone, Default)]
 pub struct Log {
     changes: Arc<Vec<Change>>,
@@ -120,7 +112,7 @@ pub struct Log {
 }
 
 impl Log {
-    /// One more than the last number there is.
+    /// One more than the last number.
     pub fn end(&self) -> usize {
         self.dropped + self.changes.len()
     }
@@ -129,7 +121,6 @@ impl Log {
         self.changes.get(number.checked_sub(self.dropped)?)
     }
 
-    /// The changes from `start` on, with their numbers.
     pub fn since(&self, start: usize) -> impl Iterator<Item = (usize, &Change)> {
         let skip = start.saturating_sub(self.dropped).min(self.changes.len());
         self.changes[skip..].iter().enumerate().map(move |(i, c)| (self.dropped + skip + i, c))
@@ -169,13 +160,12 @@ impl Bench {
         self.sim().ticks_run()
     }
 
-    /// Does one thing and remembers it.
     pub fn run(&mut self, op: &Op) -> Result<rdk_bench::Done> {
         let before = self.tick();
         let home = self.sim().dimension();
         self.world.go_on()?;
         let done = match op {
-            // Long runs go in stretches, so what they leave behind stays small.
+            // Long runs go in stretches, so that what they leave behind stays small.
             Op::Tick { n } => {
                 let mut left = *n;
                 let mut result = Ok(());
@@ -231,7 +221,6 @@ impl Bench {
         }
     }
 
-    /// Moves what the simulator recorded into the log.
     fn gather(&mut self) {
         let sim = self.world.simulator_mut().expect("a bench holds a simulated world");
         self.log.add(sim.take_changes());
@@ -285,7 +274,7 @@ impl Bench {
         Ok(())
     }
 
-    /// Puts `other`, a fork of this one, to the save `name` of this one.
+    /// `other` has to be a fork of this one.
     pub fn restore_into(&self, name: &str, other: &mut Bench) -> Result<()> {
         let save = self.kept(name)?;
         other.world.restore(&save.saved)?;
@@ -311,7 +300,6 @@ impl App {
         }
     }
 
-    /// Runs a tool and returns what it answers.
     pub fn call(&mut self, name: &str, mut args: Value) -> Result<String> {
         let Some(tool) = tools::find(name) else {
             let names: Vec<&str> = tools::ALL.iter().map(|t| t.name).collect();
@@ -333,7 +321,7 @@ impl App {
         let (tell, every) = (self.tell.clone(), self.every);
         let watch = std::thread::spawn(move || {
             let begun = Instant::now();
-            // Something is told soon, so that whoever waits knows that it goes on.
+            // The first message comes soon, so that whoever waits knows the call is running.
             let mut next = every.map(|e| e.min(Duration::from_secs(2)));
             let mut limit = limit;
             let last = limit.map(|l| l + PATIENCE);
@@ -419,7 +407,6 @@ impl App {
         Ok(self.worlds.get_mut(name).expect("just found"))
     }
 
-    /// The real server, started when it does not run yet.
     pub fn server(&mut self) -> Result<&mut Server> {
         if self.server.as_mut().is_some_and(|s| !s.alive()) {
             self.server = None;
@@ -435,7 +422,6 @@ impl App {
         Ok(self.server.as_mut().expect("just started"))
     }
 
-    /// Whether the real server runs.
     pub fn running(&mut self) -> bool {
         self.server.as_mut().is_some_and(Server::alive)
     }

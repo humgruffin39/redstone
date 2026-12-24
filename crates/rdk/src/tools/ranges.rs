@@ -1,29 +1,25 @@
-//! Many cases in few words: which values they have in common, as ranges, and what they came to.
-
 use super::act::Axis;
 use crate::show;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// The most boxes of values one line names.
 const MOST_BOXES: usize = 8;
 
-/// The most different things told of the cases that pass before the numbers in them are joined.
+/// Above this, cases that pass are grouped even if the numbers in their lines differ.
 const MOST_ALIKE: usize = 12;
 
 /// The first and the last place on each axis.
 type Part = Vec<(usize, usize)>;
 
-/// A case that ran, by its place among all rounds.
 #[derive(Default)]
 pub struct Row {
     pub good: bool,
     /// Whether what is asked held before anything was done.
     pub held: bool,
-    /// Whether the time was up before it came to an end.
+    /// Whether the time ran out before it ended.
     pub undone: bool,
     pub lines: Vec<String>,
-    /// What is told of the first of several like it only.
+    /// Shown only for the first of several alike.
     pub detail: Vec<String>,
 }
 
@@ -40,7 +36,7 @@ impl Row {
     }
 }
 
-/// What the cases of one `with` came to, those alike together; `rows` go with the last axis fastest.
+/// `rows` go with the last axis fastest.
 pub fn grouped(axes: &[Axis], rows: &[Row]) -> Vec<String> {
     let blank = |r: &Row| r.lines.iter().map(|l| pieces(l).0.join("#")).collect::<Vec<_>>().join("\n");
     let exact: std::collections::BTreeSet<&[String]> = rows.iter().filter(|r| r.good).map(|r| &r.lines[..]).collect();
@@ -76,7 +72,6 @@ pub fn grouped(axes: &[Axis], rows: &[Row]) -> Vec<String> {
     out
 }
 
-/// The values of one round.
 pub fn at(axes: &[Axis], i: usize) -> String {
     told(axes, &spot(axes, i))
 }
@@ -95,7 +90,7 @@ fn spot(axes: &[Axis], mut i: usize) -> Part {
     out
 }
 
-/// The values of the rounds `all`, which go up.
+/// `all` has to be ascending.
 fn places(axes: &[Axis], all: &[usize]) -> String {
     let mut boxes = boxes(axes, all);
     if let [one] = &boxes[..] {
@@ -115,7 +110,7 @@ fn size(b: &Part) -> usize {
     b.iter().map(|(a, z)| z - a + 1).product()
 }
 
-/// Boxes that hold `all` and nothing else, each as large as it gets from its first corner.
+/// The boxes hold `all` and nothing else, each as large as it gets from its first corner.
 fn boxes(axes: &[Axis], all: &[usize]) -> Vec<Part> {
     let mut left = vec![false; axes.iter().map(|a| a.len()).product()];
     all.iter().for_each(|i| left[*i] = true);
@@ -147,7 +142,6 @@ fn boxes(axes: &[Axis], all: &[usize]) -> Vec<Part> {
     out
 }
 
-/// The rounds in a box.
 fn inside<'a>(axes: &'a [Axis], b: &'a Part) -> impl Iterator<Item = usize> + 'a {
     (0..size(b)).map(move |mut n| {
         let (mut at, mut step) = (0, 1);
@@ -217,7 +211,7 @@ fn pieces(line: &str) -> (Vec<&str>, Vec<&str>) {
     (text, numbers)
 }
 
-/// Lines that differ in their numbers only as one, with the least and the most of each.
+/// The lines may differ only in their numbers, which become ranges.
 fn joined(lines: &[&str]) -> String {
     let (text, first) = pieces(lines[0]);
     let value = |n: &str| n.parse::<f64>().unwrap_or(0.0);
@@ -284,7 +278,6 @@ mod tests {
             boxes(&axes, &all).iter().flat_map(|b| inside(&axes, b).collect::<Vec<_>>()).collect();
         held.sort();
         assert_eq!(held, all);
-        // What fails along a slope is told by its largest parts and all it lies within.
         let axes = [numbers("a", 0..40), numbers("b", 0..40)];
         let told = rows(&axes, |a, b| a + b > 60);
         assert!(told[1].starts_with("  FAIL 171 cases within a=22..39, b=22..39, in "), "{told:?}");

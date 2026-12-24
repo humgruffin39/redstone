@@ -59,23 +59,20 @@ struct Args {
     changes: Option<usize>,
 }
 
-/// How many different things are told about.
 const TOLD: usize = 40;
 
-/// The most steps a list may come to with everything repeated.
+/// Counts everything that is repeated.
 const MOST_STEPS: usize = 200_000;
 
-/// One operation of a list, with everything repeated written out.
 pub struct Step {
-    /// Its place in the list, `3.1` being the second of those the fourth repeats.
+    /// The place in the list: `3.1` is the second of those the fourth repeats.
     pub place: String,
-    /// Which time it is done, from 1; 0 where nothing repeats it.
+    /// From 1; 0 where nothing repeats it.
     pub round: usize,
     pub op: Op,
 }
 
 impl Step {
-    /// Its place, with the round where it has one.
     pub fn told(&self) -> String {
         if self.round == 0 { self.place.clone() } else { format!("{} in round {}", self.place, self.round) }
     }
@@ -91,8 +88,8 @@ struct Repeat {
     ops: Vec<Value>,
 }
 
-/// Values that names stand for, another one of each every round. The names of one group go side by
-/// side; of several groups, each round of one meets each of the others.
+/// Names in one group change side by side; the rounds of several groups are combined each with
+/// each.
 #[derive(Clone, Deserialize)]
 #[serde(untagged, expecting = "expected {name: values}, or a list of these to try each with each")]
 pub enum With {
@@ -132,7 +129,7 @@ impl Range {
 }
 
 impl Series {
-    /// The values as ticks, each once and in order.
+    /// Sorted, each once.
     pub fn ticks(&self, name: &str) -> Result<Vec<u32>> {
         let all: Vec<Value> = match self {
             Series::List(l) => l.clone(),
@@ -150,7 +147,7 @@ impl Series {
 }
 
 impl With {
-    /// What the names stand for in each round, those of the last group changing fastest.
+    /// The last group changes fastest.
     pub fn rounds(&self) -> Result<Vec<Vec<(String, Value)>>> {
         Ok(rounds(&self.axes()?))
     }
@@ -176,13 +173,12 @@ impl With {
     }
 }
 
-/// Each round of each axis with each of the others.
 pub fn rounds(axes: &[Axis]) -> Axis {
     let mut out: Axis = vec![Vec::new()];
     for axis in axes {
         out = out.iter().flat_map(|before| axis.iter().map(move |now| [&before[..], now].concat())).collect();
     }
-    // A name that begins with another one goes first.
+    // Longest names first, since `$k` would also match the start of `$kind`.
     out.iter_mut().for_each(|r| r.sort_by_key(|(name, _)| std::cmp::Reverse(name.len())));
     out
 }
@@ -218,7 +214,7 @@ fn axis(group: &Group) -> Result<Axis> {
     Ok(out)
 }
 
-/// `v` with the values put where `"$name"` stands, or `$name` in a longer text.
+/// `"$name"` alone becomes the value itself; inside a longer text it becomes the value's text.
 pub fn filled(v: &Value, values: &[(String, Value)]) -> Value {
     match v {
         Value::String(s) if s.contains('$') => {
@@ -234,7 +230,7 @@ pub fn filled(v: &Value, values: &[(String, Value)]) -> Value {
     }
 }
 
-/// Refuses names of `with` that stand nowhere in `parts`: every round would be the same.
+/// A name that is not used would make every round the same.
 pub fn all_used<'a>(values: &[(String, Value)], parts: impl IntoIterator<Item = &'a Value>) -> Result<()> {
     fn named(v: &Value, name: &str) -> bool {
         match v {
@@ -251,7 +247,6 @@ pub fn all_used<'a>(values: &[(String, Value)], parts: impl IntoIterator<Item = 
     }
 }
 
-/// The operations in a list, with the place of the one that is not right.
 pub fn read(ops: Vec<Value>) -> Result<Vec<Step>> {
     let mut out = Vec::new();
     write_out(ops, "", &mut out)?;
@@ -312,7 +307,6 @@ fn write_out(ops: Vec<Value>, above: &str, out: &mut Vec<Step>) -> Result<()> {
     Ok(())
 }
 
-/// What some steps came to, those that came to the same told once.
 #[derive(Default)]
 struct Told {
     lines: Vec<Line>,
@@ -320,17 +314,15 @@ struct Told {
 }
 
 struct Line {
-    /// The places of the steps, each once.
     places: Vec<String>,
     times: usize,
-    /// Where the first of them stands, with its round.
     first: String,
     failed: bool,
 }
 
 impl Told {
     fn add(&mut self, step: &Step, said: String, failed: bool) {
-        // What a `set` that went well says is the same for any place, which its number tells.
+        // What a successful `set` says is the same for any place, and its number tells the place.
         let what = if matches!(step.op, Op::Set { .. }) && !failed { "set".into() } else { name(&step.op) };
         let key = (what, said);
         if let Some(i) = self.known.get(&key) {
@@ -345,7 +337,7 @@ impl Told {
         self.lines.push(Line { places: vec![step.place.clone()], times: 1, first: step.told(), failed });
     }
 
-    /// The first `most` lines, and as many more of those that failed.
+    /// Lines that failed may go past `most`, up to twice as many.
     fn text(&self, most: usize) -> Vec<String> {
         let mut by_line: Vec<_> = self.known.iter().collect();
         by_line.sort_by_key(|(_, i)| **i);
@@ -378,7 +370,6 @@ impl Told {
     }
 }
 
-/// An operation in a few words.
 pub fn name(op: &Op) -> String {
     match op {
         Op::Build { at, .. } => format!("build {at}"),
@@ -480,7 +471,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     }
 }
 
-/// What a world went through since tick `start` and change `first`, those `drawn` only counted.
+/// The changes in `drawn` are only counted.
 fn summary(
     b: &mut Bench,
     start: u64,

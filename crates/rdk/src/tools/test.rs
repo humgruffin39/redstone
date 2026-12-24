@@ -93,7 +93,6 @@ struct Args {
     all_notes: bool,
 }
 
-/// When and for how long `vary` leaves the machine.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Unload {
@@ -101,7 +100,6 @@ struct Unload {
     ticks: Option<Series>,
 }
 
-/// What `vary` changes, with the ticks of [`Unload`] written out.
 struct Ways {
     by: Vec<Kind>,
     at: Option<Vec<u32>>,
@@ -157,7 +155,6 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     let mut asked: BTreeSet<String> = BTreeSet::new();
     let varies = a.vary.is_some_and(|n| n > 0);
     let mut plans: Vec<Plan> = Vec::new();
-    // Every round of every case, in order.
     let mut jobs: Vec<(usize, usize)> = Vec::new();
     for case in &a.cases {
         if case.expect.is_empty() {
@@ -174,7 +171,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         if jobs.len() + rounds.len() > MOST_CASES {
             bail!("that comes to more than {MOST_CASES} cases");
         }
-        // What cannot be read is told of when its turn comes.
+        // What cannot be read is reported when its turn comes.
         let steps = read(case.ops.iter().map(|v| filled(v, &rounds[0])).collect()).unwrap_or_default();
         let repeats = steps.iter().map(|s| s.round).max().unwrap_or(0);
         jobs.extend((0..rounds.len()).map(|i| (plans.len(), i)));
@@ -214,7 +211,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
         if leads {
             detail.extend(last_changes(start, &b, &failed, a.changes.unwrap_or(10)));
         }
-        // What chance decided is for those who look into it; what is not copied puts a result in doubt.
+        // Chance is reported only on request; what is not copied puts a result in doubt.
         let lacking = notes(&b, b.told, 5, true);
         let mut done = Ran { refused, uncopied: !lacking.is_empty(), ..Ran::default() };
         if leads || a.all_notes {
@@ -252,13 +249,11 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     let took = begun.elapsed();
     let count = |ran: &[Ran], what: fn(&Ran) -> bool| ran.iter().filter(|r| what(r)).count();
     let passed = count(&ran, |r| r.row.good);
-    // Cases in which nothing that is expected had to come about.
     let idle = count(&ran, |r| r.row.held);
     let (broken, unvaried) = (count(&ran, |r| r.broken), count(&ran, |r| r.unvaried));
     let (refused, uncopied) = (count(&ran, |r| r.refused), count(&ran, |r| r.uncopied));
     let (undone, cut) = (count(&ran, |r| r.row.undone), count(&ran, |r| r.cut));
     let all = ran.len() - undone;
-    // Time that is up is told with what is left to do.
     let mut stopped = String::new();
     if undone + cut > 0 {
         let left: Vec<(usize, usize)> = jobs.iter().zip(&ran).filter(|(_, r)| r.row.undone).map(|(j, _)| *j).collect();
@@ -341,12 +336,11 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     Ok(format!("{head}\n{}", out.join("\n")))
 }
 
-/// A case with its rounds written out.
 struct Plan<'a> {
     case: &'a Case,
     axes: Vec<Axis>,
     rounds: Axis,
-    /// How many steps its first round has, the wait for what is expected being one.
+    /// Those of the first round, the wait for what is expected being one.
     steps: usize,
     /// How often something is repeated within `do`.
     repeats: usize,
@@ -354,10 +348,9 @@ struct Plan<'a> {
     first: AtomicUsize,
 }
 
-/// After how long a call is told how to be quicker.
+/// After this long, the answer says how to be quicker.
 const SLOW: Duration = Duration::from_secs(60);
 
-/// What one round of a case came to.
 #[derive(Default)]
 struct Ran {
     row: Row,
@@ -365,14 +358,13 @@ struct Ran {
     uncopied: bool,
     broken: bool,
     unvaried: bool,
-    /// Whether the time was up before it was varied in every way.
+    /// Whether the time ran out before it was varied in every way.
     cut: bool,
-    /// How long it ran when the time was up.
+    /// How long it ran when the time ran out.
     had: Duration,
 }
 
-/// Does `work` for every number below `count`, on so many threads, and returns
-/// what each came to, or the error of the first one that has one.
+/// Results come in order; the first error wins and stops the rest.
 fn side_by_side(count: usize, threads: usize, work: impl Fn(usize) -> Result<Ran> + Sync) -> Result<Vec<Ran>> {
     let next = AtomicUsize::new(0);
     let some = || {
@@ -400,7 +392,6 @@ fn side_by_side(count: usize, threads: usize, work: impl Fn(usize) -> Result<Ran
     all.into_iter().map(|(_, r)| r).collect()
 }
 
-/// An expectation with the values of a round put in.
 fn wanted(e: &Wanted, values: &[(String, Value)], checks: &BTreeMap<String, Value>) -> Result<Expect> {
     let check = match &e.check {
         Value::String(asked) => checks.get(asked).with_context(|| {
@@ -416,17 +407,16 @@ fn wanted(e: &Wanted, values: &[(String, Value)], checks: &BTreeMap<String, Valu
     Ok(Expect { check: Check::deserialize(filled(check, values))?, within: ticks(&e.within)?, hold: ticks(&e.hold)? })
 }
 
-/// Up to eight names.
 fn listed(names: &[String]) -> String {
     let more = if names.len() > 8 { format!(" and {} more", names.len() - 8) } else { String::new() };
     names[..names.len().min(8)].join(", ") + &more
 }
 
-/// The most cases one call runs, each `with` written out.
+/// Counts every round of `with`.
 const MOST_CASES: usize = 20_000;
 
-/// The last `most` changes a failed case made: those of the blocks that were `asked` about, or of all
-/// where they did not change. The power that runs through wire would crowd out the rest.
+/// Power changes of wire are left out, as they would crowd out the rest. Without changes of the
+/// blocks in `asked`, the changes of all blocks are told.
 fn last_changes((start, began): (usize, u64), b: &Bench, asked: &[&Check], most: usize) -> Vec<String> {
     fn about(c: &Check, p: Pos) -> bool {
         c.at == Some(p)
@@ -453,11 +443,9 @@ fn last_changes((start, began): (usize, u64), b: &Bench, asked: &[&Check], most:
     if lines.is_empty() { Vec::new() } else { std::iter::once(head.to_string()).chain(lines).collect() }
 }
 
-/// What a case came to.
 struct Outcome<'a> {
     good: bool,
     lines: Vec<String>,
-    /// The checks that failed.
     failed: Vec<&'a Check>,
     /// Whether a step of `do` failed.
     refused: bool,
@@ -465,7 +453,6 @@ struct Outcome<'a> {
     held: bool,
 }
 
-/// Runs a case in `b`.
 fn one<'a>(b: &mut Bench, ops: &[Step], expect: &'a [Expect], steps: &AtomicU64) -> Result<Outcome<'a>> {
     let mut vigil = Vigil::new(&mut b.world, expect)?;
     let held = !ops.is_empty() && vigil.holds(&mut b.world)?;
@@ -502,22 +489,20 @@ fn one<'a>(b: &mut Bench, ops: &[Step], expect: &'a [Expect], steps: &AtomicU64)
     Ok(Outcome { good: vigil.met() && !ran_out, lines, failed, refused, held })
 }
 
-/// The most blocks a varied machine and what is around it may span: each way copies them.
+/// Counts what is around the machine too: each way copies these blocks.
 const MOST_VARIED: usize = 4_000_000;
 
-/// The most ticks a world that never rests may have run, since each way runs them again.
+/// Each way runs the history of a world that never rests again.
 const MOST_HISTORY: u64 = 20_000;
 
-/// What came of varying a case.
 struct Varied {
     good: bool,
-    /// Whether the time was up before every way was tried.
+    /// Whether the time ran out before every way was tried.
     cut: bool,
     lines: Vec<String>,
 }
 
-/// Runs a case that passed again in other ways, from what stands in `base`. `done` is the
-/// world after it. Returns whether all pass and what to tell.
+/// `done` is the world after the case.
 fn vary(
     shared: &Mutex<&mut Bench>,
     done: &Bench,
@@ -538,7 +523,7 @@ fn vary(
         );
     }
     let sim = base.sim();
-    // A paste loses the ticks that are scheduled, so what never rests is built again as it was.
+    // A paste loses the scheduled ticks, so what never rests is built again as it was.
     let rests = sim.unsettled().is_empty();
     let history: Vec<Op> = match rests {
         true => around(&base.ops),
@@ -581,7 +566,7 @@ fn vary(
     // The ticks before `do`, which run again if the world never rests.
     let ran = (sim_clock - trial.setup.clock).max(0) as u32;
     let data = base.world.data().clone();
-    // The others may go on while this one is tried.
+    // Lets the other cases go on while this one is varied.
     drop(guard);
     let report = robust::check_axes(&data, &trial, options, |axes| {
         axes.late.retain(|l| l.op >= before);
@@ -604,7 +589,8 @@ fn vary(
         if !keep(Kind::Restart) {
             axes.restarts.clear();
         }
-        // Time stands still for what is unloaded, which fails nearly any `within` that is not made for it.
+        // Time stands still for unloaded chunks, which breaks nearly any `within` that does not
+        // allow for it.
         if !by.contains(&Kind::Unload) {
             axes.away.clear();
         }
@@ -627,7 +613,8 @@ fn vary(
     Ok(Varied { good: report.ok, cut, lines: told(&report, ops, before, ran, by) })
 }
 
-/// What a paste leaves out of a world at rest: its last bystander, and the commands that set how it goes on.
+/// What a paste leaves out of a world at rest: its last bystander, and the commands that set how it
+/// goes on.
 fn around(ops: &[Arc<Op>]) -> Vec<Op> {
     let rule = |cmd: &str| {
         let word = cmd.trim_start_matches('/').split_whitespace().next();
@@ -638,7 +625,6 @@ fn around(ops: &[Arc<Op>]) -> Vec<Op> {
     rules.chain(player).map(|o| Op::clone(o)).collect()
 }
 
-/// Which changes were not tried each by itself, if any.
 fn untried(r: &Report, by: &[Kind]) -> String {
     let word = |k: &Kind| serde_json::to_value(k).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
     let wanted = |k: &Kind| if by.is_empty() { *k != Kind::Unload } else { by.contains(k) };
@@ -656,7 +642,7 @@ fn untried(r: &Report, by: &[Kind]) -> String {
     out
 }
 
-/// When the machine was left alone, counted from the start of `do`, and for how long.
+/// Ticks count from the start of `do`.
 fn left(r: &Report, ran: u32) -> String {
     if r.leaves.is_empty() {
         return String::new();
@@ -668,7 +654,7 @@ fn left(r: &Report, ran: u32) -> String {
     format!("; left {all}after tick {} of {end}, for {} ticks (`unload` sets both)", spans(&at), spans(&ticks))
 }
 
-/// Numbers with those in a row joined: 0, 4..9.
+/// As in `0, 4..9`.
 fn spans(all: &BTreeSet<u32>) -> String {
     let mut runs: Vec<(u32, u32)> = Vec::new();
     for &n in all {
@@ -685,11 +671,11 @@ fn spans(all: &BTreeSet<u32>) -> String {
     }
 }
 
-/// What varying came to, in words; `before` operations of the trial come before `ops`.
+/// `before` operations of the trial come before `ops`.
 fn told(r: &Report, ops: &[Step], before: usize, ran: u32, by: &[Kind]) -> Vec<String> {
-    // The analysis counts the written-out steps; the reader knows their places in the list.
+    // The report counts written-out steps; the reader knows their places in the list.
     let place = |text: &str| {
-        // Ticks as well count from the start of `do`.
+        // Ticks count from the start of `do` too.
         let text = match text.split_once("after tick ").map(|(a, b)| (a, b.split_once(' ').unwrap_or((b, "")))) {
             Some((a, (n, b))) if ran > 0 && n.parse::<u32>().is_ok_and(|n| n >= ran) => {
                 let n = n.parse::<u32>().unwrap_or_default() - ran;

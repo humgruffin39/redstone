@@ -1,5 +1,3 @@
-//! The `rdk` program as an MCP client meets it: real messages in, real messages out.
-
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -17,7 +15,7 @@ struct Client {
 
 impl Client {
     fn start(modern: bool) -> Client {
-        // A library of the one who runs the tests has no part in them.
+        // Keeps the library of whoever runs the tests out of them.
         Client::with_library(modern, &std::env::temp_dir().join("rdk no such library"))
     }
 
@@ -46,7 +44,6 @@ impl Client {
         serde_json::from_str(&line).unwrap_or_else(|e| panic!("{e}: {line}"))
     }
 
-    /// Sends a request without waiting and returns its id.
     fn send(&mut self, method: &str, mut params: Value) -> u64 {
         self.next += 1;
         if self.modern {
@@ -64,7 +61,6 @@ impl Client {
         answer
     }
 
-    /// Calls a tool and returns its text and whether it is an error.
     fn tool(&mut self, name: &str, arguments: Value) -> (String, bool) {
         let a = self.ask("tools/call", json!({ "name": name, "arguments": arguments }));
         let r = &a["result"];
@@ -84,7 +80,6 @@ impl Client {
         text
     }
 
-    /// Closes the input, after which the server must end by itself.
     fn end(mut self) {
         drop(self.input.take());
         for _ in 0..200 {
@@ -207,7 +202,6 @@ fn a_machine_is_built_run_traced_tested_and_saved() {
     let save = json!({ "action": "save", "world": "w", "path": file, "in": [[0, 64, 0], [4, 67, 1]] });
     has(&c.good("blueprint", save.clone()), &["wrote 16 blocks, 1 block entities and 1 entities"]);
     has(&c.bad("blueprint", save), &["is there already", "overwrite"]);
-    // An area with nothing in it does not take the place of a file, and what an area cuts off is told.
     let area = |x: i32| json!({ "action": "save", "world": "w", "path": file, "overwrite": true, "in": [[0, 64, 0], [x, 67, 1]] });
     let mut nothing = area(4);
     nothing["in"] = json!([[50, 64, 0], [54, 67, 1]]);
@@ -263,7 +257,8 @@ fn what_is_repeated_is_told_once() {
     let lit = json!([{ "name": "a", "expect": [{ "check": { "at": [4, 65, 0], "is": LIT } }] }]);
     has(&c.good("test", json!({ "world": "w", "cases": lit })), &["0 of 1 cases pass; the world has no blocks"]);
     c.good("act", json!({ "world": "w", "ops": machine() }));
-    // Each press drops one of the three stones and each round takes one, so the second round finds none.
+    // Each press drops one of the three stones and each round takes one, so the second round finds
+    // none.
     let press = json!({ "do": "repeat", "times": 5, "ops": [
         { "do": "use", "at": [0, 65, 0] }, { "do": "tick", "n": 30 },
         { "do": "take", "at": [4, 65, 1], "count": 1 }
@@ -278,12 +273,12 @@ fn what_is_repeated_is_told_once() {
             "\nops[0.2] (4 times, first ops[0.2 in round 2]) take 4 65 1: FAILED: nothing there",
         ],
     );
-    // Lit 4 ticks after each press; out 20 ticks and twice the repeater's delay later, and 4 more of its own.
+    // Lit 4 ticks after each press; out 20 ticks and twice the repeater's delay later, and 4 more
+    // of its own.
     let lamp = c.good("trace", json!({ "world": "w", "block": "redstone_lamp", "by_block": true, "ticks": [1, 60] }));
     assert_eq!(lamp, "4 65 0 redstone_lamp lit: t4 true, t28 false, t34 true, t58 false");
     let bad = json!([{ "do": "repeat", "times": 2, "ops": [{ "do": "tick", "n": 1 }, { "do": "tick" }] }]);
     has(&c.bad("act", json!({ "world": "w", "ops": bad })), &["ops[0.1] (tick)", "Nothing was done"]);
-    // Of several changes in a tick only the last is told.
     let ops = json!([{ "do": "set", "at": [9, 65, 0], "state": "stone" }, { "do": "set", "at": [9, 65, 0], "state": "air" },
                      { "do": "set", "at": [9, 65, 0], "state": "dirt" }]);
     c.good("act", json!({ "world": "w", "ops": ops }));
@@ -313,7 +308,6 @@ fn what_is_repeated_is_told_once() {
     c.end();
 }
 
-/// One file goes into two dimensions, and a machine in each runs while the world is in the other.
 #[test]
 fn a_file_is_loaded_into_each_dimension_of_a_world() {
     let mut c = Client::start(true);
@@ -408,7 +402,7 @@ fn somebody_in_a_machine_is_watched() {
     has(&c.good("test", test("mannequin", set([1, 66, 1], "stone"))), &["not by t+0: 0 of 1 mannequin", "feet at 1.500 65.000 1.500, health 20, eyes in a block"]);
     let hurt = json!({ "do": "command", "cmd": "damage @e[type=mannequin,limit=1] 15" });
     has(&c.good("test", test("mannequin", hurt)), &["FAIL well", ", health 5"]);
-    // One without its AI hangs in the air.
+    // Without its AI, the pig hangs in the air.
     has(&c.good("test", test("pig", set([3, 64, 3], "air"))), &["\nHELD well"]);
     let mut moved = test("mannequin", set([4, 65, 4], "stone"));
     (moved["vary"], moved["vary_by"]) = (20.into(), json!(["move"]));
@@ -507,7 +501,7 @@ fn a_case_is_tried_in_other_ways_too() {
     c.good("world", json!({ "action": "create", "world": "w" }));
     c.good("act", json!({ "world": "w", "ops": machine() }));
     let press = json!({ "do": "use", "at": [0, 65, 0] });
-    // A stone button comes up after 20 ticks; pressed again while it is down, it stays as it is. So
+    // A stone button comes up after 20 ticks, and pressing it while it is down changes nothing. So
     // the second press must come at tick 18 or 19 for the check that waits until 2 ticks after it.
     let cases = json!([
         { "name": "lit", "do": [press], "expect": [{ "check": { "at": [4, 65, 0], "is": LIT }, "within": 4, "hold": 23 }] },
@@ -546,7 +540,6 @@ fn a_case_is_tried_in_other_ways_too() {
     c.end();
 }
 
-/// What a case leaves untested is told, and what cannot test anything is refused.
 #[test]
 fn a_test_does_not_pass_for_nothing() {
     let mut c = Client::start(true);
@@ -608,7 +601,7 @@ fn a_test_does_not_pass_for_nothing() {
     c.end();
 }
 
-/// A spawner runs only with someone near (`BaseSpawner.isNearPlayer`), and a detector tells the hour.
+/// A spawner runs only with someone near (`BaseSpawner.isNearPlayer`).
 #[test]
 fn a_varied_world_keeps_its_bystander_and_its_hour() {
     let mut c = Client::start(true);
@@ -649,14 +642,13 @@ fn a_long_answer_is_cut_at_a_line() {
     c.end();
 }
 
-/// Two observers that face each other and never rest, for `n` ticks.
+/// Two observers that face each other never rest.
 fn long_work(n: u32) -> Value {
     json!({ "name": "act", "arguments": { "world": "w", "changes": 0, "ops": [
         { "do": "set", "at": [0, 64, 0], "state": "observer[facing=east]" },
         { "do": "set", "at": [1, 64, 0], "state": "observer[facing=west]" }, { "do": "tick", "n": n }] } })
 }
 
-/// Ticks nobody waits for any more do not keep the server alive.
 #[test]
 fn a_server_whose_client_is_gone_ends() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_rdk"))
@@ -684,14 +676,14 @@ fn a_server_whose_client_is_gone_ends() {
     assert!(ended);
 }
 
-/// A client that has asked all it wants may close its end and still read the answers.
+/// A client may close its end once it has asked everything, and still read the answers.
 #[test]
 fn what_was_asked_before_the_input_ended_is_answered() {
     let mut c = Client::start(true);
     c.good("world", json!({ "action": "create", "world": "w" }));
     let begun = std::time::Instant::now();
     has(&c.good("act", long_work(20_000)["arguments"].clone()), &["3 done"]);
-    // About eight seconds, more than a client that is gone would be waited for.
+    // About eight seconds, longer than the server would run on for a client that is gone.
     let n = 20_000.0 * 8.0 / begun.elapsed().as_secs_f64().max(0.001);
     let asked = [c.send("tools/call", long_work(n as u32)), c.send("tools/call", long_work(1))];
     drop(c.input.take());
@@ -743,7 +735,7 @@ fn a_design_is_tidied_into_another_file() {
     let dir = std::env::temp_dir().join(format!("rdk-format-{}", std::process::id()));
     let file = |name: &str| dir.join(name).to_string_lossy().into_owned();
     c.good("world", json!({ "action": "create", "world": "w" }));
-    // A lever and a lamp, on stone but for a block of diamond below the dust.
+    // On stone but for a block of diamond below the dust.
     let ops = json!([{ "do": "build", "at": [0, 64, 0], "strict": true,
         "legend": { "S": "stone", "D": "diamond_block", "v": "lever[face=floor]", "w": "redstone_wire", "L": "redstone_lamp" },
         "layers": [["SDS"], ["vwL"], ["..."]] }]);
@@ -788,7 +780,7 @@ fn one_way_is_tried_by_itself_and_one_dimension_at_a_time() {
     has(&c.good("test", case("w", "unload")), &["1 of 1 cases pass; 1 BREAK", "    away, with or without Moonrise: after tick 2 for 40 but for chunk +2 +0"]);
     let mut few = case("w", "unload");
     has(&c.good("test", few.clone()), &["; left after tick 0..3 of 4, for 40 ticks (`unload` sets both)"]);
-    // Held on to, the case lasts past the lamp.
+    // With `hold`, the case lasts past the lamp.
     few["cases"][0]["expect"][0]["hold"] = 20.into();
     has(&c.good("test", few.clone()), &["; left only after tick 0..1, 8, 16 of 24, for 40 ticks"]);
     (few["vary"], few["unload"]) = (2000.into(), json!({ "at": { "from": 0, "to": 20 }, "ticks": [5, 20] }));
@@ -939,7 +931,7 @@ fn a_cancelled_call_stops_and_is_not_answered() {
     c.end();
 }
 
-/// A clock in a world `w`, so that ticks have work to do.
+/// Gives the ticks work to do.
 fn clock(c: &mut Client) {
     c.good("world", json!({ "action": "create", "world": "w" }));
     let ops = json!([{ "do": "set", "at": [0, 64, 0], "state": "observer[facing=east]" },
@@ -953,7 +945,6 @@ fn cancel(c: &mut Client, id: u64) {
     );
 }
 
-/// Whatever a call is at, it ends soon after it is cancelled.
 #[test]
 fn a_cancelled_call_stops_wherever_it_is() {
     let mut c = Client::start(true);
@@ -995,7 +986,7 @@ fn a_cancelled_call_stops_wherever_it_is() {
         c.good("world", json!({ "action": "list" }));
         let took = begun.elapsed();
         println!("{took:?} {}", &what[..what.len().min(150)]);
-        // It is a matter of milliseconds, but for a machine that is busy.
+        // Normally milliseconds; the margin is for a busy machine.
         assert!(took < Duration::from_secs(3), "{took:?} {what}");
     }
     c.end();
@@ -1043,7 +1034,7 @@ fn a_call_ends_when_its_time_is_up_and_tells_what_is_left() {
     let ops = json!([{ "do": "tick", "n": 7 }, { "do": "tick", "n": 2_000_000_000 }, { "do": "set", "at": [9, 64, 9], "state": "stone" }]);
     let told = c.good("act", json!({ "world": "w", "seconds": 1, "changes": 0, "ops": ops }));
     has(&told, &["STOPPED after 1 s, NOT all done: 1 of 3 steps are, and ", " ticks of ops[1] (tick 2000000000) ran", "\ntick 0 -> "]);
-    // The world is fit for use where it stopped.
+    // The world is usable where it stopped.
     has(&c.good("act", json!({ "world": "w", "ops": [{ "do": "tick", "n": 2 }] })), &["1 done"]);
     let case = |ops: Value| json!({ "name": "runs", "with": { "k": [1, 2, 3, 2_000_000_000] }, "do": ops,
         "expect": [{ "check": { "at": [0, 64, 0], "is": "observer" } }] });
@@ -1071,7 +1062,6 @@ fn a_call_ends_when_its_time_is_up_and_tells_what_is_left() {
     c.end();
 }
 
-/// Cases tried side by side are told in the order they were asked for, as if one after the other.
 #[test]
 fn cases_that_are_varied_side_by_side_are_told_in_order() {
     let mut c = Client::start(true);
@@ -1089,7 +1079,7 @@ fn cases_that_are_varied_side_by_side_are_told_in_order() {
     c.end();
 }
 
-/// Two chunks from a forced one blocks can be placed and used, but a repeater does not run.
+/// Two chunks from a forced one, blocks can be placed and used, but a repeater does not run.
 #[test]
 fn a_world_may_leave_chunks_unloaded() {
     let mut c = Client::start(true);
@@ -1123,10 +1113,9 @@ fn the_same_calls_run_from_a_command() {
     has(&String::from_utf8(out.stdout).unwrap(), &["made `w`", "2 done"]);
 }
 
-/// Checks that `compare` found the two sides alike, but for the stone [`machine`]'s dropper throws:
-/// its sideways speed is drawn by chance, so at the end it lies on the floor on one side and may have
-/// gone over the edge on the other. That it stays as often on both is what
-/// `a_stone_thrown_at_the_edge_stays_as_often` in `rdk-conform` compares.
+/// The sideways speed of the stone the dropper throws is drawn, so it may go over the edge on one
+/// side only. `a_stone_thrown_at_the_edge_stays_as_often` in `rdk-conform` compares how often it
+/// stays.
 fn agrees_but_for_the_stone(told: &str) {
     let mut lines = told.lines().skip_while(|l| !l.starts_with("AGREE") && !l.starts_with("DISAGREE"));
     let verdict = lines.next().unwrap_or_else(|| panic!("no verdict in:\n{told}"));
@@ -1162,7 +1151,7 @@ fn only_the_thrown_stone_may_differ() {
     }
 }
 
-/// Starts the real game: `cargo test -p rdk --test mcp -- --ignored`.
+/// Run with `cargo test -p rdk --test mcp -- --ignored`.
 #[test]
 #[ignore = "starts the real game"]
 fn the_real_game_agrees_about_the_machine() {
@@ -1182,14 +1171,13 @@ fn the_real_game_agrees_about_the_machine() {
     let told = c.good("real", json!({ "action": "time", "world": "w", "ticks": 200 }));
     println!("{told}");
     has(&told, &["added by the machine", "measured 20", "by the simulator it works in 0"]);
-    // The game stops too when the time is up, and is fit for use after it.
+    // The game stops too when the time is up, and is usable after it.
     let begun = std::time::Instant::now();
     let told = c.bad("real", json!({ "action": "time", "world": "w", "ticks": 20_000, "seconds": 3 }));
     println!("{told}\nafter {:?}", begun.elapsed());
     has(&told, &["STOPPED after 3 s without a result"]);
     assert!(begun.elapsed().as_secs() < 20);
     has(&c.good("real", json!({ "action": "compare", "world": "w" })), &["AGREE"]);
-    // What a player does to entities, sneaking and with a double chest.
     c.good("world", json!({ "action": "create", "world": "e" }));
     let area = json!([[0, 65, 0], [2, 66, 2]]);
     let ops = json!([{ "do": "fill", "from": [-2, 64, -2], "to": [6, 64, 6], "state": "stone" },
@@ -1201,7 +1189,7 @@ fn the_real_game_agrees_about_the_machine() {
         { "do": "insert", "at": [5, 65, 0], "item": "stone", "count": 1729 },
         { "do": "use", "at": [5, 65, 0], "item": "stone", "sneak": true },
         { "do": "take", "at": [6, 65, 0], "item": "stone", "count": 1729 }, { "do": "tick", "n": 40 },
-        // Comparators that a hopper, a pot and a furnace's fuel do not tell by themselves.
+        // A hopper, a pot and a furnace's fuel do not notify comparators by themselves.
         { "do": "repeat", "with": { "x": [0, 2, 4], "of": ["hopper", "decorated_pot", "furnace"], "slot": [0, 0, 1] }, "ops": [
             { "do": "set", "at": ["$x", 65, 4], "state": "$of" }, { "do": "set", "at": ["$x", 65, 5], "state": "comparator[facing=north]" },
             { "do": "insert", "at": ["$x", 65, 4], "item": "coal", "count": 40, "slot": "$slot" },
@@ -1222,8 +1210,6 @@ fn the_real_game_agrees_about_the_machine() {
     c.end();
 }
 
-/// A button pressed in the Nether, with the same machine still in the overworld. Starts the real
-/// game.
 #[test]
 #[ignore = "starts the real game"]
 fn the_real_game_agrees_in_every_dimension() {
@@ -1277,7 +1263,7 @@ fn designs_of_others_are_found_and_loaded() {
         v
     };
     has(&c.good("blueprint", load(json!({}))), &["pasted 16 blocks"]);
-    // The upper layer alone: its lowest corner goes to `at`.
+    // The lowest corner of the part goes to `at`.
     has(
         &c.good("blueprint", load(json!({ "at": [40, 64, 0], "in": [[0, 1, 0], [2, 1, 0]] }))),
         &["pasted 3 blocks", "[[40,64,0],[42,64,0]]"],

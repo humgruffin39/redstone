@@ -1,5 +1,3 @@
-//! Worlds and changes as short text.
-
 use rdk_core::data::{GameData, StateId};
 use rdk_core::nbt::{Nbt, to_snbt};
 use rdk_core::{Area, Axis, Pos, Volume};
@@ -11,7 +9,7 @@ pub fn area(a: Area) -> String {
     format!("[[{},{},{}],[{},{},{}]]", a.min.x, a.min.y, a.min.z, a.max.x, a.max.y, a.max.z)
 }
 
-/// A state with the properties that are not the block's default.
+/// Leaves out the properties at their defaults.
 pub fn state(data: &GameData, id: StateId) -> String {
     let (now, block) = (data.to_state(id), data.block_of(id));
     let usual = data.to_state(block.default_state);
@@ -20,7 +18,6 @@ pub fn state(data: &GameData, id: StateId) -> String {
     if own.is_empty() { now.short_name().to_string() } else { format!("{}[{}]", now.short_name(), own.join(",")) }
 }
 
-/// What a change did: the properties that changed, or both blocks.
 pub fn delta(data: &GameData, from: StateId, to: StateId) -> String {
     let (a, b) = (data.to_state(from), data.to_state(to));
     if a.name != b.name {
@@ -38,7 +35,7 @@ pub fn change(data: &GameData, number: usize, c: &Change) -> String {
     format!("#{number} t{} {} {}: {}", c.tick, c.phase.name(), c.pos, delta(data, c.from, c.to))
 }
 
-/// Text cut to `most` characters.
+/// `most` counts characters.
 pub fn cut(s: &str, most: usize) -> String {
     match s.char_indices().nth(most) {
         Some((i, _)) => format!("{}... ({} characters)", &s[..i], s.chars().count()),
@@ -46,7 +43,6 @@ pub fn cut(s: &str, most: usize) -> String {
     }
 }
 
-/// A tag without the keys that say what is shown already.
 pub fn tag(v: &Nbt, without: &[&str], most: usize) -> Option<String> {
     let Nbt::Compound(m) = v else { return None };
     let rest: HashMap<String, Nbt> =
@@ -54,8 +50,7 @@ pub fn tag(v: &Nbt, without: &[&str], most: usize) -> Option<String> {
     (!rest.is_empty()).then(|| cut(&to_snbt(&Nbt::Compound(rest)), most))
 }
 
-/// The slices of a build along `axis` as [`view::layers`] draws them, as many as fit into `cells`
-/// blocks. Returns the drawing and the first slice left out.
+/// Draws as many slices as fit into `cells` blocks, and gives the first slice left out.
 pub fn layers(v: &Volume, axis: Axis, passing: bool, cells: usize) -> (String, Option<i32>) {
     let opts = view::Options { axis: Some(axis), passing, only: None };
     let Some(b) = v.bounds() else { return ("no blocks there".into(), None) };
@@ -78,7 +73,6 @@ pub fn layers(v: &Volume, axis: Axis, passing: bool, cells: usize) -> (String, O
     (text.trim_end().to_string(), next)
 }
 
-/// How to ask for the slices from `next` on.
 pub fn go_on(a: Area, axis: Axis, next: i32) -> String {
     let mut a = a;
     match axis {

@@ -1,7 +1,5 @@
-//! The Model Context Protocol over standard input and output: one JSON-RPC message per line.
-//!
-//! Speaks revision 2026-07-28, where every request carries its version in `_meta`, and the ones
-//! before it, which begin with `initialize`. The server offers tools and nothing else.
+//! Speaks revision 2026-07-28, where every request carries its version in `_meta`, and the older
+//! ones, which begin with `initialize`.
 
 use crate::app::App;
 use crate::tools;
@@ -14,7 +12,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 const MODERN: &str = "2026-07-28";
-/// The revisions with a handshake, newest first.
+/// Newest first.
 const LEGACY: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 const CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
@@ -25,37 +23,35 @@ const NO_METHOD: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 const UNSUPPORTED_VERSION: i64 = -32022;
 
-/// Which requests wait, run and are not wanted any more.
 #[derive(Default)]
 struct Requests {
     waiting: HashSet<String>,
     cancelled: HashSet<String>,
     running: Option<String>,
-    /// Of those that want to be told how they go on: the token to name, and how far they were.
+    /// Progress tokens by request, each with the last progress sent.
     tokens: HashMap<String, (Value, f64)>,
 }
 
-/// How long a call may take unless it says so itself. Clients give up on one after some time, and
-/// Claude Code sends nothing when it does, so the next call would wait for this one.
+/// Some MCP clients give up on a call after a while without cancelling it, and the next call would
+/// then wait for this one.
 const LIMIT: Duration = Duration::from_secs(300);
-/// How often a client is told how a call goes on, at which Claude Code goes on waiting.
+/// Some MCP clients keep waiting as long as they get progress this often.
 const EVERY: Duration = Duration::from_secs(5);
 
-/// Tells whoever asked for `id` how it goes on.
 fn beat(requests: &Mutex<Requests>, id: &str, done: u64, all: u64, message: &str) {
     let mut r = requests.lock().expect("requests");
     let Some((token, last)) = r.tokens.get_mut(id) else { return };
-    // Every number has to be greater than the one before.
+    // The protocol wants every number to be greater than the one before.
     *last = if done as f64 > *last { done as f64 } else { *last + 0.001 };
     let mut params = json!({ "progressToken": token, "progress": *last, "message": message });
     if all as f64 >= *last {
         params["total"] = all.into();
     }
-    // Still locked, so that nothing is told of a request once it is answered.
+    // Still locked, so that no progress is sent for a request once it is answered.
     write(&json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": params }));
 }
 
-/// The most characters of an answer: clients cut longer ones, or put them where they are not read.
+/// In characters. Clients cut longer answers, or put them where they are not read.
 const MOST_TEXT: usize = 40_000;
 
 struct Fault {
@@ -68,7 +64,6 @@ fn fault(code: i64, message: impl Into<String>) -> Fault {
     Fault { code, message: message.into(), data: None }
 }
 
-/// Answers requests until standard input ends.
 pub fn serve(mut app: App) -> Result<()> {
     let requests = Arc::new(Mutex::new(Requests::default()));
     let (send, receive) = mpsc::channel::<Result<Value, (Value, Fault)>>();
@@ -94,8 +89,8 @@ pub fn serve(mut app: App) -> Result<()> {
     // Reading goes on while a tool runs, so that it can be cancelled.
     std::thread::spawn(move || {
         read(send, &theirs, &stop);
-        // Whoever still reads waits for what was asked before the input ended. Nobody waits for
-        // ticks that run on after the client is gone.
+        // What was asked before the input ended is still answered, as long as somebody reads. Once
+        // the client is gone, the running ticks stop.
         loop {
             if nobody_reads() {
                 stop.store(true, Ordering::Relaxed);
@@ -128,18 +123,17 @@ pub fn serve(mut app: App) -> Result<()> {
     Ok(())
 }
 
-/// Whether standard output is a pipe whose other end is closed.
 #[cfg(unix)]
 fn nobody_reads() -> bool {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     let out = std::io::stdout();
-    // macOS tells of a closed end only when asked for something.
+    // macOS reports a closed end only when asked for some event.
     let mut fds = [PollFd::new(&out, PollFlags::OUT)];
     let now = Timespec { tv_sec: 0, tv_nsec: 0 };
     poll(&mut fds, Some(&now)).is_ok() && fds[0].revents().intersects(PollFlags::HUP | PollFlags::ERR)
 }
 
-/// Whether standard output is a pipe whose other end is closed: even writing nothing fails then.
+/// Even writing nothing fails once the other end is closed.
 #[cfg(windows)]
 fn nobody_reads() -> bool {
     use std::os::windows::io::AsHandle;
@@ -196,7 +190,7 @@ fn read(send: mpsc::Sender<Result<Value, (Value, Fault)>>, requests: &Mutex<Requ
     }
 }
 
-/// Marks a request as running, unless it was cancelled before its turn came.
+/// False when the request was cancelled before its turn came.
 fn begin(requests: &Mutex<Requests>, id: &Value) -> bool {
     let mut r = requests.lock().expect("requests");
     let id = id.to_string();
@@ -208,7 +202,7 @@ fn begin(requests: &Mutex<Requests>, id: &Value) -> bool {
     true
 }
 
-/// Ends the running request and tells whether it was cancelled, which leaves it unanswered.
+/// Whether the request was cancelled, which leaves it unanswered.
 fn finish(requests: &Mutex<Requests>, stop: &AtomicBool) -> bool {
     let mut r = requests.lock().expect("requests");
     stop.store(false, Ordering::Relaxed);
@@ -311,7 +305,6 @@ fn answer(app: &mut App, message: &Value, legacy: &mut bool) -> Result<Value, Fa
     Ok(result)
 }
 
-/// `text` up to the last line that fits, and how much was left out.
 fn shortened(mut text: String) -> String {
     let Some((end, _)) = text.char_indices().nth(MOST_TEXT) else { return text };
     let left = text[end..].lines().count();

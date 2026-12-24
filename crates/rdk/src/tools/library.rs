@@ -1,5 +1,3 @@
-//! The designs of others that `blueprint` finds, tells about and takes from the web.
-
 use crate::app::App;
 use anyhow::{Context, Result};
 use rdk_bench::library::{Entry, INDEX, Library, PREFIX, Query, behaviour, fetch, folder, search};
@@ -11,7 +9,6 @@ fn place(app: &App) -> Result<PathBuf> {
     folder(&app.profile()?)
 }
 
-/// The library, or how to come by one.
 fn open(app: &App) -> Result<Library> {
     let folder = place(app)?;
     if !folder.join(INDEX).is_file() {
@@ -23,12 +20,10 @@ fn open(app: &App) -> Result<Library> {
     Library::open(&folder)
 }
 
-/// What a path that stands for a design of the library calls it.
 pub fn named(path: &Path) -> Option<&str> {
     path.to_str().filter(|p| p.starts_with(PREFIX))
 }
 
-/// Reads a file, or a design of the library brought to this game's version.
 pub fn read(app: &mut App, path: &Path) -> Result<Schematic> {
     match named(path) {
         Some(name) => open(app)?.load(&app.data()?, name),
@@ -36,7 +31,6 @@ pub fn read(app: &mut App, path: &Path) -> Result<Schematic> {
     }
 }
 
-/// The most designs one search tells.
 const MOST: usize = 10;
 
 pub fn find(app: &App, q: &Query, offset: usize, limit: usize) -> Result<String> {
@@ -73,7 +67,6 @@ fn head(e: &Entry) -> String {
     format!("{PREFIX}{} \"{}\" {x}x{y}x{z}, {} blocks: {}{game}", e.id, e.title, e.blocks, parts.join(", "))
 }
 
-/// All that is known of a design.
 pub fn about(app: &App, name: &str) -> Result<String> {
     let l = open(app)?;
     let e = l.get(name)?;

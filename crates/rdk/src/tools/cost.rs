@@ -102,13 +102,11 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     Ok(out)
 }
 
-/// What to tell of a step that did not go as asked: what is counted is then not what was meant.
 fn refused(done: &Done, list: &str, s: &Step, world: &str) -> Option<String> {
     let said = done.said.as_deref().unwrap_or_default();
     done.failed.then(|| format!("{list}[{}] {} in `{world}` FAILED: {said}", s.told(), name(&s.op)))
 }
 
-/// A number with as many places as tell something.
 fn num(n: f64) -> String {
     match n {
         0.0 => "0".into(),
@@ -123,11 +121,9 @@ fn size(s: [i32; 3]) -> String {
     format!("{} x {} x {}", s[0], s[1], s[2])
 }
 
-/// What turns counts into time: the rates, if they hold here, and why there are none if not.
 struct Clock {
     rates: Option<Rates>,
     why: String,
-    /// The machine this runs on.
     machine: String,
     copies: u32,
 }
@@ -152,7 +148,6 @@ impl Clock {
         Clock { rates: None, why, machine, copies }
     }
 
-    /// Where the rates come from and how far to trust them.
     fn source(&self) -> String {
         let Some(r) = &self.rates else { return self.why.clone() };
         let mods: Vec<String> = r.mods.iter().map(|(m, v)| format!("{m} {v}")).collect();
@@ -190,7 +185,6 @@ impl Clock {
     }
 }
 
-/// What the counts leave out in a game whose mods save work.
 fn quickened(data: &GameData) -> String {
     let there = data.mods.iter().filter(|(m, _)| QUICKENERS.contains(&m.as_str()));
     let there: Vec<String> = there.map(|(m, v)| format!("{m} {v}")).collect();
@@ -203,12 +197,10 @@ fn quickened(data: &GameData) -> String {
     )
 }
 
-/// How the ticks counted divide into what the machine was at.
 fn states(l: &Load) -> String {
     format!("working in {}, waiting in {}, full in {}", l.active_ticks, l.idle_ticks(), l.blocked_ticks)
 }
 
-/// The states a count says nothing of.
 fn unseen(l: &Load) -> String {
     let unseen = l.unseen();
     if unseen.is_empty() {
@@ -267,12 +259,11 @@ fn alone(l: &Load, clock: &Clock, top: usize) -> String {
     out
 }
 
-/// A mean over the ticks of a state, or a dash where there was none.
 fn seen(n: f64, ticks: u64) -> String {
     if ticks == 0 { "-".into() } else { num(n) }
 }
 
-/// The nanoseconds a server has for a tick.
+/// Nanoseconds.
 const TICK: f64 = 50.0e6;
 
 fn estimated(e: &Estimate, l: &Load, copies: u32) -> String {
@@ -306,7 +297,6 @@ fn estimated(e: &Estimate, l: &Load, copies: u32) -> String {
     out
 }
 
-/// Which of the two is lighter, as far as that can be told.
 fn told(v: &Verdict) -> String {
     let which = |i: &usize| ["first", "second"][*i];
     match v {
@@ -395,7 +385,7 @@ mod tests {
         }
     }
 
-    /// Rates of 1 microsecond a block tick, measured on `here` with the mods of the profile.
+    /// 1 microsecond a block tick, measured on `here` with the mods of the profile.
     fn rates(data: &GameData, doubts: &[&str]) -> Rates {
         let mut t =
             Timing { machine: "here".into(), when: "2026-12-23".into(), java: "Java 25".into(), ..Timing::default() };
@@ -412,8 +402,6 @@ mod tests {
         rdk_bench::game_data("josanism").expect("game data")
     }
 
-    /// An estimate says when, where and with what its rates were measured, how far off they are, and
-    /// what part of a tick so many machines take.
     #[test]
     fn an_estimate_tells_where_it_comes_from() {
         let data = data();
@@ -437,7 +425,6 @@ mod tests {
         assert!(alone(&load(50), &doubtful, 3).contains("DOUBTFUL"));
     }
 
-    /// Rates of other mods give no time at all, and those of another machine say whose time it is.
     #[test]
     fn rates_say_where_they_hold() {
         let data = data();

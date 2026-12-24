@@ -114,7 +114,6 @@ struct Args {
     order: Order,
 }
 
-/// How `build` puts the blocks.
 #[derive(Clone, Copy, Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Order {
@@ -365,7 +364,6 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     }
 }
 
-/// What the formatter did to a design, and what it left.
 fn tidied(before: &Volume, after: &Volume, done: &format::Formatted) -> String {
     let (gone, swapped) = done.counts(before);
     let size = |v: &Volume| {
@@ -403,7 +401,7 @@ fn world_volume(app: &mut App, world: &str, area: Area) -> Result<Volume> {
     app.bench(world)?.world.volume(area)
 }
 
-/// The most blocks, air too, of a design that is linted.
+/// Counts air too.
 const MOST_LINTED: usize = 4_000_000;
 
 fn told(report: &lint::Report, file: bool) -> String {
@@ -424,10 +422,8 @@ fn told(report: &lint::Report, file: bool) -> String {
     out
 }
 
-/// The most blocks of a design that is built by hand.
 const MOST_BUILT: usize = 5000;
 
-/// Builds a design by hand in a new world and tells the steps and what became of it.
 fn build(
     data: &Arc<GameData>,
     design: &Volume,
@@ -456,7 +452,6 @@ fn build(
     Ok(out)
 }
 
-/// The part of `a` inside `whole`.
 fn overlap(a: Area, whole: Area) -> Result<Area> {
     let (p, q) = (a.min, a.max);
     let min = Pos::new(p.x.max(whole.min.x), p.y.max(whole.min.y), p.z.max(whole.min.z));
@@ -510,7 +505,7 @@ fn info(app: &mut App, s: &Schematic, most: usize) -> Result<String> {
     Ok(out)
 }
 
-/// Puts the block `to` where `from` is, with the properties that both have.
+/// Properties that both blocks have are kept.
 fn exchange(data: &GameData, v: &mut Volume, from: &str, to: &str) -> Result<()> {
     let (from, new) = (StatePattern::parse(from)?, BlockState::parse(to)?);
     let usual = data.to_state(data.id_of(&new).with_context(|| format!("replace: `{to}`"))?);
@@ -544,12 +539,10 @@ fn strange(data: &GameData, v: &Volume) -> Vec<String> {
     v.counts().iter().filter(|(b, _)| data.id_of(b).is_err()).map(|(b, _)| b.to_string()).collect()
 }
 
-/// The path from the root, for the reader to find a relative one by.
 pub fn whole(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Reads a blueprint, or tells what there is in its place.
 pub fn open(path: &Path) -> Result<Schematic> {
     if path.is_dir() {
         bail!("{} is a folder; name a file.\n{}", path.display(), listing(path, 25));
@@ -562,7 +555,6 @@ pub fn open(path: &Path) -> Result<Schematic> {
     rdk_schematic::read(path)
 }
 
-/// The folders and blueprints in a folder.
 fn listing(folder: &Path, most: usize) -> String {
     let there = match std::fs::read_dir(folder) {
         Ok(d) => d.flatten().map(|e| e.path()),
@@ -583,7 +575,7 @@ fn listing(folder: &Path, most: usize) -> String {
     }
 }
 
-/// Makes the folder a file goes into. [`may_write`] comes first.
+/// [`may_write`] has to come first.
 pub fn make_folder(path: &Path) -> Result<()> {
     match path.parent() {
         Some(p) if !p.as_os_str().is_empty() => {
@@ -593,10 +585,10 @@ pub fn make_folder(path: &Path) -> Result<()> {
     }
 }
 
-/// Refuses to write over a file unasked, or anywhere in a server folder a profile copies from.
+/// Refuses to overwrite a file unasked, and to write into a server folder a profile copies from.
 pub fn may_write(path: &Path, overwrite: bool) -> Result<()> {
     let full = whole(path);
-    // A link anywhere on the way would be written through, so the part that is there is followed.
+    // A link anywhere on the way would be written through, so the part that exists is resolved.
     let there = full
         .ancestors()
         .find(|p| p.symlink_metadata().is_ok())
@@ -625,7 +617,7 @@ pub fn may_write(path: &Path, overwrite: bool) -> Result<()> {
 mod tests {
     use super::*;
 
-    /// The folders are only named: nothing is made, and nothing is written.
+    /// Nothing is made or written here.
     #[test]
     fn nothing_is_written_into_the_live_server() {
         let home = rdk_real::home();

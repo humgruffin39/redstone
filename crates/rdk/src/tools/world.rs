@@ -103,7 +103,6 @@ impl Default for Chunks {
     }
 }
 
-/// Force-loaded chunks of the dimension a world begins in, or of each.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Forced {
@@ -111,11 +110,10 @@ enum Forced {
     In(HashMap<Dimension, Vec<(i32, i32)>>),
 }
 
-/// The force-loaded chunks of some dimensions.
 type ForcedIn = Vec<(Dimension, Vec<(i32, i32)>)>;
 
 impl Chunks {
-    /// The rules for a world that begins in `home`, and the forced chunks of the others.
+    /// Also gives the forced chunks of the dimensions other than `home`.
     fn rules(self, home: Dimension) -> (ChunkRules, ForcedIn) {
         let Chunks { forced, view_distance, simulation_distance, load_delay, autosave_in, system } = self;
         let (forced, others) = match forced {
@@ -139,7 +137,7 @@ enum Action {
     Drop,
 }
 
-/// Everywhere a block can be: a simulated world records every change.
+/// A simulated world records every change, so its area is everywhere a block can be.
 fn everywhere() -> Area {
     Area::new(Pos::new(-30_000_000, -2048, -30_000_000), Pos::new(30_000_000, 2048, 30_000_000))
 }
@@ -305,7 +303,7 @@ fn info(b: &mut Bench, within: Option<Area>) -> Result<String> {
     Ok(out)
 }
 
-/// The simulator's notes from the `from`th on, those alike told once; `uncopied` leaves out what was only
+/// Starts at the `from`th note and tells those alike once. `uncopied` leaves out what was only
 /// drawn by chance.
 pub fn notes(b: &Bench, from: usize, most: usize, uncopied: bool) -> String {
     let mut alike: Vec<(String, usize, Pos)> = Vec::new();

@@ -1,5 +1,3 @@
-//! The tools: what an agent reads about them, and what they do.
-
 mod act;
 mod blueprint;
 mod cost;
@@ -29,10 +27,10 @@ pub struct Tool {
 pub const ALL: &[Tool] =
     &[world::TOOL, blueprint::TOOL, act::TOOL, look::TOOL, trace::TOOL, test::TOOL, cost::TOOL, real::TOOL];
 
-/// The tools whose calls may take long and so take `seconds`.
+/// These take `seconds`.
 pub const LONG: &[&str] = &["blueprint", "act", "test", "cost", "real"];
 
-/// How long a call of one of [`LONG`] may take; [`App::call`](crate::app::App::call) heeds it.
+/// [`App::call`](crate::app::App::call) takes this out before the tool sees its arguments.
 fn seconds() -> Value {
     json!({ "type": "integer", "minimum": 1, "description": "stop after so long and tell what there is by then; 300 by default, 900 for `real`" })
 }
@@ -64,8 +62,6 @@ pub fn find(name: &str) -> Option<&'static Tool> {
 fn parse<T: DeserializeOwned>(args: Value) -> Result<T> {
     serde_json::from_value(args).map_err(|e| anyhow!("the arguments do not fit: {e}"))
 }
-
-// Pieces of the schemas.
 
 fn pos(what: &str) -> Value {
     json!({ "type": "array", "items": { "type": "integer" }, "minItems": 3, "maxItems": 3, "description": what })
@@ -123,7 +119,7 @@ fn check() -> Value {
     })
 }
 
-/// What `ops` may hold; the fields each one takes are in the description of `act`.
+/// The description of `act` says which fields each one takes.
 fn ops() -> Value {
     json!({
         "type": "array",
@@ -167,7 +163,6 @@ fn ops() -> Value {
     })
 }
 
-/// `{from, to, step}`.
 fn range() -> Value {
     object(
         &["from", "to"],
@@ -175,7 +170,6 @@ fn range() -> Value {
     )
 }
 
-/// Numbers of ticks.
 fn series(what: &str) -> Value {
     json!({ "anyOf": [{ "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 1 }, range()], "description": what })
 }
@@ -190,7 +184,6 @@ fn with() -> Value {
     })
 }
 
-/// How a list goes on, when it does.
 fn more(shown: usize, offset: usize, all: usize) -> String {
     let end = offset + shown;
     if end < all { format!("\n{} of {all} shown; go on with offset {end}", shown) } else { String::new() }

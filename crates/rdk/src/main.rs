@@ -1,5 +1,3 @@
-//! `rdk`: the tools an agent designs and checks redstone with, as an MCP server and as commands.
-
 mod app;
 mod mcp;
 mod show;

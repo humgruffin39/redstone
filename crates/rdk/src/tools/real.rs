@@ -138,7 +138,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
                 bail!("the blocks span {}, more than {MOST_BLOCKS}", show::area(area));
             }
             let mut job = Job::new(Setup { area, causes: false, ..b.setup.clone() });
-            // A paste loses the ticks that are scheduled, so what never rests is built as it was.
+            // A paste loses the scheduled ticks, so what never rests is built again as it was.
             if b.sim().scheduled().is_empty() {
                 job.design = Some(b.world.volume(area)?);
             } else {
@@ -146,7 +146,7 @@ fn run(app: &mut App, args: Value) -> Result<String> {
             }
             job.during = super::act::read(a.during).context("during")?.into_iter().map(|s| s.op).collect();
             job.ticks = a.ticks.unwrap_or(if job.during.is_empty() { 1000 } else { 0 });
-            // What it is at in the ticks timed, without which the time says little.
+            // The time says little without the state the machine was in.
             let mut w = World::sim(data.clone(), b.seed, Vec::new());
             w.stop = Some(app.stop.clone());
             let load = cost::count(&mut w, &job).context("on the simulator")?;
@@ -165,7 +165,8 @@ fn run(app: &mut App, args: Value) -> Result<String> {
                 replay(&mut w, &setup, ops.iter().map(Arc::as_ref)).context("on the real game")?
             };
             let took = started.elapsed().as_secs_f64();
-            // The simulator again from the start, since it must begin at the time the game did.
+            // The simulator runs again from the start, since it must begin at the time the game
+            // did.
             let mut w = World::sim(data, seed, vec![game.start]);
             w.ids = game.ids.clone();
             w.stop = Some(stop);
@@ -177,14 +178,13 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     }
 }
 
-/// What was done to a world, and the setup to do it in again.
 struct Staged {
     ops: Vec<Arc<Op>>,
     seed: u64,
     setup: Setup,
 }
 
-/// Refuses a world with all dimensions, where causes and times are taken in one only.
+/// Causes and times are recorded in one dimension only.
 fn one_dimension(b: &Bench, world: &str) -> Result<()> {
     if b.setup.levels {
         bail!("`{world}` has all three dimensions and this is recorded in one only: use a world without `levels`");
@@ -223,7 +223,6 @@ fn stage(app: &mut App, world: Option<String>, margin: Option<i32>) -> Result<St
     Ok(Staged { ops: b.ops.clone(), seed: b.seed, setup: Setup { area, causes: false, ..b.setup.clone() } })
 }
 
-/// Where the causes of the changes part, in words.
 fn causes(game: &Recorded, sim: &Recorded) -> String {
     let mut out = match rdk_sim::split(&game.causes.history, &sim.causes.history) {
         None => format!("AGREE: {} changes, each led to by the same", game.causes.history.changes.len()),
@@ -238,7 +237,6 @@ fn causes(game: &Recorded, sim: &Recorded) -> String {
     out
 }
 
-/// What a machine was at while it was timed.
 fn at_work(l: &cost::Load) -> String {
     let mut out = format!(
         "by the simulator it works in {}, waits in {} and is full in {} of the {} ticks of a round",
@@ -253,7 +251,6 @@ fn at_work(l: &cost::Load) -> String {
     out
 }
 
-/// How long a machine takes the real game, in words.
 fn timed(t: &Timing, most: usize) -> String {
     let us =
         |s: &rdk_real::timing::Spread| format!("{:.2} ({:.2} to {:.2})", s.median / 1e3, s.low / 1e3, s.high / 1e3);
@@ -285,7 +282,6 @@ fn timed(t: &Timing, most: usize) -> String {
     out
 }
 
-/// How two runs compare, in words.
 fn tell(game: &Replay, sim: &Replay, ops: &[Arc<Op>], w: &mut World, most: usize) -> String {
     let d = Disagreement::between(game, sim);
     let changes = |r: &Replay| r.events.len() + r.elsewhere.iter().map(|(_, e, _)| e.len()).sum::<usize>();

@@ -63,14 +63,12 @@ struct Args {
     offset: Option<usize>,
 }
 
-/// The properties that come and go in some state of `v`, which a drawing leaves out unasked.
 fn passing(v: &Volume) -> Vec<&str> {
     let on = |s: &BlockState, k: &str, v: &str| role(s, k) == Role::Passing && !matches!(v, "false" | "0");
     let all = v.palette.iter().flat_map(|s| s.props.iter().filter(|(k, v)| on(s, k, v)).map(|(k, _)| k.as_str()));
     all.collect::<BTreeSet<_>>().into_iter().collect()
 }
 
-/// The largest box that is read for a drawing.
 const MOST_DRAWN: usize = 20_000_000;
 
 fn run(app: &mut App, args: Value) -> Result<String> {
@@ -153,11 +151,11 @@ fn list(head: &str, lines: impl Iterator<Item = String>, all: usize, limit: usiz
     format!("{head}{}{body}{more}", if all == 0 { "" } else { ":" })
 }
 
-/// The most filled slots that are listed one by one unasked.
+/// Above this, the slots are listed only with `nbt`.
 const MOST_SLOTS: usize = 9;
 
 fn block(b: &mut Bench, p: Pos, nbt: bool) -> Result<String> {
-    // A double chest is one container, so what is told are the slots of both halves.
+    // A double chest is one container, so the slots of both halves are told.
     let held = b.world.container(p).ok();
     let sim = b.sim();
     let most = if nbt { 20_000 } else { 300 };
@@ -187,7 +185,6 @@ fn block(b: &mut Bench, p: Pos, nbt: bool) -> Result<String> {
             };
             out += &format!("\n  items{}: {told}", if double { " of both halves" } else { "" });
         }
-        // A hopper that waits for nothing has nothing to tell.
         let waits = number(rdk_core::nbt::path(&tag, &["TransferCooldown"])).is_some_and(|n| n > 0.0);
         let mut known = vec!["Items", "id", "x", "y", "z", "components"];
         known.extend((!waits).then_some("TransferCooldown"));

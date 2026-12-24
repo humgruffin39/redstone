@@ -147,14 +147,12 @@ fn run(app: &mut App, args: Value) -> Result<String> {
     Ok(lines.join("\n"))
 }
 
-/// One block and one thing about it that changed.
 struct Series {
     head: String,
-    /// The value each tick left it with.
+    /// Only the last value of each tick.
     values: Vec<(u64, String)>,
 }
 
-/// The changes gathered by block and by what of it changed, in the order these first come.
 fn by_block<'a>(data: &GameData, changes: impl Iterator<Item = &'a Change>) -> Vec<String> {
     let mut all: Vec<Series> = Vec::new();
     let mut known: HashMap<(Pos, String), usize> = HashMap::new();
