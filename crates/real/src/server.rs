@@ -62,7 +62,6 @@ impl Server {
     ) -> Result<Server> {
         let dir = &inst.dir;
         let _ = std::fs::remove_dir_all(dir.join("world"));
-        std::fs::write(dir.join("eula.txt"), "eula=true\n")?;
         let (port, rdk_port) = (free_port()?, free_port()?);
         let mut props: Vec<(String, String)> = PROPERTIES.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         props.push(("server-port".into(), port.to_string()));

@@ -11,6 +11,8 @@ include!(concat!(env!("OUT_DIR"), "/mod_files.rs"));
 /// What every Fabric server provides itself.
 const BUILT_IN: &[&str] = &["minecraft", "java", "fabricloader", "fabric-loader", "mixinextras"];
 
+const EULA: &str = "https://aka.ms/MinecraftEULA";
+
 pub struct Instance {
     pub profile: Profile,
     pub dir: PathBuf,
@@ -22,18 +24,23 @@ pub struct Instance {
 
 impl Instance {
     pub fn prepare(home: &Path, profile: &Profile, log: &mut dyn FnMut(&str)) -> Result<Instance> {
-        // The name becomes a folder whose mods and world are deleted, so it must not lead
-        // elsewhere.
-        if profile.name.is_empty() || !profile.name.chars().all(|c| c.is_ascii_alphanumeric() || "_-".contains(c)) {
-            bail!("`{}` is no profile name: use letters, digits, `_` and `-`", profile.name);
+        let dir = folder(home, profile)?;
+        let live = profile.mirror_dir();
+        if let Some(live) = &live {
+            apart(live, &dir)?;
         }
-        let dir = home.join(".rdk").join("instances").join(&profile.name);
-        std::fs::create_dir_all(&dir)?;
-        if let Some(live) = profile.mirror_dir() {
-            apart(&live, &dir)?;
+        if !agreed(&dir) {
+            if !live.as_deref().is_some_and(agreed) {
+                bail!(
+                    "running the game needs your agreement to the Minecraft EULA, {EULA}\n\
+                     If you agree, run `rdk --profile {} setup --accept-eula`",
+                    profile.name
+                );
+            }
+            agree(&dir)?;
         }
         let java = java(profile);
-        match profile.mirror_dir() {
+        match live {
             Some(src) => mirror(&src, &dir, log)?,
             None => download(profile, &dir, &java, log)?,
         }
@@ -116,6 +123,31 @@ impl Instance {
         std::fs::write(&key_file, key)?;
         Ok(text)
     }
+}
+
+/// Made if it is not there.
+fn folder(home: &Path, profile: &Profile) -> Result<PathBuf> {
+    // The name becomes a folder whose mods and world are deleted, so it must not lead elsewhere.
+    if profile.name.is_empty() || !profile.name.chars().all(|c| c.is_ascii_alphanumeric() || "_-".contains(c)) {
+        bail!("`{}` is no profile name: use letters, digits, `_` and `-`", profile.name);
+    }
+    let dir = rdk_core::standard::instance(home, &profile.name);
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
+/// Only for a user who said so: the agreement is theirs to give.
+pub fn accept_eula(home: &Path, profile: &Profile) -> Result<()> {
+    agree(&folder(home, profile)?)
+}
+
+fn agree(dir: &Path) -> Result<()> {
+    Ok(std::fs::write(dir.join("eula.txt"), "eula=true\n")?)
+}
+
+fn agreed(dir: &Path) -> bool {
+    let text = std::fs::read_to_string(dir.join("eula.txt")).unwrap_or_default();
+    text.lines().any(|l| l.trim().eq_ignore_ascii_case("eula=true"))
 }
 
 /// Refuses a mirrored server that shares a folder with the instance, whose mods and world are
@@ -247,10 +279,12 @@ fn download(profile: &Profile, dir: &Path, java: &Path, log: &mut dyn FnMut(&str
         std::fs::write(&launcher, bytes)?;
     }
     if !dir.join("versions").join(mc).exists() {
-        // The launcher fetches the game and libraries, then stops at the EULA that is not accepted.
+        // The launcher fetches the game and libraries, then stops where the EULA is not agreed to.
         log("downloading the game and its libraries");
         let _ = std::fs::remove_file(dir.join("eula.txt"));
-        let out = Command::new(java).current_dir(dir).args(["-jar", "fabric-server-launch.jar", "nogui"]).output()?;
+        let out = Command::new(java).current_dir(dir).args(["-jar", "fabric-server-launch.jar", "nogui"]).output();
+        agree(dir)?;
+        let out = out.with_context(|| format!("cannot run {}: is a JDK installed?", java.display()))?;
         if !dir.join("versions").join(mc).exists() {
             bail!("the Fabric launcher did not fetch the game:\n{}", String::from_utf8_lossy(&out.stdout));
         }
@@ -440,6 +474,25 @@ mod tests {
         assert_eq!(get(url, Some("da39a3ee5e6b4b0d3255bfef95601890afd80709")), None);
         assert_eq!(get(other, None), None);
         std::fs::remove_dir_all(&cache).unwrap();
+    }
+
+    #[test]
+    fn the_game_is_not_fetched_before_the_eula_is_agreed_to() {
+        let home = std::env::temp_dir().join(format!("rdk-eula-{}", std::process::id()));
+        // It then fails for want of a Fabric server in the folder.
+        let (new, live) = (home.join("new"), home.join("live"));
+        for (dir, text) in [(&new, "eula=false\n"), (&live, "#By changing...\neula=true\n")] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("eula.txt"), text).unwrap();
+        }
+        let refusal = |p: &Profile| Instance::prepare(&home, p, &mut |_| {}).err().expect("refused").to_string();
+        let ours = home.join(".rdk/instances/p");
+        let e = refusal(&profile("p", &new));
+        assert!(e.contains(EULA) && e.contains("--profile p setup --accept-eula") && !agreed(&ours), "{e}");
+        accept_eula(&home, &profile("p", &new)).unwrap();
+        assert!(refusal(&profile("p", &new)).contains("no fabric-server-launch.jar"));
+        assert!(refusal(&profile("q", &live)).contains("no fabric-server-launch.jar"), "its owner agreed");
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

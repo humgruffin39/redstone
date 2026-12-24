@@ -6,11 +6,10 @@ mod server;
 pub mod timing;
 
 pub use causes::{CauseRecord, Ended, read_causes};
-pub use instance::Instance;
+pub use instance::{Instance, accept_eula};
 pub use profile::{ModSource, Profile, expand};
+pub use rdk_core::standard::home;
 pub use server::{Server, tail};
-
-use std::path::PathBuf;
 
 /// `ureq` is built with the system's TLS only, and panics at an https URL unless it is told so.
 pub fn tls() -> ureq::tls::TlsConfig {
@@ -20,13 +19,6 @@ pub fn tls() -> ureq::tls::TlsConfig {
 
 pub(crate) fn web() -> ureq::Agent {
     ureq::Agent::config_builder().tls_config(tls()).build().new_agent()
-}
-
-pub fn home() -> PathBuf {
-    match std::env::var_os("RDK_HOME") {
-        Some(h) => PathBuf::from(h),
-        None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap_or_default(),
-    }
 }
 
 #[cfg(test)]
