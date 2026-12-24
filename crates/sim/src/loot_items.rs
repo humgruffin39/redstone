@@ -1,7 +1,3 @@
-//! What the rest of the loot functions do to an item (`net.minecraft.world.level.storage.loot
-//! .functions`): its name, damage, contents and other components. The ones that count, enchant
-//! or fill potions are in [`loot`](crate::loot).
-
 use crate::Sim;
 use crate::living::Slot;
 use crate::loot::{Ctx, component, nbt_int, obj_type, remove_component, set_component, short, text};
@@ -14,8 +10,7 @@ use std::collections::HashMap;
 
 type Map = HashMap<String, Nbt>;
 
-/// `ListOperation.apply`: `mode` of `op` joins `new` into `old`, leaving `old` as it is where the
-/// game logs an error.
+/// Returns `old` where the game logs an error.
 fn list_operation(op: &Value, old: Vec<Nbt>, new: Vec<Nbt>, max: usize) -> Vec<Nbt> {
     let offset = op.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
     match op.get("mode").and_then(Value::as_str).unwrap_or("append") {
@@ -47,7 +42,6 @@ fn list_operation(op: &Value, old: Vec<Nbt>, new: Vec<Nbt>, max: usize) -> Vec<N
     }
 }
 
-/// The compound component `key`, empty when the stack has none.
 fn compound(st: &Stack, key: &str) -> Map {
     match component(st, key) {
         Some(Nbt::Compound(m)) => m,
@@ -62,7 +56,7 @@ fn list_in(m: &Map, key: &str) -> Vec<Nbt> {
     }
 }
 
-/// Puts a list a codec leaves out when it is empty.
+/// The codec omits an empty list.
 fn put_list(m: &mut Map, key: &str, l: Vec<Nbt>) {
     if l.is_empty() {
         m.remove(key);
@@ -71,7 +65,7 @@ fn put_list(m: &mut Map, key: &str, l: Vec<Nbt>) {
     }
 }
 
-/// Puts a flag a codec leaves out when it is off.
+/// The codec omits a flag that is off.
 fn put_flag(m: &mut Map, key: &str, on: bool) {
     if on {
         m.insert(key.to_string(), Nbt::Byte(1));
@@ -80,12 +74,11 @@ fn put_flag(m: &mut Map, key: &str, on: bool) {
     }
 }
 
-/// The JSON list `v`, as NBT.
 fn json_list(v: Option<&Value>) -> Vec<Nbt> {
     v.and_then(Value::as_array).into_iter().flatten().map(json_to_nbt).collect()
 }
 
-/// `WrittenBookContent.EMPTY` for a stack with no book.
+/// `WrittenBookContent.EMPTY` for a stack without a book.
 fn written_book(st: &Stack) -> Map {
     match component(st, "minecraft:written_book_content") {
         Some(Nbt::Compound(m)) => m,
@@ -101,7 +94,6 @@ fn written_book(st: &Stack) -> Map {
     }
 }
 
-/// `SlotRanges.nameToIds`.
 pub(crate) fn slot_range(name: &str) -> Option<Vec<i32>> {
     let one = |i: i32| Some(vec![i]);
     match name {
@@ -136,7 +128,6 @@ pub(crate) fn slot_range(name: &str) -> Option<Vec<i32>> {
     n.parse::<i32>().ok().filter(|i| (0..size).contains(i)).map(|i| vec![first + i])
 }
 
-/// The equipment slot `LivingEntity.getSlot` gives for a slot number.
 pub(crate) fn equipment_slot(i: i32) -> Option<Slot> {
     Some(match i {
         98 => Slot::MainHand,
@@ -151,8 +142,7 @@ pub(crate) fn equipment_slot(i: i32) -> Option<Slot> {
     })
 }
 
-/// A fraction in lowest terms, as `org.apache.commons.lang3.math.Fraction`; `None` where it would
-/// overflow an int.
+/// In lowest terms, as `Fraction` of commons-lang. `None` where an int would overflow.
 fn fraction(n: i128, d: i128) -> Option<(i128, i128)> {
     let (mut a, mut b) = (n.abs().max(1), d);
     while b != 0 {
@@ -167,7 +157,6 @@ fn add(a: (i128, i128), b: (i128, i128)) -> Option<(i128, i128)> {
 }
 
 impl Sim {
-    /// `BundleContents.getWeight` of one item, as a fraction of a bundle.
     fn bundle_item_weight(&self, st: &Stack) -> Option<(i128, i128)> {
         if component(st, "minecraft:bundle_contents").is_some() || st.item.ends_with("bundle") {
             let mut total = (0, 1);
@@ -184,7 +173,7 @@ impl Sim {
         }
     }
 
-    /// `BundleContents.weight` of what a bundle holds, or none if it is too much to count.
+    /// `None` where the total overflows.
     pub(crate) fn bundle_weight(&self, items: &[Stack]) -> Option<(i128, i128)> {
         items.iter().try_fold((0, 1), |total, st| {
             let w = self.bundle_item_weight(st)?;
@@ -192,20 +181,17 @@ impl Sim {
         })
     }
 
-    /// `BundleContents.Mutable.getMaxAmountToAdd`: how many of `st` have room beside `items`.
     pub(crate) fn bundle_room(&self, items: &[Stack], st: &Stack) -> u32 {
         let (Some(weight), Some(w)) = (self.bundle_weight(items), self.bundle_item_weight(st)) else { return 0 };
         ((weight.1 - weight.0) * w.1 / (weight.1 * w.0)).clamp(0, u32::MAX as i128) as u32
     }
 
-    /// `BundleContents.canItemBeInBundle`.
     pub(crate) fn fits_in_bundle(&self, st: &Stack) -> bool {
         let fits = self.p.data.item(&st.item).is_none_or(|i| i.fits_in_containers);
         st.count > 0 && st.item != "minecraft:air" && fits
     }
 
-    /// `BundleContents.Mutable.tryInsert`: takes what fits by weight off `st`, merged with the
-    /// same items and put first. Returns how many went in.
+    /// Puts the stack first, merged with the same items. Returns how many went in.
     pub(crate) fn bundle_insert(&self, items: &mut Vec<Stack>, st: &mut Stack) -> u32 {
         let n = if self.fits_in_bundle(st) { st.count.min(self.bundle_room(items, st)) } else { 0 };
         if n > 0 {
@@ -217,7 +203,6 @@ impl Sim {
         n
     }
 
-    /// `tryInsert` of each stack into an empty bundle.
     fn bundle_of(&self, stacks: Vec<Stack>) -> Vec<Stack> {
         let mut items: Vec<Stack> = Vec::new();
         for mut st in stacks {
@@ -226,8 +211,7 @@ impl Sim {
         items
     }
 
-    /// `ContainerComponent.itemCopies` of the component `key`: a `container`'s slots, empty ones
-    /// among them, or the items of a bundle or a crossbow.
+    /// Includes the empty slots of a `container`.
     pub(crate) fn contents_of(&self, st: &Stack, key: &str) -> Vec<Option<Stack>> {
         let Some(Nbt::List(l)) = component(st, key) else { return Vec::new() };
         if short(key) != "container" {
@@ -246,7 +230,6 @@ impl Sim {
         out
     }
 
-    /// `ContainerComponentManipulator.setContents`.
     fn set_contents_of(&self, st: &mut Stack, key: &str, items: Vec<Stack>) {
         let live = |s: &Stack| s.count > 0 && s.item != "minecraft:air";
         let list: Vec<Nbt> = match short(key) {
@@ -262,7 +245,7 @@ impl Sim {
             "bundle_contents" => self.bundle_of(items).iter().map(crate::held::template_to_nbt).collect(),
             _ => items.iter().filter(|s| live(s)).map(crate::held::template_to_nbt).collect(),
         };
-        // A stack whose item carries the empty component stays plain with it.
+        // Without the component, an item that has the empty one by default stays plain.
         let own = crate::component_check::empty_default(&st.item, key).is_some();
         if list.is_empty() && own {
             remove_component(st, key);
@@ -271,7 +254,6 @@ impl Sim {
         }
     }
 
-    /// The entity a loot context's `EntityTarget` names, when the simulator has it.
     pub(crate) fn loot_entity(&self, target: &str, cx: &mut Ctx) -> Option<usize> {
         match target {
             "this" => cx.params.this,
@@ -286,7 +268,7 @@ impl Sim {
         }
     }
 
-    /// The components entity `j` answers for (`Entity.get`), those the simulator keeps.
+    /// Covers only the components the simulator keeps.
     pub(crate) fn entity_components(&self, j: usize) -> Vec<(String, Nbt)> {
         let mut out = Vec::new();
         let data = if self.is_mob(j) { self.mob_kind(j).loot_entity_data(self, j) } else { None };
@@ -299,7 +281,6 @@ impl Sim {
         out
     }
 
-    /// `IntRangePredicate.test`: an exact provider, or `min` and `max`, each read as it is needed.
     pub(crate) fn loot_int_range(&mut self, range: Option<&Value>, have: i32, cx: &mut Ctx) -> bool {
         let Some(r) = range else { return true };
         if r.is_object() && r.get("type").is_none() {
@@ -309,7 +290,6 @@ impl Sim {
         self.context_int(r, cx) == have
     }
 
-    /// `FloatRangePredicate.test`.
     pub(crate) fn loot_float_range(&mut self, range: Option<&Value>, have: f32, cx: &mut Ctx) -> bool {
         let Some(r) = range else { return true };
         if r.is_object() && r.get("type").is_none() {
@@ -319,7 +299,6 @@ impl Sim {
         self.context_float(r, cx) == have
     }
 
-    /// `SlotSource.provide(context).itemCopies()`.
     pub(crate) fn loot_slots(&mut self, src: &Value, cx: &mut Ctx) -> Vec<Stack> {
         if let Value::Array(terms) = src {
             return terms.iter().flat_map(|t| self.loot_slots(t, cx)).collect();
@@ -348,7 +327,7 @@ impl Sim {
                 let Some(want) = src.get("item_filter") else { return held };
                 held.into_iter().filter(|s| self.item_check(want, Some(s), &mut cx.unknown)).collect()
             }
-            // `SlotCollection.Limited`: the first slots, empty or not.
+            // Empty slots count towards the limit.
             "limit_slots" => {
                 let n = src.get("limit").and_then(Value::as_u64).unwrap_or(0) as usize;
                 inner(self, cx).into_iter().take(n).collect()
@@ -388,7 +367,7 @@ impl Sim {
         }
     }
 
-    /// The keys the entity an NBT provider gives may save that are not in `have`.
+    /// The keys that the source entity may save but that are not in `have`.
     fn loot_nbt_unsaved(&self, source: Option<&Value>, have: &Nbt, cx: &mut Ctx) -> Vec<&'static str> {
         let target = source.and_then(|s| s.as_str().or_else(|| s.get("target")?.as_str()));
         match (target.filter(|t| *t != "block_entity").and_then(|t| self.loot_entity(t, cx)), have) {
@@ -397,7 +376,6 @@ impl Sim {
         }
     }
 
-    /// `NbtProvider.get`.
     fn loot_nbt(&self, source: Option<&Value>, cx: &mut Ctx) -> Option<Nbt> {
         let target = match source? {
             Value::String(s) => s.as_str(),
@@ -415,7 +393,7 @@ impl Sim {
         Some(self.saved_entity(j))
     }
 
-    /// `ItemStack.transmuteCopy`: `st` becomes `item` with the same changes to its components.
+    /// Keeps the stack's changes to its components.
     pub(crate) fn transmute(&self, st: &mut Stack, item: &str) {
         let made = self.loot_stack(item, 1);
         let max = component(st, "minecraft:max_stack_size").as_ref().and_then(nbt_int);
@@ -423,15 +401,12 @@ impl Sim {
         st.item = made.item;
     }
 
-    /// `ItemAttributeModifiers.withModifierAdded`: in place of one of the same attribute and id.
     fn add_attribute(list: &mut Vec<Nbt>, attribute: &str, id: &str, entry: Map) {
         let is = |m: &Map, k: &str, want: &str| matches!(m.get(k), Some(Nbt::String(s)) if short(s) == short(want));
         list.retain(|e| !matches!(e, Nbt::Compound(m) if is(m, "type", attribute) && is(m, "id", id)));
         list.push(Nbt::Compound(entry));
     }
 
-    /// Whether a text component needs `ComponentUtils.resolve`: it holds a selector, a score or a
-    /// path into saved data.
     fn unresolved(v: &Value) -> bool {
         match v {
             Value::Object(m) => {
@@ -442,7 +417,6 @@ impl Sim {
         }
     }
 
-    /// `SetNameFunction.createResolver` over a line of text: plain text stays as it is.
     fn resolve_text(&self, f: &Value, line: &Value, cx: &mut Ctx) -> Nbt {
         if f.get("entity").is_some() && Sim::unresolved(line) {
             cx.unknown.push("text that names an entity, a score or saved data".to_string());
@@ -450,14 +424,12 @@ impl Sim {
         json_to_nbt(line)
     }
 
-    /// `LootItemFunction.run` of the functions that change what the stack is or carries. `count` is
-    /// the stack's count, which may have fallen to nothing.
+    /// `count` may have fallen to 0.
     pub(crate) fn loot_modify_item(&mut self, f: &Value, st: &mut Stack, count: &mut i32, cx: &mut Ctx) {
         let empty = *count <= 0 || st.item == "minecraft:air";
         let str_of = |k: &str| f.get(k).and_then(Value::as_str);
         let flag_of = |k: &str| f.get(k).and_then(Value::as_bool);
         match short(obj_type(f)) {
-            // `SequenceFunction`, written out with its own condition.
             "sequence" => {
                 if let Some(fs) = f.get("functions") {
                     self.loot_modify(fs, st, count, cx);
@@ -487,7 +459,7 @@ impl Sim {
                     l => set_component(st, "minecraft:lore", Nbt::List(l)),
                 }
             }
-            // `SetItemDamageFunction`: a share of the durability left, from 0 to 1.
+            // The value is the share of the durability left, from 0 to 1.
             "set_damage" => {
                 if empty || !crate::mob::equipment::damageable(self, st) {
                     return;
@@ -502,7 +474,6 @@ impl Sim {
                 let share = 1.0 - (value + base).clamp(0.0, 1.0);
                 self.set_damage_value(st, (share * max as f32).floor() as i32);
             }
-            // `SmeltItemFunction`: a smelting recipe's result for the whole stack, up to its size.
             "furnace_smelt" => {
                 if empty {
                     return;
@@ -520,7 +491,6 @@ impl Sim {
                 *count = each.wrapping_mul(*n as i32).min(made.max as i32);
                 *st = made;
             }
-            // `ItemStack.transmuteCopy`: another item with the same changes to its components.
             "set_item" => {
                 if empty {
                     *st = self.loot_stack("minecraft:air", 0);
@@ -543,7 +513,7 @@ impl Sim {
             "set_ominous_bottle_amplifier" => {
                 let n = f.get("amplifier").map_or(0, |v| self.context_int(v, cx)).clamp(0, 4);
                 if n == 0 && st.item == "minecraft:ominous_bottle" {
-                    // The item's own.
+                    // 0 is the item's default.
                     remove_component(st, "minecraft:ominous_bottle_amplifier");
                 } else {
                     set_component(st, "minecraft:ominous_bottle_amplifier", Nbt::Int(n));
@@ -554,12 +524,11 @@ impl Sim {
                 if options.is_empty() {
                     return;
                 }
-                // RANDOM: `HolderSet.getRandomElement`, `Util.getRandomSafe`.
                 let k = self.context_next_int(cx, options.len() as i32) as usize;
                 set_component(st, "minecraft:instrument", Nbt::String(options[k].clone()));
             }
             "set_fireworks" => {
-                // A rocket's own is a flight of one and no explosions.
+                // A rocket's default is a flight of 1 without explosions.
                 let own = crate::component_check::empty_default(&st.item, "minecraft:fireworks");
                 let mut m = match component(st, "minecraft:fireworks").or_else(|| own.clone()) {
                     Some(Nbt::Compound(m)) => m,
@@ -638,7 +607,7 @@ impl Sim {
                         Some(v) => vec![text(v)],
                         None => continue,
                     };
-                    // RANDOM: `Util.getRandom(modifier.slots, random)`, then the amount.
+                    // The slot is drawn before the amount.
                     let slot = slots[self.context_next_int(cx, slots.len() as i32) as usize].clone();
                     let amount = m.get("amount").map_or(0.0, |v| self.context_float(v, cx)) as f64;
                     let get = |k: &str| m.get(k).map(text).unwrap_or_default();
@@ -656,7 +625,6 @@ impl Sim {
                 }
                 set_component(st, key, Nbt::List(list));
             }
-            // `ToggleTooltips`: `TooltipDisplay.withHidden` for each component named.
             "toggle_tooltips" => {
                 let mut m = compound(st, "minecraft:tooltip_display");
                 let mut hidden = list_in(&m, "hidden_components");
@@ -675,7 +643,6 @@ impl Sim {
                     set_component(st, "minecraft:tooltip_display", Nbt::Compound(m));
                 }
             }
-            // `CopyNameFunction`: `Nameable.getCustomName`, taking the name off with none.
             "copy_name" => {
                 let name = match str_of("source").unwrap_or("") {
                     "block_entity" => {
@@ -695,12 +662,9 @@ impl Sim {
                     None => remove_component(st, "minecraft:custom_name"),
                 }
             }
-            // `CopyCustomDataFunction`: each operation copies what a path finds in the source into
-            // the stack's custom data.
             "copy_custom_data" => {
                 let Some(source) = self.loot_nbt(f.get("source"), cx) else { return };
-                // Fields of an entity that the simulator does not write are noted where a path asks
-                // for them.
+                // Keys that the simulator does not write are noted only where a path asks for them.
                 let unsaved = self.loot_nbt_unsaved(f.get("source"), &source, cx);
                 let mut target = None;
                 for op in f.get("ops").and_then(Value::as_array).into_iter().flatten() {
@@ -711,7 +675,7 @@ impl Sim {
                     cx.unknown.extend(of.map(|k| format!("an entity's saved {k}")));
                     let Ok(found) = from.get(&source) else { continue };
                     let t = target.get_or_insert_with(|| Nbt::Compound(compound(st, "minecraft:custom_data")));
-                    // What an operation cannot do it leaves (`CommandSyntaxException` is caught).
+                    // The game catches `CommandSyntaxException`, so a failed operation is skipped.
                     _ = match op.get("op").and_then(Value::as_str).unwrap_or("") {
                         "replace" => to.set(t, &found[found.len() - 1]).map(|_| ()),
                         "append" => to.for_each_or_create(t, &Nbt::List(Vec::new()), |v| {
@@ -744,8 +708,6 @@ impl Sim {
                     self.set_contents_of(st, str_of("component").unwrap_or(""), items);
                 }
             }
-            // `ContainerComponentManipulator.modifyItems`: each stack inside through the modifier,
-            // then cut to its stack size.
             "modify_contents" => {
                 let key = str_of("component").unwrap_or("");
                 if empty || component(st, key).is_none() {
@@ -777,7 +739,7 @@ impl Sim {
                 }
                 set_component(st, "minecraft:written_book_content", Nbt::Compound(m));
             }
-            // `WrittenBookContent.withReplacedPages`: the pages are no longer resolved.
+            // Replaced pages are no longer resolved.
             "set_written_book_pages" => {
                 let mut m = written_book(st);
                 let l = list_operation(f, list_in(&m, "pages"), json_list(f.get("pages")), usize::MAX);
@@ -791,7 +753,7 @@ impl Sim {
                 put_list(&mut m, "pages", l);
                 set_component(st, "minecraft:writable_book_content", Nbt::Compound(m));
             }
-            // `SetCustomModelDataFunction`: floats, flags, strings and colors, in that order.
+            // The game handles the lists in this order.
             "set_custom_model_data" => {
                 let mut m = compound(st, "minecraft:custom_model_data");
                 for k in ["floats", "flags", "strings", "colors"] {
@@ -800,7 +762,7 @@ impl Sim {
                     for v in op.get("values").and_then(Value::as_array).into_iter().flatten() {
                         new.push(match k {
                             "floats" => rdk_core::nbt::float(self.context_float(v, cx)),
-                            // `ExtraCodecs.RGB_COLOR_CODEC` also takes three floats.
+                            // `RGB_COLOR_CODEC` also takes three floats.
                             "colors" => match v.as_array() {
                                 Some(rgb) => {
                                     let c = |i: usize| {
@@ -824,7 +786,6 @@ impl Sim {
     }
 }
 
-/// `CustomData.set`: an empty tag takes the component off.
 fn set_custom_data(st: &mut Stack, m: Map) {
     if m.is_empty() {
         remove_component(st, "minecraft:custom_data");
@@ -871,7 +832,6 @@ mod tests {
         sim
     }
 
-    /// Runs the modifier `f` on `n` of `item`; nothing it uses may be unknown.
     fn modify(sim: &mut Sim, f: Value, item: &str, n: i32) -> Stack {
         let params = LootParams::origin(rdk_core::Pos::new(0, 0, 0));
         let mut cx = Sim::loot_context(&params, None);
@@ -889,10 +849,10 @@ mod tests {
     fn set_damage_takes_a_share_of_the_durability() {
         let mut sim = new_sim();
         let damage = |st: &Stack| component(st, "minecraft:damage");
-        // An iron sword has 250: `floor((1 - 0.25) * 250)`.
+        // An iron sword has a durability of 250: floor((1 - 0.25) * 250).
         let st = modify(&mut sim, json!({ "type": "set_damage", "damage": 0.25 }), "minecraft:iron_sword", 1);
         assert_eq!(damage(&st), Some(Nbt::Int(187)));
-        // Added to what is left: 1 - (1 - 187/250) = 0.748 used, so `floor((1 - 0.502) * 250)`.
+        // 1 - 187 / 250 = 0.252 is left, so floor((1 - 0.502) * 250).
         let twice = json!([{ "type": "set_damage", "damage": 0.25 }, { "type": "set_damage", "damage": 0.25, "add": true }]);
         let st = modify(&mut sim, twice, "minecraft:iron_sword", 1);
         assert_eq!(damage(&st), Some(Nbt::Int(124)));
@@ -928,17 +888,17 @@ mod tests {
             { "type": "item", "name": "minecraft:egg", "modifier": { "type": "set_count", "count": 3 } },
         ]);
         let set = |c: &str| json!({ "type": "set_contents", "component": c, "entries": entries.clone() });
-        // `LootTable.createStackSplitter`: 65 stone takes two slots.
+        // 65 stone takes two slots.
         let st = modify(&mut sim, set("minecraft:container"), "minecraft:chest", 1);
         let held = |sim: &Sim, st: &Stack, key: &str| -> Vec<(String, u32)> {
             sim.contents_of(st, key).into_iter().flatten().map(|s| (short(&s.item).to_string(), s.count)).collect()
         };
         let want = |l: &[(&str, u32)]| l.iter().map(|(i, n)| (i.to_string(), *n)).collect::<Vec<_>>();
         assert_eq!(held(&sim, &st, "minecraft:container"), want(&[("stone", 64), ("stone", 1), ("egg", 3)]));
-        // The first 64 stone fill a bundle: nothing else fits.
+        // The first 64 stone fill the bundle.
         let st = modify(&mut sim, set("minecraft:bundle_contents"), "minecraft:bundle", 1);
         assert_eq!(held(&sim, &st, "minecraft:bundle_contents"), want(&[("stone", 64)]));
-        // `modifyItems` cuts each stack to its size: an egg stacks to 16.
+        // An egg stacks to 16.
         let more = json!([set("minecraft:container"), {
             "type": "modify_contents", "component": "minecraft:container", "modifier": { "type": "set_count", "count": 20 },
         }]);
@@ -950,8 +910,7 @@ mod tests {
     fn a_bundle_merges_what_is_put_in_and_puts_it_first() {
         let sim = new_sim();
         let st = |i: &str, n: i32| sim.loot_stack(i, n);
-        // Stone, eggs and stone again: 10/64 + 4/16 + 6/64 of a bundle, the stone merged and in
-        // front, then as much gravel as the rest holds: 32.
+        // 10/64 + 4/16 + 6/64 leave half a bundle, which has room for 32 gravel.
         let got = sim.bundle_of(vec![
             st("minecraft:stone", 10),
             st("minecraft:egg", 4),
@@ -969,13 +928,13 @@ mod tests {
         let f = json!({ "type": "set_fireworks", "flight_duration": 2, "explosions": { "mode": "append", "values": [{ "shape": "star" }] } });
         let st = modify(&mut sim, f, "minecraft:firework_rocket", 1);
         assert_eq!(component(&st, "minecraft:fireworks"), snbt("{flight_duration:2b,explosions:[{shape:\"star\"}]}"));
-        // `Items.FIREWORK_ROCKET` has `Fireworks(1, [])` of its own, which the explosions join.
+        // A rocket has a flight of 1 by default, which the explosions join.
         let f = json!({ "type": "set_fireworks", "explosions": { "mode": "append", "values": [{ "shape": "star" }] } });
         let st = modify(&mut sim, f, "minecraft:firework_rocket", 1);
         assert_eq!(component(&st, "minecraft:fireworks"), snbt("{flight_duration:1b,explosions:[{shape:\"star\"}]}"));
         let f = json!({ "type": "set_fireworks", "flight_duration": 1 });
         assert_eq!(component(&modify(&mut sim, f, "minecraft:firework_rocket", 1), "minecraft:fireworks"), None);
-        // `Items.OMINOUS_BOTTLE` has an amplifier of 0 of its own.
+        // An ominous bottle has an amplifier of 0 by default.
         let f = json!({ "type": "set_ominous_bottle_amplifier", "amplifier": 0 });
         assert_eq!(modify(&mut sim, f, "minecraft:ominous_bottle", 1).components, None);
         let f = json!({ "type": "set_lore", "mode": "append", "lore": ["a", "b"] });
@@ -1015,8 +974,6 @@ mod tests {
         );
     }
 
-    /// What an entity may save that the simulator does not write is told where a path asks for it,
-    /// and only there.
     #[test]
     fn copy_custom_data_tells_of_what_is_not_written() {
         let mut sim = new_sim();

@@ -1,11 +1,6 @@
-//! Entities made and changed from saved data: `EntityType.loadEntityRecursive`, `Entity.load` and
-//! the `readAdditionalSaveData` of the kinds the simulator has. Structures, `/summon` and
-//! `/data ... entity` use it. What an entity saves is written in the `saved` module.
-//!
-//! A key the game only shows or keeps (`CustomName`, `data`, a display's look) is kept in
-//! [`Entity::rest`](crate::entity::Entity) and saved again. A key that would change what the
-//! entity does, but that is not read here, is kept too and noted. What older versions and servers
-//! with mods left behind is dropped, as the game reads and saves none of it.
+//! A key that the game only shows or keeps stays in [`Entity::rest`](crate::entity::Entity) and is
+//! saved again. An unread key that would change what the entity does is kept too, and noted. Keys
+//! of older versions and modded servers are dropped, as the game drops them.
 
 use crate::Sim;
 use crate::entity::EntityKind;
@@ -18,21 +13,18 @@ use rdk_core::nbt::{Nbt, byte_value, long_value, short_value};
 use rdk_core::{Dir, Pos};
 use std::collections::HashMap;
 
-/// `NumericTag.intValue`.
 pub(crate) use rdk_core::nbt::int_value as int;
 
 pub(crate) type Map = HashMap<String, Nbt>;
 
-/// `ValueInput` over a compound: the typed reads with their defaults.
 pub(crate) struct Input<'a>(pub(crate) &'a Map);
 
 impl Input<'_> {
-    /// `NumericTag.asNumber`, as a double.
     pub(crate) fn number(&self, k: &str) -> Option<f64> {
         number(self.0.get(k)?)
     }
 
-    /// `getInt`: `NumericTag.intValue`, which floors a fraction.
+    /// Floors a fraction, as `NumericTag.intValue` does.
     pub(crate) fn int(&self, k: &str) -> Option<i32> {
         int(self.0.get(k)?)
     }
@@ -41,12 +33,10 @@ impl Input<'_> {
         self.int(k).unwrap_or(or)
     }
 
-    /// `getShortOr`.
     pub(crate) fn short_or(&self, k: &str, or: i16) -> i32 {
         self.0.get(k).and_then(short_value).unwrap_or(or) as i32
     }
 
-    /// `getByteOr`.
     pub(crate) fn byte_or(&self, k: &str, or: i8) -> i32 {
         self.0.get(k).and_then(byte_value).unwrap_or(or) as i32
     }
@@ -67,7 +57,7 @@ impl Input<'_> {
         self.number(k).unwrap_or(or)
     }
 
-    /// `getBooleanOr`: any number whose byte is not 0.
+    /// Any number whose byte is not 0 is true.
     pub(crate) fn flag_or(&self, k: &str, or: bool) -> bool {
         self.0.get(k).and_then(byte_value).map_or(or, |n| n != 0)
     }
@@ -83,24 +73,21 @@ impl Input<'_> {
         }
     }
 
-    /// An `Identifier` without the `minecraft:` it may have.
     fn name(&self, k: &str) -> Option<&str> {
         self.text(k).map(|s| s.trim_start_matches("minecraft:"))
     }
 
-    /// `Vec3.CODEC` or `Vec2.CODEC`: a list of exactly `N` numbers.
     pub(crate) fn numbers<const N: usize>(&self, k: &str) -> Option<[f64; N]> {
         let Nbt::List(l) = self.0.get(k)? else { return None };
         let v: Vec<f64> = l.iter().map(number).collect::<Option<_>>()?;
         v.try_into().ok()
     }
 
-    /// `DyeColor.LEGACY_ID_CODEC`: by a byte, white for one that is no dye.
+    /// White for a byte that is no dye (`LEGACY_ID_CODEC`).
     pub(crate) fn dye(&self, k: &str, or: &'static str) -> &'static str {
         self.int(k).map_or(or, |n| COLORS.get(n as i8 as usize).copied().unwrap_or(COLORS[0]))
     }
 
-    /// `BlockPos.CODEC`.
     pub(crate) fn block_pos(&self, k: &str) -> Option<Pos> {
         block_pos(self.0.get(k)?)
     }
@@ -118,16 +105,14 @@ pub(crate) fn number(v: &Nbt) -> Option<f64> {
     })
 }
 
-/// The ids of entities known only by their UUID start here, out of reach of the counter.
+/// The ids of entities known only by their UUID start here, out of reach of the id counter.
 const ABSENT: u64 = 1 << 40;
 
-/// `UUIDUtil.CODEC`: an int array of four.
 pub(crate) fn uuid(v: &Nbt) -> Option<[i32; 4]> {
     let Nbt::IntArray(a) = v else { return None };
     a.iter().copied().collect::<Vec<_>>().try_into().ok()
 }
 
-/// `BlockPos.CODEC` over `NbtOps`: an int array, or a list, of three.
 pub(crate) fn block_pos(v: &Nbt) -> Option<Pos> {
     let n: Vec<i32> = match v {
         Nbt::IntArray(a) => a.iter().copied().collect(),
@@ -140,26 +125,23 @@ pub(crate) fn block_pos(v: &Nbt) -> Option<Pos> {
     }
 }
 
-/// Keys every entity reads here.
 const COMMON: &[&str] = &[
     "id", "Pos", "Motion", "Rotation", "fall_distance", "Fire", "Air", "OnGround", "Invulnerable", "invulnerable_time",
     "PortalCooldown", "Silent", "NoGravity", "TicksFrozen", "Tags", "Passengers",
 ];
 
-/// Keys that change nothing the simulator would do otherwise.
+/// Keys that do not change what the simulator does.
 const SHOWN: &[&str] = &[
     "UUID", "CustomName", "CustomNameVisible", "Glowing", "HasVisualFire", "data", "LeftHanded",
-    // `Display`: how it is drawn.
     "transformation", "interpolation_duration", "start_interpolation", "teleport_duration", "billboard", "view_range",
     "shadow_radius", "shadow_strength", "glow_color_override", "brightness", "item_display", "line_width",
     "text_opacity", "background", "shadow", "see_through", "default_background", "alignment",
-    // Armor stands and mannequins, minecarts, primed TNT, fireballs, clouds, crystals.
     "Pose", "profile", "hidden_layers", "main_hand", "hide_description", "description", "DisplayState", "DisplayOffset",
     "block_state", "Item", "width", "height", "custom_particle", "beam_target", "SoundEvent", "TrackOutput", "LastOutput",
 ];
 
-/// What older versions wrote, and Forge, NeoForge, Paper and Litematica add: no class of the game
-/// reads these names, and no data fixer does either.
+/// Keys of older versions, Forge, NeoForge, Paper and Litematica. Neither the game nor its data
+/// fixers read them.
 const GONE: &[&str] = &[
     "HurtByTimestamp", "TransferCooldown", "Leashed", "AngryAt", "Anger", "Angry", "AttackTime", "Dimension",
     "ShotFromCrossbow", "PlayerSpawned", "Riches", "Willing", "WorldUUIDLeast", "WorldUUIDMost", "RideCount",
@@ -167,13 +149,12 @@ const GONE: &[&str] = &[
     "AABB",
 ];
 
-/// Whether nothing in the game knows the key `k`: one of [`GONE`], or a mod's or a server's with its
-/// name in front (`forge:spawn_type`, `Paper.Origin`), which no key of an entity in the game has.
+/// A key with a `:` or `.` belongs to a mod or a server, as no entity key of the game has one.
 fn is_gone(k: &str) -> bool {
     GONE.contains(&k) || k.contains([':', '.'])
 }
 
-/// Whether a key the game always saves holds what an entity has anyway.
+/// Whether a key that the game always saves holds its default value.
 fn is_default(k: &str, v: &Nbt) -> bool {
     match (k, v) {
         ("FallFlying", v) => number(v) == Some(0.0),
@@ -182,16 +163,16 @@ fn is_default(k: &str, v: &Nbt) -> bool {
 }
 
 impl Sim {
-    /// `EntityReference.read`: the entity a saved UUID stands for. An entity that is not in the
-    /// level has an id too, once [`Sim::meet_uuids`] has seen the data.
+    /// An entity that is not in the level also has an id once [`Sim::meet_uuids`] has seen the
+    /// data.
     pub(crate) fn entity_by_uuid(&self, v: &Nbt) -> Option<u64> {
         let levels = std::iter::once(self).chain(self.other_levels());
         let own = levels.flat_map(|s| s.entities.iter()).find(|e| e.alive && e.rest.get("UUID") == Some(v)).map(|e| e.uid);
         own.or_else(|| crate::trial_spawner::uuid_uid(v)).or_else(|| self.uuids.get(&uuid(v)?).copied())
     }
 
-    /// Gives every UUID in `v` that names no entity of the level an id to be referred to by: an
-    /// owner who is away stays the owner. The entity takes that id if it is loaded later.
+    /// Gives every unknown UUID in `v` an id, so that an absent owner stays the owner. The entity
+    /// takes that id if it is loaded later.
     pub(crate) fn meet_uuids(&mut self, v: &Nbt) {
         match v {
             Nbt::Compound(m) => {
@@ -210,8 +191,7 @@ impl Sim {
         }
     }
 
-    /// `BlockState.CODEC` over what `saved_state` writes. The game reads the older `Name` and
-    /// `Properties` only through its data fixer.
+    /// Also reads the older `Name` and `Properties`, which the game leaves to its data fixer.
     pub(crate) fn state_from_nbt(&self, v: &Nbt) -> Option<rdk_core::data::StateId> {
         let (id, props) = match v {
             Nbt::String(id) => (id, None),
@@ -234,26 +214,23 @@ impl Sim {
         Some(s)
     }
 
-    /// `EntityType.loadEntityRecursive`: the entity `tag` saves, its passengers riding it, added
-    /// to the level; `at` replaces the place of each.
-    /// `None` when `id` names nothing that can be made.
+    /// Loads `tag` with its passengers; `at` replaces the position of each. Returns `None` when
+    /// `id` names nothing that can be made.
     pub fn load_entity(&mut self, tag: &Nbt, at: Option<[f64; 3]>) -> Option<u64> {
         let Nbt::Compound(m) = tag else { return None };
         self.load_entity_at(m, at)
     }
 
-    /// What entity `uid` saves (`Entity.saveWithoutId`), as `/data get entity` shows it.
+    /// As `/data get entity` shows it.
     pub fn entity_data(&self, uid: u64) -> Option<Nbt> {
         self.index_of(uid).map(|i| self.saved_entity(i))
     }
 
-    /// The type of entity `uid`, such as `minecraft:zombie`.
     pub fn entity_type(&self, uid: u64) -> Option<String> {
         self.index_of(uid).map(|i| self.entity_type_id(i))
     }
 
-    /// What the block entity at `pos` saves (`BlockEntity.saveWithFullMetadata`), as
-    /// `/data get block` shows it.
+    /// As `/data get block` shows it.
     pub fn block_entity_data(&self, pos: Pos) -> Option<Nbt> {
         self.bes.get(pos).map(|be| self.saved_block_entity(be, self.get(pos), pos))
     }
@@ -271,7 +248,7 @@ impl Sim {
         let uid = self.entities[i].uid;
         self.read_entity(i, m);
         if at.is_some() {
-            // `BlockAttachedEntity.setPos` keeps only the block; the place is worked out from it.
+            // `BlockAttachedEntity.setPos` keeps only the block and works the position out from it.
             if matches!(self.entities[i].kind, EntityKind::Attached(_)) {
                 self.attached_set_pos(i, pos);
             } else {
@@ -284,18 +261,16 @@ impl Sim {
             for r in riders {
                 let Nbt::Compound(r) = r else { continue };
                 let Some(p) = self.load_entity_at(r, at) else { continue };
-                // `startRiding(entity, true, false)`.
                 if let (Some(p), Some(v)) = (self.index_of(p), self.index_of(uid)) {
                     self.entity_start_riding_with(p, v, true, false);
                 }
             }
         }
-        // An item entity with no item is discarded as it is read.
+        // An item entity without an item is discarded as it is read.
         self.index_of(uid).map(|_| uid)
     }
 
-    /// `EntityType.create` and `restoreFrom` for an entity that comes from another level: what
-    /// `m` saves of it under a new `Entity.getId` and the UUID it had. Returns its index.
+    /// Restores an entity from another level under a new `Entity.getId` and its old UUID.
     pub(crate) fn restore_entity(&mut self, id: &str, m: &Map, uid: u64) -> Option<usize> {
         let at = Input(m).numbers::<3>("Pos")?;
         if let Some(id) = self.crossing_ids.pop_front() {
@@ -308,14 +283,13 @@ impl Sim {
         self.index_of(uid)
     }
 
-    /// `EntityType.create`: a new entity of type `id` as its constructor leaves it. A hanging
-    /// entity is made with what it hangs on, which its box is worked out from.
+    /// A hanging entity is made with the block it hangs on, from which its box is worked out.
     fn make_entity(&mut self, id: &str, at: [f64; 3], m: &Map) -> Option<usize> {
         let full = format!("minecraft:{id}");
         let stack = |sim: &Sim, item: &str| sim.stack_of(&format!("minecraft:{item}"));
         let still = [0.0; 3];
         if self.type_classes(&full).iter().any(|c| c == "Mob") {
-            // `load` sets the yaw to the saved one or 0: the constructor's draw does not stay.
+            // `load` overwrites the yaw that the constructor drew.
             let opts = MobOptions { reason: None, ..Default::default() };
             let uid = self.summon_mob(&full, at, &opts)?;
             return self.index_of(uid);
@@ -374,7 +348,7 @@ impl Sim {
             "block_display" => EntityKind::Display(Shown::Block(self.default_by_id("minecraft:air")?)),
             "item_display" => EntityKind::Display(Shown::Item(None)),
             "text_display" => EntityKind::Display(Shown::Text(String::new())),
-            // `BlockAttachedEntity`: at `block_pos` when that is within 16 blocks of `Pos`.
+            // `block_pos` counts only within 16 blocks of `Pos`.
             "item_frame" | "glow_item_frame" | "painting" | "leash_knot" | "cushion" => {
                 let cell = Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32);
                 let near = |p: &Pos| {
@@ -386,7 +360,6 @@ impl Sim {
                 let mut tag = m.clone();
                 tag.insert("block_pos".into(), crate::saved::block_pos(block));
                 tag.insert("Pos".into(), crate::saved::vec3(at));
-                // Down when missing (`Direction.LEGACY_ID_CODEC`), as `load_attached` reads it.
                 let uid = self.load_attached(&Nbt::Compound(tag))?;
                 return self.index_of(uid);
             }
@@ -414,8 +387,7 @@ impl Sim {
         Some(i)
     }
 
-    /// `Entity.load` of entity `i`, new or already in the level: what every entity reads, then
-    /// what its kind does.
+    /// `Entity.load`, for an entity that is new or already in the level.
     pub(crate) fn read_entity(&mut self, i: usize, m: &Map) {
         for v in m.iter().filter(|(k, _)| !matches!(k.as_str(), "UUID" | "Passengers")).map(|(_, v)| v) {
             self.meet_uuids(v);
@@ -437,7 +409,6 @@ impl Sim {
             self.entities[i].old_pos = p;
         }
         let rot = input.numbers::<2>("Rotation").unwrap_or([0.0; 2]).map(|v| v as f32);
-        // `setYRot` and `setXRot` keep each within a turn, and the pitch within a quarter.
         self.set_entity_rot(i, rot[0] % 360.0, (rot[1] % 360.0).clamp(-90.0, 90.0));
         let tags = match m.get("Tags") {
             Some(Nbt::List(l)) => {
@@ -463,7 +434,7 @@ impl Sim {
             read.extend(self.read_living(i, m));
         } else {
             read.extend(self.read_other(i, m));
-            // An attached entity and an end crystal keep their own.
+            // Attached entities and end crystals keep an `Invulnerable` of their own.
             let own = matches!(self.entities[i].kind, EntityKind::Attached(_) | EntityKind::EndCrystal { .. });
             let e = &mut self.entities[i];
             e.invulnerable = input.flag("Invulnerable") && !own;
@@ -489,13 +460,11 @@ impl Sim {
         self.entities[i].rest = rest;
     }
 
-    /// Names the player entity `uid`, as its account would: what a structure block it places
-    /// remembers, and what a command finds it by. A player is `Player` until named.
+    /// The name that structure blocks and commands use. A player is `Player` until named.
     pub fn set_player_name(&mut self, uid: u64, name: &str) {
         self.player_names.insert(uid, name.to_string());
     }
 
-    /// `Entity.getPlainTextName`: a player's name, the text of a custom name, or the type's.
     pub(crate) fn entity_plain_name(&self, i: usize) -> Option<String> {
         if self.is_player(i) {
             let name = self.player_names.get(&self.entities[i].uid);
@@ -513,10 +482,9 @@ impl Sim {
         self.note(at, format!("{id} is loaded with `{key}`, which the simulator keeps but does not follow"));
     }
 
-    /// `setYRot`, `setXRot`, `setOldPosAndRot`, `setYHeadRot` and `setYBodyRot`.
     pub(crate) fn set_entity_rot(&mut self, i: usize, y_rot: f32, x_rot: f32) {
-        // `snapTo`'s head turn comes before the body's: a type that keeps its head near its body
-        // measures it against the body as it was.
+        // `snapTo` turns the head before the body, so a type that clamps its head measures it
+        // against the old body yaw.
         let head = self.is_mob(i) && self.mob_kind(i).clamps_y_head_rot();
         let max = if head { self.mob_max_head_y_rot(i) } else { 0.0 };
         self.entities[i].rot = [y_rot, x_rot];
@@ -544,7 +512,7 @@ impl Sim {
         }
     }
 
-    /// `LivingEntity.readAdditionalSaveData` and its overrides; returns the keys read.
+    /// Returns the keys read.
     fn read_living(&mut self, i: usize, m: &Map) -> Vec<&'static str> {
         let input = Input(m);
         let mut read = vec![
@@ -559,7 +527,7 @@ impl Sim {
         let is_mob = self.is_mob(i);
         if self.entity_is_class(i, "AbstractCubeMob") {
             read.push("Size");
-            // `setSize(Size + 1, false)`, before the attributes and health are read.
+            // The size must be set before the attributes and health are read.
             self.cube_set_size(i, input.int_or("Size", 0).wrapping_add(1), false);
         }
         let max_air = if is_mob { self.mob_kind(i).max_air_supply() } else { 300 };
@@ -599,7 +567,7 @@ impl Sim {
                 }
             }
         }
-        // Put straight into `activeEffects`: what they did to the attributes is saved with those.
+        // The saved attributes already include what these effects did to them.
         l.effects = effects;
         let max = l.attributes.value("minecraft:max_health") as f32;
         l.set_health(input.float_or("Health", max));
@@ -628,10 +596,10 @@ impl Sim {
         }
         l.sleeping = input.block_pos("sleeping_pos");
         if l.sleeping.is_some() && !self.entities[i].first_tick {
-            // `setPosToBed`, for one already in the level; a new one looks for its bed in its tick.
+            // A new entity looks for its bed in its first tick instead.
             self.settle_sleeper(i);
         }
-        // `makeBrain(packed)`: a new brain, whose sensors draw their delays again.
+        // The sensors of a new brain draw their delays again.
         if is_mob && let Some(Nbt::Compound(b)) = m.get("Brain")
             && b.contains_key("memories")
         {
@@ -663,18 +631,17 @@ impl Sim {
         read
     }
 
-    /// `Mob.readAdditionalSaveData`, `AgeableMob`'s, `Animal`'s and `TamableAnimal`'s, and those
-    /// of the types copied here; returns the keys read.
+    /// Returns the keys read.
     fn read_mob(&mut self, i: usize, m: &Map) -> Vec<&'static str> {
         let input = Input(m);
         let mut read = vec!["CanPickUpLoot", "PersistenceRequired", "NoAI", "drop_chances", "home_radius", "home_pos", "LeftHanded", "DeathLootTable", "DeathLootTableSeed"];
-        // `Entity.load` calls `setCustomName`, with none for a tag without it.
+        // `Entity.load` calls `setCustomName` even for a tag without a name.
         self.mob_mut(i).named = false;
         self.entities[i].rest.remove("CustomName");
         if let Some(name) = m.get("CustomName") {
             self.mob_set_custom_name(i, name);
         }
-        // `Vindicator.readAdditionalSaveData`, after the name: only its own key makes it one.
+        // This must come after the name, whose effect on `johnny` it replaces.
         if self.living(i).type_id() == "minecraft:vindicator"
             && let Some(r) = self.raider_mut(i)
         {
@@ -689,7 +656,7 @@ impl Sim {
         mob.persistent = input.flag("PersistenceRequired");
         mob.no_ai = input.flag("NoAI");
         mob.left_handed = input.flag("LeftHanded");
-        // `DropChances.CODEC`: by slot, 0.085 for one not named.
+        // 0.085 is the default of `DropChances`.
         mob.drop_chances = [0.085; 8];
         if let Some(Nbt::Compound(chances)) = m.get("drop_chances") {
             for (k, v) in chances {
@@ -705,7 +672,7 @@ impl Sim {
         }
         let ageable = mob.ageable;
         if ageable && !kind.can_be_a_baby() {
-            // `AgeableMob` neither reads nor saves the age of what is never a baby.
+            // `AgeableMob` neither reads nor saves the age of a type that is never a baby.
             read.extend(["Age", "ForcedAge", "AgeLocked"]);
         }
         if ageable && kind.can_be_a_baby() {
@@ -733,7 +700,7 @@ impl Sim {
             mob.owner = owner;
             mob.ordered_to_sit = sits;
             self.set_in_sitting_pose(i, sits);
-            // `setTame`, whose side effects come only for one that is not.
+            // `setTame` has side effects only for a wolf that is not tame.
             if id == "minecraft:wolf" && owner.is_none() {
                 self.wolf_taming_side_effects(i);
             }
@@ -760,12 +727,12 @@ impl Sim {
             read.extend(["Color", "Sheared"]);
         }
         read.extend(self.read_mob_type(i, m));
-        // A villager's new brain comes once its data is read.
+        // This must come last, because a villager makes its new brain from the data just read.
         kind.loaded(self, i);
         read
     }
 
-    /// `readAdditionalSaveData` of the entities without a living body; returns the keys read.
+    /// Returns the keys read.
     fn read_other(&mut self, i: usize, m: &Map) -> Vec<&'static str> {
         let input = Input(m);
         let uuid = |k: &str| m.get(k).and_then(|v| self.entity_by_uuid(v));
@@ -775,7 +742,7 @@ impl Sim {
         let default_item = |item: &str| self.stack_of(item);
         const PROJECTILE: [&str; 3] = ["Owner", "LeftOwner", "HasBeenShot"];
         let mut read: Vec<&'static str> = Vec::new();
-        // `Projectile`'s own, set once the kind's are.
+        // Cleared for the kinds that do not extend `Projectile`.
         let mut projectile = true;
         let loaded = match &self.entities[i].kind {
             EntityKind::Minecart(_) | EntityKind::Boat(_) => {
@@ -805,8 +772,7 @@ impl Sim {
                     _ => {}
                 }
                 if matches!(kind, EntityKind::Minecart(_)) {
-                    // `AbstractMinecart.readAdditionalSaveData`: despite its name the key holds
-                    // `firstTick`, which is false without it.
+                    // Despite its name, the key holds `firstTick`, which is false without it.
                     self.entities[i].first_tick = input.flag("HasTicked");
                     read.push("HasTicked");
                 }
@@ -895,7 +861,6 @@ impl Sim {
                     in_ground_time: *in_ground_time,
                     life: input.short_or("life", 0),
                     shake: input.byte_or("shake", 0) & 255,
-                    // `Pickup.LEGACY_CODEC`: by ordinal.
                     pickup: match input.int_or("pickup", 0) as i8 {
                         1 => Pickup::Allowed,
                         2 => Pickup::CreativeOnly,
@@ -935,7 +900,7 @@ impl Sim {
                     dangerous: input.flag("dangerous"),
                 }
             }
-            // The constructor's 0 does not outlast `AbstractHurtingProjectile`'s default.
+            // The default of `AbstractHurtingProjectile` replaces the constructor's 0.
             EntityKind::WindCharge { no_deflect, breeze, .. } => {
                 read.push("acceleration_power");
                 EntityKind::WindCharge {
@@ -1025,7 +990,6 @@ impl Sim {
             EntityKind::Interaction { .. } => {
                 read.extend(["width", "height", "response", "attack", "interaction"]);
                 projectile = false;
-                // `Interaction.PlayerAction.CODEC`.
                 let action = |k: &str| match m.get(k) {
                     Some(Nbt::Compound(a)) => Some((self.entity_by_uuid(a.get("player")?)?, Input(a).long("timestamp")?)),
                     _ => None,
@@ -1083,18 +1047,16 @@ impl Sim {
     }
 }
 
-/// `DyeColor`, by id.
+/// In the order of the `DyeColor` ids.
 const COLORS: [&str; 16] = [
     "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue",
     "brown", "green", "red", "black",
 ];
 
-/// The id of a `DyeColor`.
 pub(crate) fn color_id(name: &str) -> usize {
     COLORS.iter().position(|c| *c == name).unwrap_or(0)
 }
 
-/// `MobEffectInstance.CODEC`.
 fn effect_from_nbt(v: &Nbt) -> Option<crate::living::EffectInstance> {
     let Nbt::Compound(m) = v else { return None };
     let input = Input(m);

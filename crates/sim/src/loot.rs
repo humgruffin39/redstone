@@ -1,6 +1,5 @@
-//! Loot tables, as `LootTable.getRandomItems` reads them from the game data: what a broken block
-//! drops, drawn from the table's own random sequence (`server.getRandomSequence`) or, for a table
-//! with none, from the level's generator, in the game's order.
+//! Draws must follow the game's order. They come from the table's random sequence or, without one,
+//! from the level's generator.
 
 use crate::Sim;
 use crate::world::{Data, Stack};
@@ -10,44 +9,40 @@ use rdk_core::nbt::{Nbt, from_snbt, to_snbt};
 use serde_json::Value;
 use std::collections::HashMap;
 
-/// `LootParams`: what the table may look at.
 pub(crate) struct LootParams {
-    /// `ORIGIN`, the middle of this block.
+    /// `ORIGIN` is the middle of this block.
     pub origin: Pos,
-    /// `BLOCK_STATE`.
     pub state: Option<StateId>,
-    /// `TOOL`; `None` is `ItemStack.EMPTY` when `empty_tool`, and else no tool is given.
+    /// `None` is `ItemStack.EMPTY` when `empty_tool` is set; otherwise the context has no tool.
     pub tool: Option<Stack>,
     pub empty_tool: bool,
-    /// Whether `THIS_ENTITY` is given: the player, projectile or explosion source that broke it.
+    /// Whether `THIS_ENTITY` is given, even if the simulator does not have it.
     pub entity: bool,
-    /// `BLOCK_ENTITY`: the block entity as it was when the block broke, if it had one.
+    /// The block entity as it was when the block broke.
     pub be: Option<crate::world::BlockEntity>,
-    /// `EXPLOSION_RADIUS`, for an explosion whose drops decay.
+    /// Set only for an explosion whose drops decay.
     pub explosion_radius: Option<f32>,
-    /// Whether `THIS_ENTITY` is primed TNT, a creeper, a wither or its skull, or a TNT minecart.
+    /// Whether `THIS_ENTITY` is primed TNT, a creeper, a wither, a wither skull or a TNT minecart.
     pub explosive_source: bool,
-    /// `LootParams.withDynamicDrop`: the stacks a `dynamic` entry of that name gives.
+    /// The stacks that a `dynamic` entry of each name gives.
     pub dynamic: Vec<(&'static str, Vec<Stack>)>,
-    /// `DAMAGE_SOURCE` of a death.
+    /// Set only for a death.
     pub source: Option<crate::living::DamageSource>,
-    /// `ATTACKING_ENTITY` and `DIRECT_ATTACKING_ENTITY` of a death.
     pub attacker: Option<usize>,
     pub direct: Option<usize>,
-    /// `THIS_ENTITY` itself, when the simulator has it: its conditions are checked in full.
+    /// `THIS_ENTITY`, when the simulator has it.
     pub this: Option<usize>,
-    /// `ORIGIN` exactly, when it is not the middle of [`LootParams::origin`].
+    /// The exact `ORIGIN`, when it is not the middle of [`LootParams::origin`].
     pub at: Option<[f64; 3]>,
-    /// `ENCHANTMENT_LEVEL` and `ENCHANTMENT_ACTIVE`, of an enchantment's own conditions.
+    /// Set only for an enchantment's own conditions.
     pub level: i32,
     pub active: Option<bool>,
-    /// `ADDITIONAL_COST_COMPONENT_ALLOWED`: enchanting adds a trade's extra cost.
+    /// `ADDITIONAL_COST_COMPONENT_ALLOWED`: enchanting adds to a trade's cost.
     pub additional_cost: bool,
-    /// `TARGET_ENTITY`, of `/compute`.
+    /// `TARGET_ENTITY`, which only `/compute` gives.
     pub target: Option<usize>,
-    /// `LAST_DAMAGE_PLAYER`: the player that killed the entity.
     pub killer_player: Option<usize>,
-    /// `LootParams.getLuck`: the killing player's luck.
+    /// The killing player's luck.
     pub luck: f32,
 }
 
@@ -56,7 +51,6 @@ impl LootParams {
         LootParams { state: Some(state), ..LootParams::origin(pos) }
     }
 
-    /// Only `ORIGIN`, at the middle of `pos`.
     pub(crate) fn origin(pos: Pos) -> LootParams {
         LootParams {
             origin: pos,
@@ -82,49 +76,43 @@ impl LootParams {
         }
     }
 
-    /// `ORIGIN` as the game gives it.
     pub(crate) fn origin_exact(&self) -> [f64; 3] {
         self.at.unwrap_or([self.origin.x as f64 + 0.5, self.origin.y as f64 + 0.5, self.origin.z as f64 + 0.5])
     }
 }
 
-/// The generator a table draws from.
 #[derive(Clone)]
 enum Src {
     Sequence(String),
     Level,
-    /// `LootContext.Builder.withOptionalRandomSeed`: a generator of its own, `Sim::loot_seeded`.
+    /// A generator seeded for one table, `Sim::loot_seeded`.
     Seeded,
 }
 
-/// `LootContext` while a table runs: its generator, and whether it drew.
 pub(crate) struct Ctx<'a> {
     pub(crate) params: &'a LootParams,
     src: Src,
     pub(crate) drew: bool,
-    /// The kinds of loot the simulator does not copy, met on the way.
+    /// The kinds of loot met that the simulator does not copy.
     pub(crate) unknown: Vec<String>,
-    /// `visitedElements`: the tables running, by where they are written, so that one never runs
-    /// inside itself.
+    /// The tables being run, by address, so that none runs inside itself.
     visited: Vec<*const Value>,
 }
 
-/// `LootPoolEntry`: an entry container that passed, with the modifiers around it, and which of
-/// the items or tables it names when it expands to one entry each.
+/// `only` picks one item or table of an entry that expands to one entry for each.
 struct Picked<'v> {
     entry: &'v Value,
     mods: Vec<&'v Value>,
     only: Option<usize>,
 }
 
-/// Where an entry that `LootPoolEntryContainer.expand` gives goes: kept for a pool to draw from,
-/// or made into stacks at once, before the next entry is tested.
+/// `Made` entries become stacks at once, before the next entry is tested.
 enum Expanded<'a, 'v> {
     Kept(&'a mut Vec<Picked<'v>>),
     Made(&'a mut Vec<Stack>),
 }
 
-/// The enchantment engine's name for the table's generator; using it counts as a draw.
+/// Taking the generator counts as a draw.
 fn loot_rng(cx: &mut Ctx) -> crate::enchant::Rng {
     cx.drew = true;
     match &cx.src {
@@ -142,7 +130,6 @@ pub(crate) fn short(id: &str) -> &str {
     id.strip_prefix("minecraft:").unwrap_or(id)
 }
 
-/// The text of a JSON value that names something, as a property matcher compares it.
 pub(crate) fn text(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -152,7 +139,6 @@ pub(crate) fn text(v: &Value) -> String {
     }
 }
 
-/// The component `key` of a stack, read from its text form.
 pub(crate) fn component(st: &Stack, key: &str) -> Option<Nbt> {
     match from_snbt(st.components.as_deref()?).ok()? {
         Nbt::Compound(mut m) => m.remove(key),
@@ -160,13 +146,12 @@ pub(crate) fn component(st: &Stack, key: &str) -> Option<Nbt> {
     }
 }
 
-/// `DyeColor.getTextureDiffuseColor`, in `DyeColor.VALUES` order.
+/// `getTextureDiffuseColor`, in `DyeColor.VALUES` order.
 pub(crate) const DYE_DIFFUSE: [i32; 16] = [
     16383998, 16351261, 13061821, 3847130, 16701501, 8439583, 15961002, 4673362, 10329495, 1481884, 8991416, 3949738,
     8606770, 6192150, 11546150, 1908001,
 ];
 
-/// `DyedItemColor.applyDyes`: the colors averaged, scaled back to their average brightness.
 pub(crate) fn apply_dyes(current: Option<i32>, dyes: &[i32]) -> i32 {
     let (mut r_total, mut g_total, mut b_total, mut intensity, mut n) = (0i32, 0i32, 0i32, 0i32, 0i32);
     for c in current.into_iter().chain(dyes.iter().copied()) {
@@ -184,7 +169,6 @@ pub(crate) fn apply_dyes(current: Option<i32>, dyes: &[i32]) -> i32 {
     ((scale(r) & 255) << 16) | ((scale(g) & 255) << 8) | (scale(b) & 255)
 }
 
-/// `itemStack.update(POTION_CONTENTS, EMPTY, potion, PotionContents::withPotion)`.
 fn set_potion(st: &mut Stack, id: &str) {
     let mut m = match component(st, "minecraft:potion_contents") {
         Some(Nbt::Compound(m)) => m,
@@ -194,7 +178,6 @@ fn set_potion(st: &mut Stack, id: &str) {
     set_component(st, "minecraft:potion_contents", Nbt::Compound(m));
 }
 
-/// Takes the component `key` off a stack.
 pub(crate) fn remove_component(st: &mut Stack, key: &str) {
     let mut m = match st.components.as_deref().map(from_snbt) {
         Some(Ok(Nbt::Compound(m))) => m,
@@ -204,7 +187,6 @@ pub(crate) fn remove_component(st: &mut Stack, key: &str) {
     st.components = if m.is_empty() { None } else { Some(to_snbt(&Nbt::Compound(m))) };
 }
 
-/// Sets the component `key` of a stack.
 pub(crate) fn set_component(st: &mut Stack, key: &str, v: Nbt) {
     let mut m = match st.components.as_deref().map(from_snbt) {
         Some(Ok(Nbt::Compound(m))) => m,
@@ -230,7 +212,7 @@ pub(crate) fn nbt_int(v: &Nbt) -> Option<i32> {
     }
 }
 
-/// The stack's `enchantments`, written as `{id: level}` or `{levels: {id: level}}`.
+/// Written as `{id: level}` or `{levels: {id: level}}`.
 fn enchantments(st: Option<&Stack>) -> Vec<(String, i32)> {
     let Some(Nbt::Compound(m)) = st.and_then(|s| component(s, "minecraft:enchantments")) else { return Vec::new() };
     let m = match m.get("levels") {
@@ -242,18 +224,16 @@ fn enchantments(st: Option<&Stack>) -> Vec<(String, i32)> {
 
 pub(crate) use rdk_core::nbt::subset as nbt_subset;
 
-/// `EnchantmentHelper.getItemEnchantmentLevel`.
 pub(crate) fn enchantment_level(st: Option<&Stack>, id: &str) -> i32 {
     enchantments(st).into_iter().find(|(k, _)| short(k) == short(id)).map_or(0, |(_, l)| l)
 }
 
-/// A table a `loot_table` entry names: by id, or written in place (at an index of its list).
+/// `Inline` holds the index when the entry has a list.
 enum Nested {
     Named(String),
     Inline(Option<usize>),
 }
 
-/// `LootTable.createStackSplitter`.
 fn split_stack(st: Stack, out: &mut Vec<Stack>) {
     if st.count < st.max {
         out.push(st);
@@ -286,8 +266,6 @@ impl Sim {
         }
     }
 
-    /// `LootContext.Builder.create(randomSequence)`: a context drawing from the random sequence
-    /// `sequence`, or from the level's generator without one.
     pub(crate) fn loot_context<'a>(params: &'a LootParams, sequence: Option<&str>) -> Ctx<'a> {
         let src = match sequence {
             Some(k) => Src::Sequence(k.to_string()),
@@ -296,8 +274,7 @@ impl Sim {
         Ctx { params, src, drew: false, unknown: Vec::new(), visited: Vec::new() }
     }
 
-    /// What a context met on the way: a chance note if it drew, `what` naming what was drawn,
-    /// and a note for each kind of loot the simulator does not copy.
+    /// Reports what the context met; `what` names what was drawn.
     pub(crate) fn loot_context_done(&mut self, mut cx: Ctx, at: Pos, what: &str) {
         if cx.drew {
             self.chance(at, format!("{what} is drawn by chance"));
@@ -309,37 +286,33 @@ impl Sim {
         }
     }
 
-    /// `ContextIntProvider.getInt` in a context.
     pub(crate) fn context_int(&mut self, v: &Value, cx: &mut Ctx) -> i32 {
         self.loot_number(v, cx)
     }
 
-    /// `ContextFloatProvider.getFloat` in a context.
     pub(crate) fn context_float(&mut self, v: &Value, cx: &mut Ctx) -> f32 {
         self.loot_float_number(v, cx)
     }
 
-    /// `ContextIntProvider.getIntUnsafe`: `None` where the game throws `ArithmeticException`.
+    /// `None` where the game throws `ArithmeticException`.
     pub(crate) fn context_int_unsafe(&mut self, v: &Value, cx: &mut Ctx) -> Option<i32> {
         self.ctx_int(v, cx).ok()
     }
 
-    /// `ContextFloatProvider.getFloatUnsafe`: `None` where the game throws.
+    /// `None` where the game throws.
     pub(crate) fn context_float_unsafe(&mut self, v: &Value, cx: &mut Ctx) -> Option<f32> {
         self.ctx_float(v, cx).ok()
     }
 
-    /// `LootItemCondition.test` in a context.
     pub(crate) fn context_test(&mut self, c: &Value, cx: &mut Ctx) -> bool {
         self.loot_test(c, cx)
     }
 
-    /// `nextInt(bound)` from a context's generator.
     pub(crate) fn context_next_int(&mut self, cx: &mut Ctx, bound: i32) -> i32 {
         self.loot_int(cx, bound)
     }
 
-    /// `LootItemFunction.apply` to a stack in a context; an emptied stack comes back as air.
+    /// An emptied stack becomes air.
     pub(crate) fn context_apply(&mut self, f: &Value, st: &mut Stack, cx: &mut Ctx) {
         let mut count = st.count as i32;
         self.loot_modify(f, st, &mut count, cx);
@@ -351,7 +324,6 @@ impl Sim {
         }
     }
 
-    /// `ItemStackTemplate.create`: the item, its count and its component patch.
     pub(crate) fn stack_from_template(&self, v: &Value) -> Stack {
         let (id, count, patch) = match v {
             Value::String(id) => (id.as_str(), 1, None),
@@ -372,20 +344,17 @@ impl Sim {
         if self.sound_stack(&st) { st } else { self.loot_stack("minecraft:air", 0) }
     }
 
-    /// `LootTable.getRandomItems`: the stacks the table `id` gives, split to their stack size.
-    /// Stacks whose count fell to nothing are kept, as `popResource` still draws for them.
+    /// Keeps stacks whose count fell to 0, because `popResource` still draws for them.
     pub(crate) fn loot_table(&mut self, id: &str, params: &LootParams) -> Vec<Stack> {
         self.loot_table_from(id, params, None)
     }
 
-    /// `LootTable.getRandomItems(params, level.getRandom())`: the table `id` drawing from the
-    /// level's generator, whatever random sequence it names.
+    /// Ignores the table's random sequence.
     pub(crate) fn loot_table_level(&mut self, id: &str, params: &LootParams) -> Vec<Stack> {
         self.loot_table_from(id, params, Some(Src::Level))
     }
 
-    /// `LootTable.getRandomItems(params, seed)`: the table `id` drawing from
-    /// `RandomSource.create(seed)`, or as [`Sim::loot_table`] for a seed of 0.
+    /// A seed of 0 means no seed, as in the game.
     pub(crate) fn loot_table_seeded(&mut self, id: &str, params: &LootParams, seed: i64) -> Vec<Stack> {
         if seed == 0 {
             return self.loot_table(id, params);
@@ -394,8 +363,7 @@ impl Sim {
         self.loot_table_from(id, params, Some(Src::Seeded))
     }
 
-    /// `LootTable.getRandomItemsRaw`: the pools' stacks, not yet split to their stack size, each
-    /// through the table's modifier and then `outer`.
+    /// Does not split the stacks. Each goes through the table's modifier before `outer`.
     fn loot_table_raw(&mut self, table: &Value, cx: &mut Ctx, outer: &[&Value], out: &mut Vec<Stack>) {
         let here: *const Value = table;
         if cx.visited.contains(&here) {
@@ -410,7 +378,6 @@ impl Sim {
         cx.visited.pop();
     }
 
-    /// `loot_table`, drawing from `src` when it is given.
     fn loot_table_from(&mut self, id: &str, params: &LootParams, src: Option<Src>) -> Vec<Stack> {
         let p = self.p.clone();
         let Some(table) = p.data.loot_tables.get(id) else {
@@ -420,7 +387,6 @@ impl Sim {
         self.loot_table_run(table, id, params, src)
     }
 
-    /// The same for a table written out in a command.
     pub(crate) fn loot_table_written(&mut self, table: &Value, params: &LootParams) -> Vec<Stack> {
         self.loot_table_run(table, "in the command", params, None)
     }
@@ -448,7 +414,6 @@ impl Sim {
         out
     }
 
-    /// `LootPool.addRandomItems`.
     fn loot_pool(&mut self, pool: &Value, cx: &mut Ctx, outer: &[&Value], out: &mut Vec<Stack>) {
         if let Some(c) = pool.get("condition")
             && !self.loot_test(c, cx)
@@ -458,7 +423,6 @@ impl Sim {
         let mut mods: Vec<&Value> = pool.get("modifier").into_iter().collect();
         mods.extend_from_slice(outer);
         let rolls = pool.get("rolls").map_or(1, |r| self.loot_number(r, cx));
-        // The bonus rolls, times the luck.
         let bonus = pool.get("bonus_rolls").map_or(0.0, |r| self.loot_float_number(r, cx));
         let n = rolls + (bonus * cx.params.luck).floor() as i32;
         for _ in 0..n {
@@ -466,7 +430,6 @@ impl Sim {
         }
     }
 
-    /// `LootPool.addRandomItem`: the entries that pass, one drawn by weight.
     fn loot_add_random(&mut self, pool: &Value, cx: &mut Ctx, mods: &[&Value], out: &mut Vec<Stack>) {
         let mut valid: Vec<Picked> = Vec::new();
         for e in pool.get("entries").and_then(Value::as_array).into_iter().flatten() {
@@ -476,7 +439,6 @@ impl Sim {
         let weight = |e: &Value| {
             let w = e.get("weight").and_then(Value::as_i64).unwrap_or(1) as f32;
             let q = e.get("quality").and_then(Value::as_i64).unwrap_or(0) as f32;
-            // `Math.max(Mth.floor(weight + quality * luck), 0)`.
             ((w + q * luck).floor() as i32).max(0)
         };
         valid.retain(|e| weight(e.entry) > 0);
@@ -503,8 +465,7 @@ impl Sim {
         self.loot_create(&picked, cx, out);
     }
 
-    /// `LootPoolEntryContainer.expand`: the single entries this one gives, each with the modifiers
-    /// of the composites it sits in, innermost first. Returns whether it ran.
+    /// Collects the modifiers innermost first. Returns whether the entry ran.
     fn loot_expand<'v>(&mut self, e: &'v Value, cx: &mut Ctx, outer: &[&'v Value], out: &mut Expanded<'_, 'v>) -> bool {
         if let Some(c) = e.get("condition")
             && !self.loot_test(c, cx)
@@ -523,7 +484,7 @@ impl Sim {
                 }
                 false
             }
-            // `EntryGroup.compose`: a group passes whatever its entries do.
+            // A group passes whatever its entries do (`EntryGroup.compose`).
             "group" => {
                 for c in children() {
                     self.loot_expand(c, cx, &mods, out);
@@ -538,8 +499,7 @@ impl Sim {
                 }
                 true
             }
-            // `ExpandableContainerBase.addExpandedEntries`: an entry for each item or table, each
-            // of this entry's weight.
+            // Each expanded item or table is an entry with the full weight of this one.
             kind @ ("tag" | "loot_table") if e.get("expand").and_then(Value::as_bool) == Some(true) => {
                 let n = if kind == "tag" { self.loot_tag_items(e, cx).len() } else { self.loot_nested(e, cx).len() };
                 for i in 0..n {
@@ -554,7 +514,6 @@ impl Sim {
         }
     }
 
-    /// The consumer `expand` hands an entry to.
     fn loot_expanded<'v>(&mut self, p: Picked<'v>, cx: &mut Ctx, out: &mut Expanded<'_, 'v>) {
         match out {
             Expanded::Kept(l) => l.push(p),
@@ -562,7 +521,6 @@ impl Sim {
         }
     }
 
-    /// The items a `tag` entry names: its `items`, a `HolderSet`, a tag's in the tag's order.
     fn loot_tag_items(&self, e: &Value, cx: &mut Ctx) -> Vec<String> {
         match e.get("items") {
             Some(Value::String(t)) if t.starts_with('#') => {
@@ -586,8 +544,6 @@ impl Sim {
         }
     }
 
-    /// The tables a `loot_table` entry names: its `value`, a `HolderSet` whose members are ids or
-    /// tables written in place.
     fn loot_nested(&self, e: &Value, cx: &mut Ctx) -> Vec<Nested> {
         match e.get("value") {
             Some(Value::String(t)) if t.starts_with('#') => {
@@ -611,7 +567,6 @@ impl Sim {
         }
     }
 
-    /// `LootPoolEntry.createItemStack`, through the entry's modifiers and the ones around it.
     fn loot_create(&mut self, picked: &Picked, cx: &mut Ctx, out: &mut Vec<Stack>) {
         let e = picked.entry;
         let pick = |i: usize| picked.only.is_none_or(|o| o == i);
@@ -625,12 +580,10 @@ impl Sim {
                 let name = e.get("name").and_then(Value::as_str).unwrap_or("");
                 cx.params.dynamic.iter().filter(|(n, _)| short(n) == short(name)).flat_map(|(_, s)| s.clone()).collect()
             }
-            // Every item of the tag, each a stack of one.
             "tag" => {
                 let ids = self.loot_tag_items(e, cx);
                 ids.iter().enumerate().filter(|(i, _)| pick(*i)).map(|(_, id)| self.loot_stack(id, 1)).collect()
             }
-            // `NestedLootTable`: `getRandomItemsRaw`, drawing from its parent's context.
             "loot_table" => {
                 let p = self.p.clone();
                 for (i, t) in self.loot_nested(e, cx).into_iter().enumerate() {
@@ -652,7 +605,6 @@ impl Sim {
                 }
                 return;
             }
-            // `SlotLoot`: copies of the stacks in the slots.
             "slots" => match e.get("slot_source") {
                 Some(src) => self.loot_slots(src, cx).into_iter().filter(|s| s.count > 0).collect(),
                 None => return,
@@ -667,8 +619,7 @@ impl Sim {
         }
     }
 
-    /// The options a modifier draws from, a `HolderSet` of `registry`; a tag that the game data
-    /// lacks is unknown.
+    /// Records a tag that the game data lacks as unknown.
     pub(crate) fn loot_options(&self, options: &Value, registry: &str, cx: &mut Ctx) -> Vec<String> {
         if let Some(tag) = options.as_str().and_then(|s| s.strip_prefix('#'))
             && !self.p.data.registry_tags.get(registry).is_some_and(|m| m.contains_key(tag))
@@ -683,7 +634,6 @@ impl Sim {
         Stack { item: id.to_string(), count: count.max(0) as u32, max, components: None }
     }
 
-    /// The modifiers in turn.
     fn loot_emit(&mut self, mut st: Stack, cx: &mut Ctx, chain: &[&Value], out: &mut Vec<Stack>) {
         let mut count = st.count as i32;
         for m in chain {
@@ -693,7 +643,7 @@ impl Sim {
         out.push(self.settle_stack(st));
     }
 
-    /// The entries of `set_contents`: each made as it is expanded, with no weight drawn.
+    /// Each entry is made as it is expanded, with no weight drawn.
     pub(crate) fn loot_entries(&mut self, entries: Option<&Value>, cx: &mut Ctx) -> Vec<Stack> {
         let mut raw = Vec::new();
         for e in entries.and_then(Value::as_array).into_iter().flatten() {
@@ -706,10 +656,9 @@ impl Sim {
         out
     }
 
-    /// `LootItemFunction.apply`; a list is a `SequenceFunction`. A stack whose count fell to
-    /// nothing goes on through the rest, as the game's empty stack does.
+    /// A stack whose count fell to 0 still goes through the rest, as the game's empty stack does.
     pub(crate) fn loot_modify(&mut self, f: &Value, st: &mut Stack, count: &mut i32, cx: &mut Ctx) {
-        // `getCount` of a stack that fell below nothing is 0.
+        // `getCount` of a stack below 0 is 0.
         *count = (*count).max(0);
         if let Value::Array(fs) = f {
             for f in fs {
@@ -717,7 +666,6 @@ impl Sim {
             }
             return;
         }
-        // A reference to the `item_modifier` registry.
         if let Value::String(id) = f {
             let p = self.p.clone();
             match p.data.item_modifiers.get(id) {
@@ -726,7 +674,6 @@ impl Sim {
             }
             return;
         }
-        // `LootItemConditionalFunction.apply`.
         if let Some(c) = f.get("condition")
             && !self.loot_test(c, cx)
         {
@@ -751,7 +698,7 @@ impl Sim {
                 }
             }
             "apply_bonus" => {
-                // The tool is given, if only as an empty stack, so the formula always runs.
+                // The context always has a tool, even if only an empty stack.
                 let ench = f.get("enchantment").and_then(Value::as_str).unwrap_or("");
                 let level = enchantment_level(cx.params.tool.as_ref(), ench);
                 let params = f.get("parameters");
@@ -779,8 +726,6 @@ impl Sim {
                     other => cx.unknown.push(format!("the bonus formula {other}")),
                 }
             }
-            // `EnchantedCountIncreaseFunction`: the living attacker's level of the enchantment
-            // where it counts (`getEnchantmentLevel`) times the count, rounded, up to the limit.
             "enchanted_count_increase" => {
                 if let Some(a) = cx.params.attacker.filter(|&a| self.is_living(a)) {
                     let ench = f.get("enchantment").and_then(Value::as_str).unwrap_or("");
@@ -788,7 +733,7 @@ impl Sim {
                     if level != 0 {
                         let per = f.get("count").map_or(0.0, |v| self.loot_float_number(v, cx));
                         let addition = level as f32 * per;
-                        // `Math.round(float)`.
+                        // `Math.round` rounds halves up, unlike `f32::round`.
                         *count += (addition as f64 + 0.5).floor() as i32;
                         if let Some(limit) = f.get("limit").and_then(Value::as_i64).filter(|l| *l > 0) {
                             *count = (*count).min(limit as i32);
@@ -797,12 +742,12 @@ impl Sim {
                 }
             }
             "limit_count" => {
-                // `IntLimit.clamp`: the bounds given, each read when it applies.
+                // The bounds are optional.
                 let limit = f.get("limit");
                 let lo = limit.and_then(|l| l.get("min")).map(|v| self.loot_number(v, cx));
                 let hi = limit.and_then(|l| l.get("max")).map(|v| self.loot_number(v, cx));
                 *count = match (lo, hi) {
-                    // The lower bound holds when the two cross.
+                    // The lower bound wins when the two cross.
                     (Some(lo), Some(hi)) => (*count).clamp(lo, hi.max(lo)),
                     (Some(lo), None) => (*count).max(lo),
                     (None, Some(hi)) => (*count).min(hi),
@@ -848,9 +793,6 @@ impl Sim {
                 });
                 self.apply_components(st, kept);
             }
-            // `EnchantRandomlyFunction`: one of the options (every enchantment when none are
-            // given) that can go on the item, unless it is a book or `only_compatible` is off,
-            // at a random level; a book becomes an enchanted book.
             "enchant_randomly" => {
                 let book = st.item == "minecraft:book";
                 let check = !book && f.get("only_compatible").and_then(Value::as_bool).unwrap_or(true);
@@ -863,7 +805,6 @@ impl Sim {
                     return;
                 }
                 let r = loot_rng(cx);
-                // RANDOM: `Util.getRandomSafe`, then `Mth.nextInt(random, min, max)`.
                 let id = fits[self.rng_int_pub(r, fits.len() as i32) as usize].clone();
                 let Some(e) = self.p.data.enchantments.get(&id) else { return };
                 let (lo, hi) = (e.min_level(), e.max_level);
@@ -874,14 +815,10 @@ impl Sim {
                 }
                 crate::enchant::upgrade_enchantments(st, &[(id, level)]);
                 if f.get("include_additional_cost_component").and_then(Value::as_bool) == Some(true) && cx.params.additional_cost {
-                    // RANDOM: `2 + random.nextInt(5 + level * 10) + 3 * level`.
                     let extra = 2 + self.rng_int_pub(r, 5 + level * 10) + 3 * level;
                     set_component(st, "minecraft:additional_trade_cost", Nbt::Int(extra));
                 }
             }
-            // `EnchantWithLevelsFunction`: `EnchantmentHelper.enchantItem` at the cost given, from
-            // the options (every enchantment when none are given); a book becomes a new enchanted
-            // book.
             "enchant_with_levels" => {
                 let cost = f.get("levels").map_or(0, |v| self.loot_number(v, cx));
                 let options = match f.get("options") {
@@ -904,7 +841,6 @@ impl Sim {
                     set_component(st, "minecraft:additional_trade_cost", Nbt::Int(cost));
                 }
             }
-            // `FilteredFunction`: `on_pass` when the stack matches `item_filter`, else `on_fail`.
             "filtered" => {
                 let here = Stack { count: (*count).max(0) as u32, ..st.clone() };
                 let pass = match f.get("item_filter") {
@@ -915,12 +851,10 @@ impl Sim {
                     self.loot_modify(next, st, count, cx);
                 }
             }
-            // `DiscardItem`: `ItemStack.EMPTY`.
             "discard" => {
                 *st = self.loot_stack("minecraft:air", 0);
                 *count = 0;
             }
-            // `SetComponentsFunction`: the patch applied; a `!` key takes a component off.
             "set_components" => {
                 for (k, v) in f.get("components").and_then(Value::as_object).into_iter().flatten() {
                     match k.strip_prefix('!') {
@@ -929,30 +863,25 @@ impl Sim {
                     }
                 }
             }
-            // `SetPotionFunction`: `PotionContents.withPotion`.
             "set_potion" => {
                 if let Some(id) = f.get("id").and_then(Value::as_str) {
                     set_potion(st, id);
                 }
             }
-            // `SetRandomPotionFunction`: one of the options, or of every potion.
             "set_random_potion" => {
                 let options = match f.get("options") {
                     Some(o) => self.loot_options(o, "minecraft:potion", cx),
                     None => self.p.data.potions.clone(),
                 };
                 if !options.is_empty() {
-                    // RANDOM: `Util.getRandomSafe`.
                     let k = self.loot_int(cx, options.len() as i32) as usize;
                     set_potion(st, &options[k]);
                 }
             }
-            // `SetStewEffectFunction`: one of the effects added to a suspicious stew, its
-            // duration in seconds unless the effect is instant.
+            // The duration is in seconds, unless the effect is instant.
             "set_stew_effect" => {
                 let effects: Vec<Value> = f.get("effects").and_then(Value::as_array).cloned().unwrap_or_default();
                 if st.item == "minecraft:suspicious_stew" && !effects.is_empty() {
-                    // RANDOM: `Util.getRandom(effects)`.
                     let e = &effects[self.loot_int(cx, effects.len() as i32) as usize];
                     let id = e.get("type").and_then(Value::as_str).unwrap_or("").to_string();
                     let mut duration = e.get("duration").map_or(0, |d| self.loot_number(d, cx));
@@ -963,7 +892,7 @@ impl Sim {
                     }
                     let mut entry = HashMap::new();
                     entry.insert("id".to_string(), Nbt::String(id));
-                    // `lenientOptionalFieldOf("duration", 160)` leaves the default out.
+                    // The codec omits the default duration of 160.
                     if duration != 160 {
                         entry.insert("duration".to_string(), Nbt::Int(duration));
                     }
@@ -975,14 +904,11 @@ impl Sim {
                     set_component(st, "minecraft:suspicious_stew_effects", Nbt::List(list));
                 }
             }
-            // `SetRandomDyesFunction`: that many dyes drawn from the sixteen and mixed in, as
-            // `DyedItemColor.applyDyes`, onto a copy of one.
             "set_random_dyes" => {
                 let rolls = f.get("number_of_dyes").map_or(0, |n| self.loot_number(n, cx));
                 if rolls > 0 {
                     let mut dyes = Vec::with_capacity(rolls as usize);
                     for _ in 0..rolls {
-                        // RANDOM: `Util.getRandom(DyeColor.VALUES)`.
                         dyes.push(DYE_DIFFUSE[self.loot_int(cx, 16) as usize]);
                     }
                     let current = match component(st, "minecraft:dyed_color") {
@@ -993,15 +919,12 @@ impl Sim {
                     set_component(st, "minecraft:dyed_color", Nbt::Int(apply_dyes(current, &dyes)));
                 }
             }
-            // `ExplorationMapFunction`: a map of the nearest structure of the destination; the
-            // simulator's world has none, so it finds none and the stack stays as it was.
+            // The simulator's world has no structures, so the stack stays as it is.
             "exploration_map" => {
                 if *count > 0 && st.item != "minecraft:air" {
                     cx.unknown.push("an exploration map, which finds no structure in the simulator's world".to_string());
                 }
             }
-            // `SetEnchantmentsFunction`: each level set (or added to what it has), within 0 and
-            // 255; a book becomes an enchanted book with its count.
             "set_enchantments" => {
                 if st.item == "minecraft:book" && *count > 0 {
                     self.transmute(st, "minecraft:enchanted_book");
@@ -1021,7 +944,7 @@ impl Sim {
         }
     }
 
-    /// `ItemStack.applyComponents`, which keeps a stack plain where the value is the item's own.
+    /// Keeps a stack plain where the value is the item's own.
     pub(crate) fn apply_components(&self, st: &mut Stack, components: impl IntoIterator<Item = (String, Nbt)>) {
         for (k, v) in components {
             if !self.default_component(&st.item, &k, &v) {
@@ -1030,7 +953,7 @@ impl Sim {
         }
     }
 
-    /// `BlockEntity.collectComponents`, for the block entities whose components loot tables copy.
+    /// Covers only the block entities whose components loot tables copy.
     pub(crate) fn be_components(&self, be: &crate::world::BlockEntity, state: Option<StateId>) -> Vec<(String, Nbt)> {
         let mut out = Vec::new();
         let tag = |k: &str| match &be.nbt {
@@ -1038,7 +961,7 @@ impl Sim {
             _ => None,
         };
         let class = state.and_then(|s| self.p.info(s).declarer("getDrops").map(str::to_string));
-        // One of `Sim::set_be_name`'s places.
+        // The places where `Sim::set_be_name` puts a name.
         let name = tag("CustomName").or_else(|| tag("custom_name")).or_else(|| match tag("components") {
             Some(Nbt::Compound(m)) => m.get("minecraft:custom_name").cloned(),
             _ => None,
@@ -1057,7 +980,6 @@ impl Sim {
             }
             out.push(("minecraft:container_loot".to_string(), Nbt::Compound(m)));
         }
-        // `ItemContainerContents.fromItems`: each stack with its slot.
         let contents = |items: Vec<(i32, Nbt)>| {
             Nbt::List(
                 items
@@ -1096,13 +1018,12 @@ impl Sim {
         out
     }
 
-    /// `ContextIntProvider.getInt`.
-    /// `ContextIntProvider.getInt`: nothing where the game's arithmetic throws.
+    /// 0 where the game's arithmetic throws.
     fn loot_number(&mut self, v: &Value, cx: &mut Ctx) -> i32 {
         self.ctx_int(v, cx).unwrap_or(0)
     }
 
-    /// `ContextFloatProvider.getFloat`: nothing where it throws or is not finite.
+    /// 0 where the game throws or the value is not finite.
     fn loot_float_number(&mut self, v: &Value, cx: &mut Ctx) -> f32 {
         match self.ctx_float(v, cx) {
             Ok(f) if f.is_finite() => f,
@@ -1110,7 +1031,6 @@ impl Sim {
         }
     }
 
-    /// The providers of a `HolderSet` field: a list, or one.
     fn provider_list(v: Option<&Value>) -> Vec<Value> {
         match v {
             Some(Value::Array(a)) => a.clone(),
@@ -1119,7 +1039,6 @@ impl Sim {
         }
     }
 
-    /// `WeightedList.getRandomOrThrow` over `distribution`: `nextInt(total)`, then by weight.
     fn ctx_weighted(&mut self, v: &Value, cx: &mut Ctx) -> Result<Value, ()> {
         let entries: Vec<(Value, i32)> = v
             .get("distribution")
@@ -1144,7 +1063,6 @@ impl Sim {
         Err(())
     }
 
-    /// `ConditionalProvider` and `DispatcherProvider`: the value whose condition passes.
     fn ctx_select(&mut self, v: &Value, cx: &mut Ctx) -> Option<Value> {
         match short(obj_type(v)) {
             "conditional" => {
@@ -1162,7 +1080,7 @@ impl Sim {
         }
     }
 
-    /// `ContextIntProvider.getIntUnsafe`; `Err` where the game throws `ArithmeticException`.
+    /// `Err` where the game throws `ArithmeticException`.
     fn ctx_int(&mut self, v: &Value, cx: &mut Ctx) -> Result<i32, ()> {
         if let Value::String(id) = v {
             let p = self.p.clone();
@@ -1181,14 +1099,12 @@ impl Sim {
             return Ok(n as i32);
         }
         let field = |k: &str| v.get(k).cloned().unwrap_or(Value::from(0));
-        // `ContextIntProvider.longToIntSafe`.
         let narrow = |x: i64| i32::try_from(x).map_err(|_| ());
         match short(obj_type(v)) {
             "constant" => self.ctx_int(&field("value"), cx),
             "uniform" => {
                 let lo = self.ctx_int(&field("min"), cx)?;
                 let hi = self.ctx_int(&field("max"), cx)?;
-                // `Mth.nextInt`.
                 Ok(if lo >= hi { lo } else { self.loot_int(cx, hi.wrapping_sub(lo).wrapping_add(1)).wrapping_add(lo) })
             }
             "binomial" => {
@@ -1208,7 +1124,6 @@ impl Sim {
             "abs" => self.ctx_int(&field("input"), cx)?.checked_abs().ok_or(()),
             "negate" => self.ctx_int(&field("input"), cx)?.checked_neg().ok_or(()),
             "from_float" => {
-                // `floatToIntSafe`: a finite value, cast to a long, then narrowed.
                 let f = self.ctx_float(&field("input"), cx)?;
                 if !f.is_finite() {
                     return Err(());
@@ -1237,12 +1152,10 @@ impl Sim {
                 match ty.as_str() {
                     "sub" => a.checked_sub(b).ok_or(()),
                     _ if b == 0 => Err(()),
-                    // `Math.floorMod`.
                     "floor_mod" => {
                         let r = a.wrapping_rem_euclid(b);
                         Ok(if b < 0 && r != 0 { r + b } else { r })
                     }
-                    // `Math.floorDivExact`.
                     "floor_div" => {
                         if a == i32::MIN && b == -1 {
                             return Err(());
@@ -1250,7 +1163,7 @@ impl Sim {
                         let q = a / b;
                         Ok(if (a % b != 0) && ((a < 0) != (b < 0)) { q - 1 } else { q })
                     }
-                    // Java's `%`, which overflows quietly, and `Math.divideExact`.
+                    // Java's `%` overflows quietly, but `Math.divideExact` throws.
                     "mod" => Ok(a.wrapping_rem(b)),
                     _ => a.checked_div(b).ok_or(()),
                 }
@@ -1258,7 +1171,7 @@ impl Sim {
             "pow" => {
                 let base = self.ctx_int(&field("base"), cx)?;
                 let exp = self.ctx_int(&field("exponent"), cx)?;
-                // `Math.powExact`.
+                // `Math.powExact` rejects 0^0.
                 if (base == 0 && exp == 0) || exp < 0 {
                     return Err(());
                 }
@@ -1280,8 +1193,7 @@ impl Sim {
                 Some(n) => Ok(n),
                 None => self.ctx_int(&field("fallback"), cx),
             },
-            // `EnvironmentAttributeValue`: only integer attributes, none of which the simulator
-            // copies.
+            // The simulator copies no integer attribute.
             "environment_attribute" => {
                 cx.unknown.push(format!("the environment attribute {}", text(&field("attribute"))));
                 Ok(0)
@@ -1293,13 +1205,11 @@ impl Sim {
         }
     }
 
-    /// `ScoreboardValue.getScoreInfo`: the score of the holder `target` names, if it has one.
     fn provided_score(&self, v: &Value, cx: &mut Ctx) -> Option<i32> {
         let target = v.get("target")?;
         let who = match target.get("name").and_then(Value::as_str) {
-            // `FixedScoreboardNameProvider`.
             Some(name) => name.to_string(),
-            // `ContextScoreboardNameProvider`, also written as the bare entity target.
+            // The provider may also be written as the bare entity target.
             None => {
                 let entity = target.as_str().or_else(|| target.get("target").and_then(Value::as_str))?;
                 self.scoreboard_name(self.loot_entity(entity, cx)?)
@@ -1308,8 +1218,7 @@ impl Sim {
         self.scoreboard.score(&who, v.get("score").and_then(Value::as_str)?)
     }
 
-    /// `StoredNumberAccess.getNumericTag` as `intValue` and `floatValue`: the one number the path
-    /// finds in the command storage.
+    /// The number as both types, or `None` unless the path finds exactly one.
     fn stored_number(&self, v: &Value) -> Option<(i32, f32)> {
         let id = v.get("storage").and_then(Value::as_str)?;
         let id = if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") };
@@ -1321,14 +1230,14 @@ impl Sim {
             Nbt::Short(n) => (n as i32, n as f32),
             Nbt::Int(n) => (n, n as f32),
             Nbt::Long(n) => (n as i32, n as f32),
-            // `FloatTag.box().intValue()` is Java's cast, which saturates as Rust's does.
+            // Java's cast saturates as Rust's does.
             Nbt::Float(n) => (n as i32, n),
             Nbt::Double(n) => (n as i32, n as f32),
             _ => return None,
         })
     }
 
-    /// `ContextFloatProvider.getFloatUnsafe`; `Err` where the game throws.
+    /// `Err` where the game throws.
     fn ctx_float(&mut self, v: &Value, cx: &mut Ctx) -> Result<f32, ()> {
         if let Value::String(id) = v {
             let p = self.p.clone();
@@ -1349,19 +1258,17 @@ impl Sim {
             "uniform" => {
                 let lo = self.ctx_float(&field("min"), cx)?;
                 let hi = self.ctx_float(&field("max"), cx)?;
-                // `Mth.nextFloat`.
                 Ok(if lo >= hi { lo } else { self.loot_float(cx) * (hi - lo) + lo })
             }
             "abs" => Ok(self.ctx_float(&field("input"), cx)?.abs()),
             "negate" => Ok(-self.ctx_float(&field("input"), cx)?),
-            // `Mth.ceil`: an int, widened.
             "ceil" => {
                 let f = self.ctx_float(&field("input"), cx)?;
                 let i = f as i32;
                 Ok((if (i as f32) < f { i + 1 } else { i }) as f32)
             }
             "floor" => Ok((self.ctx_float(&field("input"), cx)? as f64).floor() as f32),
-            // `Math.round(float)`.
+            // `Math.round` rounds halves up, unlike `f32::round`.
             "round" => {
                 let f = self.ctx_float(&field("input"), cx)?;
                 Ok(if f.is_nan() { 0.0 } else { ((f as f64 + 0.5).floor() as i32) as f32 })
@@ -1384,13 +1291,13 @@ impl Sim {
                     "add" => vals.iter().fold(0.0f32, |a, b| a + b),
                     "mul" => vals.iter().fold(1.0f32, |a, b| a * b),
                     "avg" => vals.iter().fold(0.0f32, |a, b| a + b) / vals.len() as f32,
-                    // `Math.max` and `Math.min`, which keep a NaN.
+                    // `Math.max` and `Math.min` keep a NaN.
                     "max" => vals.iter().fold(-f32::MAX, |a, b| if a.is_nan() || b.is_nan() { f32::NAN } else { a.max(*b) }),
                     "min" => vals.iter().fold(f32::MAX, |a, b| if a.is_nan() || b.is_nan() { f32::NAN } else { a.min(*b) }),
                     _ => (vals.iter().fold(0.0f32, |a, b| a + b * b) as f64).sqrt() as f32,
                 })
             }
-            // `Modulus` reads the right side first, and the left only when it is not 0.
+            // `Modulus` reads the right side first, and the left only when the right is not 0.
             "mod" => {
                 let b = self.ctx_float(&field("right"), cx)?;
                 if b == 0.0 {
@@ -1409,7 +1316,6 @@ impl Sim {
                 let exp = self.ctx_float(&field("exponent"), cx)?;
                 Ok(if base == 0.0 && exp == 0.0 { f32::NAN } else { (base as f64).powf(exp as f64) as f32 })
             }
-            // `EnvironmentAttributeValue`: the attribute where `ORIGIN` is.
             "environment_attribute" => {
                 let id = v.get("attribute").and_then(Value::as_str).unwrap_or("");
                 match self.env_float(id, cx.params.origin) {
@@ -1420,7 +1326,7 @@ impl Sim {
                     }
                 }
             }
-            // `EnchantmentLevelProvider`: `ENCHANTMENT_LEVEL`, 0 in a table's context.
+            // The level is 0 in a table's context.
             "enchantment_level" => Ok(v.get("amount").map_or(0.0, |a| crate::enchant::level_value(a, cx.params.level))),
             "weighted_list" => {
                 let x = self.ctx_weighted(v, cx)?;
@@ -1441,7 +1347,6 @@ impl Sim {
         }
     }
 
-    /// `LootItemCondition.test`; a name is a predicate from the registry, and a list must all pass.
     fn loot_test(&mut self, c: &Value, cx: &mut Ctx) -> bool {
         match c {
             Value::String(id) => {
@@ -1481,7 +1386,6 @@ impl Sim {
                 let Some(s) = params.state else { return false };
                 self.loot_block_matches(c, s) && self.block_entity_matches(c, params.be.as_ref(), s, params.origin, &mut cx.unknown)
             }
-            // `MatchTool.test`: never without a tool.
             "match_tool" if params.tool.is_none() && !params.empty_tool => false,
             "match_tool" => match c.get("predicate") {
                 None => true,
@@ -1495,7 +1399,7 @@ impl Sim {
                     None => true,
                 }
             }
-            // `EntityPredicate.matches` fails with no entity; no predicate passes even then.
+            // A missing predicate passes even without an entity.
             "entity_properties" => {
                 let target = c.get("entity").and_then(Value::as_str).unwrap_or("this");
                 let Some(p) = c.get("predicate") else { return true };
@@ -1525,7 +1429,6 @@ impl Sim {
                 let Some(src) = params.source.clone() else { return false };
                 c.get("predicate").is_none_or(|p| self.damage_source_predicate(p, &src, params.origin_exact()))
             }
-            // `EntityHasScoreCondition`: a score in every objective named, each in its range.
             "entity_scores" => {
                 let target = c.get("entity").and_then(Value::as_str).unwrap_or("this");
                 let Some(i) = self.loot_entity(target, cx) else { return false };
@@ -1536,7 +1439,6 @@ impl Sim {
                     have.is_some_and(|n| self.loot_int_range(Some(range), n, cx))
                 })
             }
-            // `TimeCheck`: the clock's total ticks, modulo the period.
             "time_check" => {
                 if let Some(clock) = c.get("clock").and_then(Value::as_str).filter(|k| short(k) != "overworld") {
                     cx.unknown.push(format!("the time of the clock {clock}"));
@@ -1548,7 +1450,6 @@ impl Sim {
                 }
                 self.loot_int_range(c.get("value"), t as i32, cx)
             }
-            // `EnchantmentActiveCheck`: only an enchantment's context has `ENCHANTMENT_ACTIVE`.
             "enchantment_active_check" => {
                 params.active.is_some_and(|a| Some(a) == c.get("active").and_then(Value::as_bool))
             }
@@ -1577,16 +1478,12 @@ impl Sim {
                 true
             }
             "inverted" => c.get("term").is_some_and(|t| !self.loot_test(t, cx)),
-            // `LootItemKilledByPlayerCondition`.
             "killed_by_player" => cx.params.killer_player.is_some(),
-            // `WeatherCheck`: each given flag matches `isRaining` and `isThundering`.
             "weather_check" => {
                 let want = |k: &str| c.get(k).and_then(Value::as_bool);
                 want("raining").is_none_or(|w| w == self.is_raining())
                     && want("thundering").is_none_or(|w| w == self.is_thundering())
             }
-            // `LootItemRandomChanceWithEnchantedBonusCondition`: the enchanted chance at the
-            // living attacker's level of the enchantment, else the chance without it.
             "random_chance_with_enchanted_bonus" => {
                 let ench = c.get("enchantment").and_then(Value::as_str).unwrap_or("");
                 let level = cx.params.attacker.filter(|&a| self.is_living(a)).map_or(0, |a| self.ench_level_on(a, ench));
@@ -1604,8 +1501,6 @@ impl Sim {
         }
     }
 
-    /// `BlockPredicate.matchesState`: the blocks (an id, a list or a `#tag`) and the properties,
-    /// each an exact value or a range.
     pub(crate) fn loot_block_matches(&self, c: &Value, s: StateId) -> bool {
         let info = self.p.info(s);
         let is = |v: &str| match v.strip_prefix('#') {
@@ -1628,7 +1523,7 @@ impl Sim {
             let rank = |v: &str| values.iter().position(|x| x == v);
             match want {
                 Value::Object(r) => {
-                    // `RangedMatcher`, by the property's order of values.
+                    // `RangedMatcher` compares by the property's order of values.
                     let h = rank(have);
                     let lo = r.get("min").map(|m| rank(&text(m)));
                     let hi = r.get("max").map(|m| rank(&text(m)));
@@ -1639,13 +1534,11 @@ impl Sim {
         })
     }
 
-    /// `ItemPredicate.test`: the items (an id, a list or a `#tag`), the count, and enchantments.
     fn item_matches(&mut self, p: &Value, tool: Option<&Stack>, cx: &mut Ctx) -> bool {
         self.item_check(p, tool, &mut cx.unknown)
     }
 
-    /// `ItemPredicate.test`: the items, the count, the exact components and the component
-    /// predicates. What it cannot judge goes into `unknown`, and fails.
+    /// What it cannot judge goes into `unknown` and fails.
     pub(crate) fn item_check(&self, p: &Value, st: Option<&Stack>, unknown: &mut Vec<String>) -> bool {
         let st = st.filter(|t| t.count > 0 && t.item != "minecraft:air");
         let item = st.map_or("minecraft:air", |t| t.item.as_str());
@@ -1681,7 +1574,6 @@ impl Sim {
         self.components_match(p, &have, crate::component_check::Holder::Item, unknown)
     }
 
-    /// `EnchantmentsPredicate`: each listed check must find a match among `applied`.
     pub(crate) fn enchantments_check(&self, v: &Value, applied: &[(String, i32)]) -> bool {
         for e in v.as_array().into_iter().flatten() {
             let ids: Vec<String> = match e.get("enchantments") {
@@ -1691,8 +1583,6 @@ impl Sim {
             };
             let in_range = |level: i32| e.get("levels").is_none_or(|w| crate::enchant::in_range(w, level as f64));
             let level_of = |id: &str| applied.iter().find(|(k, _)| short(k) == short(id)).map_or(0, |(_, l)| *l);
-            // `EnchantmentPredicate.containedIn`: a listed one in range; else any in range;
-            // else any at all.
             let found = if e.get("enchantments").is_some() {
                 ids.iter().any(|id| {
                     let l = level_of(id);
@@ -1711,17 +1601,15 @@ impl Sim {
     }
 }
 
-/// Where an explosion's drops gather, as `ServerExplosion.StackCollector`.
 pub(crate) struct Collected {
     pub pos: Pos,
     pub stack: Stack,
 }
 
-/// `ServerExplosion.addOrAppendStack`: the stack merges into those gathered so far, at most 16 to
-/// a stack, and what is left starts its own, even when nothing is left and none was gathered yet.
+/// Merges up to 16 to a stack. What is left starts a new stack, even an empty one when none was
+/// gathered yet.
 pub(crate) fn add_or_append(stacks: &mut Vec<Collected>, mut stack: Stack, pos: Pos) {
     for c in stacks.iter_mut() {
-        // `ItemEntity.areMergable` and `merge`.
         if stack.count + c.stack.count <= stack.max && c.stack.same_kind(&stack) {
             let delta = (c.stack.max.min(16) as i64 - c.stack.count as i64).min(stack.count as i64).max(0) as u32;
             c.stack.count += delta;
@@ -1735,18 +1623,15 @@ pub(crate) fn add_or_append(stacks: &mut Vec<Collected>, mut stack: Stack, pos: 
 }
 
 impl Sim {
-    /// `Block.getDrops`, by the class whose version the block runs; `params` lacks the state,
-    /// which this adds.
+    /// Adds the state to `params`.
     pub(crate) fn block_drops(&mut self, s: StateId, mut params: LootParams) -> Vec<Stack> {
         let pos = params.origin;
-        // Every block's drops have a `TOOL`.
+        // A block's drops always have a `TOOL`.
         params.empty_tool = true;
         let p = self.p.clone();
         let info = p.info(s);
         match info.declarer("getDrops") {
-            // `LiquidBlock.getDrops`.
             Some("LiquidBlock") => return Vec::new(),
-            // `MovingPistonBlock.getDrops`: the moving block's drops.
             Some("MovingPistonBlock") => {
                 let moved = match params.be.as_ref().map(|b| &b.data) {
                     Some(Data::Moving(m)) => m.moved,
@@ -1754,7 +1639,7 @@ impl Sim {
                 };
                 return self.block_drops(moved, params);
             }
-            // `BeehiveBlock.getDrops`: blown up by TNT or the like, the bees come out first.
+            // The bees come out before the drops are made.
             Some("BeehiveBlock") if params.explosive_source => {
                 if let Some(Some(Nbt::Compound(m))) = params.be.as_ref().map(|b| &b.nbt)
                     && matches!(m.get("bees"), Some(Nbt::List(l)) if !l.is_empty())
@@ -1767,8 +1652,6 @@ impl Sim {
                     }
                 }
             }
-            // `DecoratedPotBlock.getDrops`: a cracked pot gives its sherds, left, back, front and
-            // right.
             Some("DecoratedPotBlock") if params.be.is_some() => {
                 let sides = match params.be.as_ref().and_then(|b| b.nbt.as_ref()) {
                     Some(Nbt::Compound(m)) => match m.get("sherds") {
@@ -1787,7 +1670,6 @@ impl Sim {
                 }
                 params.dynamic.push(("minecraft:sherds", sherds));
             }
-            // `ShulkerBoxBlock.getDrops`: its slots, for a table that asks for them.
             Some("ShulkerBoxBlock") if params.be.is_some() => {
                 if let Some(Data::Container(inv)) = params.be.as_ref().map(|b| &b.data) {
                     let items = inv
@@ -1807,14 +1689,12 @@ impl Sim {
         self.loot_table(&info.loot, &params)
     }
 
-    /// `Block.dropResources` with the tool it was broken with and whether an entity broke it:
-    /// each drop pops out, then `spawnAfterBreak` with experience.
     pub(crate) fn drop_resources_with(&mut self, pos: Pos, s: StateId, tool: Option<&Stack>, entity: bool) {
         let be = self.bes.get(pos).cloned();
         self.drop_resources_from(pos, s, be, tool, entity);
     }
 
-    /// [`Sim::drop_resources_with`] for a block whose block entity, `be`, was taken before it broke.
+    /// For a block whose block entity was taken before it broke.
     pub(crate) fn drop_resources_from(&mut self, pos: Pos, s: StateId, be: Option<crate::world::BlockEntity>, tool: Option<&Stack>, entity: bool) {
         let params = LootParams { tool: tool.filter(|t| t.count > 0).cloned(), entity, be, ..LootParams::block(pos, s) };
         let stacks = self.block_drops(s, params);
@@ -1825,8 +1705,7 @@ impl Sim {
         self.spawn_after_break_with(s, pos, true, tool);
     }
 
-    /// `Block.popResource`: the place is drawn even for a stack that turned out empty, which then
-    /// makes no item, as none does where blocks do not drop.
+    /// The position is drawn even when no item appears.
     pub(crate) fn pop_stack(&mut self, pos: Pos, st: Stack) {
         let mut d = || self.random.next_double() * 0.5 - 0.25;
         let (x, y, z) = (d(), d(), d());
@@ -1869,10 +1748,7 @@ mod tests {
         f
     }
 
-    /// The `ContextIntProvider`s that draw nothing, with Java's arithmetic: `floorDiv` and
-    /// `floorMod` round down, `/` and `%` toward zero, and what throws (`powExact`'s overflow and
-    /// `0^0`, `absExact(MIN_VALUE)`, a narrowed sum or product out of range, a float that is
-    /// not finite) gives 0 through `getInt`.
+    /// `floorDiv` and `floorMod` round down, and whatever throws in Java gives 0 through `getInt`.
     #[test]
     fn int_providers_do_javas_arithmetic() {
         let mut sim = new_sim();
@@ -1913,8 +1789,6 @@ mod tests {
         }
     }
 
-    /// The `ContextFloatProvider`s that draw nothing: `Mth.ceil`, `Math.round` (halves up),
-    /// truncation toward zero, `Mth.sin`'s table, and `getFloat`'s 0 for what is not finite.
     #[test]
     fn float_providers_do_javas_arithmetic() {
         let mut sim = new_sim();
@@ -1923,7 +1797,7 @@ mod tests {
             (json!({"type": "minecraft:floor", "input": -1.5}), -2.0),
             (json!({"type": "minecraft:round", "input": 2.5}), 3.0),
             (json!({"type": "minecraft:round", "input": -2.5}), -2.0),
-            // The float below a half, to which adding a half in floats gives 1.
+            // The float just below a half, to which adding 0.5 in `f32` gives 1.
             (json!({"type": "minecraft:round", "input": 0.49999997}), 0.0),
             (json!({"type": "minecraft:truncate", "input": -1.7}), -1.0),
             (json!({"type": "minecraft:mod", "left": 5, "right": 0}), 0.0),
@@ -1939,9 +1813,6 @@ mod tests {
         }
     }
 
-    /// The providers that draw take the level's generator in order: `Mth.nextInt` for
-    /// `uniform`, a `nextFloat` per trial of `binomial`, and `nextInt(totalWeight)` for
-    /// `weighted_list`.
     #[test]
     fn drawing_providers_draw_in_the_games_order() {
         let mut sim = new_sim();
@@ -1966,7 +1837,6 @@ mod tests {
         (got.into_iter().map(|s| (s.item, s.count)).collect(), cx.unknown)
     }
 
-    /// `EntryGroup.compose`: `alternatives` stops at a group, even one whose only entry fails.
     #[test]
     fn a_group_passes_whatever_its_entries_do() {
         let mut sim = new_sim();
@@ -1979,8 +1849,7 @@ mod tests {
         assert_eq!(entries(&mut sim, of(json!([never, never]))), (Vec::new(), Vec::new()));
     }
 
-    /// `SetContainerContents.run` makes each stack inside `expand`, so a group's second entry is
-    /// tested after its first one's modifiers have drawn.
+    /// A group's second entry is tested after its first one's modifiers have drawn.
     #[test]
     fn contents_are_made_as_they_are_expanded() {
         for seed in 0..16 {
@@ -2000,12 +1869,11 @@ mod tests {
         }
     }
 
-    /// A tag entry goes through the tag in its own order; data without the order says so.
     #[test]
     fn a_tag_entry_keeps_the_tags_order() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
         let mut data = rdk_core::data::GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
-        // `mangrove_propagule` comes before `azalea` among the items, and after it in the tag.
+        // The item registry has these two in the opposite order.
         let order = ["minecraft:azalea", "minecraft:mangrove_propagule"].map(str::to_string).to_vec();
         data.registry_tags.entry("minecraft:item".into()).or_default().insert("minecraft:saplings".into(), order.clone());
         data.registry_tags.get_mut("minecraft:item").unwrap().remove("minecraft:mushrooms");
@@ -2026,8 +1894,7 @@ mod tests {
         (st, cx.unknown)
     }
 
-    /// `MatchTool.test`: a block's drops have the empty hand for a tool, which `{}` matches; a
-    /// context without a tool never passes.
+    /// The tool of a drop is the empty hand, which `{}` matches.
     #[test]
     fn a_block_s_drops_always_have_a_tool() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
@@ -2044,7 +1911,6 @@ mod tests {
         assert_eq!(sim.loot_table("minecraft:blocks/dirt", &LootParams::origin(at)).len(), 0);
     }
 
-    /// `ItemStackTemplate.create`: `ItemStack.EMPTY` for a stack that is not valid.
     #[test]
     fn a_template_of_a_worn_out_tool_gives_nothing() {
         let sim = new_sim();
@@ -2054,7 +1920,6 @@ mod tests {
         }
     }
 
-    /// `IntLimit.createLimiter`: `Math.clamp(input, min, Math.max(max, min))`.
     #[test]
     fn a_count_limit_whose_bounds_cross_gives_the_lower() {
         let mut sim = new_sim();
@@ -2062,7 +1927,6 @@ mod tests {
         assert_eq!(modify(&mut sim, f, "minecraft:stone", 9).0.count, 5);
     }
 
-    /// `transmuteCopy(ENCHANTED_BOOK)`: enchanted books do not stack.
     #[test]
     fn an_enchanted_book_made_from_a_book_stacks_to_one() {
         let mut sim = new_sim();
@@ -2085,11 +1949,10 @@ mod tests {
         assert!(!sim.context_test(&c, &mut cx) && cx.unknown.len() == 1);
     }
 
-    /// `DyedItemColor.applyDyes`: one red dye on undyed leather is red's diffuse color.
     #[test]
     fn one_dye_is_its_own_color() {
         assert_eq!(apply_dyes(None, &[DYE_DIFFUSE[14]]), DYE_DIFFUSE[14] & 0xFFFFFF);
-        // White and black: (254+29)/2 and the like, scaled to the average brightness.
+        // (254 + 29) / 2 and the like, scaled to the average brightness.
         let mixed = apply_dyes(None, &[DYE_DIFFUSE[0], DYE_DIFFUSE[15]]);
         let (r, g, b) = ((mixed >> 16) & 255, (mixed >> 8) & 255, mixed & 255);
         assert!(r > 100 && r < 160 && g > 100 && b > 100, "{mixed:x}");

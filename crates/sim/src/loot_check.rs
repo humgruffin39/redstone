@@ -1,11 +1,10 @@
-//! `Validatable.validate`: whether a loot table, item modifier, predicate or number provider that
-//! a command names asks only for what the command's context may give (`ContextKeySet.allowed`).
+//! `Validatable.validate`: whether an element that a command names asks only for what the command's
+//! context gives.
 
 use crate::loot::short;
 use rdk_core::data::GameData;
 use serde_json::Value;
 
-/// What an element is, and so which registry its ids are of.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Element {
     Table,
@@ -17,17 +16,15 @@ pub(crate) enum Element {
     Slots,
 }
 
-/// `ValidationContext`, for the errors only: the warnings change nothing.
+/// Reports errors only, as the game's warnings change nothing.
 struct Check<'a> {
     data: &'a GameData,
-    /// The parameters besides `ORIGIN` and `THIS_ENTITY`, by the names of the sources in JSON.
+    /// The parameters besides `ORIGIN` and `THIS_ENTITY`, by their JSON names.
     gives: &'a [&'a str],
-    /// `visitedObjects`: the ids and tags entered.
     visited: Vec<(Element, &'a str)>,
 }
 
-/// `ValidationWrapper.validateStandAlone`: whether `v` has no error in a context that gives an
-/// origin, maybe an entity, and `gives`.
+/// Whether `v` has no error in a context that gives an origin, maybe an entity, and `gives`.
 pub(crate) fn fits(data: &GameData, kind: Element, v: &Value, gives: &[&str]) -> bool {
     Check { data, gives, visited: Vec::new() }.held(kind, Some(v))
 }
@@ -60,8 +57,7 @@ impl<'a> Check<'a> {
         }
     }
 
-    /// `validateHolder` and `validateHolderSet`: an element, its id, a list of either or a tag.
-    /// One that is inside itself is an error.
+    /// An element inside itself is an error.
     fn held(&mut self, kind: Element, v: Option<&'a Value>) -> bool {
         match v {
             None => true,
@@ -110,7 +106,6 @@ impl<'a> Check<'a> {
                 }) && self.held(Element::Modifier, v.get("modifier"))
             }
             Element::Entry => self.entry(v),
-            // A list is a `SequenceFunction`.
             Element::Modifier => self.when_it_can_pass(v, |s| s.modifier(v)),
             Element::Condition => self.condition(v),
             Element::Int | Element::Float => self.number(kind, v),
@@ -121,15 +116,14 @@ impl<'a> Check<'a> {
         }
     }
 
-    /// `validateIfConditionCanPass`: the condition of `v`, and `rest` unless it never passes.
+    /// Checks `rest` only if the condition can pass.
     fn when_it_can_pass(&mut self, v: &'a Value, rest: impl FnOnce(&mut Self) -> bool) -> bool {
         let condition = v.get("condition");
         self.held(Element::Condition, condition)
             && (condition.is_some_and(|c| self.constant(c) == Some(false)) || rest(self))
     }
 
-    /// `LootPoolEntryContainer.validate` and those over it. The modifier of a single entry is
-    /// looked at again whether the entry can pass or not.
+    /// The game checks the modifier of a single entry again even when the entry cannot pass.
     fn entry(&mut self, v: &'a Value) -> bool {
         self.when_it_can_pass(v, |s| s.held(Element::Modifier, v.get("modifier")))
             && match type_of(v) {
@@ -142,7 +136,6 @@ impl<'a> Check<'a> {
             }
     }
 
-    /// `LootItemConditionalFunction.validateCustom`.
     fn modifier(&mut self, v: &'a Value) -> bool {
         let source = |key: &str| v.get(key).and_then(Value::as_str);
         match type_of(v) {
@@ -154,7 +147,7 @@ impl<'a> Check<'a> {
             "apply_bonus" => self.has("tool"),
             "copy_components" | "copy_name" => source("source").is_none_or(|p| self.has(p)),
             "fill_player_head" | "set_name" | "set_lore" => source("entity").is_none_or(|p| self.has(p)),
-            // `ContextNbtProvider`, also written as its target alone; a storage asks for nothing.
+            // Also written as the bare target. A storage asks for nothing.
             "copy_custom_data" => {
                 let from = v.get("source");
                 let target = from.and_then(|s| s.as_str().or_else(|| s.get("target").and_then(Value::as_str)));
@@ -187,7 +180,7 @@ impl<'a> Check<'a> {
         self.held(kind, v.get("min")) && self.held(kind, v.get("max"))
     }
 
-    /// `IntRangePredicate` and `FloatRangePredicate`: two bounds or one number.
+    /// Two bounds or one number.
     fn range(&mut self, kind: Element, v: Option<&'a Value>) -> bool {
         match v {
             Some(v) if v.is_object() && v.get("type").is_none() => self.bounds(kind, v),
@@ -195,8 +188,7 @@ impl<'a> Check<'a> {
         }
     }
 
-    /// `LootItemCondition.validate`: a condition that lacks what it asks for never passes, which
-    /// is no error.
+    /// A condition that lacks what it asks for never passes, which is no error.
     fn condition(&mut self, v: &'a Value) -> bool {
         match type_of(v) {
             "all_of" | "any_of" => self.held(Element::Condition, v.get("terms")),
@@ -212,8 +204,7 @@ impl<'a> Check<'a> {
         }
     }
 
-    /// `LootItemCondition.constantValue`: what the condition always is in this context. It has no
-    /// id inside itself, which [`Check::held`] has refused.
+    /// The recursion ends because [`Check::held`] has refused ids inside themselves.
     fn constant(&self, v: &'a Value) -> Option<bool> {
         let all = |terms: &'a [Value]| {
             let mut found = terms.iter().map(|t| self.constant(t));
@@ -241,7 +232,6 @@ impl<'a> Check<'a> {
             "entity_scores" | "entity_properties" => entity(),
             "killed_by_player" => asks(&["attacking_player"]),
             "match_tool" => asks(&["tool"]),
-            // `BlockPredicate.willMatchBlockEntity`.
             "match_block" if ["nbt", "components", "predicates"].iter().any(|k| v.get(*k).is_some()) => {
                 asks(&["block_state", "block_entity"])
             }
@@ -250,8 +240,6 @@ impl<'a> Check<'a> {
         }
     }
 
-    /// `ContextIntProvider` and `ContextFloatProvider`, whose parts are of the same kind but for
-    /// the ones that turn one into the other.
     fn number(&mut self, kind: Element, v: &'a Value) -> bool {
         match type_of(v) {
             "enchantment_level" => self.has("enchantment_level"),
@@ -300,8 +288,6 @@ mod tests {
         data
     }
 
-    /// `LootContextUser.validateContextUsage`: an error for a function, a number or a slot source
-    /// that asks for what the context never has.
     #[test]
     fn an_element_may_ask_only_for_what_the_context_has() {
         let data = data();
@@ -324,8 +310,6 @@ mod tests {
         assert!(fits(&data, Element::Int, &json!(3), &[]));
     }
 
-    /// `LootItemCondition.ContextUser`: a condition that asks for too much never passes, and what
-    /// hangs on it is not looked at. One that always passes hides nothing.
     #[test]
     fn what_a_condition_never_lets_through_is_not_looked_at() {
         let data = data();
@@ -350,8 +334,6 @@ mod tests {
         assert!(fits(&data, Element::Condition, &by_player, &[]));
     }
 
-    /// `RecursiveElementReferenceProblem`, and the game's own tables: a chest's asks for nothing, a
-    /// block's fortune for the tool.
     #[test]
     fn tables_are_followed_by_their_ids() {
         let data = data();
