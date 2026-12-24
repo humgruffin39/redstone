@@ -1,5 +1,5 @@
-//! Runs the random cases of what 26.4.1 brought on the simulator alone: none may panic, and
-//! together they have to reach what they are for. `RDK_FUZZ` and `RDK_SEED` as in the live tests.
+//! Random cases of what 26.4.1 added, on the simulator alone. `RDK_FUZZ` and `RDK_SEED` work as in
+//! the live tests.
 
 use rdk_conform::fuzz::novel_case;
 use rdk_conform::{Case, Run, decode_nbt, game_data};
@@ -30,7 +30,6 @@ const REACHED: [&str; 15] = [
     "a sensor hears",
 ];
 
-/// What happens in a run, by the changes of its blocks and what is in it.
 fn reached(case: &Case, run: &Run) -> Vec<&'static str> {
     let turns = |from: &str, to: &str| {
         run.events.iter().any(|e| (e.5.starts_with(from) || from.is_empty()) && e.6.starts_with(to))

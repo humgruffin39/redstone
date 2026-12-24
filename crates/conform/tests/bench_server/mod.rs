@@ -1,5 +1,3 @@
-//! The bench servers the live tests run on.
-
 use rdk_real::{Instance, Profile, Server, home};
 
 pub const PROFILE: &str = "josanism";
@@ -8,13 +6,11 @@ pub fn server() -> Server {
     server_with(&[])
 }
 
-/// A server whose world has the game's experiments of these data packs. Its game data stays that
-/// of the plain server, which a case adds its experiments to.
+/// The game data stays that of the plain server: a case adds its experiments to it itself.
 pub fn server_with(experiments: &[String]) -> Server {
     server_of(PROFILE, experiments)
 }
 
-/// The same with the mods of another profile.
 pub fn server_of(profile: &str, experiments: &[String]) -> Server {
     let home = home();
     let profile = Profile::load(&home, profile).expect("profile");

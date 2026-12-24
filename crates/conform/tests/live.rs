@@ -1,16 +1,9 @@
-//! Runs cases on a real bench server: records the corpus's missing traces, and fuzzes the simulator
-//! against the game. Slow and needs Java, so ignored by default:
-//!
+//! Needs Java, so ignored by default:
 //! `cargo test -p rdk-conform --test live -- --ignored --nocapture --test-threads=1`
-//!
 //! A name after the `--` runs that test alone, as in `-- golem_trap --exact --ignored --nocapture`.
 //!
-//! `chunks::chunks_that_load_and_unload_match_the_game` needs a profile without mods that change how
-//! chunks load, such as C2ME: `RDK_PROFILE` names one.
-//!
 //! `RDK_FUZZ` sets how many random cases to try (default 100), `RDK_SEED` the first seed.
-//! `RDK_FILLED=1` fuzzes with blocks that hold something, and compares what they hold at the end.
-//! `RDK_NOVEL=1` fuzzes with what 26.4.1 brought or changed.
+//! `RDK_FILLED=1` fuzzes with blocks that hold something, `RDK_NOVEL=1` with what 26.4.1 changed.
 //! `RDK_EXPERIMENTS` lists the experiments to fuzz with, as in `redstone_experiments`.
 
 use rdk_conform::bench::World;
@@ -44,7 +37,7 @@ fn record_missing_traces() {
         }
         let server = &mut running.as_mut().expect("server").1;
         let run = case.run_real(server).expect("run");
-        // Updates draw directions with an experiment on, which a case must not hang on.
+        // With an experiment on, updates draw directions, which a case must not depend on.
         if !case.experiments.is_empty()
             && let Some(m) = compare(&run.events, &case.run_real(server).expect("run").events)
         {
@@ -65,7 +58,6 @@ fn record_missing_traces() {
     }
 }
 
-/// Checks the sensor traces and that both mobs stand on the sensor in the game.
 #[test]
 #[ignore]
 fn sculk_sensor_step_on_matches_the_game() {
@@ -115,7 +107,6 @@ fn sculk_sensor_step_on_matches_the_game() {
     server.stop();
 }
 
-/// Records the game's trace into the case, and when it started.
 fn record(server: &mut Server, case: &mut Case) {
     let run = case.run_real(server).expect("real run");
     case.start = Some(run.start);
@@ -123,15 +114,13 @@ fn record(server: &mut Server, case: &mut Case) {
     case.contents = case.contents.take().map(|_| run.contents);
 }
 
-/// Runs the case on the simulator and twice on the game, or more where chance may be at work. One
-/// the game runs two ways at once is not looked into further.
 fn judge(server: &mut Server, case: &Case, data: &Arc<GameData>) -> Verdict {
     let a = case.run_real(server).expect("real run");
     judge_after(server, case, data, a)
 }
 
-/// Whether a smaller case still shows a disagreement. One run of the game that the simulator
-/// copies is enough to say it does not, so only what may be kept is run again and judged in full.
+/// One run of the game that the simulator copies is enough to say no, so only a case that may be
+/// kept is run again and judged in full.
 fn still_disagrees(server: &mut Server, case: &Case, data: &Arc<GameData>) -> bool {
     let a = case.run_real(server).expect("real run");
     let sim = Case { start: Some(a.start), ..case.clone() }.run_sim(data.clone()).expect("sim run");
@@ -151,8 +140,8 @@ fn judge_after(server: &mut Server, case: &Case, data: &Arc<GameData>, a: rdk_co
     if verdict != Verdict::Agree || contents_differ(&a.contents, &sim.contents).is_none() {
         return verdict;
     }
-    // The blocks agree and what they hold does not. Two runs of the game can draw alike, so if the
-    // simulator can draw as they did, that is no proof of a fault.
+    // Two runs of the game can draw alike, so if the simulator can draw as they did, a difference
+    // in contents alone does not prove a fault.
     let drawn = |seed| case.run_sim_drawing(data.clone(), Some(seed)).expect("sim run");
     let same = |r: rdk_conform::Run| compare(&a.events, &r.events).is_none() && contents_differ(&a.contents, &r.contents).is_none();
     if (1..=20).any(|seed| same(drawn(seed))) {
@@ -233,7 +222,6 @@ fn fuzz_against_the_game() {
     );
 }
 
-/// Every schematic file under a folder, sorted.
 fn schematics(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -251,15 +239,13 @@ fn schematics(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     out
 }
 
-/// Pastes each downloaded machine (`.rdk/downloads`, or the folder `RDK_MACHINES`), lets it run, uses its levers and buttons, and
-/// compares the game with the simulator. `RDK_ONLY` keeps files whose path contains it; `RDK_SHRINK`
-/// shrinks disagreements into corpus cases. `RDK_RECORDS` is a folder, best given in full, to keep the
-/// runs of the game in wherever the sides do not simply agree; `judge_recorded_machines` judges them
+/// `RDK_MACHINES` is the folder of the machines, `.rdk/downloads` without it; `RDK_ONLY` keeps
+/// files whose path contains it. `RDK_SHRINK` shrinks disagreements into corpus cases.
+/// `RDK_RECORDS` is a folder, best given in full, for the runs `judge_recorded_machines` judges
 /// again with no server.
 ///
-/// `RANDOM` is chance alone, `UNSETTLED` chance that may hide a difference, to be read by a person;
-/// see [`rdk_conform::chance`]. An `UNSETTLED` machine runs `RDK_RUNS` times more in the game (40, or
-/// as often as it can in 10 minutes; 0 leaves it), to compare how chance spreads what it does: see [`rdk_conform::spread`].
+/// An `UNSETTLED` machine runs up to `RDK_RUNS` times more in the game (default 40, 0 for none) to
+/// compare the spread. See [`rdk_conform::chance`] and [`rdk_conform::spread`].
 #[test]
 #[ignore]
 fn compare_real_machines() {
@@ -297,8 +283,8 @@ fn compare_real_machines() {
         let mut case = case_from_volume(&s.volume, &short, PROFILE).expect("case");
         let blocks = case.setup.len();
         let inputs = case.steps.iter().filter(|s| matches!(s, rdk_conform::Step::Use { .. })).count();
-        // A machine that parts at a random tick runs again without them, and is tallied apart: what
-        // its random ticks do stays unchecked.
+        // A machine that differs at a random tick runs again without them and is tallied apart,
+        // because what its random ticks do stays unchecked.
         let mut still = "";
         let (sim, m) = loop {
             // A schematic may hold blocks of mods the server does not run.
@@ -364,7 +350,6 @@ fn compare_real_machines() {
                 eprintln!("  recorded in {}", record.write(folder).expect("a record").display());
             }
             *tally.entry(format!("{kind}{still}")).or_default() += 1;
-            // What no one run can settle, many do together.
             if ruling.verdict == Verdict::Unsettled && spread_runs > 0 {
                 let game = Runs::of_game(&case, &mut server, spread_runs, Duration::from_secs(600))
                     .unwrap_or_else(|e| panic!("running {short} again: {e:#}"));
@@ -415,8 +400,6 @@ fn compare_real_machines() {
     eprintln!("\n{} machines: {tally:?}", files.len());
 }
 
-/// Drops items onto a few kinds of ground on both sides and checks that they sit in the same
-/// place after every tick.
 #[test]
 #[ignore]
 fn items_move_as_in_the_game() {
@@ -527,7 +510,7 @@ fn items_move_as_in_the_game() {
         let set: Vec<_> =
             blocks.iter().map(|(x, y, z, s)| json!([x + ORIGIN.x, y + ORIGIN.y, z + ORIGIN.z, s])).collect();
         server.call("set", json!({ "blocks": set, "update": false })).expect("set");
-        // The honey case drops the item just beside the honey so it falls along its side.
+        // The item drops just beside the honey so it falls along its side.
         let x = if *name == "honey slide" { 0.93 } else { 0.5 };
         let start = [ORIGIN.x as f64 + x, ORIGIN.y as f64 + 3.0, ORIGIN.z as f64 + 0.5];
         let item = if name.starts_with("netherite") { "minecraft:netherite_scrap" } else { "minecraft:cobblestone" };
@@ -606,8 +589,7 @@ fn items_move_as_in_the_game() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// Runs scenarios on one game and then on the simulator, started alike, and prints how every row
-/// compares before it fails for any.
+/// Prints how every row compares before it fails for any.
 fn match_the_game(names: &[&str]) {
     let all: Vec<_> = names.iter().map(|n| rdk_conform::scenarios::find(n)).collect();
     let experiments: Vec<String> = all[0].experiments().iter().map(|e| e.to_string()).collect();
@@ -644,7 +626,7 @@ fn match_the_game(names: &[&str]) {
     assert!(bad.is_empty(), "rows disagree with the game: {bad:?}");
 }
 
-/// The scenarios that `RDK_ONLY` names, separated by commas, on one server.
+/// `RDK_ONLY` names the scenarios, separated by commas.
 #[test]
 #[ignore]
 fn chosen_scenarios() {
@@ -705,8 +687,8 @@ scenarios!(
     thaw_and_flee,
 );
 
-/// Chunks that load and unload as the game has it, on a bench server whose chunks were set free
-/// and on the simulator alike. `at` counts blocks from the case's first chunk, along x.
+/// The bench server's chunks are set free here. Positions count from the case's first chunk, along
+/// x.
 mod chunks {
     use super::PROFILE;
     use super::bench_server::server_of;
@@ -721,20 +703,19 @@ mod chunks {
     use std::sync::Arc;
 
     enum Act {
-        /// Force-loads the chunk so many along x, or stops that.
+        /// The chunk this many along x, loaded or let go.
         Force(i32, bool),
-        /// Pastes a block, which tells no neighbour.
+        /// Without telling the neighbours.
         Paste(i32, i32, &'static str),
         Set(i32, i32, &'static str),
         Cooldown(i32, i32, i32),
-        /// An item that lies on a block.
         Item(i32, i32),
-        /// A player this far along z.
+        /// This far along z.
         Player(i32),
-        /// A pearl of that player thrown along x.
+        /// Thrown along x by the player.
         Pearl,
         Tick(u32),
-        /// Ticks nobody looks at.
+        /// Ticks without a row.
         Pass(u32),
     }
     use Act::*;
@@ -742,19 +723,17 @@ mod chunks {
     #[derive(Clone, Copy, PartialEq)]
     enum Inside {
         Nothing,
-        /// The cooldown of the hopper there.
         Hopper(i32, i32),
-        /// The age of the only item.
         Item,
     }
 
     struct Case {
         name: &'static str,
         acts: Vec<Act>,
-        /// The blocks and the chunks to look at after every tick.
+        /// Looked at after every tick.
         blocks: &'static [(i32, i32)],
         chunks: i32,
-        /// What to follow in the first chunk while its block entities run.
+        /// Followed in the first chunk while its block entities run.
         inside: Inside,
         autosave_in: u32,
     }
@@ -791,7 +770,7 @@ mod chunks {
             acts.extend([Paste(8, 6, "stone"), Pass(ticks), Force(0, false), Tick(40), Force(0, true), Tick(3)]);
             acts
         };
-        // A piston that throws off its lever, and whose chunk goes while it draws back.
+        // A piston that breaks its lever, and whose chunk unloads while it retracts.
         let mut moving = vec![Force(0, true), Tick(3), Paste(8, 0, "stone"), Paste(8, 1, "piston[facing=east]")];
         moving.extend([Paste(9, 1, "stone"), Paste(8, 2, OFF), Tick(3), Set(8, 2, ON), Tick(2), Force(0, false)]);
         moving.extend([Tick(40), Force(0, true), Tick(6)]);
@@ -818,7 +797,7 @@ mod chunks {
         ]
     }
 
-    /// The first chunk of case `k`, far from what other cases loaded.
+    /// Far from what other cases loaded.
     fn base(k: usize) -> i32 {
         100 * (k as i32 + 1)
     }
@@ -894,7 +873,8 @@ mod chunks {
                             .map(|p| if loaded(p) { data.to_state(s.peek(p)).to_string() } else { "void_air".into() })
                             .collect();
                         let levels: Vec<i64> = (0..case.chunks).map(|c| s.chunk_levels(base(k) + c, 0).0 as i64).collect();
-                        // Looking at a block entity keeps its chunk loaded, so not once it is let go.
+                        // Looking at a block entity keeps its chunk loaded, so this stops once the
+                        // chunk is let go.
                         let inside = (levels[0] <= 31).then(|| match case.inside {
                             Inside::Nothing => None,
                             Inside::Hopper(x, y) => Some((s.block_entity_data(place(k, (x, y))), "TransferCooldown")),
@@ -925,10 +905,9 @@ mod chunks {
         format!("summon item {}.5 {} {}.5 {{{stone}}}", p.x, p.y, p.z)
     }
 
-    /// Tells also whose code loads the chunks there.
     fn on_the_game(k: usize, case: &Case, server: &mut Server, data: &GameData) -> (Vec<String>, ChunkSystem) {
         let mut call = |op: &str, args: Value| server.call(op, args).unwrap_or_else(|e| panic!("{op}: {e}"));
-        // What other cases loaded takes its turn in the unloading and saving of Moonrise.
+        // Moonrise unloads and saves in turn, so what other cases loaded has to be done first.
         call("free_chunks", json!({ "autosave_in": 6000 }));
         call("tick", json!({ "n": 60 }));
         let said = call("free_chunks", json!({ "autosave_in": case.autosave_in }));
@@ -1002,8 +981,7 @@ mod chunks {
         json!([p.x, p.y, p.z, state])
     }
 
-    /// The simulator's half, with what each case is there to show.  Block entities wait a tick
-    /// more than their chunk, until its entities are there.
+    /// Block entities wait a tick more than their chunk, until its entities are there.
     #[test]
     fn chunk_cases_show_what_they_are_for() {
         let data = game_data(PROFILE).expect("game data");
@@ -1015,7 +993,7 @@ mod chunks {
             };
             let both = |text: &str| [&vanilla, &moonrise].map(|rows| last(rows, text));
             let (on, off) = ("facing=west,locked=false,powered=true", "facing=west,locked=false,powered=false");
-            // In how many ticks a tick still waits where no chunk is loaded.
+            // Ticks in which a scheduled tick still waits where no chunk is loaded.
             let waits = |rows: &[String]| rows.iter().filter(|r| r.contains("[45, 45, 45]") && r.contains("1 sch")).count();
             match case.name {
                 "border" => {
@@ -1042,8 +1020,7 @@ mod chunks {
         }
     }
 
-    /// Real unloading and reloading: at the edge of what is loaded, of scheduled ticks and block
-    /// entities whose chunk was or was not marked to be saved, and by a pearl.
+    /// `RDK_PROFILE` has to name a profile without mods that change how chunks load, such as C2ME.
     #[test]
     #[ignore]
     fn chunks_that_load_and_unload_match_the_game() {

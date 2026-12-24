@@ -1,8 +1,5 @@
-//! What led to each change in the real game, against what the simulator says led to it. Needs Java,
-//! so ignored by default:
-//!
+//! Needs Java, so ignored by default:
 //! `cargo test -p rdk-conform --test causes_live -- --ignored --nocapture --test-threads=1`
-//!
 //! `RDK_ONLY` keeps corpus cases whose path contains it.
 
 use rdk_conform::bench::causes::{Recorded, compare_causes, record};
@@ -23,7 +20,6 @@ fn case(setup: Value, steps: Value, random: i32) -> Case {
     serde_json::from_value(case).expect("case")
 }
 
-/// The case's record in the game, which must hold a change that `made` picks.
 fn chain(server: &mut Server, name: &str, case: &Case, made: impl Fn(Pos, &str) -> bool) -> Vec<Step> {
     let run = case.run_real_with(server, true).expect("real run");
     let record = run.causes.expect("causes");
@@ -43,7 +39,6 @@ fn has(chain: &[Step], via: Via, what: &str) -> bool {
     chain.iter().any(|s| s.via == via && s.what.starts_with(what))
 }
 
-/// Each way a change can come about is recorded, with the way back to where it started.
 #[test]
 #[ignore]
 fn the_game_records_every_kind_of_cause() {
@@ -83,7 +78,6 @@ fn the_game_records_every_kind_of_cause() {
     server.stop();
 }
 
-/// A command's changes name it, and a record that is cut short says so.
 #[test]
 #[ignore]
 fn commands_and_limits_show_in_the_record() {
@@ -110,8 +104,8 @@ fn commands_and_limits_show_in_the_record() {
     server.stop();
 }
 
-/// Runs the corpus on both sides and tells where the causes part. The changes must agree, but for
-/// the cases marked as known to drift; a difference in causes alone is for a person to look into.
+/// The changes must agree, except in cases marked as known to drift. A difference in causes alone
+/// does not fail the test and needs a person to look into it.
 #[test]
 #[ignore]
 fn causes_in_the_corpus() {
@@ -147,7 +141,6 @@ fn causes_in_the_corpus() {
     assert!(parted.is_empty(), "the changes part in {parted:?}");
 }
 
-/// A lever, a repeater and a lamp.
 fn lamp() -> (Setup, Vec<Op>) {
     let ops = json!([
         { "do": "fill", "from": [0, 0, 0], "to": [2, 0, 0], "state": "stone" },
@@ -160,13 +153,11 @@ fn lamp() -> (Setup, Vec<Op>) {
     (Setup::new((-2, -1, -2), (4, 4, 2)), serde_json::from_value(ops).expect("ops"))
 }
 
-/// Whether every op went as written and the lamp was lit.
 fn lit(r: &Recorded) -> bool {
     r.done.iter().all(|d| !d.failed)
         && r.causes.history.changes.iter().any(|c| c.pos == Pos::new(2, 1, 0) && c.to.ends_with("[lit=true]"))
 }
 
-/// The ops of [`the_bench_compares_causes`] do what they are for, which needs no server.
 #[test]
 fn the_ops_compared_light_the_lamp() {
     let (setup, ops) = lamp();
@@ -174,8 +165,6 @@ fn the_ops_compared_light_the_lamp() {
     assert!(lit(&record(&mut w, &setup, &ops, 100).expect("run")));
 }
 
-/// The same ops on both sides through the bench: a lever, a repeater and a lamp agree down to
-/// their causes.
 #[test]
 #[ignore]
 fn the_bench_compares_causes() {
@@ -191,8 +180,8 @@ fn the_bench_compares_causes() {
     server.stop();
 }
 
-/// Devices whose parts change first and tell their neighbours after, each with the block at its
-/// end and the changed blocks that lead back from there.
+/// Devices whose parts change first and tell their neighbours after, each with the changed blocks
+/// that lead back from its end.
 fn tellers(wires: Wires) -> Vec<(&'static str, Setup, Vec<Op>, Vec<Pos>)> {
     let setup = || Setup::new((-3, -1, -3), (8, 5, 3));
     let floor = json!({ "do": "fill", "from": [-1, 0, -1], "to": [6, 0, 1], "state": "stone" });
@@ -224,7 +213,6 @@ fn tellers(wires: Wires) -> Vec<(&'static str, Setup, Vec<Op>, Vec<Pos>)> {
     ]
 }
 
-/// The changed blocks of the chain of the last change at `at`, latest first.
 fn way_back(r: &Recorded, at: Pos) -> Vec<Pos> {
     let chain = r.causes.history.why_changed(at, None).expect("the change");
     eprintln!("{}", describe(&chain));
@@ -233,7 +221,7 @@ fn way_back(r: &Recorded, at: Pos) -> Vec<Pos> {
     chain.iter().filter(|s| s.what.contains(" -> ")).map(|s| s.pos).collect()
 }
 
-/// An update goes back to the block that sent it, also when that block had already changed.
+/// An update goes back to the block that sent it, even when that block had already changed.
 #[test]
 fn updates_go_back_to_their_sender_on_the_simulator() {
     let data = game_data(PROFILE).expect("game data");
@@ -243,7 +231,6 @@ fn updates_go_back_to_their_sender_on_the_simulator() {
     }
 }
 
-/// [`updates_go_back_to_their_sender_on_the_simulator`] in the game, whose record must agree.
 #[test]
 #[ignore]
 fn updates_go_back_to_their_sender_in_the_game() {

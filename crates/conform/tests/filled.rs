@@ -1,6 +1,5 @@
-//! Runs random cases with blocks that hold something on the simulator alone, and looks for what
-//! needs no game to be wrong: a panic, a case that does not end, items from nowhere or gone.
-//! `RDK_FUZZ` sets how many cases to try (default 300), `RDK_SEED` the first seed.
+//! Looks for faults that show without the game: a panic, a case that does not end, items from
+//! nowhere or gone. `RDK_FUZZ` sets how many cases to try (default 300), `RDK_SEED` the first seed.
 
 use rdk_conform::fuzz::{LEFTOVERS, filled_case, shrink};
 use rdk_conform::{Case, Run, decode_nbt, game_data};
@@ -14,7 +13,7 @@ use std::time::{Duration, Instant};
 
 const PROFILE: &str = "josanism";
 
-/// How many items of each kind there are at the end, what a crafter makes counted as what it takes.
+/// Counts items at the end; what a crafter makes counts as its ingredients.
 fn tally(run: &Run) -> BTreeMap<&'static str, u64> {
     let made: [(&str, &'static str, u64); 11] = [
         ("diamond", "diamond", 1),
@@ -49,7 +48,6 @@ fn tally(run: &Run) -> BTreeMap<&'static str, u64> {
     out
 }
 
-/// What is wrong with how a case runs, if anything.
 fn wrong(case: &Case, data: &Arc<GameData>) -> Option<String> {
     let runs = catch_unwind(AssertUnwindSafe(|| {
         let before = Case { steps: Vec::new(), ..case.clone() }.run_sim(data.clone()).expect("run");
@@ -62,14 +60,15 @@ fn wrong(case: &Case, data: &Arc<GameData>) -> Option<String> {
             return Some(format!("panic: {}", text.unwrap_or_default()));
         }
     };
-    // A sword melts and is mended. A shulker box or pot that breaks takes its items into its own.
+    // Swords melt and are repaired. A shulker box or pot that breaks takes its items into its own
+    // item.
     let has = |what: &str| case.setup.iter().any(|b| b.3.starts_with(what));
     let (was, is) = (tally(&before), tally(&after));
     for (id, n) in &was {
         let changes = match *id {
             "iron_sword" => ["furnace", "blast_furnace", "smoker", "crafter"].iter().any(|b| has(b)),
-            // Pearls are made into other things, bricks into pots with sherds, and a diamond goes
-            // into a star of gunpowder.
+            // Pearls are crafted into other things, bricks into pots with sherds, and a diamond
+            // into a firework star.
             "ender_pearl" | "brick" => has("crafter"),
             "diamond" => case.block_entities.iter().any(|b| to_text(&b.3).contains("gunpowder")),
             _ => false,
@@ -91,7 +90,6 @@ const SPECIAL: [&str; 14] = [
     "sherd", "lingering_potion", "shulker_box", "wither_rose",
 ];
 
-/// Kinds of things that happen in a case, to see that the cases reach them.
 fn reached(case: &Case, run: &Run) -> Vec<&'static str> {
     let mut out = Vec::new();
     let turns = |block: &str, from: &str, to: &str| {
@@ -200,7 +198,7 @@ fn filled_cases_run_and_keep_their_items() {
     let mut failures = failures.into_inner().unwrap();
     failures.sort();
     for (seed, why) in failures.iter().take(5) {
-        // Another item count than the first may be another fault, but any helps.
+        // A different item count may be a different fault, but any helps.
         let kind = |w: &str| w.split(':').next().map(|k| k == "panic");
         let small = shrink(&filled_case(*seed, PROFILE), |c| wrong(c, &data).is_some_and(|w| kind(&w) == kind(why)));
         let tags: Vec<_> =

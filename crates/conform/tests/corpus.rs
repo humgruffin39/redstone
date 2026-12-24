@@ -1,12 +1,11 @@
-//! Replays every recorded case in the corpus on the simulator and compares it with the game's trace.
-//! No server is needed; record new cases with `cargo test -p rdk-conform --test live -- --ignored`.
+//! Needs no server. Record new cases with `cargo test -p rdk-conform --test live -- --ignored`.
 
 use rdk_conform::fuzz::random_case;
 use rdk_conform::{Case, compare, contents_differ, corpus_dir, game_data, load_corpus};
 use rdk_sim::{ChunkRules, ChunkSystem};
 
-/// Updates draw the directions nothing sets in a world with the redstone experiment. The cases
-/// for it must not hang on those draws, or the game would not agree with itself.
+/// With the redstone experiment, updates draw the directions that nothing sets. A recorded case
+/// must not depend on those draws, or the game would not agree with itself.
 #[test]
 fn cases_with_experiments_do_not_depend_on_chance() {
     let mut checked = 0;
@@ -54,8 +53,7 @@ fn the_simulator_matches_the_recorded_game() {
     assert!(failures.is_empty(), "{} of {checked} cases disagree:\n\n{}", failures.len(), failures.join("\n\n"));
 }
 
-/// Far from the edge of what is loaded a machine cannot tell that chunks load and unload: every
-/// recorded case and many random ones run the same with the chunks around them forced.
+/// Far from the edge of the loaded area, a machine cannot tell that chunks load and unload.
 #[test]
 fn cases_run_the_same_among_forced_chunks() {
     let forced: Vec<(i32, i32)> = (-3..=3).flat_map(|x| (-3..=3).map(move |z| (x, z))).collect();

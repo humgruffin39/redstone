@@ -1,4 +1,4 @@
-//! Judges the simulator by the runs of the game `compare_real_machines` and `compare_spreads` kept,
+//! Judges the simulator by the game runs that `compare_real_machines` and `compare_spreads` kept,
 //! with no server.
 
 use rdk_conform::chance::Verdict;
@@ -7,8 +7,7 @@ use rdk_conform::record::Record;
 use rdk_conform::spread::Runs;
 use std::path::PathBuf;
 
-/// The files in the folder `RDK_RECORDS` that end in `ending`; `RDK_ONLY` keeps those whose name
-/// contains it.
+/// `RDK_ONLY` keeps the files whose name contains one of its parts.
 fn records(ending: &str) -> Vec<PathBuf> {
     let folder = std::env::var("RDK_RECORDS").expect("RDK_RECORDS, a folder of records");
     let only = std::env::var("RDK_ONLY").unwrap_or_default();
@@ -44,8 +43,7 @@ fn judge_recorded_machines() {
     assert_eq!(wrong, 0, "of {} records, the simulator disagrees with these", paths.len());
 }
 
-/// `RDK_RECORDS` is the folder of what `compare_spreads` kept, `RDK_ONLY` as above, and
-/// `RDK_SIM_RUNS` how often the simulator runs each case (default 400).
+/// `RDK_SIM_RUNS` is how often the simulator runs each case (default 400).
 #[test]
 #[ignore]
 fn judge_recorded_spreads() {

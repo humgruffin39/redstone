@@ -1,6 +1,5 @@
-//! Runs every live scenario on the simulator alone, twice with different draws. What a scenario
-//! calls exact must not depend on chance, and what it compares as a distribution must agree with
-//! itself; else the live test would disagree with a game that is right.
+//! Runs every live scenario on the simulator alone, twice with different draws. A scenario that
+//! does not agree with itself would make the live test disagree with a game that is right.
 
 use rdk_conform::bench::World;
 use rdk_conform::game_data;
@@ -89,8 +88,8 @@ scenarios!(
     thaw_and_flee,
 );
 
-/// The game's trace holds what a paste sets (`Level.setBlock` reaches `updatePOIOnBlockStateChange`
-/// whatever its flags) and leaves out blocks that were so already.
+/// `Level.setBlock` reaches `updatePOIOnBlockStateChange` whatever its flags, so the trace holds
+/// what a paste sets, but not blocks that were so already.
 #[test]
 fn a_paste_is_among_the_changes_in_its_place() {
     use rdk_conform::bench::{Setup, at};
@@ -110,7 +109,7 @@ fn a_paste_is_among_the_changes_in_its_place() {
     assert!(w.changes().unwrap().is_empty());
 }
 
-/// The choices the game made on 2026-12-22, nine golems to a row, in the order of the rows.
+/// The game's choices, recorded on 2026-12-22, nine golems to a row.
 #[test]
 fn copper_golems_pick_the_chests_they_pick_in_the_game() {
     let want = ["nnnnnnnnn", "nnennneee", "ssnssnsns", "wnnnwnwnw", "ssesseees", "wwwwwwwww", "wswswswws"];
@@ -123,8 +122,8 @@ fn copper_golems_pick_the_chests_they_pick_in_the_game() {
     }
 }
 
-/// An item at rest only moves in the ticks its entity id picks (`ItemEntity.tick`). The game's,
-/// whose lid had sunk under it, was at 2.16 where one with another id still hung at 2.2.
+/// An item at rest only moves in the ticks its entity id picks (`ItemEntity.tick`). In the game,
+/// one was at 2.16 where one with another id still hung at 2.2.
 #[test]
 fn an_item_on_a_lid_moves_in_the_ticks_its_entity_id_picks() {
     let height = |id: u64| {
@@ -137,9 +136,8 @@ fn an_item_on_a_lid_moves_in_the_ticks_its_entity_id_picks() {
     assert!((height(101) - 2.16).abs() < 1e-6 && (height(103) - 2.2).abs() < 1e-6);
 }
 
-/// The game's changes of 2026-12-22 from the end of the first record on. `JukeboxBlock.getTicker`
-/// gives a jukebox its ticker as a record goes in, after both hoppers have theirs, so they see
-/// themselves unlocked a tick later.
+/// The changes are from the game. `JukeboxBlock.getTicker` gives a jukebox its ticker as a record
+/// goes in, after both hoppers have theirs, so they see themselves unlocked a tick later.
 #[test]
 fn hoppers_move_on_the_tick_after_a_record_ends() {
     let mut w = World::sim(game_data("josanism").expect("game data"), 1, Vec::new());
@@ -161,7 +159,7 @@ fn hoppers_move_on_the_tick_after_a_record_ends() {
 }
 
 /// `CommandBlockEntity.loadAdditional` calls `setAutomatic`, which schedules a tick for a repeating
-/// block pasted with `auto`; one pasted without it waits for power.
+/// block pasted with `auto`.
 #[test]
 fn a_pasted_automatic_command_block_runs_in_the_next_tick() {
     use rdk_conform::bench::{Setup, at};
@@ -177,7 +175,6 @@ fn a_pasted_automatic_command_block_runs_in_the_next_tick() {
     }
 }
 
-/// Every traveller is seen beyond the portal and is back where it began at the end.
 #[test]
 fn what_goes_through_the_portals_comes_back() {
     for (name, there) in [("nether_portals", "the_nether"), ("end_portals", "the_end")] {
@@ -201,8 +198,7 @@ fn what_goes_through_the_portals_comes_back() {
     }
 }
 
-/// An item takes the ids the game gave it on its ways through, which pick the ticks it creeps to
-/// rest in: with two more drawn in between, it moves two ticks before the plain run's.
+/// The ids the game gave an item on its ways through pick the ticks it creeps to rest in.
 #[test]
 fn an_item_comes_back_with_the_id_the_game_gave_it() {
     let moves = |crossed: Vec<u64>| {

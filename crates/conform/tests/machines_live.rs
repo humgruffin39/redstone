@@ -1,14 +1,10 @@
-//! Flying machines set off on the game and on the simulator, change by change and by how fast they
-//! go. A machine without an input does nothing by itself, so pasting it proves nothing. Needs Java,
-//! so the comparison is ignored by default:
-//!
+//! Needs Java, so the comparison is ignored by default:
 //! `cargo test -p rdk-conform --test machines_live -- --ignored --nocapture --test-threads=1`
-//!
 //! `RDK_ONLY` keeps machines whose name contains one of its parts, separated by commas.
 //!
-//! The machines are in `tests/machines`: the `FM-` ones from the catalogue `KK-mp4/fmdb`, with the
-//! speed it names, the others from the cases of `Dryhb/Lean-MineCraft-Model` (MIT), with the state
-//! those end in. A speed counts blocks along every axis, so a step of 2 and 1 is 3 blocks.
+//! In `tests/machines`, the `FM-` ones are from the catalogue `KK-mp4/fmdb`, with its speeds, the
+//! others from the cases of `Dryhb/Lean-MineCraft-Model` (MIT), with the state those end in. A
+//! speed counts blocks along every axis, so a step of 2 and 1 is 3 blocks.
 
 use rdk_conform::bench::{Event, Setup, Start, World, abs, compare};
 use rdk_conform::game_data;
@@ -31,13 +27,13 @@ struct Machine {
     /// Whether the simulator flies it at that speed from every start.
     #[serde(default)]
     flies: bool,
-    /// How long to run it, where its speed does not tell.
+    /// Set where the speed does not give a duration.
     ticks: Option<u32>,
     size: Pos,
     palette: Vec<BlockState>,
-    /// By y, then z, one character for each x: `.` for the first state of the palette, then letters.
+    /// By y, then z, one character for each x: `.` for the first state of the palette, then
+    /// letters.
     layers: Vec<Vec<String>>,
-    /// Ways to set it off.
     starts: Vec<Vec<Act>>,
     /// Where the expected end differs from the machine as it stands, from the lowest corner.
     end: Option<Vec<(i32, i32, i32, BlockState)>>,
@@ -46,19 +42,19 @@ struct Machine {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "do")]
 enum Act {
-    /// A block put into a free place and taken away at once, which updates its neighbours.
+    /// A block put into a free place and removed at once, which updates its neighbours.
     Touch { at: Pos },
     /// An observer set to the state it has. `BlockInput.place` shapes it by its neighbours first,
     /// which starts its signal.
     Fire { at: Pos },
 }
 
-/// What a run came to.
 struct Flight {
     events: Vec<Event>,
     /// How far everything that changes has moved once it repeats, and after how many ticks.
     beat: Option<(Pos, usize)>,
-    /// The first tick after the start that ends in the expected state, which may be the one it began in.
+    /// The first tick after the start that ends in the expected state, which may be the initial
+    /// one.
     met: Option<u64>,
 }
 
@@ -89,7 +85,7 @@ impl Machine {
         v
     }
 
-    /// Long enough for 30 blocks at the expected speed, which stays within what is watched.
+    /// Long enough for 30 blocks at the expected speed, which stays within [`FAR`].
     fn ticks(&self) -> u32 {
         self.ticks.unwrap_or(self.speed.map_or(200, |s| (600.0 / s) as u32))
     }
@@ -150,7 +146,6 @@ fn put(blocks: &mut Blocks, p: Pos, state: &str) {
     }
 }
 
-/// The blocks counted from their lowest corner.
 fn lowered(blocks: &Blocks) -> Blocks {
     let low = [0, 1, 2].map(|i| blocks.keys().map(|k| k[i]).min().unwrap_or(0));
     blocks.iter().map(|(k, s)| ([k[0] - low[0], k[1] - low[1], k[2] - low[2]], s.clone())).collect()
@@ -166,7 +161,8 @@ fn beat(events: &[Event], ticks: usize) -> Option<(Pos, usize)> {
         let low = |f: fn(Pos) -> i32| tick.iter().map(|e| f(at(e))).min().unwrap_or(0);
         let low = Pos::new(low(|p| p.x), low(|p| p.y), low(|p| p.z));
         let mut all: Vec<_> = tick.iter().map(|e| (at(e) - low, e.6.as_str())).collect();
-        // The game goes through moved blocks in the order of a `HashMap`, which depends on where they are.
+        // The game goes through moved blocks in the order of a `HashMap`, which depends on where
+        // they are.
         all.sort_by_key(|(p, s)| (key(*p), *s));
         seen[tick[0].0 as usize] = Some((low, all));
     }
@@ -199,14 +195,12 @@ impl Flight {
         format!("{} changes, {goes}{met}", self.events.len())
     }
 
-    /// Whether it goes at `speed`, which the catalogue gives to three places.
+    /// The catalogue gives speeds to three places.
     fn goes_at(&self, speed: f64) -> bool {
         self.speed().is_some_and(|s| (s - speed).abs() < 0.001)
     }
 }
 
-/// The simulator flies the machines it is known to at their catalogue speeds, by a start of the
-/// kind the others are tried with.
 #[test]
 fn known_machines_fly_at_their_speed() {
     let data = game_data(PROFILE).expect("game data");
@@ -220,8 +214,6 @@ fn known_machines_fly_at_their_speed() {
     }
 }
 
-/// Sets every machine off in every way on the game, twice, and on the simulator, and prints how
-/// each flies before it fails for any that part.
 #[test]
 #[ignore]
 fn machines_fly_as_in_the_game() {

@@ -1,5 +1,4 @@
-//! Compares how chance spreads what machines do in the real game and on the simulator:
-//! see [`rdk_conform::spread`]. For machines `compare_real_machines` leaves `UNSETTLED`.
+//! For machines that `compare_real_machines` leaves `UNSETTLED`; see [`rdk_conform::spread`].
 
 mod bench_server;
 
@@ -17,10 +16,9 @@ fn number(key: &str, or: usize) -> usize {
 }
 
 /// `RDK_MACHINES` is the folder of the schematics, `.rdk/downloads` without it; `RDK_ONLY` keeps
-/// files whose path contains it, parts of paths with commas between. Each runs `RDK_RUNS` times in
-/// the game (default 40) and `RDK_SIM_RUNS` on the simulator (default 400). `RDK_RECORDS` is a folder
-/// to keep the game's runs in, for `judge_recorded_spreads`. After `RDK_MINUTES` in all (default 10)
-/// a machine gets only the fewest runs.
+/// files whose path contains one of its parts. `RDK_RECORDS` is a folder to keep the game's runs
+/// in, for `judge_recorded_spreads`. After `RDK_MINUTES` in all a machine gets only the fewest
+/// runs.
 #[test]
 #[ignore]
 fn compare_spreads() {
@@ -72,8 +70,7 @@ fn compare_spreads() {
     assert!(other.is_empty(), "the simulator spreads these otherwise: {other:?}");
 }
 
-/// The machine of `rdk`'s live test `the_real_game_agrees_about_the_machine`: a button, a repeater
-/// and a lamp, and a dropper at the edge of the floor that throws one stone up.
+/// The machine of `rdk`'s live test `the_real_game_agrees_about_the_machine`.
 fn thrown_at_the_edge() -> Case {
     let mut setup: Vec<_> =
         (0..5).flat_map(|x| (0..2).map(move |z| (x, 0, z, "stone".to_string()))).collect();
@@ -96,9 +93,8 @@ fn thrown_at_the_edge() -> Case {
     case
 }
 
-/// Whether the stone lies on the floor at the end is chance: its sideways speed is drawn, and it may
-/// go over the edge. It has to stay as often on both sides. `RDK_RUNS` is how often the game runs
-/// (default 200, or as often as it can in 10 minutes).
+/// The sideways speed of the stone is drawn, so it may go over the edge. It has to stay as often on
+/// both sides.
 #[test]
 #[ignore]
 fn a_stone_thrown_at_the_edge_stays_as_often() {
@@ -119,8 +115,7 @@ fn a_stone_thrown_at_the_edge_stays_as_often() {
     assert!(spread.same());
 }
 
-/// Cases of what 26.4.1 brought or changed that hang on chance: random ticks, what drops and flies,
-/// and mobs.
+/// Cases of what 26.4.1 changed that depend on chance.
 fn left_to_chance() -> Vec<Case> {
     type Block = (i32, i32, i32, String);
     let floor = |y: i32, of: &str| -> Vec<Block> {
@@ -202,7 +197,7 @@ fn left_to_chance() -> Vec<Case> {
     let steps = serde_json::json!([mine(-2), mine(2), { "do": "wait", "ticks": 40 }]);
     out.push(case("discs pop out", b, vec![disc(-2), disc(2)], 0, steps));
 
-    // A mob in a cell, in the shade.
+    // In the shade, so that undead mobs do not burn.
     let cell = |inside: &str| {
         let mut b = floor(0, "stone");
         for (x, z) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
@@ -251,10 +246,9 @@ fn left_to_chance() -> Vec<Case> {
     out
 }
 
-/// `RDK_ONLY` keeps the cases whose name contains it, parts of names with commas between. Each runs
-/// `RDK_RUNS` times in the game (default 40) and ten times as often on the simulator. `RDK_SEEDS`,
-/// numbers with commas between, takes those cases of `novel_case` instead, or with `RDK_FILLED=1`
-/// of `filled_case`.
+/// `RDK_ONLY` keeps the cases whose name contains one of its parts. `RDK_SEEDS`, numbers with
+/// commas between, takes those cases of `novel_case` instead, or with `RDK_FILLED=1` of
+/// `filled_case`.
 #[test]
 #[ignore]
 fn what_is_left_to_chance_spreads_alike() {
@@ -281,8 +275,6 @@ fn what_is_left_to_chance_spreads_alike() {
     assert!(other.is_empty(), "the simulator spreads these otherwise: {other:?}");
 }
 
-/// The simulator runs every one of them, and in each something changes. Which mob comes of which in
-/// the snow is no chance, but where their places are may be.
 #[test]
 fn what_is_left_to_chance_runs_on_the_simulator() {
     let data = game_data(PROFILE).expect("game data");
