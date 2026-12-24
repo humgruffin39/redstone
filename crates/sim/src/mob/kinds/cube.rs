@@ -1,8 +1,3 @@
-//! `AbstractCubeMob` and the cube mobs that add little to it: `Slime` and `MagmaCube`. They hop
-//! the way their own move control faces, pick a new way now and then, hop at what they hunt,
-//! squish when they land and split in two to four when they die. `SulfurCube` (in
-//! `sulfur_cube.rs`) builds on the same parts.
-
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::DamageSource;
@@ -13,7 +8,6 @@ use crate::mob::util::{adjusted_tick_delay, reduced_tick_delay};
 use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, SpawnReason};
 use std::any::Any;
 
-/// Which cube mob a [`CubeExt`] belongs to, for what each overrides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CubeType {
     Slime,
@@ -21,21 +15,18 @@ pub enum CubeType {
     SulfurCube,
 }
 
-/// `AbstractCubeMob`'s state, with its `CubeMobMoveControl`'s.
 #[derive(Clone, Debug)]
 pub struct CubeExt {
     pub cube: CubeType,
-    /// `ID_SIZE`.
     pub size: i32,
     pub target_squish: f32,
     pub squish: f32,
     pub o_squish: f32,
     pub was_on_ground: bool,
-    /// `CubeMobMoveControl.yRot`, `jumpDelay` and `isAggressive`.
+    /// The fields of `CubeMobMoveControl`.
     pub move_y_rot: f32,
     pub jump_delay: i32,
     pub aggressive: bool,
-    /// `SulfurCube`'s own state.
     pub sulfur: super::sulfur_cube::SulfurState,
 }
 
@@ -66,7 +57,6 @@ impl MobExt for CubeExt {
 }
 
 impl Sim {
-    /// A cube mob's state; panics if `i` is not one.
     pub(crate) fn cube(&self, i: usize) -> &CubeExt {
         self.mob_ext::<CubeExt>(i).expect("not a cube mob")
     }
@@ -75,14 +65,12 @@ impl Sim {
         self.mob_ext_mut::<CubeExt>(i).expect("not a cube mob")
     }
 
-    /// `AbstractCubeMob.getSize` of the cube mob with id `uid`.
     pub fn cube_size_by_id(&self, uid: u64) -> Option<i32> {
         let i = self.index_of(uid)?;
         self.mob_ext::<CubeExt>(i).map(|c| c.size)
     }
 
-    /// `setSize(size, true)` on the cube mob with id `uid`, as `/data merge` of `Size` would
-    /// leave it with full health.
+    /// Sets the size with full health.
     pub fn cube_set_size_by_id(&mut self, uid: u64, size: i32) {
         if let Some(i) = self.index_of(uid)
             && self.mob_ext::<CubeExt>(i).is_some()
@@ -91,35 +79,32 @@ impl Sim {
         }
     }
 
-    /// `isTiny`.
     fn cube_is_tiny(&self, i: usize) -> bool {
         self.cube(i).size <= 1
     }
 
-    /// `setSize(size, updateHealth)` with what `Slime`, `MagmaCube` and `SulfurCube` add.
+    /// `setSize`, with what `Slime`, `MagmaCube` and `SulfurCube` add.
     pub fn cube_set_size(&mut self, i: usize, size: i32, update_health: bool) {
         let actual = size.clamp(1, 127);
         let old = self.cube(i).size;
         let cube = self.cube(i).cube;
         self.cube_mut(i).size = actual;
-        // `refreshDimensions` (the position kept): `getDefaultDimensions` is the type's scaled
-        // by the size.
+        // `refreshDimensions` keeps the position.
         let info = self.living(i).info;
         let s = actual as f32;
         self.mob_mut(i).dims_override = Some((info.width * s, info.height * s, info.eye_height * s));
         let p = self.entities[i].pos;
         self.set_entity_pos(i, p);
         if old != actual {
-            // `onSyncedDataUpdated(ID_SIZE)`, which runs on the server too.
+            // `onSyncedDataUpdated(ID_SIZE)` runs on the server too.
             let l = self.living_mut(i);
             l.y_rot = l.y_head_rot;
             l.y_body_rot = l.y_head_rot;
-            // RANDOM: `this.isInWater() && this.random.nextInt(20) == 0`.
             if self.is_in_water(i) && self.entities[i].random.next_int(20) == 0 {
                 self.water_splash(i);
             }
         }
-        // `setCubeMobHealth`: `SulfurCube` has four health a size.
+        // `setCubeMobHealth`.
         let health = if cube == CubeType::SulfurCube { 4 * actual } else { actual * actual };
         let attrs = &mut self.living_mut(i).attributes;
         attrs.set_base("minecraft:max_health", health as f64);
@@ -136,7 +121,7 @@ impl Sim {
             CubeType::MagmaCube => {
                 let attrs = &mut self.living_mut(i).attributes;
                 attrs.set_base("minecraft:attack_damage", actual as f64);
-                // The size asked for, not the clamped one.
+                // The game uses the size asked for here, not the clamped one.
                 attrs.set_base("minecraft:armor", (size * 3) as f64);
             }
             CubeType::SulfurCube => {
@@ -147,8 +132,6 @@ impl Sim {
         }
     }
 
-    /// `canDealDamage`: not tiny (`Slime`), any size (`MagmaCube`), never (`SulfurCube`); and
-    /// with its AI working.
     fn cube_can_deal_damage(&self, i: usize) -> bool {
         match self.cube(i).cube {
             CubeType::Slime => !self.cube_is_tiny(i) && self.effective_ai(i),
@@ -157,30 +140,25 @@ impl Sim {
         }
     }
 
-    /// `getSoundPitch`: two draws, whatever the sound.
     fn cube_sound_pitch(&mut self, i: usize) {
-        // RANDOM: `((this.random.nextFloat() - this.random.nextFloat()) * 0.2F + 1.0F) *
-        // pitchAdjuster`.
+        // RANDOM: the pitch takes two draws, whatever the sound.
         let r = &mut self.entities[i].random;
         r.next_float();
         r.next_float();
     }
 
-    /// `CubeMobMoveControl.setWantedMovement`.
     fn cube_set_wanted_movement(&mut self, i: usize, speed: f64) {
         let mc = &mut self.mob_mut(i).move_control;
         mc.speed_modifier = speed;
         mc.operation = Operation::MoveTo;
     }
 
-    /// `CubeMobMoveControl.setDirection`.
     pub(crate) fn cube_set_direction(&mut self, i: usize, y_rot: f32, aggressive: bool) {
         let c = self.cube_mut(i);
         c.move_y_rot = y_rot;
         c.aggressive = aggressive;
     }
 
-    /// `CubeMobMoveControl.tick`.
     pub(crate) fn cube_move_tick(&mut self, i: usize) {
         let want = self.cube(i).move_y_rot;
         let l = self.living_mut(i);
@@ -202,8 +180,7 @@ impl Sim {
         let delay = self.cube(i).jump_delay;
         self.cube_mut(i).jump_delay = delay - 1;
         if delay <= 0 {
-            // RANDOM: `this.random.nextInt(20) + 10` (`getJumpDelay`), four times as long for a
-            // magma cube.
+            // `getJumpDelay`.
             let mut d = self.entities[i].random.next_int(20) + 10;
             if self.cube(i).cube == CubeType::MagmaCube {
                 d *= 4;
@@ -213,7 +190,7 @@ impl Sim {
             }
             self.cube_mut(i).jump_delay = d;
             self.mob_jump(i);
-            // `doPlayJumpSound`: the size is always above 0.
+            // `doPlayJumpSound`: the size is always above 0, so it always plays.
             self.cube_sound_pitch(i);
         } else {
             let l = self.living_mut(i);
@@ -223,15 +200,12 @@ impl Sim {
         }
     }
 
-    /// `AbstractCubeMob.tick` before `super.tick()`.
     pub(crate) fn cube_tick_pre(&mut self, i: usize) {
         let c = self.cube_mut(i);
         c.o_squish = c.squish;
         c.squish += (c.target_squish - c.squish) * 0.5;
     }
 
-    /// `AbstractCubeMob.tick` after `super.tick()`: the squish of landing, with its particles'
-    /// and sound's draws.
     pub(crate) fn cube_tick_post(&mut self, i: usize) {
         if !self.is_living(i) {
             return;
@@ -239,7 +213,6 @@ impl Sim {
         let on_ground = self.entities[i].on_ground;
         let was = self.cube(i).was_on_ground;
         if on_ground && !was {
-            // `getDimensions(getPose()).width() * 2.0F`.
             let size = self.entities[i].size().0 * 2.0;
             let mut n = 0;
             while (n as f32) < size * 16.0 {
@@ -247,13 +220,11 @@ impl Sim {
             }
             let r = &mut self.entities[i].random;
             for _ in 0..n {
-                // RANDOM: `this.random.nextFloat() * (float) (Math.PI * 2)` and
-                // `this.random.nextFloat() * 0.5F + 0.5F`, a particle's place.
+                // RANDOM: two draws place each particle.
                 r.next_float();
                 r.next_float();
             }
-            // RANDOM: `((this.random.nextFloat() - this.random.nextFloat()) * 0.2F + 1.0F) /
-            // 0.8F`, the squish sound's pitch.
+            // RANDOM: two draws make the pitch of the squish sound.
             r.next_float();
             r.next_float();
             self.cube_mut(i).target_squish = -0.5;
@@ -267,8 +238,7 @@ impl Sim {
         c.target_squish *= if cube == CubeType::MagmaCube { 0.9 } else { 0.6 };
     }
 
-    /// `playerTouch` of cube mob `i` by player `player`, from the player's own tick: it hurts
-    /// the player if it can (`dealDamage`); a sulfur cube with a block is pushed along instead.
+    /// `playerTouch`, called from the player's own tick.
     pub(crate) fn cube_player_touch(&mut self, i: usize, player: usize) {
         if self.cube_can_deal_damage(i) {
             self.cube_deal_damage(i, player);
@@ -278,14 +248,13 @@ impl Sim {
         }
     }
 
-    /// `dealDamage`: a melee hurt of whatever touches it, in reach and in sight.
     pub(crate) fn cube_deal_damage(&mut self, i: usize, target: usize) {
         if !self.is_alive(i)
             || !self.teams_allow_damage(i, target)
             || !self.mob_within_melee_range(i, target) || !self.mob_has_line_of_sight(i, target) {
             return;
         }
-        // `getAttackDamage`: two more for a magma cube.
+        // `getAttackDamage`.
         let mut dmg = self.living(i).attributes.value("minecraft:attack_damage") as f32;
         if self.cube(i).cube == CubeType::MagmaCube {
             dmg += 2.0;
@@ -293,8 +262,7 @@ impl Sim {
         let uid = self.entities[i].uid;
         let src = DamageSource { kind: "minecraft:mob_attack", direct: Some(uid), causing: Some(uid), at: None };
         if self.living_hurt(target, &src, dmg) {
-            // RANDOM: `(this.random.nextFloat() - this.random.nextFloat()) * 0.2F + 1.0F`, the
-            // attack sound's pitch.
+            // RANDOM: two draws make the pitch of the attack sound.
             let r = &mut self.entities[i].random;
             r.next_float();
             r.next_float();
@@ -302,8 +270,7 @@ impl Sim {
         }
     }
 
-    /// `AbstractCubeMob.remove`: a big cube that dies leaves smaller ones (`convertTo` with
-    /// `SPLIT_ON_DEATH`), each made by `EntityType.create` and set up by `setUpSplitCube`.
+    /// `AbstractCubeMob.remove`, with the `SPLIT_ON_DEATH` conversion.
     pub(crate) fn cube_split(&mut self, i: usize) {
         let size = self.cube(i).size;
         if size <= 1 || !self.living(i).dead_or_dying() {
@@ -313,11 +280,10 @@ impl Sim {
         let width = self.entities[i].size().0;
         let offset = width / 2.0;
         let half = size / 2;
-        // `getSplitCount`: a sulfur cube splits in two unless it is primed.
+        // `getSplitCount`: a primed sulfur cube does not split.
         let count = if cube == CubeType::SulfurCube {
             if self.cube(i).sulfur.fuse >= 0 { 0 } else { 2 }
         } else {
-            // RANDOM: `2 + this.random.nextInt(3)`.
             2 + self.entities[i].random.next_int(3)
         };
         let id = self.living(i).id.clone();
@@ -332,7 +298,7 @@ impl Sim {
             self.share_team(i, j);
             // `setUpSplitCube`.
             self.cube_set_size(j, half, true);
-            // RANDOM: `this.random.nextFloat() * 360.0F`, the child's yaw, from the parent.
+            // RANDOM: the yaw of the child is drawn from the parent.
             let yaw = self.entities[i].random.next_float() * 360.0;
             let at = [parent_pos[0] + xd as f64, parent_pos[1] + 0.5, parent_pos[2] + zd as f64];
             self.set_entity_pos(j, at);
@@ -348,9 +314,8 @@ impl Sim {
         }
     }
 
-    /// `ConversionType.SPLIT_ON_DEATH.convert`: what the child takes from its parent.
+    /// `ConversionType.SPLIT_ON_DEATH.convert`.
     fn cube_convert_common(&mut self, from: usize, to: usize) {
-        // `SPLIT_ON_DEATH.convert`: the first passenger gets off, and a leash drops.
         if let Some(p) = self.entities[from].passengers.first().and_then(|&u| self.index_of(u)) {
             self.entity_stop_riding(p);
         }
@@ -390,14 +355,12 @@ impl Sim {
         self.entities[to].portal_cooldown = self.entities[from].portal_cooldown;
     }
 
-    /// `setSpawnSize` of a slime or magma cube: 1, 2 or 4, drawn from the level's generator.
+    /// RANDOM: the size is drawn from the level's generator.
     fn cube_set_spawn_size(&mut self, i: usize) {
-        // RANDOM: `random.nextInt(3)` on `level.getRandom()`.
         let mut scale = self.random.next_int(3);
         if scale < 2 {
             let p = self.entities[i].block_pos();
             let special = self.special_multiplier(p);
-            // RANDOM: `random.nextFloat() < 0.5F * difficulty.getSpecialMultiplier()`.
             if self.random.next_float() < 0.5 * special {
                 scale += 1;
             }
@@ -407,14 +370,13 @@ impl Sim {
         self.cube_set_size(i, 1 << scale, true);
     }
 
-    /// What the constructor and `readAdditionalSaveData` leave a summoned cube: size 1 (`Size`
-    /// 0) and the health `LivingEntity` then reads, its maximum.
+    /// A summoned cube has size 1 and the health `readAdditionalSaveData` leaves it, its maximum.
     pub(crate) fn cube_construct(&mut self, i: usize) {
-        // `CubeMobMoveControl`'s constructor: `180.0F * cubeMob.getYRot() / (float) Math.PI`,
-        // with the yaw the constructor drew in radians.
+        // `CubeMobMoveControl` converts the yaw to degrees, because the constructor drew it in
+        // radians.
         let y = self.living(i).ctor_y_rot;
         self.cube_mut(i).move_y_rot = 180.0 * y / std::f32::consts::PI;
-        // `CubeMobFloatGoal`'s constructor.
+        // The constructor of `CubeMobFloatGoal`.
         if let Some(nav) = self.mob_mut(i).nav.as_mut() {
             nav.set_can_float(true);
         }
@@ -424,7 +386,6 @@ impl Sim {
         l.set_health(max);
     }
 
-    /// `AbstractCubeMob.registerGoals`' own goals, around the type's `addBehaviourGoals`.
     pub(crate) fn cube_register_base_goals(&mut self, i: usize) {
         let m = self.mob_mut(i);
         m.goals.add(1, CubeMobFloatGoal);
@@ -432,7 +393,6 @@ impl Sim {
         m.goals.add(5, CubeMobKeepOnJumpingGoal);
     }
 
-    /// `jumpFromGround`: straight up at the jump power, faster for a big magma cube.
     fn cube_jump_from_ground(&mut self, i: usize) {
         let mut power = self.jump_power(i);
         if self.cube(i).cube == CubeType::MagmaCube {
@@ -442,7 +402,7 @@ impl Sim {
     }
 }
 
-/// `Math.abs(target.getY() - this.getY()) <= 4.0`, the player selector of slimes and magma cubes.
+/// The player selector of slimes and magma cubes.
 fn within_four_up_or_down(sim: &Sim, me: Option<usize>, t: usize) -> bool {
     me.is_some_and(|m| (sim.entities[t].pos[1] - sim.entities[m].pos[1]).abs() <= 4.0)
 }
@@ -459,19 +419,15 @@ fn register_hunting_goals(sim: &mut Sim, i: usize) {
     m.targets.add(3, NearestAttackableTargetGoal::new(EntityFilter::Type("minecraft:iron_golem"), true));
 }
 
-/// `minecraft:slime`.
 #[derive(Debug)]
 pub struct Slime;
 
-/// `minecraft:magma_cube`.
 #[derive(Debug)]
 pub struct MagmaCube;
 
-/// What `Slime` and `MagmaCube` do alike, by their [`CubeType`].
 macro_rules! cube_kind {
     ($t:ty, $cube:expr) => {
         impl MobKind for $t {
-            /// `canBeABaby`: never.
             fn can_be_a_baby(&self) -> bool {
                 false
             }
@@ -496,15 +452,14 @@ macro_rules! cube_kind {
                 sim.cube_move_tick(i);
             }
 
-            /// `finalizeSpawn`: `AgeableMobGroupData(false)` (no baby, no draw), `Mob`'s, then
-            /// the size.
+            /// `AgeableMobGroupData(false)` makes no baby and draws nothing.
             fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
                 sim.default_group(None);
                 sim.mob_finalize_spawn(i, reason);
                 sim.cube_set_spawn_size(i);
             }
 
-            /// Cube mobs make no ambient sound, so `makeSound` draws no pitch.
+            /// Without an ambient sound, `makeSound` draws no pitch.
             fn has_ambient_sound(&self, _sim: &Sim, _i: usize) -> bool {
                 false
             }
@@ -544,7 +499,7 @@ macro_rules! cube_kind {
                 sim.cube_split(i);
             }
 
-            /// `push(Entity)`: an iron golem bumping into it is hurt.
+            /// `push(Entity)`.
             fn after_pushed_by(&self, sim: &mut Sim, i: usize, other: usize) {
                 if sim.living_by_index_is(other, "minecraft:iron_golem") && sim.cube_can_deal_damage(i) {
                     sim.cube_deal_damage(i, other);
@@ -562,13 +517,11 @@ cube_kind!(Slime, CubeType::Slime);
 cube_kind!(MagmaCube, CubeType::MagmaCube);
 
 impl Sim {
-    /// Whether entity `j` is a living entity of type `id`.
     pub(crate) fn living_by_index_is(&self, j: usize, id: &str) -> bool {
         self.is_living(j) && self.living(j).id == id
     }
 }
 
-/// `AbstractCubeMob.CubeMobFloatGoal`: jumps most ticks in water or lava, moving on.
 #[derive(Clone, Debug)]
 pub struct CubeMobFloatGoal;
 
@@ -588,7 +541,6 @@ impl Goal for CubeMobFloatGoal {
     }
 
     fn tick(&mut self, sim: &mut Sim, me: usize) {
-        // RANDOM: `this.cubeMob.getRandom().nextFloat() < 0.8F`.
         if sim.entities[me].random.next_float() < 0.8 {
             sim.mob_jump(me);
         }
@@ -596,8 +548,6 @@ impl Goal for CubeMobFloatGoal {
     }
 }
 
-/// `AbstractCubeMob.CubeMobRandomDirectionGoal`: with nothing to hunt, a new way to face every
-/// two to five seconds.
 #[derive(Clone, Debug)]
 pub struct CubeMobRandomDirectionGoal {
     chosen_degrees: f32,
@@ -620,17 +570,14 @@ impl Goal for CubeMobRandomDirectionGoal {
     fn tick(&mut self, sim: &mut Sim, me: usize) {
         self.next_randomize_time -= 1;
         if self.next_randomize_time <= 0 {
-            // RANDOM: `this.adjustedTickDelay(40 + this.cubeMob.getRandom().nextInt(60))`.
             let t = 40 + sim.entities[me].random.next_int(60);
             self.next_randomize_time = adjusted_tick_delay(self.requires_update_every_tick(), t);
-            // RANDOM: `this.cubeMob.getRandom().nextInt(360)`.
             self.chosen_degrees = sim.entities[me].random.next_int(360) as f32;
         }
         sim.cube_set_direction(me, self.chosen_degrees, false);
     }
 }
 
-/// `AbstractCubeMob.CubeMobKeepOnJumpingGoal`: keeps hopping on when not riding.
 #[derive(Clone, Debug)]
 pub struct CubeMobKeepOnJumpingGoal;
 
@@ -650,8 +597,6 @@ impl Goal for CubeMobKeepOnJumpingGoal {
     }
 }
 
-/// `AbstractCubeMob.CubeMobAttackGoal`: turns to its target and hops at it, angrily when it can
-/// hurt, until it tires after 300 ticks.
 #[derive(Clone, Debug)]
 pub struct CubeMobAttackGoal {
     grow_tired_timer: i32,

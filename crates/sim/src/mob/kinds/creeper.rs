@@ -1,6 +1,3 @@
-//! `Creeper`: it creeps up on players, swells and explodes (twice as hard when charged by
-//! lightning), keeps away from cats and ocelots, and a charged creeper's blast takes heads.
-
 use crate::Sim;
 use crate::explosion::Interaction;
 use crate::goal_basics;
@@ -16,23 +13,18 @@ use crate::still::Cloud;
 use crate::vibration::GameEvent;
 use std::any::Any;
 
-/// `minecraft:creeper`.
 #[derive(Debug)]
 pub struct Creeper;
 
-/// What a creeper keeps.
 #[derive(Clone, Debug)]
 pub struct CreeperExt {
-    /// `oldSwell`, `swell`, `maxSwell` and `explosionRadius`.
     pub old_swell: i32,
     pub swell: i32,
     pub max_swell: i32,
     pub explosion_radius: i32,
-    /// `DATA_SWELL_DIR`, `DATA_IS_POWERED` and `DATA_IS_IGNITED`.
     pub swell_dir: i32,
     pub powered: bool,
     pub ignited: bool,
-    /// `droppedSkulls`.
     pub dropped_skulls: bool,
 }
 
@@ -61,7 +53,6 @@ impl MobExt for CreeperExt {
 }
 
 impl Sim {
-    /// The creeper state of the mob with id `uid`.
     pub fn creeper_by_id(&self, uid: u64) -> Option<&CreeperExt> {
         self.mob_ext::<CreeperExt>(self.index_of(uid)?)
     }
@@ -70,14 +61,13 @@ impl Sim {
         self.mob_ext_mut::<CreeperExt>(i)
     }
 
-    /// `Creeper.mobInteract` with `#creeper_igniters` (flint and steel or a fire charge): the
-    /// sound's pitch is drawn, and it is lit (`ignite`).
+    /// Part of `Creeper.mobInteract`. Returns false when `uid` is not a creeper.
     pub fn creeper_ignite(&mut self, uid: u64) -> bool {
         let Some(i) = self.index_of(uid) else { return false };
         if self.creeper_mut(i).is_none() {
             return false;
         }
-        // RANDOM: `this.random.nextFloat() * 0.4F + 0.8F`, the igniting sound's pitch.
+        // RANDOM: this draws the pitch of the igniting sound.
         self.entities[i].random.next_float();
         if let Some(c) = self.creeper_mut(i) {
             c.ignited = true;
@@ -85,8 +75,6 @@ impl Sim {
         true
     }
 
-    /// `Creeper.explodeCreeper`: dead at once, a blast of 3 (6 when powered), a cloud of its
-    /// effects, and it is gone.
     fn creeper_explode(&mut self, i: usize) {
         let Some(c) = self.creeper_mut(i).cloned() else { return };
         let multiplier = if c.powered { 2.0 } else { 1.0 };
@@ -114,16 +102,15 @@ impl Sim {
             };
             self.summon_area_effect_cloud(at, cloud);
         }
-        // `triggerOnDeathMobEffects(KILLED)`, then `discard`, whose own trigger finds none.
+        // `triggerOnDeathMobEffects(KILLED)`. The one in `discard` then finds no effects.
         self.living_death_mob_effects(i);
         self.entities[i].alive = false;
     }
 }
 
-/// `SwellGoal`: with a target within 3 it stands and swells while it sees it within 7.
 #[derive(Clone, Debug)]
 pub struct SwellGoal {
-    /// The target, by entity id.
+    /// The target's uid.
     pub target: Option<u64>,
 }
 
@@ -170,8 +157,7 @@ impl Goal for SwellGoal {
 }
 
 impl MobKind for Creeper {
-    /// `Creeper.mobInteract`: `#creeper_igniters` light it; one that wears out wears by one, and
-    /// another is used up. A creative player keeps it, as `Player.interactOn` puts the count back.
+    /// A creative player keeps the item, as `Player.interactOn` puts the count back.
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         let Some(st) = sim.living(player).item(hand).cloned() else { return false };
         if !crate::mob::goals::item_in_tag(sim, &st, "minecraft:creeper_igniters") {
@@ -187,7 +173,6 @@ impl MobKind for Creeper {
         true
     }
 
-    /// `Creeper.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);
         let m = sim.mob_mut(i);
@@ -207,7 +192,6 @@ impl MobKind for Creeper {
         Some(Box::new(CreeperExt::default()))
     }
 
-    /// `Creeper.tick` before `Mob`'s: the fuse burns up or down, and at its end it explodes.
     fn tick_pre(&self, sim: &mut Sim, i: usize) {
         if !sim.is_alive(i) {
             return;
@@ -227,7 +211,7 @@ impl MobKind for Creeper {
             c.swell = c.max_swell;
         }
         if primed {
-            // The primed sound has a fixed pitch.
+            // The primed sound has a fixed pitch, so nothing is drawn.
             sim.entity_event(i, GameEvent::PrimeFuse, None);
         }
         if explode {
@@ -235,7 +219,6 @@ impl MobKind for Creeper {
         }
     }
 
-    /// `Creeper.setTarget`: never a goat.
     fn set_target(&self, sim: &mut Sim, i: usize, target: Option<usize>) {
         if target.is_some_and(|t| sim.is_living(t) && sim.living(t).id == "minecraft:goat") {
             return;
@@ -243,13 +226,11 @@ impl MobKind for Creeper {
         sim.mob_set_target_default(i, target);
     }
 
-    /// `Creeper.getMaxFallDistance`: with a target it will drop as far as its health allows.
     fn max_fall_distance(&self, sim: &Sim, i: usize) -> Option<i32> {
         let allowed = if sim.mob_target(i).is_none() { 0.0 } else { sim.living(i).health - 1.0 };
         Some((allowed + 3.0).floor() as i32)
     }
 
-    /// `Creeper.causeFallDamage`: a fall swells it, up to five short of its fuse.
     fn after_cause_fall_damage(&self, sim: &mut Sim, i: usize, fall: f64) {
         if let Some(c) = sim.creeper_mut(i) {
             c.swell += (fall * 1.5) as i32;
@@ -259,12 +240,11 @@ impl MobKind for Creeper {
         }
     }
 
-    /// `Creeper.doHurtTarget`: its melee goal only brings it close; it never bites.
+    /// The melee goal only brings it close.
     fn do_hurt_target(&self, _sim: &mut Sim, _i: usize, _target: usize) -> bool {
         true
     }
 
-    /// `Creeper.thunderHit`: `Entity.thunderHit`, then lightning charges it.
     fn thunder_hit(&self, sim: &mut Sim, i: usize, _bolt: u64) -> bool {
         sim.thunder_hit(i);
         if let Some(c) = sim.creeper_mut(i) {
@@ -273,14 +253,12 @@ impl MobKind for Creeper {
         true
     }
 
-    /// `Creeper.killedEntity`: a charged creeper's victim drops its head once
-    /// (`charged_creeper/root`), if the creeper may drop loot.
     fn killed_entity(&self, sim: &mut Sim, i: usize, victim: usize, _src: &DamageSource) -> bool {
         let should_drop = !sim.living(i).is_baby() && sim.rule_on("mob_drops", true);
         let ready = sim.mob_ext::<CreeperExt>(i).is_some_and(|c| c.powered && !c.dropped_skulls);
         if should_drop && ready {
-            // `charged_creeper/root` picks the victim type's table with `entity_properties`
-            // conditions; written out here.
+            // `charged_creeper/root` picks the table with `entity_properties` conditions, written
+            // out here.
             let table = match sim.living(victim).id.as_str() {
                 "minecraft:piglin" => Some("minecraft:charged_creeper/piglin"),
                 "minecraft:creeper" => Some("minecraft:charged_creeper/creeper"),

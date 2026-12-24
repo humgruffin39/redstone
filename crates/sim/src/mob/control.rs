@@ -6,12 +6,12 @@ use crate::Sim;
 use crate::entity::CollCtx;
 use rdk_core::Pos;
 
+/// [`MobKind::custom_move_tick`](super::MobKind::custom_move_tick) runs `Custom`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MoveKind {
     Default,
     Flying { max_turn: i32, hovers_in_place: bool },
     SmoothSwimming { max_turn_x: i32, max_turn_y: i32, in_water_speed: f32, outside_water_speed: f32, gravity: bool },
-    /// [`MobKind::custom_move_tick`](super::MobKind::custom_move_tick) runs it.
     Custom,
 }
 
@@ -70,12 +70,12 @@ impl MoveControl {
     }
 }
 
+/// `reset_x_rot` is `resetXRotOnTick`, which a few mobs override to false.
+/// [`MobKind::custom_look_tick`](super::MobKind::custom_look_tick) runs `Custom`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LookKind {
-    /// `reset_x_rot` is `resetXRotOnTick`, which a few mobs override to false.
     Default { reset_x_rot: bool },
     SmoothSwimming { max_y_rot_from_center: i32 },
-    /// [`MobKind::custom_look_tick`](super::MobKind::custom_look_tick) runs it.
     Custom,
 }
 

@@ -1,7 +1,3 @@
-//! `Bee` and the bee side of `BeehiveBlockEntity`: bees find a hive, fly out to pollinate
-//! flowers, grow crops on the way back, and go into the hive (its block entity's occupants) to
-//! make honey; an angry bee stings once and dies of it later.
-
 use crate::Sim;
 use crate::goal_basics;
 use crate::level::flag;
@@ -30,31 +26,27 @@ const ROLL: u8 = 2;
 const HAS_STUNG: u8 = 4;
 const HAS_NECTAR: u8 = 8;
 
-/// `BeehiveBlockEntity.MAX_OCCUPANTS`.
 const MAX_OCCUPANTS: usize = 3;
 
-/// What a bee keeps of its own.
 #[derive(Clone, Debug, Default)]
 pub struct BeeExt {
     /// `DATA_FLAGS_ID`: rolling 2, has stung 4, has nectar 8.
     pub flags: u8,
     pub roll_amount: f32,
     pub time_since_sting: i32,
-    /// `ticksWithoutNectarSinceExitingHive`.
+    /// Counts since the bee left its hive.
     pub ticks_without_nectar: i32,
-    /// `stayOutOfHiveCountdown`.
     pub stay_out_of_hive: i32,
-    /// `numCropsGrownSincePollination`.
+    /// Counts since the last pollination.
     pub crops_grown: i32,
-    /// `remainingCooldownBeforeLocatingNewHive` and `...NewFlower`.
     pub hive_cooldown: i32,
     pub flower_cooldown: i32,
     pub saved_flower: Option<Pos>,
     pub hive_pos: Option<Pos>,
     pub under_water_ticks: i32,
-    /// `beePollinateGoal.pollinating`, which the navigation and the look control read.
+    /// The state of `beePollinateGoal`, which the navigation and the look control read.
     pub pollinating: bool,
-    /// `goToHiveGoal.blacklistedTargets`, which `BeeLocateHiveGoal` reads.
+    /// The state of `goToHiveGoal`, which `BeeLocateHiveGoal` reads.
     pub blacklisted_hives: Vec<Pos>,
 }
 
@@ -87,7 +79,6 @@ fn ext_mut(sim: &mut Sim, i: usize) -> &mut BeeExt {
     sim.mob_ext_mut::<BeeExt>(i).expect("a bee")
 }
 
-/// The bee state of mob `uid`.
 pub fn bee_ext(sim: &Sim, uid: u64) -> Option<&BeeExt> {
     sim.index_of(uid).filter(|&i| sim.is_mob(i)).and_then(|i| sim.mob_ext::<BeeExt>(i))
 }
@@ -105,7 +96,7 @@ fn set_flag(sim: &mut Sim, i: usize, f: u8, v: bool) {
     }
 }
 
-/// `Vec3i.closerThan(other, distance)`: integer squared distance under `distance` squared.
+/// `Vec3i.closerThan`.
 fn pos_closer_than(a: Pos, b: Pos, distance: i32) -> bool {
     let (dx, dy, dz) = ((a.x - b.x) as i64, (a.y - b.y) as i64, (a.z - b.z) as i64);
     dx * dx + dy * dy + dz * dz < (distance as i64) * (distance as i64)
@@ -137,7 +128,6 @@ fn nbt_int(m: &NbtMap, k: &str) -> Option<i64> {
     }
 }
 
-/// `Bee.attractsBees`: a block of `bee_attractive` not waterlogged, and only a sunflower's top.
 pub(crate) fn attracts_bees(sim: &Sim, pos: Pos) -> bool {
     let s = sim.get(pos);
     if !sim.p.info(s).has_tag("minecraft:bee_attractive") {
@@ -149,7 +139,6 @@ pub(crate) fn attracts_bees(sim: &Sim, pos: Pos) -> bool {
     sim.p.info(s).id != "minecraft:sunflower" || sim.p.data.get(s, "half") == Some("upper")
 }
 
-/// Why `BeehiveBlockEntity.releaseOccupant` lets a bee out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BeeRelease {
     HoneyDelivered,
@@ -157,21 +146,17 @@ pub(crate) enum BeeRelease {
     Emergency,
 }
 
-// The hive's side.
 impl Sim {
-    /// A beehive or bee nest block entity at `pos` (`BlockEntityTypes.BEEHIVE`).
     pub(crate) fn beehive_at(&self, pos: Pos) -> bool {
         self.bes.get(pos).is_some() && self.p.info(self.get(pos)).is_a("BeehiveBlock")
     }
 
-    /// `BeehiveBlockEntity.isFireNearby`: a `FireBlock` in the 3 by 3 by 3 around the hive.
     pub(crate) fn fire_near_beehive(&self, pos: Pos) -> bool {
         (-1..=1).any(|dx| {
             (-1..=1).any(|dy| (-1..=1).any(|dz| self.p.info(self.get(Pos::new(pos.x + dx, pos.y + dy, pos.z + dz))).is_a("FireBlock")))
         })
     }
 
-    /// The occupants stored in the hive at `pos`.
     fn beehive_bees(&self, pos: Pos) -> Vec<Nbt> {
         match self.be_tag(pos, "bees") {
             Some(Nbt::List(l)) => l,
@@ -179,12 +164,11 @@ impl Sim {
         }
     }
 
-    /// `BeehiveBlockEntity.isFull`.
     pub(crate) fn beehive_is_full(&self, pos: Pos) -> bool {
         self.beehive_bees(pos).len() == MAX_OCCUPANTS
     }
 
-    /// `BeehiveBlockEntity.isFireNearby`: fire in the 3 by 3 by 3 around it.
+    /// `BeehiveBlockEntity.isFireNearby`.
     pub(crate) fn beehive_fire_nearby(&self, pos: Pos) -> bool {
         (-1..=1).any(|x| {
             (-1..=1).any(|y| {
@@ -193,8 +177,6 @@ impl Sim {
         })
     }
 
-    /// `BeehiveBlockEntity.addOccupant`: the bee's saved data becomes an occupant (out after
-    /// 2400 ticks with nectar, else 600), the hive may take its flower, and the bee is gone.
     pub(crate) fn beehive_add_occupant(&mut self, pos: Pos, i: usize) {
         let mut bees = self.beehive_bees(pos);
         if bees.len() >= MAX_OCCUPANTS {
@@ -213,8 +195,8 @@ impl Sim {
         self.set_be_tag(pos, "bees", Some(Nbt::List(bees)));
         if let Some(flower) = ext(self, i).saved_flower {
             let hive_has = self.be_tag(pos, "flower_pos").is_some();
-            // RANDOM: `this.level.getRandom().nextBoolean()`, whether the hive takes this bee's
-            // flower over the one it knows.
+            // RANDOM: this draws from the level's generator, and only when the hive already has a
+            // flower.
             if !hive_has || self.random.next_bool() {
                 self.set_be_tag(pos, "flower_pos", Some(pos_nbt(flower)));
             }
@@ -226,8 +208,8 @@ impl Sim {
         self.block_entity_super_changed(pos);
     }
 
-    /// `Entity.save` of a bee less `BeehiveBlockEntity.IGNORED_BEE_TAGS`: what the simulator
-    /// keeps of it. Effects, names and the like are not saved.
+    /// `Entity.save` without `BeehiveBlockEntity.IGNORED_BEE_TAGS`. Effects and names are not saved
+    /// here.
     fn bee_save(&self, i: usize) -> NbtMap {
         let e = ext(self, i);
         let m = self.mob(i);
@@ -272,13 +254,12 @@ impl Sim {
             _ => NbtMap::new(),
         };
         if !matches!(data.get("id"), Some(Nbt::String(id)) if id == "minecraft:bee") {
-            // `createEntity` gives nothing for a type not in `beehive_inhabitors`.
+            // `createEntity` gives nothing for a type outside `beehive_inhabitors`.
             self.note(pos, "something other than a bee is in the hive; it is not let out");
             return (false, None);
         }
         let ticks_in_hive = nbt_int(bee, "ticks_in_hive").unwrap_or(0) as i32;
-        // `createEntity`: the bee loads (its constructor draws), without gravity, knowing the hive.
-        // `delta` places it in front of the hive, or inside it when the front is blocked.
+        // `delta` places the bee in front of the hive, or inside it when the front is blocked.
         let (w, h) = (0.7f32, 0.6f32);
         let delta = if blocked { 0.0 } else { 0.55 + (w / 2.0) as f64 };
         let (sx, sz) = (facing_step(facing).0 as f64, facing_step(facing).1 as f64);
@@ -297,7 +278,7 @@ impl Sim {
         let Some(b) = self.index_of(uid) else { return (false, None) };
         self.bee_load(b, &data);
         ext_mut(self, b).hive_pos = Some(pos);
-        // `setBeeReleaseData`: its age and love go on by the time spent inside.
+        // `setBeeReleaseData`: the time spent inside counts for its age and love.
         let m = self.mob_mut(b);
         if !m.age_locked {
             if m.age < 0 {
@@ -307,7 +288,7 @@ impl Sim {
             }
         }
         m.in_love = (m.in_love - ticks_in_hive).max(0);
-        // RANDOM: `random.nextFloat() < 0.9F`, whether the bee takes the hive's flower.
+        // RANDOM: this draws only for a bee that knows no flower yet.
         if let Some(f) = flower
             && ext(self, b).saved_flower.is_none()
             && self.random.next_float() < 0.9
@@ -321,7 +302,6 @@ impl Sim {
             if let Some(honey) = self.p.data.get(state, "honey_level").and_then(|h| h.parse::<i32>().ok())
                 && honey < 5
             {
-                // RANDOM: `random.nextInt(100) == 0`, a second level of honey.
                 let mut more = if self.random.next_int(100) == 0 { 2 } else { 1 };
                 if honey + more > 5 {
                     more -= 1;
@@ -336,7 +316,7 @@ impl Sim {
         (true, Some(b))
     }
 
-    /// The bee's `readAdditionalSaveData` and `AgeableMob`'s, from what [`Sim::bee_save`] kept.
+    /// Reads what [`Sim::bee_save`] kept.
     fn bee_load(&mut self, b: usize, data: &NbtMap) {
         let nectar = nbt_int(data, "HasNectar").unwrap_or(0) != 0;
         let stung = nbt_int(data, "HasStung").unwrap_or(0) != 0;
@@ -362,8 +342,7 @@ impl Sim {
         }
     }
 
-    /// `BeehiveBlockEntity.releaseAllOccupants` from `bees`, the occupants of the hive at `pos`
-    /// as `state`. Returns the ones left inside and the bees that came out.
+    /// Returns the bees left inside and the ones that came out.
     pub(crate) fn beehive_release_list(
         &mut self,
         pos: Pos,
@@ -391,8 +370,6 @@ impl Sim {
         (kept, spawned)
     }
 
-    /// `BeehiveBlockEntity.emptyAllLivingFromHive(player, state, status)` for the hive at `pos`:
-    /// the bees come out, and those within 4 of the player go for it unless smoke calms them.
     pub(crate) fn beehive_empty(&mut self, pos: Pos, state: rdk_core::data::StateId, player: Option<usize>, status: BeeRelease) {
         if !self.beehive_at(pos) {
             return;
@@ -410,8 +387,7 @@ impl Sim {
         self.beehive_released_near(pos, &spawned, player);
     }
 
-    /// The end of `emptyAllLivingFromHive`: bees within 4 of the player target it, or, under
-    /// smoke, stay out of the hive for 400 ticks.
+    /// The end of `emptyAllLivingFromHive`. Smoke calms the bees.
     pub(crate) fn beehive_released_near(&mut self, pos: Pos, spawned: &[usize], player: Option<usize>) {
         let Some(p) = player else { return };
         let uids: Vec<u64> = spawned.iter().map(|&b| self.entities[b].uid).collect();
@@ -427,8 +403,6 @@ impl Sim {
         }
     }
 
-    /// `BeehiveBlock.angerNearbyBees`: bees within 8 (6 up and down) with no target go for a
-    /// player there, drawn from the level's generator.
     pub(crate) fn beehive_anger_nearby_bees(&mut self, pos: Pos) {
         let b = [pos.x as f64, pos.y as f64, pos.z as f64, pos.x as f64 + 1.0, pos.y as f64 + 1.0, pos.z as f64 + 1.0];
         let area = inflate(&b, 8.0, 6.0, 8.0);
@@ -445,7 +419,7 @@ impl Sim {
         for u in bees {
             let Some(b) = self.index_of(u) else { continue };
             if self.mob_target(b).is_none() {
-                // RANDOM: `Util.getRandom(playersToBeAngryAt, level.getRandom())`.
+                // RANDOM: this draws from the level's generator.
                 let k = self.random.next_int(players.len() as i32) as usize;
                 let t = self.index_of(players[k]);
                 self.mob_set_target(b, t);
@@ -454,7 +428,6 @@ impl Sim {
     }
 }
 
-/// `Direction.getStepX` and `getStepZ`.
 fn facing_step(d: Dir) -> (i32, i32) {
     match d {
         Dir::East => (1, 0),
@@ -465,9 +438,8 @@ fn facing_step(d: Dir) -> (i32, i32) {
     }
 }
 
-// The bee's side.
 impl Sim {
-    /// `getBeehiveBlockEntity`: the hive it knows, when within 48 and still a hive.
+    /// `getBeehiveBlockEntity`.
     fn bee_hive(&self, i: usize) -> Option<Pos> {
         let h = ext(self, i).hive_pos?;
         (!self.bee_too_far(i, h) && self.beehive_at(h)).then_some(h)
@@ -477,27 +449,22 @@ impl Sim {
         pos_closer_than(p, self.entities[i].block_pos(), d)
     }
 
-    /// `isTooFarAway`: 48 or more away.
     fn bee_too_far(&self, i: usize, p: Pos) -> bool {
         !self.bee_closer_than(i, p, 48)
     }
 
-    /// `dropHive`.
     fn bee_drop_hive(&mut self, i: usize) {
         let e = ext_mut(self, i);
         e.hive_pos = None;
         e.hive_cooldown = 200;
     }
 
-    /// `dropFlower`.
     fn bee_drop_flower(&mut self, i: usize) {
         ext_mut(self, i).saved_flower = None;
-        // RANDOM: `Mth.nextInt(this.random, 20, 60)`.
         let c = self.entities[i].random.next_int_between(20, 60);
         ext_mut(self, i).flower_cooldown = c;
     }
 
-    /// `setHasNectar`.
     fn bee_set_nectar(&mut self, i: usize, v: bool) {
         if v {
             ext_mut(self, i).ticks_without_nectar = 0;
@@ -505,7 +472,6 @@ impl Sim {
         set_flag(self, i, HAS_NECTAR, v);
     }
 
-    /// `wantsToEnterHive`.
     fn bee_wants_to_enter_hive(&self, i: usize) -> bool {
         let e = ext(self, i);
         if e.stay_out_of_hive > 0 || e.pollinating || e.has_stung() || self.mob_target(i).is_some() {
@@ -516,7 +482,6 @@ impl Sim {
         wants && !self.bee_hive(i).is_some_and(|h| self.beehive_fire_nearby(h))
     }
 
-    /// `pathfindRandomlyTowards`: part of the way, by `AirRandomPos.getPosTowards`.
     fn bee_pathfind_randomly_towards(&mut self, i: usize, target: Pos) {
         let tv = [target.x as f64 + 0.5, target.y as f64, target.z as f64 + 0.5];
         let bp = self.entities[i].block_pos();
@@ -549,7 +514,7 @@ impl Sim {
         }
     }
 
-    /// `doHurtTarget`: a sting, poison on normal (10 seconds) and hard (18), and the bee calms.
+    /// `Bee.doHurtTarget`.
     fn bee_sting(&mut self, i: usize, t: usize) -> bool {
         let uid = self.entities[i].uid;
         let src = DamageSource { kind: "minecraft:sting", direct: Some(uid), causing: Some(uid), at: None };
@@ -576,7 +541,6 @@ impl Sim {
     }
 }
 
-/// `this::isAngryAt`.
 fn angry_at(sim: &Sim, me: Option<usize>, t: usize) -> bool {
     me.is_some_and(|me| sim.neutral_angry_at(me, t))
 }
@@ -585,21 +549,18 @@ fn bee_food(sim: &Sim, st: &Stack) -> bool {
     item_in_tag(sim, st, "minecraft:bee_food")
 }
 
-/// `minecraft:bee`.
 #[derive(Debug)]
 pub struct Bee;
 
 impl MobKind for Bee {
-    /// `Bee.isFlapping`: in flight, each `TICKS_PER_FLAP` (`Mth.ceil(1.4959966F)`) ticks.
+    /// `TICKS_PER_FLAP` is 2.
     fn is_flapping(&self, sim: &Sim, i: usize) -> bool {
         !sim.entities[i].on_ground && (sim.entities[i].ticks as i32) % 2 == 0
     }
 
-    /// `Bee.registerGoals`. The two validating goals draw their cooldowns as they are made.
+    /// The two validating goals draw their cooldowns when they are made, the hive one first.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
-        // RANDOM: `Mth.nextInt(Bee.this.random, 20, 40)`, `ValidateHiveGoal`'s cooldown.
         let hive_cd = sim.entities[i].random.next_int_between(20, 40);
-        // RANDOM: `Mth.nextInt(Bee.this.random, 20, 40)`, `ValidateFlowerGoal`'s cooldown.
         let flower_cd = sim.entities[i].random.next_int_between(20, 40);
         let float = FloatGoal::new(sim, i);
         let g = &mut sim.mob_mut(i).goals;
@@ -628,10 +589,8 @@ impl MobKind for Bee {
         t.add(3, ResetUniversalAngerTargetGoal::new(true));
     }
 
-    /// The field initialiser's draw, then the constructor: its own path malus, and the
-    /// navigation that `createNavigation` set up (no doors, paths up to 48).
+    /// RANDOM: a field initialiser draws the flower cooldown before the constructor runs.
     fn construct(&self, sim: &mut Sim, i: usize) {
-        // RANDOM: `Mth.nextInt(this.random, 20, 60)`, `remainingCooldownBeforeLocatingNewFlower`.
         let c = sim.entities[i].random.next_int_between(20, 60);
         ext_mut(sim, i).flower_cooldown = c;
         let pm = sim.path_mob(i);
@@ -660,7 +619,7 @@ impl MobKind for Bee {
         LookKind::Custom
     }
 
-    /// `BeeLookControl.tick`: not while angry; the pitch is kept while pollinating.
+    /// The pitch is kept while pollinating.
     fn custom_look_tick(&self, sim: &mut Sim, i: usize) {
         if !sim.neutral_is_angry(i) {
             let reset = !ext(sim, i).pollinating;
@@ -668,7 +627,6 @@ impl MobKind for Bee {
         }
     }
 
-    /// The navigation's `tick`: not while pollinating.
     fn nav_ticks(&self, sim: &Sim, i: usize) -> bool {
         !ext(sim, i).pollinating
     }
@@ -677,12 +635,10 @@ impl MobKind for Bee {
         Some(Box::new(BeeExt::default()))
     }
 
-    /// `getWalkTargetValue`: air is worth 10, anything else nothing.
     fn walk_target_value(&self, sim: &Sim, _i: usize, pos: Pos) -> f32 {
         if sim.p.is_air(sim.get(pos)) { 10.0 } else { 0.0 }
     }
 
-    /// `getAmbientSound` is null: no sound and no pitch drawn.
     fn has_ambient_sound(&self, _sim: &Sim, _i: usize) -> bool {
         false
     }
@@ -691,13 +647,11 @@ impl MobKind for Bee {
         true
     }
 
-    /// `Bee.jumpInLiquid`: 0.01 up, in water or lava.
     fn jump_in_liquid(&self, sim: &mut Sim, i: usize, _lava: bool) -> bool {
         sim.entities[i].vel[1] += 0.01;
         true
     }
 
-    /// `checkFallDamage` does nothing.
     fn checks_fall_damage(&self) -> bool {
         false
     }
@@ -706,14 +660,12 @@ impl MobKind for Bee {
         bee_food(sim, stack)
     }
 
-    /// `Bee.tick` after `super.tick()`: nectar dripping now and then, and the roll.
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         let e = ext(sim, i);
-        // RANDOM: `this.random.nextFloat() < 0.05F`, for nectar particles.
+        // RANDOM: this draws only while nectar can drip, and the draws below place the particles.
         if e.has_nectar() && e.crops_grown < 10 && sim.entities[i].random.next_float() < 0.05 {
             let mut k = 0;
-            // RANDOM: `i < this.random.nextInt(2) + 1`, asked before each particle and once
-            // more at the end; each particle draws two `level.getRandom().nextDouble()`.
+            // RANDOM: the loop condition draws before each particle and once more at the end.
             while k < sim.entities[i].random.next_int(2) + 1 {
                 sim.random.next_double();
                 sim.random.next_double();
@@ -725,7 +677,7 @@ impl MobKind for Bee {
         e.roll_amount = if rolling { (e.roll_amount + 0.2).min(1.0) } else { (e.roll_amount - 0.24).max(0.0) };
     }
 
-    /// `Bee.customServerAiStep`, which does not call `Animal`'s.
+    /// `Bee.customServerAiStep` does not call that of `Animal`.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
         let uid = sim.entities[i].uid;
         let stung = ext(sim, i).has_stung();
@@ -741,8 +693,6 @@ impl MobKind for Bee {
         if stung {
             ext_mut(sim, i).time_since_sting += 1;
             let t = ext(sim, i).time_since_sting;
-            // RANDOM: `this.random.nextInt(Mth.clamp(1200 - this.timeSinceSting, 1, 1200)) == 0`,
-            // every fifth tick.
             if t % 5 == 0 && sim.entities[i].random.next_int((1200 - t).clamp(1, 1200)) == 0 {
                 let h = sim.living(i).health;
                 sim.damage_entity(uid, "minecraft:generic", h);
@@ -755,8 +705,6 @@ impl MobKind for Bee {
         sim.neutral_update_persistent_anger(i, false);
     }
 
-    /// `Bee.aiStep` after `super.aiStep()`: the cooldowns, the roll when close to its target,
-    /// and a check of the hive every second.
     fn ai_step_post(&self, sim: &mut Sim, i: usize) {
         let e = ext_mut(sim, i);
         e.stay_out_of_hive = (e.stay_out_of_hive - 1).max(0).min(e.stay_out_of_hive);
@@ -775,7 +723,6 @@ impl MobKind for Bee {
         }
     }
 
-    /// `Bee.hurtServer`: being hurt stops its pollinating.
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
         if sim.living_invulnerable_to(i, src) {
             return false;
@@ -788,7 +735,6 @@ impl MobKind for Bee {
         sim.bee_sting(i, target)
     }
 
-    /// `BeeHurtByOtherGoal.alertOther`: only bees, and only if this one sees the attacker.
     fn alert_other(&self, sim: &mut Sim, i: usize, other: usize, hurt_by: Option<usize>) {
         if is_bee(sim, other)
             && let Some(h) = hurt_by
@@ -798,15 +744,12 @@ impl MobKind for Bee {
         }
     }
 
-    /// `PERSISTENT_ANGER_TIME`, `TimeUtil.rangeOfSeconds(20, 39)`.
+    /// `PERSISTENT_ANGER_TIME` is 20 to 39 seconds.
     fn start_persistent_anger_timer(&self, sim: &mut Sim, i: usize) {
-        // RANDOM: `PERSISTENT_ANGER_TIME.sample(this.random)`: `nextInt(780 - 400 + 1) + 400`.
         let t = sim.entities[i].random.next_int_between(400, 780);
         sim.neutral_set_time_to_remain_angry(i, t as i64);
     }
 
-    /// `Bee.mobInteract`: a flower with an effect for bees (a wither rose, an eyeblossom) gives
-    /// it; anything else is `Animal`'s.
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         let st = sim.living(player).item(hand).cloned();
         if let Some(st) = st.filter(|s| bee_food(sim, s)) {
@@ -825,7 +768,6 @@ impl MobKind for Bee {
         sim.animal_mob_interact(i, player, hand)
     }
 
-    /// `Bee.getBreedOffspring`: a new bee, made for breeding.
     fn breed_offspring(&self, sim: &mut Sim, i: usize, _partner: usize) -> Option<usize> {
         let at = sim.entities[i].pos;
         let opts = MobOptions { reason: None, ..Default::default() };
@@ -834,12 +776,11 @@ impl MobKind for Bee {
     }
 }
 
-/// `BaseBeeGoal`: not while angry.
+/// `BaseBeeGoal` runs no goal while the bee is angry.
 fn calm(sim: &Sim, me: usize) -> bool {
     !sim.neutral_is_angry(me)
 }
 
-/// `Bee.BeeAttackGoal`: only angry and with its sting.
 #[derive(Clone, Debug)]
 pub struct BeeAttackGoal {
     pub base: MeleeAttackGoal,
@@ -877,7 +818,6 @@ impl Goal for BeeAttackGoal {
     }
 }
 
-/// `Bee.BeeEnterHiveGoal`: within 2 of its hive, wanting to go in, it goes in.
 #[derive(Clone, Debug)]
 pub struct BeeEnterHiveGoal;
 
@@ -918,8 +858,6 @@ impl Goal for BeeEnterHiveGoal {
     }
 }
 
-/// `Bee.BeeGoToHiveGoal`: heads home, wanting to go in; a hive it cannot reach goes on a list
-/// of three to skip.
 #[derive(Clone, Debug)]
 pub struct BeeGoToHiveGoal {
     travelling_ticks: i32,
@@ -956,7 +894,6 @@ impl BeeGoToHiveGoal {
         sim.bee_drop_hive(me);
     }
 
-    /// `pathfindDirectlyTowards`.
     fn pathfind_directly(sim: &mut Sim, me: usize, h: Pos) -> bool {
         let close = if sim.bee_closer_than(me, h, 3) { 1 } else { 2 };
         if let Some(n) = sim.mob_mut(me).nav.as_mut() {
@@ -1028,7 +965,6 @@ impl Goal for BeeGoToHiveGoal {
     }
 }
 
-/// `Bee.BeeGoToKnownFlowerGoal`: after 600 ticks without nectar, back to the flower it knows.
 #[derive(Clone, Debug)]
 pub struct BeeGoToKnownFlowerGoal {
     travelling_ticks: i32,
@@ -1084,8 +1020,6 @@ impl Goal for BeeGoToKnownFlowerGoal {
     }
 }
 
-/// `Bee.BeeGrowCropGoal`: with nectar and a hive, a bee over crops (one or two below) now and
-/// then grows them a stage, up to 10 since it pollinated.
 #[derive(Clone, Debug)]
 pub struct BeeGrowCropGoal;
 
@@ -1094,7 +1028,6 @@ impl BeeGrowCropGoal {
         if ext(sim, me).crops_grown >= 10 {
             return false;
         }
-        // RANDOM: `Bee.this.random.nextFloat() < 0.3F`.
         if sim.entities[me].random.next_float() < 0.3 {
             return false;
         }
@@ -1118,7 +1051,6 @@ impl Goal for BeeGrowCropGoal {
     }
 
     fn tick(&mut self, sim: &mut Sim, me: usize) {
-        // RANDOM: `Bee.this.random.nextInt(this.adjustedTickDelay(30)) == 0`.
         if sim.entities[me].random.next_int(adjusted_tick_delay(false, 30)) != 0 {
             return;
         }
@@ -1136,8 +1068,7 @@ impl Goal for BeeGrowCropGoal {
                 let torchflower = info.is_a("TorchflowerCropBlock");
                 let max = if torchflower { 2 } else { sim.max_age(s) };
                 if age < max {
-                    // `getStateForAge`: the default state at that age; a torchflower crop at 2
-                    // is the flower.
+                    // `getStateForAge`: a torchflower crop at age 2 is the flower.
                     grow = if torchflower && age + 1 == 2 {
                         sim.p.data.block_index("minecraft:torchflower").map(|b| sim.p.default_of(b))
                     } else {
@@ -1157,7 +1088,7 @@ impl Goal for BeeGrowCropGoal {
             } else if (info.id == "minecraft:cave_vines" || info.id == "minecraft:cave_vines_plant")
                 && sim.p.data.get(s, "berries") == Some("false")
             {
-                // `performBonemeal`: berries, set with flag 2, then read back.
+                // `performBonemeal` sets the berries first, and the state is then read back.
                 let n = sim.p.data.with(s, "berries", "true");
                 sim.set_block(below, n, flag::CLIENTS);
                 grow = Some(sim.get(below));
@@ -1171,8 +1102,6 @@ impl Goal for BeeGrowCropGoal {
     }
 }
 
-/// `Bee.BeeHurtByOtherGoal`: `HurtByTargetGoal` that keeps on only while angry, alerting other
-/// bees through [`MobKind::alert_other`].
 #[derive(Clone, Debug)]
 pub struct BeeHurtByOtherGoal {
     pub base: HurtByTargetGoal,
@@ -1202,7 +1131,6 @@ impl Goal for BeeHurtByOtherGoal {
     }
 }
 
-/// `Bee.BeeBecomeAngryTargetGoal`: players it is angry at, while it still has its sting.
 #[derive(Clone, Debug)]
 pub struct BeeBecomeAngryTargetGoal {
     pub base: NearestAttackableTargetGoal,
@@ -1241,14 +1169,11 @@ impl Goal for BeeBecomeAngryTargetGoal {
     }
 }
 
-/// `Bee.BeeLocateHiveGoal`: every 200 ticks without a hive, wanting one, the nearest hive
-/// within 20 with room that it has not given up on.
 #[derive(Clone, Debug)]
 pub struct BeeLocateHiveGoal;
 
 impl BeeLocateHiveGoal {
-    /// `findNearbyHivesWithSpace`: the `#bee_home` points of interest within 20 with room, nearest
-    /// first, ties in the order the points are searched in.
+    /// `findNearbyHivesWithSpace`: the sort is stable, so ties keep the order of the search.
     fn hives_with_space(sim: &Sim, me: usize) -> Vec<Pos> {
         let c = sim.entities[me].block_pos();
         let mut out: Vec<Pos> = sim
@@ -1294,21 +1219,17 @@ impl Goal for BeeLocateHiveGoal {
     }
 }
 
-/// `Bee.BeePollinateGoal`: a flower within 5 it can reach, hovered over for 400 ticks or more,
-/// gives it nectar.
 #[derive(Clone, Debug, Default)]
 pub struct BeePollinateGoal {
     successful_ticks: i32,
     last_sound_tick: i32,
     hover_pos: Option<[f64; 3]>,
     pollinating_ticks: i32,
-    /// `unreachableFlowerCache`: flowers it could not reach, until when.
+    /// `unreachableFlowerCache`: the game time until which each flower is skipped.
     unreachable: HashMap<Pos, i64>,
 }
 
 impl BeePollinateGoal {
-    /// `findNearbyFlower`: by Manhattan distance, the first it can find a path to; the ones it
-    /// cannot are skipped for 600 ticks.
     fn find_nearby_flower(&mut self, sim: &mut Sim, me: usize) -> Option<Pos> {
         let mut temp = HashMap::new();
         let mut found = None;
@@ -1339,9 +1260,7 @@ impl BeePollinateGoal {
         }
     }
 
-    /// `getOffset`.
     fn offset(sim: &mut Sim, me: usize) -> f64 {
-        // RANDOM: `(Bee.this.random.nextFloat() * 2.0F - 1.0F) * 0.33333334F`.
         ((sim.entities[me].random.next_float() * 2.0 - 1.0) * 0.33333334) as f64
     }
 
@@ -1357,7 +1276,6 @@ impl BeePollinateGoal {
                 true
             }
             None => {
-                // RANDOM: `Mth.nextInt(Bee.this.random, 20, 60)`.
                 let c = sim.entities[me].random.next_int_between(20, 60);
                 ext_mut(sim, me).flower_cooldown = c;
                 false
@@ -1371,7 +1289,7 @@ impl BeePollinateGoal {
             return false;
         }
         if self.successful_ticks > 400 {
-            // RANDOM: `Bee.this.random.nextFloat() < 0.2F`.
+            // RANDOM: this draws only after 400 ticks on the flower.
             sim.entities[me].random.next_float() < 0.2
         } else {
             true
@@ -1442,7 +1360,6 @@ impl Goal for BeePollinateGoal {
             return;
         }
         if arrived {
-            // RANDOM: `Bee.this.random.nextInt(25) == 0`, whether to hover somewhere else.
             if sim.entities[me].random.next_int(25) == 0 {
                 let x = fp[0] + BeePollinateGoal::offset(sim, me);
                 let z = fp[2] + BeePollinateGoal::offset(sim, me);
@@ -1457,15 +1374,13 @@ impl Goal for BeePollinateGoal {
             self.set_wanted_pos(sim, me);
         }
         self.successful_ticks += 1;
-        // RANDOM: `Bee.this.random.nextFloat() < 0.05F`, for the pollinating sound.
+        // RANDOM: this draws every tick, before the time since the last sound is tested.
         if sim.entities[me].random.next_float() < 0.05 && self.successful_ticks > self.last_sound_tick + 60 {
             self.last_sound_tick = self.successful_ticks;
         }
     }
 }
 
-/// `Bee.BeeWanderGoal`: idle, now and then, somewhere above the ground ahead (or toward the
-/// hive once far from it).
 #[derive(Clone, Debug)]
 pub struct BeeWanderGoal;
 
@@ -1507,7 +1422,7 @@ impl Goal for BeeWanderGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // RANDOM: `Bee.this.random.nextInt(10) == 0`, once the navigation is done.
+        // RANDOM: this draws only once the navigation is done.
         sim.mob_nav_done(me) && sim.entities[me].random.next_int(10) == 0
     }
 
@@ -1522,7 +1437,6 @@ impl Goal for BeeWanderGoal {
     }
 }
 
-/// `Bee.ValidateHiveGoal`: every 20 to 40 ticks, forgets a hive that is gone.
 #[derive(Clone, Debug)]
 pub struct ValidateHiveGoal {
     cooldown: i32,
@@ -1552,7 +1466,6 @@ impl Goal for ValidateHiveGoal {
     }
 }
 
-/// `Bee.ValidateFlowerGoal`: every 20 to 40 ticks, forgets a flower that is gone.
 #[derive(Clone, Debug)]
 pub struct ValidateFlowerGoal {
     cooldown: i32,

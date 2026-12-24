@@ -104,13 +104,12 @@ pub struct TemptGoal {
     flags: Flags,
 }
 
+/// `NonPathfinder` is `TemptGoal.ForNonPathfinders`, whose move control heads for a random point
+/// between the mob and the player's eyes. `Custom` holds the overrides of a subclass.
 #[derive(Clone, Copy, Debug)]
 pub enum TemptNav {
     Path,
-    /// `TemptGoal.ForNonPathfinders`: the move control heads for a random point between the mob and
-    /// the player's eyes.
     NonPathfinder,
-    /// The `stopNavigation` and `navigateTowards(player)` of a subclass.
     Custom { stop: fn(&mut Sim, usize), towards: fn(&mut Sim, usize, usize) },
 }
 

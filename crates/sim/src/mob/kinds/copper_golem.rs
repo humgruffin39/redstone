@@ -1,9 +1,3 @@
-//! `CopperGolem`, with `CopperGolemAi` and `TransportItemsBetweenContainers`: a golem built from
-//! a copper block and a carved pumpkin that carries items, up to 16 at a time, from copper
-//! chests to chests and trapped chests, opening each for three seconds (which a trapped chest
-//! signals). It weathers over days unless waxed, an axe or lightning scrapes it back, and fully
-//! oxidized it may turn into a statue where it stands.
-
 use crate::Sim;
 use crate::entity::{Aabb, intersects};
 use crate::level::flag;
@@ -26,23 +20,19 @@ use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 use std::any::Any;
 
-/// `CopperGolem.IGNORE_WEATHERING_TICK`: waxed.
+/// A waxed golem.
 const IGNORE_WEATHERING_TICK: i64 = -2;
-/// `CopperGolem.UNSET_WEATHERING_TICK`.
 const UNSET_WEATHERING_TICK: i64 = -1;
-/// `CopperGolem.WEATHERING_TICK_FROM` and `WEATHERING_TICK_TO`.
+/// `WEATHERING_TICK_FROM` and `WEATHERING_TICK_TO`: 7 to 7.7 hours at 20 ticks a second.
 const WEATHERING_TICK_FROM: i32 = 504000;
 const WEATHERING_TICK_TO: i32 = 552000;
-/// `CopperGolem.TURN_TO_STATUE_CHANCE`.
 const TURN_TO_STATUE_CHANCE: f32 = 0.0058;
-/// `CopperGolem.getContainerInteractionRange`.
 const CONTAINER_INTERACTION_RANGE: f64 = 3.0;
 /// `WeatheringCopper.WeatherState`, in order.
 pub const WEATHER_STATES: [&str; 4] = ["unaffected", "exposed", "weathered", "oxidized"];
 /// `CopperGolemStatueBlock.Pose`, in order.
 const POSES: [&str; 4] = ["standing", "sitting", "running", "star"];
 
-/// `CopperGolemState`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CopperGolemState {
     #[default]
@@ -53,18 +43,15 @@ pub enum CopperGolemState {
     DroppingNoItem,
 }
 
-/// A copper golem's own state.
 #[derive(Clone, Debug)]
 pub struct CopperGolemExt {
-    /// `DATA_WEATHER_STATE`, as an index into [`WEATHER_STATES`].
+    /// An index into [`WEATHER_STATES`].
     pub weather: usize,
-    /// `COPPER_GOLEM_STATE`.
     pub state: CopperGolemState,
-    /// `openedChestPos`.
     pub opened_chest: Option<Pos>,
-    /// `lastLightningBoltUUID`.
+    /// The uid of the last lightning bolt that struck it.
     last_bolt: Option<u64>,
-    /// `nextWeatheringTick`: -1 unset, -2 waxed.
+    /// -1 is unset and -2 is waxed.
     pub next_weathering_tick: i64,
 }
 
@@ -97,8 +84,7 @@ fn ext_mut(sim: &mut Sim, i: usize) -> &mut CopperGolemExt {
     sim.mob_ext_mut::<CopperGolemExt>(i).expect("a copper golem")
 }
 
-/// `CopperGolem.hasContainerOpen(container, pos)`: the chest it opened, or that chest's other
-/// half.
+/// The other half of the opened chest counts as well.
 pub(crate) fn copper_golem_has_container_open(sim: &Sim, j: usize, pos: Pos) -> bool {
     let Some(opened) = sim.mob_ext::<CopperGolemExt>(j).and_then(|x| x.opened_chest) else { return false };
     if opened == pos {
@@ -110,7 +96,6 @@ pub(crate) fn copper_golem_has_container_open(sim: &Sim, j: usize, pos: Pos) -> 
         && opened.offset(sim.chest_partner_dir(s)) == pos
 }
 
-/// `Direction.fromYRot`.
 fn dir_from_y_rot(y_rot: f32) -> Dir {
     match ((y_rot as f64 / 90.0 + 0.5).floor() as i32) & 3 {
         0 => Dir::South,
@@ -120,7 +105,6 @@ fn dir_from_y_rot(y_rot: f32) -> Dir {
     }
 }
 
-/// `Direction.toYRot`.
 fn y_rot_of(d: Dir) -> f32 {
     match d {
         Dir::South => 0.0,
@@ -130,9 +114,6 @@ fn y_rot_of(d: Dir) -> f32 {
     }
 }
 
-// Carrying items between chests.
-
-/// `TransportItemsBetweenContainers.TransportItemState`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TransportState {
     Travelling,
@@ -140,7 +121,6 @@ enum TransportState {
     Interacting,
 }
 
-/// `TransportItemsBetweenContainers.ContainerInteractionState`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Interaction {
     Take,
@@ -149,8 +129,7 @@ enum Interaction {
     PutNothing,
 }
 
-/// `TransportItemsBetweenContainers.TransportItemTarget`: the chest, its block entity and the
-/// state it had when picked. Its container is looked up again each time it is used.
+/// The container is not kept: it is looked up again each time it is used.
 #[derive(Clone, Debug)]
 struct Target {
     pos: Pos,
@@ -159,15 +138,12 @@ struct Target {
 }
 
 impl Target {
-    /// `getBlockEntityContainer`: the chest's halves now, going by the state it had when
-    /// picked, or none while a half is blocked.
+    /// The halves follow from the state at the time of picking. None while a half is blocked.
     fn container(&self, sim: &Sim) -> Option<Vec<Pos>> {
         sim.chest_halves_of(self.state, self.pos, false)
     }
 }
 
-/// `TransportItemsBetweenContainers`, as `CopperGolemAi` makes it: from copper chests to chests
-/// and trapped chests, within 32 blocks across and 8 up or down, at its walking speed.
 #[derive(Clone, Debug)]
 pub struct TransportItemsBetweenContainers {
     target: Option<Target>,
@@ -176,16 +152,11 @@ pub struct TransportItemsBetweenContainers {
     ticks_since_reaching_target: i32,
 }
 
-/// `TransportItemsBetweenContainers.TARGET_INTERACTION_TIME`.
 const TARGET_INTERACTION_TIME: i32 = 60;
-/// `VISITED_POSITIONS_MEMORY_TIME`.
 const VISITED_POSITIONS_MEMORY_TIME: i64 = 6000;
-/// `TRANSPORTED_ITEM_MAX_STACK_SIZE`.
 const TRANSPORTED_ITEM_MAX_STACK_SIZE: u32 = 16;
-/// `MAX_VISITED_POSITIONS` and `MAX_UNREACHABLE_POSITIONS`.
 const MAX_VISITED_POSITIONS: usize = 10;
 const MAX_UNREACHABLE_POSITIONS: usize = 50;
-/// `IDLE_COOLDOWN`.
 const IDLE_COOLDOWN: i32 = 140;
 const SPEED: f32 = 1.0;
 const HORIZONTAL_SEARCH_DISTANCE: i32 = 32;
@@ -201,8 +172,7 @@ impl TransportItemsBetweenContainers {
         }
     }
 
-    /// `updateInvalidTarget`: a target no longer valid is dropped for the nearest valid one, or
-    /// for a rest.
+    /// Returns whether the target was invalid.
     fn update_invalid_target(&mut self, sim: &mut Sim, me: usize) -> bool {
         if self.has_valid_target(sim, me) {
             return false;
@@ -220,7 +190,6 @@ impl TransportItemsBetweenContainers {
         true
     }
 
-    /// `onQueuingForTarget`.
     fn on_queuing_for_target(&mut self, sim: &mut Sim, me: usize, t: &Target) {
         if !is_another_mob_interacting_with_target(sim, t) {
             self.state = TransportState::Travelling;
@@ -228,7 +197,6 @@ impl TransportItemsBetweenContainers {
         }
     }
 
-    /// `onTravelToTarget`: it queues behind another at the chest, starts at it, or walks on.
     fn on_travel_to_target(&mut self, sim: &mut Sim, me: usize, t: &Target) {
         let center = center_pos(sim, me);
         if is_within_target_distance(sim, me, 3.0, t, center) && is_another_mob_interacting_with_target(sim, t) {
@@ -247,7 +215,6 @@ impl TransportItemsBetweenContainers {
         }
     }
 
-    /// `onReachedTarget`: three seconds at the chest, then the items move.
     fn on_reached_target(&mut self, sim: &mut Sim, me: usize, t: &Target) {
         let center = center_pos(sim, me);
         if !is_within_target_distance(sim, me, 2.0, t, center) {
@@ -270,7 +237,6 @@ impl TransportItemsBetweenContainers {
         }
     }
 
-    /// `walkTowardsTarget`: `BehaviorUtils.setWalkAndLookTargetMemories(body, pos, speed, 0)`.
     fn walk_towards_target(&mut self, sim: &mut Sim, me: usize) {
         if let Some(t) = &self.target {
             let tracker = PositionTracker::block(t.pos);
@@ -280,7 +246,7 @@ impl TransportItemsBetweenContainers {
         }
     }
 
-    /// `onStartTravelling`, with `CopperGolemAi.onTravelling`.
+    /// This includes `CopperGolemAi.onTravelling`.
     fn on_start_travelling(&mut self, sim: &mut Sim, me: usize) {
         let x = ext_mut(sim, me);
         x.opened_chest = None;
@@ -290,8 +256,6 @@ impl TransportItemsBetweenContainers {
         self.ticks_since_reaching_target = 0;
     }
 
-    /// `onTargetInteraction`: it looks at the chest, stands still, and does what the
-    /// interaction does at this tick.
     fn on_target_interaction(&mut self, sim: &mut Sim, me: usize, t: &Target) {
         sim.brain_mut(me).set(Memory::LookTarget, MemoryValue::Look(PositionTracker::block(t.pos)));
         stop_in_place(sim, me);
@@ -306,9 +270,8 @@ impl TransportItemsBetweenContainers {
         }
     }
 
-    /// `getTransportTarget`: the nearest valid chest by its center, walking the chunks around
-    /// it and each chunk's block entities in their order; a nearer one replaces it only when
-    /// strictly nearer.
+    /// `getTransportTarget`: chunks and their block entities are walked in the game's order,
+    /// because the first of two equally near chests wins.
     fn transport_target(&mut self, sim: &mut Sim, me: usize) -> Option<Target> {
         let passenger = sim.entities[me].vehicle.is_some();
         let h = if passenger { 1 } else { HORIZONTAL_SEARCH_DISTANCE };
@@ -351,7 +314,6 @@ impl TransportItemsBetweenContainers {
         best
     }
 
-    /// `isTargetValidToPick`.
     fn target_valid_to_pick(
         &self,
         sim: &mut Sim,
@@ -374,8 +336,7 @@ impl TransportItemsBetweenContainers {
         valid.then_some(t)
     }
 
-    /// `hasValidTarget`: of the kind wanted, the same block entity, not blocked, and while
-    /// travelling, still reachable (else it is marked unreachable).
+    /// A target that cannot be reached is also marked unreachable here.
     fn has_valid_target(&mut self, sim: &mut Sim, me: usize) -> bool {
         let Some(t) = self.target.clone() else { return false };
         let of_valid_type = is_wanted_block(sim, me, t.state) && sim.bes.get(t.pos).is_some_and(|b| b.uid == t.be);
@@ -391,7 +352,6 @@ impl TransportItemsBetweenContainers {
         false
     }
 
-    /// `setVisitedBlockPos`.
     fn set_visited_block_pos(&mut self, sim: &mut Sim, me: usize, pos: Pos) {
         let mut visited = positions(sim, me, Memory::VisitedBlockPositions);
         if !visited.contains(&pos) {
@@ -405,7 +365,6 @@ impl TransportItemsBetweenContainers {
         }
     }
 
-    /// `markVisitedBlockPosAsUnreachable`.
     fn mark_visited_block_pos_as_unreachable(&mut self, sim: &mut Sim, me: usize, pos: Pos) {
         let mut visited = positions(sim, me, Memory::VisitedBlockPositions);
         visited.retain(|&p| p != pos);
@@ -427,7 +386,6 @@ impl TransportItemsBetweenContainers {
         }
     }
 
-    /// `pickUpItems`: up to 16 of the first stack, kept when it dies.
     fn pick_up_items(&mut self, sim: &mut Sim, me: usize, c: &[Pos]) {
         let taken = pickup_item_from_container(sim, c);
         sim.mob_set_item_slot(me, Slot::MainHand, taken);
@@ -436,8 +394,6 @@ impl TransportItemsBetweenContainers {
         self.clear_memories_after_matching_target_found(sim, me);
     }
 
-    /// `putDownItem`: into the first empty slot or onto stacks of the same item; what is left
-    /// stays in its hand.
     fn put_down_item(&mut self, sim: &mut Sim, me: usize, c: &[Pos]) {
         let left = add_items_to_container(sim, me, c);
         container_set_changed(sim, c);
@@ -450,7 +406,6 @@ impl TransportItemsBetweenContainers {
         }
     }
 
-    /// `stopTargetingCurrentTarget`.
     fn stop_targeting_current_target(&mut self, sim: &mut Sim, me: usize) {
         self.ticks_since_reaching_target = 0;
         self.target = None;
@@ -458,7 +413,6 @@ impl TransportItemsBetweenContainers {
         sim.brain_mut(me).erase(Memory::WalkTarget);
     }
 
-    /// `clearMemoriesAfterMatchingTargetFound`.
     fn clear_memories_after_matching_target_found(&mut self, sim: &mut Sim, me: usize) {
         self.stop_targeting_current_target(sim, me);
         let b = sim.brain_mut(me);
@@ -466,7 +420,6 @@ impl TransportItemsBetweenContainers {
         b.erase(Memory::UnreachableTransportBlockPositions);
     }
 
-    /// `enterCooldownAfterNoMatchingTargetFound`: seven seconds of rest.
     fn enter_cooldown_after_no_matching_target_found(&mut self, sim: &mut Sim, me: usize) {
         self.stop_targeting_current_target(sim, me);
         let b = sim.brain_mut(me);
@@ -534,7 +487,6 @@ impl Task for TransportItemsBetweenContainers {
     }
 }
 
-/// The positions a memory holds.
 fn positions(sim: &Sim, me: usize, m: Memory) -> Vec<Pos> {
     match sim.brain(me).get(m) {
         Some(MemoryValue::Positions(v)) => v.clone(),
@@ -542,13 +494,11 @@ fn positions(sim: &Sim, me: usize, m: Memory) -> Vec<Pos> {
     }
 }
 
-/// `BlockPos.distToCenterSqr(position)`.
 fn dist_to_center_sqr(p: Pos, at: [f64; 3]) -> f64 {
     let d = [p.x as f64 + 0.5 - at[0], p.y as f64 + 0.5 - at[1], p.z as f64 + 0.5 - at[2]];
     d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
 }
 
-/// `TransportItemTarget.tryCreatePossibleTarget`: a chest with a container (not blocked).
 fn possible_target(sim: &Sim, p: Pos) -> Option<Target> {
     let be = sim.bes.get(p)?.uid;
     let state = sim.get(p);
@@ -556,8 +506,7 @@ fn possible_target(sim: &Sim, p: Pos) -> Option<Target> {
     Some(Target { pos: p, be, state })
 }
 
-/// `getConnectedTargets`: the chest and the other half of a double chest, when that half
-/// makes a target itself.
+/// `getConnectedTargets`: the other half counts only when it makes a target itself.
 fn connected_targets(sim: &Sim, t: &Target) -> Vec<Pos> {
     let mut out = vec![t.pos];
     if sim.p.info(t.state).is_a("ChestBlock") && sim.p.text(t.state, crate::blocks::P::Type) != "single" {
@@ -569,7 +518,6 @@ fn connected_targets(sim: &Sim, t: &Target) -> Vec<Pos> {
     out
 }
 
-/// `isContainerLocked`: a lock other than none.
 fn container_locked(sim: &Sim, p: Pos) -> bool {
     match sim.be_tag(p, "lock") {
         None => false,
@@ -578,8 +526,6 @@ fn container_locked(sim: &Sim, p: Pos) -> bool {
     }
 }
 
-/// `isWantedBlock`: with its hand empty, a copper chest; holding something, a chest or a
-/// trapped chest.
 fn is_wanted_block(sim: &Sim, me: usize, s: StateId) -> bool {
     let info = sim.p.info(s);
     if is_picking_up_items(sim, me) {
@@ -589,26 +535,21 @@ fn is_wanted_block(sim: &Sim, me: usize, s: StateId) -> bool {
     }
 }
 
-/// `isPickingUpItems`.
 fn is_picking_up_items(sim: &Sim, me: usize) -> bool {
     sim.living(me).item(Slot::MainHand).is_none()
 }
 
-/// `getInteractionRange`: further once its path is done.
 fn interaction_range(sim: &Sim, me: usize) -> f64 {
     let done = sim.mob(me).nav.as_ref().and_then(|n| n.path()).is_some_and(|p| p.is_done());
     if done { 1.0 } else { 0.5 }
 }
 
-/// `getCenterPos`: its feet raised by half its height.
 fn center_pos(sim: &Sim, me: usize) -> [f64; 3] {
     let e = &sim.entities[me];
     let b = e.aabb();
     [e.pos[0], e.pos[1] + (b[4] - b[1]) / 2.0, e.pos[2]]
 }
 
-/// `isWithinTargetDistance`: its box at `from` meets the chest's collision bounds, widened by
-/// `distance` across and half a block up and down.
 fn is_within_target_distance(sim: &Sim, me: usize, distance: f64, t: &Target, from: [f64; 3]) -> bool {
     let b = sim.entities[me].aabb();
     let (xs, ys, zs) = (b[3] - b[0], b[4] - b[1], b[5] - b[2]);
@@ -643,8 +584,7 @@ fn is_within_target_distance(sim: &Sim, me: usize, distance: f64, t: &Target, fr
     intersects(&bounds, &moved)
 }
 
-/// `hasValidTravellingPath`: from the end of its path (made now if it has none), it is in reach
-/// and sees a face of the chest; without any path it may still find one.
+/// Without any path and out of reach, the target stays valid, because a path may still be found.
 fn has_valid_travelling_path(sim: &mut Sim, me: usize, t: &Target) -> bool {
     let current = sim.mob(me).nav.as_ref().and_then(|n| n.path()).cloned();
     let path = match current {
@@ -665,8 +605,6 @@ fn has_valid_travelling_path(sim: &mut Sim, me: usize, t: &Target) -> bool {
     not_yet || can_reach && can_see_any_target_side(sim, me, t, from)
 }
 
-/// `canSeeAnyTargetSide`: a line from `eye` to the middle of one of the chest's faces hits the
-/// chest first.
 fn can_see_any_target_side(sim: &Sim, me: usize, t: &Target, eye: [f64; 3]) -> bool {
     let c = [t.pos.x as f64 + 0.5, t.pos.y as f64 + 0.5, t.pos.z as f64 + 0.5];
     let ctx = sim.coll_ctx(me);
@@ -678,14 +616,11 @@ fn can_see_any_target_side(sim: &Sim, me: usize, t: &Target, eye: [f64; 3]) -> b
     })
 }
 
-/// `isAnotherMobInteractingWithTarget` with `CopperGolemAi.shouldQueueForTarget`: something
-/// holds the chest or its other half open.
+/// `isAnotherMobInteractingWithTarget` with `CopperGolemAi.shouldQueueForTarget`.
 fn is_another_mob_interacting_with_target(sim: &Sim, t: &Target) -> bool {
     connected_targets(sim, t).into_iter().any(|p| !sim.chest_users(p).is_empty())
 }
 
-/// What `doReachedTargetInteraction` decides: with its hand empty, whether the container has
-/// anything; holding something, whether the container is empty or has the same item.
 fn reached_target_interaction(sim: &mut Sim, me: usize, c: &[Pos]) -> Interaction {
     unpack_loot(sim, c);
     let slots = container_slots(sim, c);
@@ -698,7 +633,7 @@ fn reached_target_interaction(sim: &mut Sim, me: usize, c: &[Pos]) -> Interactio
     }
 }
 
-/// The container's slots, first half then second.
+/// The first half comes before the second.
 fn container_slots(sim: &Sim, c: &[Pos]) -> Vec<Option<Stack>> {
     let mut out = Vec::new();
     for &p in c {
@@ -709,7 +644,7 @@ fn container_slots(sim: &Sim, c: &[Pos]) -> Vec<Option<Stack>> {
     out
 }
 
-/// The half and slot of container slot `slot`.
+/// The half, and the slot in it, for `slot` of the whole container.
 fn container_slot(sim: &Sim, c: &[Pos], mut slot: usize) -> Option<(Pos, usize)> {
     for &p in c {
         if let Some(Data::Container(inv)) = sim.bes.get(p).map(|b| &b.data) {
@@ -728,15 +663,13 @@ fn set_slot(sim: &mut Sim, p: Pos, slot: usize, st: Option<Stack>) {
     }
 }
 
-/// The golem reads the container's slots (`getItem`), which draws loot tables not yet drawn.
+/// `getItem` draws the loot table if it is not drawn yet.
 fn unpack_loot(sim: &mut Sim, c: &[Pos]) {
     for &p in c {
         sim.unpack_container_loot(p, None);
     }
 }
 
-/// `pickupItemFromContainer`: `removeItem(slot, min(count, 16))` of the first stack, which
-/// marks that half changed.
 fn pickup_item_from_container(sim: &mut Sim, c: &[Pos]) -> Option<Stack> {
     unpack_loot(sim, c);
     let slots = container_slots(sim, c);
@@ -750,9 +683,6 @@ fn pickup_item_from_container(sim: &mut Sim, c: &[Pos]) -> Option<Stack> {
     Some(Stack { count: n, ..st })
 }
 
-/// `addItemsToContainer`: into the first empty slot whole, or onto stacks of the same item and
-/// components; each stack it adds to takes away what that stack had room for, so it may give
-/// up more than it put in.
 fn add_items_to_container(sim: &mut Sim, me: usize, c: &[Pos]) -> Option<Stack> {
     unpack_loot(sim, c);
     let mut held = sim.living(me).item(Slot::MainHand).cloned()?;
@@ -761,7 +691,7 @@ fn add_items_to_container(sim: &mut Sim, me: usize, c: &[Pos]) -> Option<Stack> 
         let Some((p, slot)) = container_slot(sim, c, k) else { continue };
         match cur {
             None => {
-                // `setItem` keeps no more than the stack's most, then marks the half changed.
+                // `setItem` limits the count to the stack's maximum.
                 let max = held.max.clamp(1, 99);
                 let put = Stack { count: held.count.min(max), ..held };
                 set_slot(sim, p, slot, Some(put));
@@ -786,17 +716,14 @@ fn add_items_to_container(sim: &mut Sim, me: usize, c: &[Pos]) -> Option<Stack> 
     Some(held)
 }
 
-/// `container.setChanged()`: each half.
 fn container_set_changed(sim: &mut Sim, c: &[Pos]) {
     for &p in c {
         sim.block_entity_changed(p);
     }
 }
 
-/// `CopperGolemAi.onReachedTargetInteraction`: on the first tick it opens the container and
-/// shows `state`; at three seconds it closes a single chest it holds open (a double chest's
-/// container lists no one, so the chest notices on its own) and lets go. Without a container
-/// it does nothing.
+/// `CopperGolemAi.onReachedTargetInteraction`. The container of a double chest lists no users, so
+/// only a single chest is closed here; a double chest notices on its own.
 fn on_reached_target_interaction(sim: &mut Sim, me: usize, t: &Target, state: CopperGolemState, ticks: i32) {
     let Some(c) = t.container(sim) else { return };
     if ticks == 1 {
@@ -807,7 +734,7 @@ fn on_reached_target_interaction(sim: &mut Sim, me: usize, t: &Target, state: Co
         x.opened_chest = Some(t.pos);
         x.state = state;
     }
-    // At 9 ticks the sound plays, which draws nothing.
+    // The sound at 9 ticks draws nothing.
     if ticks == TARGET_INTERACTION_TIME {
         if let [p] = c[..]
             && sim.chest_users(p).contains(&me)
@@ -818,7 +745,6 @@ fn on_reached_target_interaction(sim: &mut Sim, me: usize, t: &Target, state: Co
     }
 }
 
-/// `TransportItemsBetweenContainers.stopInPlace`.
 fn stop_in_place(sim: &mut Sim, me: usize) {
     sim.mob_nav_stop(me);
     let l = sim.living_mut(me);
@@ -832,10 +758,6 @@ fn stop_in_place(sim: &mut Sim, me: usize) {
     v[2] = 0.0;
 }
 
-// The golem.
-
-/// `CopperGolem.updateWeathering`: it draws when it will next weather, steps a stage when that
-/// time comes, and fully oxidized may become a statue.
 fn update_weathering(sim: &mut Sim, i: usize) {
     let next = ext(sim, i).next_weathering_tick;
     if next == IGNORE_WEATHERING_TICK {
@@ -843,7 +765,7 @@ fn update_weathering(sim: &mut Sim, i: usize) {
     }
     let time = sim.game_time() as i64;
     if next == UNSET_WEATHERING_TICK {
-        // RANDOM: `random.nextIntBetweenInclusive(504000, 552000)` on the level's generator.
+        // RANDOM: weathering draws from the level's generator.
         let d = sim.random.next_int_between(WEATHERING_TICK_FROM, WEATHERING_TICK_TO) as i64;
         ext_mut(sim, i).next_weathering_tick = time + d;
         return;
@@ -855,25 +777,20 @@ fn update_weathering(sim: &mut Sim, i: usize) {
         let next = if new == 3 {
             0
         } else {
-            // RANDOM: `random.nextIntBetweenInclusive(504000, 552000)`.
             next + sim.random.next_int_between(WEATHERING_TICK_FROM, WEATHERING_TICK_TO) as i64
         };
         let x = ext_mut(sim, i);
         x.weather = new;
         x.next_weathering_tick = next;
     }
-    // `canTurnToStatue`: air where it stands, then the level's draw.
-    // RANDOM: `level.getRandom().nextFloat() <= 0.0058F`.
+    // `canTurnToStatue`. RANDOM: this draws only when the block it stands in is air.
     if fully && sim.is_air(sim.get(sim.entities[i].block_pos())) && sim.random.next_float() <= TURN_TO_STATUE_CHANCE {
         turn_to_statue(sim, i);
     }
 }
 
-/// `turnToStatue`: an oxidized statue in a drawn pose, facing its way; what it keeps drops, and
-/// it is gone.
 fn turn_to_statue(sim: &mut Sim, i: usize) {
     let pos = sim.entities[i].block_pos();
-    // RANDOM: `this.random.nextInt(0, Pose.values().length)`.
     let pose = POSES[sim.entities[i].random.next_int(POSES.len() as i32) as usize];
     let facing = dir_from_y_rot(sim.living(i).y_rot);
     let Some(b) = sim.p.data.block_index("minecraft:oxidized_copper_golem_statue") else { return };
@@ -884,21 +801,20 @@ fn turn_to_statue(sim: &mut Sim, i: usize) {
     if !sim.p.info(sim.get(pos)).is_a("CopperGolemStatueBlock") || sim.bes.get(pos).is_none() {
         return;
     }
-    // `createStatue`: the statue takes its name, or loses one with none.
+    // `createStatue`: a golem without a name clears the name of the statue.
     let name = sim.entities[i].rest.get("CustomName").cloned();
     sim.set_be_name(pos, name);
     drop_preserved_equipment(sim, i);
-    // `dropLeash` or `removeLeash`.
     if sim.rule_on("entity_drops", true) {
         sim.drop_leash(i);
     } else {
         sim.remove_leash(i);
     }
     sim.remove_entity(i);
-    // The statue sound has a fixed pitch.
+    // The statue sound has a fixed pitch, so nothing is drawn.
 }
 
-/// `Mob.dropPreservedEquipment`: each piece sure to drop comes off and drops.
+/// `Mob.dropPreservedEquipment`: a drop chance above 1 marks a piece that is sure to drop.
 pub(crate) fn drop_preserved_equipment(sim: &mut Sim, i: usize) {
     for slot in Slot::ALL {
         let Some(st) = sim.living(i).item(slot).cloned() else { continue };
@@ -909,7 +825,6 @@ pub(crate) fn drop_preserved_equipment(sim: &mut Sim, i: usize) {
     }
 }
 
-/// `CopperGolem`.
 #[derive(Debug)]
 pub struct CopperGolem;
 
@@ -918,8 +833,6 @@ impl MobKind for CopperGolem {
         Some(Box::new(CopperGolemExt::default()))
     }
 
-    /// The constructor: paths of at least 48 through doors, kept for good, around fire, and a
-    /// first rest of three to five seconds drawn.
     fn construct(&self, sim: &mut Sim, i: usize) {
         let pm = sim.path_mob(i);
         if let Some(n) = sim.mob_mut(i).nav.as_mut() {
@@ -931,12 +844,10 @@ impl MobKind for CopperGolem {
         m.set_malus(PathType::FireInNeighbor, 16.0);
         m.set_malus(PathType::DamagingInNeighbor, 16.0);
         m.set_malus(PathType::Fire, -1.0);
-        // RANDOM: `this.getRandom().nextInt(60, 100)`.
         let rest = sim.entities[i].random.next_int_range(60, 100);
         sim.brain_mut(i).set(Memory::TransportItemsCooldownTicks, MemoryValue::Int(rest));
     }
 
-    /// `CopperGolem.BRAIN_PROVIDER` with `CopperGolemAi.getActivities`.
     fn make_brain(&self, sim: &mut Sim, i: usize) -> Option<Brain> {
         let core = priorities(
             0,
@@ -982,7 +893,6 @@ impl MobKind for CopperGolem {
         Some(b)
     }
 
-    /// `customServerAiStep`: the brain, then `CopperGolemAi.updateActivity`.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
         sim.brain_tick(i);
         if !sim.is_living(i) || sim.brain_of(i).is_none() {
@@ -991,14 +901,13 @@ impl MobKind for CopperGolem {
         sim.brain_mut(i).set_active_activity_to_first_valid(&[Activity::Idle]);
     }
 
-    /// `tick` after `super.tick()`: weathering.
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         if sim.entities[i].alive {
             update_weathering(sim, i);
         }
     }
 
-    /// `AbstractGolem.getAmbientSoundInterval`; a copper golem has no ambient sound.
+    /// `AbstractGolem.getAmbientSoundInterval`.
     fn ambient_sound_interval(&self, _sim: &Sim, _i: usize) -> i32 {
         120
     }
@@ -1007,8 +916,6 @@ impl MobKind for CopperGolem {
         false
     }
 
-    /// `mobInteract`: an empty hand takes what it carries; shears take its antenna's flower;
-    /// honeycomb waxes it; an axe takes the wax off, or else scrapes a stage of weathering off.
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         let held = sim.living(player).item(hand).cloned();
         if held.is_none()
@@ -1046,7 +953,7 @@ impl MobKind for CopperGolem {
         false
     }
 
-    /// `Shearable.shear`: the antenna's flower drops from its head.
+    /// The flower on the antenna is in the saddle slot.
     fn shear(&self, sim: &mut Sim, i: usize, _tool: Option<&Stack>) -> bool {
         if !ready_for_shearing(sim, i) {
             return false;
@@ -1058,18 +965,16 @@ impl MobKind for CopperGolem {
         true
     }
 
-    /// `dropEquipment`: what it keeps drops even when mobs drop no loot.
+    /// What it carries drops even when mobs drop no loot.
     fn drop_equipment(&self, sim: &mut Sim, i: usize) {
         drop_preserved_equipment(sim, i);
     }
 
-    /// `actuallyHurt`: it stops what it showed.
     fn after_actually_hurt(&self, sim: &mut Sim, i: usize, _src: &DamageSource, _damage: f32) {
         ext_mut(sim, i).state = CopperGolemState::Idle;
     }
 
-    /// `thunderHit`: `Entity`'s, then each bolt once scrapes a stage of weathering off
-    /// unless it is waxed.
+    /// Each bolt scrapes a stage off only once.
     fn thunder_hit(&self, sim: &mut Sim, i: usize, bolt: u64) -> bool {
         sim.thunder_hit(i);
         if !sim.entities[i].alive || ext(sim, i).last_bolt == Some(bolt) {
@@ -1085,14 +990,12 @@ impl MobKind for CopperGolem {
     }
 }
 
-/// `readyForShearing`: a flower in its antenna.
 fn ready_for_shearing(sim: &Sim, i: usize) -> bool {
     sim.living(i).item(Slot::Saddle).is_some_and(|s| item_in_tag(sim, s, "minecraft:shearable_from_copper_golem"))
 }
 
 impl Sim {
-    /// The weathering of a copper block as `CarvedPumpkinBlock.getWeatherStateFromPattern` reads
-    /// it: its own, or its unwaxed block's, or none.
+    /// `CarvedPumpkinBlock.getWeatherStateFromPattern`: a waxed block counts as its unwaxed one.
     pub(crate) fn copper_weather_of(&self, s: StateId) -> usize {
         let base = if self.is_weathering_copper(s) {
             Some(s)
@@ -1108,18 +1011,17 @@ impl Sim {
         WEATHER_STATES.iter().position(|w| *w == age).unwrap_or(0)
     }
 
-    /// `CopperGolem.spawn(weatherState)`: built from a copper block of that weathering.
     pub(crate) fn copper_golem_spawn(&mut self, uid: u64, weather: usize) {
         if let Some(i) = self.index_of(uid)
             && let Some(x) = self.mob_ext_mut::<CopperGolemExt>(i)
         {
             x.weather = weather;
         }
-        // The spawn sound has a fixed pitch.
+        // The spawn sound has a fixed pitch, so nothing is drawn.
     }
 
-    /// `CopperGolemStatueBlockEntity.removeStatue` and its block's `useItemOn` with an axe: a
-    /// copper golem stands where the statue was, facing its way, and the statue goes.
+    /// `CopperGolemStatueBlockEntity.removeStatue`, with the part of the block's `useItemOn` for an
+    /// axe.
     pub(crate) fn statue_to_copper_golem(&mut self, pos: Pos, s: StateId) {
         let name = match self.be_tag(pos, "components") {
             Some(rdk_core::nbt::Nbt::Compound(m)) => m.get("minecraft:custom_name").cloned(),
@@ -1141,8 +1043,8 @@ impl Sim {
         self.remove_block(pos, false);
     }
 
-    /// Copper golem `uid`: its weathering (an index into [`WEATHER_STATES`]), what it shows,
-    /// the chest it holds open, and whether it is waxed.
+    /// The weathering as an index into [`WEATHER_STATES`], the state, the chest it holds open, and
+    /// whether it is waxed.
     pub fn copper_golem_state(&self, uid: u64) -> Option<(usize, CopperGolemState, Option<Pos>, bool)> {
         let i = self.index_of(uid)?;
         let x = self.mob_ext::<CopperGolemExt>(i)?;

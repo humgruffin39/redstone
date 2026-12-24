@@ -1,7 +1,3 @@
-//! `Chicken`: a goal-driven animal that wanders, panics, follows seeds, breeds and follows its
-//! parents; it falls slowly, flaps over air, and lays an egg every five to ten minutes unless it
-//! is a baby or the mount of a chicken jockey.
-
 use super::farm_util::drop_gift;
 use crate::Sim;
 use crate::mob::goals::{
@@ -14,12 +10,9 @@ use crate::vibration::GameEvent;
 use crate::world::Stack;
 use std::any::Any;
 
-/// `minecraft:chicken`.
 #[derive(Debug)]
 pub struct Chicken;
 
-/// What a `Chicken` keeps: its variant, the flapping state the server uses (`flapSpeed`,
-/// `flapping`, `nextFlap` and `Entity.flyDist`), `eggTime` and `isChickenJockey`.
 #[derive(Clone, Debug)]
 pub struct ChickenExt {
     /// `minecraft:temperate`, `minecraft:warm` or `minecraft:cold`.
@@ -54,19 +47,15 @@ fn ext_mut(sim: &mut Sim, i: usize) -> &mut ChickenExt {
     sim.mob_ext_mut::<ChickenExt>(i).expect("a chicken")
 }
 
-/// `i -> i.is(ItemTags.CHICKEN_FOOD)`.
 fn chicken_food(sim: &Sim, s: &Stack) -> bool {
     item_in_tag(sim, s, "minecraft:chicken_food")
 }
 
-/// The next `eggTime`.
 fn next_egg_time(sim: &mut Sim, i: usize) -> i32 {
-    // RANDOM: `this.random.nextInt(6000) + 6000`.
     sim.entities[i].random.next_int(6000) + 6000
 }
 
 impl MobKind for Chicken {
-    /// `Chicken.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);
         let g = &mut sim.mob_mut(i).goals;
@@ -93,28 +82,22 @@ impl MobKind for Chicken {
         }))
     }
 
-    /// `Chicken`'s constructor: the first egg time is drawn, and water costs nothing to path
-    /// through.
     fn construct(&self, sim: &mut Sim, i: usize) {
         let t = next_egg_time(sim, i);
         ext_mut(sim, i).egg_time = t;
         sim.mob_mut(i).set_malus(PathType::Water, 0.0);
     }
 
-    /// `Chicken.finalizeSpawn`: the variant for the biome and a sound variant, both from the
-    /// level's generator, then `Animal`'s.
+    /// RANDOM: both variants come from the level's generator.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         let p = sim.entities[i].block_pos();
         if let Some(v) = sim.spawn_variant("minecraft:chicken_variant", p) {
             ext_mut(sim, i).variant = v;
         }
-        // RANDOM: `ChickenSoundVariants.pickRandomSoundVariant`: `registry.getRandom(random)` over
-        // `classic` and `picky`: `random.nextInt(2)`.
         ext_mut(sim, i).sound_variant = CHICKEN_SOUND_VARIANTS[sim.random.next_int(2) as usize];
         sim.mob_finalize_spawn(i, reason);
     }
 
-    /// `Chicken.aiStep` after `super.aiStep()`: flapping, the slow fall, and the egg.
     fn ai_step_post(&self, sim: &mut Sim, i: usize) {
         let on_ground = sim.entities[i].on_ground;
         let e = ext_mut(sim, i);
@@ -133,10 +116,8 @@ impl MobKind for Chicken {
             ext_mut(sim, i).egg_time -= 1;
         }
         if laying && ext(sim, i).egg_time <= 0 {
-            // `dropFromGiftLootTable(CHICKEN_LAY, this::spawnAtLocation)`: the egg of its variant.
             if drop_gift(sim, i, "minecraft:gameplay/chicken_lay") {
-                // RANDOM: `(this.random.nextFloat() - this.random.nextFloat()) * 0.2F + 1.0F` for
-                // the sound's pitch.
+                // RANDOM: these draw the pitch of the sound.
                 let r = &mut sim.entities[i].random;
                 r.next_float();
                 r.next_float();
@@ -151,13 +132,11 @@ impl MobKind for Chicken {
         ext_mut(sim, i).fly_dist += moved;
     }
 
-    /// `Chicken.isFlapping`: `flyDist > nextFlap`.
     fn is_flapping(&self, sim: &Sim, i: usize) -> bool {
         let e = ext(sim, i);
         e.fly_dist > e.next_flap
     }
 
-    /// `Chicken.onFlap`: the next flap is half its flap speed further on.
     fn on_flap(&self, sim: &mut Sim, i: usize) {
         let e = ext_mut(sim, i);
         e.next_flap = e.fly_dist + e.flap_speed / 2.0;
@@ -171,12 +150,10 @@ impl MobKind for Chicken {
         Some((0.3, 0.4, 0.28125))
     }
 
-    /// `removeWhenFarAway`: only a chicken jockey's chicken.
     fn removes_when_far_away(&self, sim: &Sim, i: usize, _dist_sqr: f64) -> bool {
         ext(sim, i).chicken_jockey
     }
 
-    /// `positionRider`: the rider's body turns with the chicken's.
     fn after_position_rider(&self, sim: &mut Sim, i: usize, passenger: usize) {
         if sim.is_living(passenger) {
             let body = sim.living(i).y_body_rot;
@@ -184,18 +161,16 @@ impl MobKind for Chicken {
         }
     }
 
-    /// `get(DataComponents.CHICKEN_VARIANT)`, for `chicken_lay`'s conditions.
+    /// `DataComponents.CHICKEN_VARIANT`, for the conditions of `chicken_lay`.
     fn loot_entity_data(&self, sim: &Sim, i: usize) -> Option<serde_json::Value> {
         Some(serde_json::json!({ "minecraft:components": { "minecraft:chicken/variant": ext(sim, i).variant } }))
     }
 
-    /// `Chicken.getBreedOffspring`: a new chicken, then a draw for whose variant it takes.
     fn breed_offspring(&self, sim: &mut Sim, i: usize, partner: usize) -> Option<usize> {
         let at = sim.entities[i].pos;
         let opts = MobOptions { reason: None, ..Default::default() };
         let uid = sim.summon_mob("minecraft:chicken", at, &opts)?;
         let c = sim.index_of(uid)?;
-        // RANDOM: `this.random.nextBoolean() ? this.getVariant() : partnerChicken.getVariant()`.
         let mine = sim.entities[i].random.next_bool();
         let v = if mine { ext(sim, i).variant } else { ext(sim, partner).variant };
         ext_mut(sim, c).variant = v;
@@ -204,8 +179,7 @@ impl MobKind for Chicken {
 }
 
 impl Sim {
-    /// `Chicken.setChickenJockey`: a jockey's chicken lays no eggs and may despawn. Returns
-    /// whether `uid` is a chicken.
+    /// A jockey's chicken lays no eggs and may despawn. Returns whether `uid` is a chicken.
     pub fn set_chicken_jockey(&mut self, uid: u64, jockey: bool) -> bool {
         let Some(i) = self.index_of(uid) else { return false };
         if !self.is_mob(i) {
@@ -220,14 +194,12 @@ impl Sim {
         }
     }
 
-    /// A chicken's `eggTime`, for tests.
     pub fn chicken_egg_time(&self, uid: u64) -> Option<i32> {
         let i = self.index_of(uid)?;
         Some(self.mob_ext::<ChickenExt>(self.is_mob(i).then_some(i)?)?.egg_time)
     }
 
-    /// Sets a chicken's variant (`setVariant`): `minecraft:temperate`, `minecraft:warm` or
-    /// `minecraft:cold`.
+    /// Returns false for an unknown variant or a mob that is not a chicken.
     pub fn set_chicken_variant(&mut self, uid: u64, variant: &str) -> bool {
         let v = match variant.trim_start_matches("minecraft:") {
             "temperate" => "minecraft:temperate",

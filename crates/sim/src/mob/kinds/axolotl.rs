@@ -443,8 +443,6 @@ impl MobKind for Axolotl {
         Some(b)
     }
 
-    /// `Axolotl.customServerAiStep`: the brain, `AxolotlAi.updateActivity`, then whether it
-    /// plays dead.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
         sim.brain_tick(i);
         if !sim.is_living(i) || sim.brain_of(i).is_none() {
@@ -464,15 +462,10 @@ impl MobKind for Axolotl {
         }
     }
 
-    /// `Axolotl.finalizeSpawn`: nothing from a bucket; otherwise a group of two common variants
-    /// (the second and later of a group a baby, which `/summon` never makes), one picked, then
-    /// `AgeableMob`'s and `Mob`'s.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         if reason == SpawnReason::Bucket {
             return;
         }
-        // RANDOM: `getCommonSpawnVariant` twice for a new group, then `getVariant(random)`, all
-        // on the level's generator.
         let mut baby = false;
         let types = match sim.group_data() {
             Some(GroupData { kind: GroupKind::Axolotl(types), size, .. }) => {
@@ -493,7 +486,6 @@ impl MobKind for Axolotl {
         sim.mob_finalize_spawn(i, reason);
     }
 
-    /// `Axolotl.baseTick` after `Mob`'s: `handleAirSupply` unless it has no AI.
     fn base_tick_post(&self, sim: &mut Sim, i: usize, air_before: i32) {
         if sim.mob(i).no_ai {
             return;
@@ -514,12 +506,9 @@ impl MobKind for Axolotl {
         6000
     }
 
-    /// `Axolotl.hurtServer`: hurt in water by something, it may play dead (drawn from its
-    /// generator) unless the hit would kill it.
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
         let health = sim.living(i).health;
         if !sim.mob(i).no_ai {
-            // RANDOM: `random.nextInt(3) == 0`, then `random.nextInt(3) < damage`.
             let r = &mut sim.entities[i].random;
             if r.next_int(3) == 0 {
                 let low = (r.next_int(3) as f32) < amount || health / sim.living(i).max_health() < 0.5;
@@ -536,12 +525,10 @@ impl MobKind for Axolotl {
         sim.living_hurt_server(i, src, amount)
     }
 
-    /// `playAmbientSound`: not while playing dead.
     fn has_ambient_sound(&self, sim: &Sim, i: usize) -> bool {
         !playing_dead(sim, i)
     }
 
-    /// `canBeSeenAsEnemy`: not while playing dead.
     fn can_be_seen_as_enemy(&self, sim: &Sim, i: usize) -> bool {
         !playing_dead(sim, i)
     }
@@ -554,11 +541,7 @@ impl MobKind for Axolotl {
         item_in_tag(sim, stack, "minecraft:axolotl_food")
     }
 
-    /// `getBreedOffspring`: a rare variant one time in 1200, else either parent's; kept for
-    /// good.
     fn breed_offspring(&self, sim: &mut Sim, i: usize, partner: usize) -> Option<usize> {
-        // RANDOM: `useRareVariant`: `random.nextInt(1200) == 0`, then
-        // `getRareSpawnVariant(random)` or `random.nextBoolean()`, on this parent's generator.
         let r = &mut sim.entities[i].random;
         let v = if r.next_int(1200) == 0 {
             spawn_variant(r, false)
@@ -577,7 +560,6 @@ impl MobKind for Axolotl {
         Some(j)
     }
 
-    /// `Axolotl.usePlayerItem`: a bucket of tropical fish leaves a water bucket.
     fn use_player_item(&self, sim: &mut Sim, _i: usize, player: usize, hand: Slot) {
         if sim.living(player).item(hand).is_some_and(|s| s.item == "minecraft:tropical_fish_bucket") {
             let water = sim.stack_of("minecraft:water_bucket");
@@ -587,9 +569,8 @@ impl MobKind for Axolotl {
         }
     }
 
-    /// `Bucketable.bucketMobPickup(...).orElse(super.mobInteract(...))`: the water bucket
-    /// takes it, and `Animal.mobInteract` runs either way (Java works out `orElse`'s argument
-    /// first), with whatever the hand then holds.
+    /// The game also runs `Animal.mobInteract` after a pickup, because Java evaluates the argument
+    /// of `orElse` first. It does nothing with a bucket of axolotl in the hand.
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         let held = sim.living(player).item(hand).cloned();
         let uid = sim.entities[i].uid;
@@ -609,7 +590,6 @@ impl MobKind for Axolotl {
         ext(sim, i).from_bucket
     }
 
-    /// `Axolotl.travelInWater`: it moves at its own speed and slows by a tenth.
     fn travel_in_water(&self, sim: &mut Sim, i: usize, input: [f64; 3]) -> bool {
         let speed = sim.living(i).speed;
         sim.move_relative(i, speed, input);
@@ -624,14 +604,13 @@ impl MobKind for Axolotl {
 }
 
 impl Sim {
-    /// Axolotl `uid`'s variant name, whether it plays dead and whether it came from a bucket.
+    /// The variant name, whether it plays dead and whether it came from a bucket.
     pub fn axolotl_state(&self, uid: u64) -> Option<(&'static str, bool, bool)> {
         let i = self.index_of(uid)?;
         let a = self.mob_ext::<AxolotlExt>(i)?;
         Some((VARIANTS[a.variant].0, a.playing_dead, a.from_bucket))
     }
 
-    /// Sets axolotl `uid`'s variant by name (`Variant`).
     pub fn set_axolotl_variant(&mut self, uid: u64, name: &str) -> bool {
         let Some(v) = VARIANTS.iter().position(|(n, _)| *n == name) else { return false };
         let Some(i) = self.index_of(uid) else { return false };
@@ -644,7 +623,6 @@ impl Sim {
         }
     }
 
-    /// Marks axolotl `uid` as let out of a bucket (`setFromBucket`).
     pub fn axolotl_set_from_bucket(&mut self, uid: u64, from_bucket: bool) {
         if let Some(i) = self.index_of(uid)
             && let Some(a) = self.mob_ext_mut::<AxolotlExt>(i)
@@ -653,8 +631,6 @@ impl Sim {
         }
     }
 
-    /// `Bucketable.bucketMobPickup` for axolotl `uid` held up to a water bucket: the bucket of
-    /// axolotl (`saveToBucketTag`), and the axolotl is gone.
     pub fn bucket_axolotl(&mut self, uid: u64, held: &Stack) -> Option<Stack> {
         let i = self.index_of(uid)?;
         self.mob_ext::<AxolotlExt>(i)?;
@@ -679,7 +655,6 @@ impl Sim {
         Some(bucket)
     }
 
-    /// `Axolotl.rehydrate`: half a minute and a half more air, up to its most.
     pub(crate) fn axolotl_rehydrate(&mut self, i: usize) {
         let air = (self.living(i).air + 1800).min(6000);
         self.living_mut(i).air = air;

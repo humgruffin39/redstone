@@ -1,7 +1,3 @@
-//! `Blaze`: a fiery monster that hovers at a height drawn every five seconds above its target,
-//! falls slowly, is hurt by water, and fires volleys of three small fireballs after charging for
-//! three seconds, or burns what comes within two blocks.
-
 use crate::Sim;
 use crate::goal_basics;
 use crate::mob::goal::{Flags, Goal};
@@ -13,11 +9,9 @@ use crate::mob::{EntityFilter, MobExt, MobKind};
 use crate::path::PathType;
 use std::any::Any;
 
-/// `minecraft:blaze`.
 #[derive(Debug)]
 pub struct Blaze;
 
-/// `Blaze`'s fields: `allowedHeightOffset`, `nextHeightOffsetChangeTick` and the charged flag.
 #[derive(Clone, Debug)]
 pub struct BlazeExt {
     pub allowed_height_offset: f32,
@@ -35,7 +29,7 @@ impl MobExt for BlazeExt {
 }
 
 impl Sim {
-    /// `Blaze.isCharged` (which is also its `isOnFire`) of the blaze with id `uid`.
+    /// `Blaze.isCharged`, which is also its `isOnFire`.
     pub fn blaze_charged(&self, uid: u64) -> Option<bool> {
         let i = self.index_of(uid)?;
         self.mob_ext::<BlazeExt>(i).map(|b| b.charged)
@@ -49,12 +43,10 @@ impl Sim {
 }
 
 impl MobKind for Blaze {
-    /// `Blaze.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let m = sim.mob_mut(i);
         m.goals.add(4, BlazeAttackGoal { attack_step: 0, attack_time: 0, last_seen: 0 });
         m.goals.add(5, MoveTowardsRestrictionGoal::new(1.0));
-        // `new WaterAvoidingRandomStrollGoal(this, 1.0, 0.0F)`.
         m.goals.add(
             7,
             RandomStrollGoal { position: StrollPosition::WaterAvoiding { probability: 0.0 }, ..RandomStrollGoal::new(1.0) },
@@ -65,7 +57,6 @@ impl MobKind for Blaze {
         m.targets.add(2, NearestAttackableTargetGoal::new(EntityFilter::Player, true));
     }
 
-    /// `Blaze`'s constructor: water is out of bounds, lava costly, fire no matter.
     fn construct(&self, sim: &mut Sim, i: usize) {
         let m = sim.mob_mut(i);
         m.set_malus(PathType::Water, -1.0);
@@ -86,8 +77,7 @@ impl MobKind for Blaze {
         true
     }
 
-    /// `Blaze.aiStep` before `super.aiStep()`: it falls at six tenths the speed. The burning
-    /// sound and smoke draw only on clients.
+    /// The burning sound and smoke of `Blaze.aiStep` draw only on clients.
     fn ai_step_pre(&self, sim: &mut Sim, i: usize) {
         let e = &mut sim.entities[i];
         if !e.on_ground && e.vel[1] < 0.0 {
@@ -95,14 +85,11 @@ impl MobKind for Blaze {
         }
     }
 
-    /// `Blaze.customServerAiStep`: a new height to keep over its target every 100 ticks, and up
-    /// it goes while the target's eyes are higher.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
         let Some(b) = sim.mob_ext_mut::<BlazeExt>(i) else { return };
         b.next_height_offset_change_tick -= 1;
         if b.next_height_offset_change_tick <= 0 {
             b.next_height_offset_change_tick = 100;
-            // RANDOM: `(float)this.random.triangle(0.5, 6.891)`.
             let off = sim.entities[i].random.triangle(0.5, 6.891) as f32;
             if let Some(b) = sim.mob_ext_mut::<BlazeExt>(i) {
                 b.allowed_height_offset = off;
@@ -119,7 +106,6 @@ impl MobKind for Blaze {
     }
 }
 
-/// `Blaze.BlazeAttackGoal`.
 #[derive(Clone, Debug)]
 pub struct BlazeAttackGoal {
     attack_step: i32,
@@ -192,15 +178,12 @@ impl Goal for BlazeAttackGoal {
                 }
                 if self.attack_step > 1 {
                     let sqd = distance.sqrt().sqrt() * 0.5;
-                    // The shot's sound is level event 1018.
+                    // The sound of the shot is level event 1018.
                     let r = &mut sim.entities[me].random;
-                    // RANDOM: `this.blaze.getRandom().triangle(xd, 2.297 * sqd)`, then the same
-                    // for zd.
                     let dx = r.triangle(xd, 2.297 * sqd);
                     let dz = r.triangle(zd, 2.297 * sqd);
                     let dir = crate::entity::normalize([dx, yd, dz]);
-                    // `new SmallFireball(level, blaze, direction.normalize())` at the blaze,
-                    // raised to `getY(0.5) + 0.5`.
+                    // The fireball is made at the blaze and then raised to `getY(0.5) + 0.5`.
                     let at = sim.entities[me].pos;
                     let j = sim.mob_shoot_fireball(me, at, dir, None);
                     let y = at[1] + sim.entities[me].size().1 as f64 * 0.5 + 0.5;
