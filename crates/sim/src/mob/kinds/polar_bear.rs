@@ -1,7 +1,3 @@
-//! `PolarBear`: a neutral animal that wanders and follows its parents; an adult rears up,
-//! warns and attacks whoever hurts it (a hurt cub calls the adults instead), players near its
-//! cubs, players it is angry at, and foxes.
-
 use super::farm_util::{alert_others, target_can_continue};
 use crate::Sim;
 use crate::goal_basics;
@@ -15,11 +11,9 @@ use crate::mob::util::{adjusted_tick_delay, reduced_tick_delay};
 use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions};
 use std::any::Any;
 
-/// `minecraft:polar_bear`.
 #[derive(Debug)]
 pub struct PolarBear;
 
-/// What a `PolarBear` keeps: `warningSoundTicks` and `DATA_STANDING_ID`.
 #[derive(Clone, Debug)]
 pub struct PolarBearExt {
     pub warning_sound_ticks: i32,
@@ -43,27 +37,22 @@ fn ext_mut(sim: &mut Sim, i: usize) -> &mut PolarBearExt {
     sim.mob_ext_mut::<PolarBearExt>(i).expect("a polar bear")
 }
 
-/// `this::isAngryAt`, the selector of the angry player target goal.
 fn angry_at(sim: &Sim, me: Option<usize>, t: usize) -> bool {
     me.is_some_and(|m| sim.neutral_angry_at(m, t))
 }
 
-/// `(target, level) -> !this.isBaby()`, the selector of the fox target goal.
 fn not_baby(sim: &Sim, me: Option<usize>, _t: usize) -> bool {
     me.is_some_and(|m| !sim.living(m).is_baby())
 }
 
-/// `playWarningSound`: `makeSound`, whose pitch is drawn, at most every 40 ticks.
 fn play_warning_sound(sim: &mut Sim, i: usize) {
     if ext(sim, i).warning_sound_ticks <= 0 {
-        // RANDOM: `makeSound(POLAR_BEAR_WARNING)`: `getVoicePitch()`.
         sim.voice_pitch(i);
         ext_mut(sim, i).warning_sound_ticks = 40;
     }
 }
 
 impl MobKind for PolarBear {
-    /// `PolarBear.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);
         let m = sim.mob_mut(i);
@@ -81,7 +70,7 @@ impl MobKind for PolarBear {
         m.targets.add(5, ResetUniversalAngerTargetGoal::new(false));
     }
 
-    /// `PolarBear.finalizeSpawn`: every bear of a group but the first is a cub.
+    /// Every bear of a group but the first is a cub.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: crate::SpawnReason) {
         sim.default_group(Some(1.0));
         sim.mob_finalize_spawn(i, reason);
@@ -91,7 +80,6 @@ impl MobKind for PolarBear {
         Some(Box::new(PolarBearExt { warning_sound_ticks: 0, standing: false }))
     }
 
-    /// `PolarBear.tick` after `super.tick()`: the warning sound's cooldown, and the anger.
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         if ext(sim, i).warning_sound_ticks > 0 {
             ext_mut(sim, i).warning_sound_ticks -= 1;
@@ -99,15 +87,11 @@ impl MobKind for PolarBear {
         sim.neutral_update_persistent_anger(i, true);
     }
 
-    /// `PolarBear.startPersistentAngerTimer`: 20 to 39 seconds.
     fn start_persistent_anger_timer(&self, sim: &mut Sim, i: usize) {
-        // RANDOM: `PERSISTENT_ANGER_TIME.sample(this.random)`: `UniformInt(400, 780)`,
-        // `random.nextInt(381) + 400`.
         let t = sim.entities[i].random.next_int(381) + 400;
         sim.neutral_set_time_to_remain_angry(i, t as i64);
     }
 
-    /// `getWaterSlowDown`: it swims well.
     fn water_slow_down(&self) -> f32 {
         0.98
     }
@@ -116,7 +100,6 @@ impl MobKind for PolarBear {
         Some((0.7, 0.7, 0.34375))
     }
 
-    /// `PolarBear.getBreedOffspring`.
     fn breed_offspring(&self, sim: &mut Sim, i: usize, _partner: usize) -> Option<usize> {
         let at = sim.entities[i].pos;
         let uid = sim.summon_mob("minecraft:polar_bear", at, &MobOptions { reason: None, ..Default::default() })?;
@@ -124,8 +107,6 @@ impl MobKind for PolarBear {
     }
 }
 
-/// The `PanicGoal` of a polar bear: a cub panics at what any animal would, an adult only at fire
-/// and the like.
 #[derive(Clone, Debug)]
 struct PolarBearPanicGoal {
     base: PanicGoal,
@@ -164,20 +145,16 @@ impl Goal for PolarBearPanicGoal {
     }
 }
 
-/// `PolarBear.PolarBearMeleeAttackGoal`: closing in, the bear rears up and warns before each
-/// bite, and drops down when it bites or its target gets away.
 #[derive(Clone, Debug)]
 struct PolarBearMeleeAttackGoal {
     base: MeleeAttackGoal,
 }
 
 impl PolarBearMeleeAttackGoal {
-    /// `resetAttackCooldown`.
     fn reset_attack_cooldown(&mut self) {
         self.base.ticks_until_next_attack = adjusted_tick_delay(true, 20);
     }
 
-    /// `PolarBearMeleeAttackGoal.checkAndPerformAttack`.
     fn check_and_perform_attack(&mut self, sim: &mut Sim, me: usize, t: usize) {
         let time = self.base.ticks_until_next_attack <= 0;
         if time && sim.mob_within_melee_range(me, t) && sim.mob_has_line_of_sight(me, t) {
@@ -231,9 +208,8 @@ impl Goal for PolarBearMeleeAttackGoal {
         true
     }
 
-    /// `MeleeAttackGoal.tick` with this goal's `checkAndPerformAttack`: the base goal runs with
-    /// its cooldown held up so that its own check does nothing (it is the last thing it does, and
-    /// tests the cooldown first), then the cooldown counts down and this goal checks.
+    /// `MeleeAttackGoal.tick` with this goal's own check. The base's check comes last and tests the
+    /// cooldown first, so a high cooldown turns it off.
     fn tick(&mut self, sim: &mut Sim, me: usize) {
         let Some(t) = sim.mob_target(me) else { return };
         let cooldown = self.base.ticks_until_next_attack;
@@ -246,8 +222,6 @@ impl Goal for PolarBearMeleeAttackGoal {
     }
 }
 
-/// `PolarBear.PolarBearHurtByTargetGoal`: a hurt cub calls the adult bears around instead of
-/// fighting.
 #[derive(Clone, Debug)]
 struct PolarBearHurtByTargetGoal {
     base: HurtByTargetGoal,
@@ -271,7 +245,6 @@ impl Goal for PolarBearHurtByTargetGoal {
     fn start(&mut self, sim: &mut Sim, me: usize) {
         self.base.start(sim, me);
         if sim.living(me).is_baby() {
-            // `alertOthers`, whose `alertOther` takes only adult polar bears.
             alert_others(sim, me, |sim, other| !sim.living(other).is_baby());
             self.base.stop(sim, me);
         }
@@ -282,8 +255,6 @@ impl Goal for PolarBearHurtByTargetGoal {
     }
 }
 
-/// `PolarBear.PolarBearAttackPlayersGoal`: an adult with a cub within 8 blocks goes for the
-/// nearest player within half its follow range.
 #[derive(Clone, Debug)]
 struct PolarBearAttackPlayersGoal {
     base: TargetGoal,
@@ -293,7 +264,6 @@ struct PolarBearAttackPlayersGoal {
 }
 
 impl PolarBearAttackPlayersGoal {
-    /// `new NearestAttackableTargetGoal(this, Player.class, 20, true, true, null)`.
     fn new() -> PolarBearAttackPlayersGoal {
         PolarBearAttackPlayersGoal {
             base: TargetGoal::new(true, true),
@@ -303,7 +273,6 @@ impl PolarBearAttackPlayersGoal {
         }
     }
 
-    /// `getFollowDistance`: half the follow range.
     fn follow_distance(sim: &Sim, me: usize) -> f64 {
         TargetGoal::follow_distance(sim, me) * 0.5
     }
@@ -320,8 +289,6 @@ impl Goal for PolarBearAttackPlayersGoal {
         if sim.living(me).is_baby() {
             return false;
         }
-        // `NearestAttackableTargetGoal.canUse`.
-        // RANDOM: `this.mob.getRandom().nextInt(this.randomInterval) != 0`.
         if self.random_interval > 0 && sim.entities[me].random.next_int(self.random_interval) != 0 {
             return false;
         }
@@ -355,7 +322,7 @@ impl Goal for PolarBearAttackPlayersGoal {
 }
 
 impl Sim {
-    /// Whether polar bear `uid` stands on its hind legs, and its warning sound's cooldown.
+    /// Whether it stands on its hind legs, and the warning sound's cooldown.
     pub fn polar_bear_state(&self, uid: u64) -> Option<(bool, i32)> {
         let i = self.index_of(uid).filter(|&i| self.is_mob(i))?;
         let e = self.mob_ext::<PolarBearExt>(i)?;

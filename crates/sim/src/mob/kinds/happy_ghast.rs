@@ -1,10 +1,3 @@
-//! `HappyGhast`: a tame ghast. An adult floats about its home on a careful `GhastMoveControl`,
-//! follows a player holding a tempting item, and holds still (squared to the axes) while a player
-//! stands on top of it; a baby (a ghastling) flies by a brain. It heals slowly, quickly in the
-//! clouds, and takes no fall damage.
-//!
-//! Not copied: the rider's client input.
-
 use super::ghast::RandomFloatAroundGoal;
 use crate::Sim;
 use crate::living::Slot;
@@ -25,18 +18,13 @@ use crate::path::{NavKind, Navigation};
 use rdk_core::Pos;
 use std::any::Any;
 
-/// `minecraft:happy_ghast`.
 #[derive(Debug)]
 pub struct HappyGhast;
 
-/// `HappyGhast.BABY_SCALE`.
 const BABY_SCALE: f32 = 0.2375;
 
-/// `DimensionDefaults.OVERWORLD_CLOUD_HEIGHT`, the overworld's `CLOUD_HEIGHT` attribute.
 const CLOUD_HEIGHT: f32 = 192.33;
 
-/// A happy ghast's `GhastMoveControl.floatDuration`, `serverStillTimeout` and whether its
-/// controls are the baby's.
 #[derive(Clone, Debug)]
 pub struct HappyGhastExt {
     pub float_duration: i32,
@@ -62,19 +50,15 @@ impl Sim {
         self.mob_ext_mut::<HappyGhastExt>(i).expect("a happy ghast")
     }
 
-    /// `HappyGhast.isOnStillTimeout` of the happy ghast with id `uid`.
     pub fn happy_ghast_still(&self, uid: u64) -> Option<bool> {
         let i = self.index_of(uid)?;
         self.mob_ext::<HappyGhastExt>(i).map(|g| g.still_timeout > 0)
     }
 
-    /// `isOnStillTimeout`: `staysStill()` is the synced copy of `serverStillTimeout > 0`.
     fn happy_ghast_on_still_timeout(&self, i: usize) -> bool {
         self.happy_ghast(i).still_timeout > 0
     }
 
-    /// `scanPlayerAboveGhast`: a player (or what it rides, unless that is a happy ghast) standing
-    /// in the half height above the ghast's top, one block out on each side.
     fn happy_ghast_player_above(&self, i: usize) -> bool {
         let b = self.entities[i].aabb();
         let area = [b[0] - 1.0, b[4] - 1.0e-5f32 as f64, b[2] - 1.0, b[3] + 1.0, b[4] + (b[4] - b[1]) / 2.0, b[5] + 1.0];
@@ -96,8 +80,6 @@ impl Sim {
         })
     }
 
-    /// `checkRestriction`: a home around it, 64 blocks for an adult with no harness, else 32,
-    /// moved when it strays 16 past it.
     fn happy_ghast_check_restriction(&mut self, i: usize) {
         if !self.entities[i].passengers.is_empty() || self.mob(i).leash_holder.is_some() {
             return;
@@ -116,7 +98,6 @@ impl Sim {
         }
     }
 
-    /// `continuousHeal`: a point every 600 ticks, or every 20 in the clouds or in rain or snow.
     fn happy_ghast_heal(&mut self, i: usize) {
         let l = self.living(i);
         if !(self.entities[i].alive && l.health > 0.0) || l.death_time != 0 || l.max_health() == l.health {
@@ -129,17 +110,13 @@ impl Sim {
         }
     }
 
-    /// `Entity.isInClouds`: the overworld's clouds are never clear, and the other dimensions have
-    /// none (`CLOUD_COLOR` keeps its clear default).
+    /// Only the overworld has clouds: `CLOUD_COLOR` is clear by default.
     fn in_clouds(&self, i: usize) -> bool {
         let e = &self.entities[i];
         let (y, h) = (e.pos[1], e.size().1 as f64);
         self.dimension() == crate::Dimension::Overworld && y + h >= CLOUD_HEIGHT as f64 && y <= (CLOUD_HEIGHT + 4.0) as f64
     }
 
-    /// `babyGhastSetup` / `adultGhastSetup`: the baby flies on a `FlyingMoveControl(180, true)`
-    /// and plain look control with no goals; the adult gets the ghast's controls and its goals
-    /// back.
     fn happy_ghast_setup(&mut self, i: usize, baby: bool) {
         let g = self.happy_ghast_mut(i);
         g.baby_controls = baby;
@@ -149,7 +126,6 @@ impl Sim {
         let moves = if baby { MoveKind::Flying { max_turn: 180, hovers_in_place: true } } else { MoveKind::Custom };
         m.move_control = MoveControl::new(moves);
         m.look = LookControl::new(if baby { LookKind::Default { reset_x_rot: true } } else { LookKind::Custom });
-        // `createBabyNavigation` (`BabyFlyingPathNavigation`) or `createNavigation`, a ground one.
         let kind = if baby { NavKind::Flying } else { NavKind::Ground };
         let pm = self.path_mob(i);
         let mut nav = Navigation::new(kind, &pm);
@@ -173,8 +149,6 @@ impl Sim {
     }
 }
 
-/// What tempts a happy ghast: `#happy_ghast_tempt_items` for an adult with no harness, else
-/// `#happy_ghast_food`.
 fn happy_ghast_tempts(sim: &Sim, me: usize, stack: &crate::world::Stack) -> bool {
     let l = sim.living(me);
     if !l.is_baby() && !sim.has_valid_equippable_item_for_slot(me, Slot::Body) {
@@ -185,13 +159,10 @@ fn happy_ghast_tempts(sim: &Sim, me: usize, stack: &crate::world::Stack) -> bool
 }
 
 impl MobKind for HappyGhast {
-    /// `HappyGhast.canFallInLove`: never.
     fn can_fall_in_love(&self, _sim: &Sim, _i: usize) -> bool {
         false
     }
 
-    /// `HappyGhast.HappyGhastBodyRotationControl.clientTick`: ridden, the head and body first
-    /// turn the way it faces.
     fn body_tick(&self, sim: &mut Sim, i: usize) {
         if !sim.entities[i].passengers.is_empty() {
             let l = sim.living_mut(i);
@@ -201,18 +172,14 @@ impl MobKind for HappyGhast {
         sim.body_rotation_tick(i);
     }
 
-    /// `HappyGhast.canUseSlot`: the body only alive and grown.
     fn can_use_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
         slot != Slot::Body || sim.is_alive(i) && !sim.living(i).is_baby()
     }
 
-    /// `HappyGhast.canDispenserEquipIntoSlot`: only the body.
     fn can_dispenser_equip_into_slot(&self, _sim: &Sim, _i: usize, slot: Slot) -> bool {
         slot == Slot::Body
     }
 
-    /// `HappyGhast.canBeCollidedWith`: an adult that holds still, or with riders for another
-    /// happy ghast.
     fn solid(&self, m: &crate::mob::MobState, ridden: bool, other: Option<&crate::entity::Entity>) -> bool {
         let still = m.ext.as_ref().and_then(|e| e.as_any().downcast_ref::<HappyGhastExt>()).is_some_and(|g| g.still_timeout > 0);
         let ghast = |o: &crate::entity::Entity| {
@@ -221,24 +188,20 @@ impl MobKind for HappyGhast {
         !m.is_baby() && (still || ridden && other.is_some_and(ghast))
     }
 
-    /// `HappyGhast.onElasticLeashPull`: it stops where it was going.
     fn on_elastic_leash_pull(&self, sim: &mut Sim, i: usize) {
         sim.mob_mut(i).move_control.set_wait();
     }
 
-    /// `HappyGhast.canAddPassenger`: four seats.
     fn can_add_passenger(&self, sim: &Sim, i: usize, _passenger: usize) -> bool {
         sim.entities[i].passengers.len() < 4
     }
 
-    /// `HappyGhast.addPassenger` clears the pause unless someone is still standing on top.
     fn after_add_passenger(&self, sim: &mut Sim, i: usize) {
         let above = sim.happy_ghast_player_above(i);
         let g = sim.happy_ghast_mut(i);
         g.still_timeout = if above { g.still_timeout.min(10) } else { 0 };
     }
 
-    /// `HappyGhast.removePassenger` pauses the ghast and clears its home when the last rider leaves.
     fn after_remove_passenger(&self, sim: &mut Sim, i: usize) {
         sim.happy_ghast_mut(i).still_timeout = 10;
         if sim.entities[i].passengers.is_empty() {
@@ -246,7 +209,6 @@ impl MobKind for HappyGhast {
         }
     }
 
-    /// `HappyGhast.getControllingPassenger`: the first rider steers a harnessed ghast unless it is still.
     fn controlling_player(&self, sim: &Sim, i: usize) -> Option<usize> {
         let p = sim.entities[i].passengers.first().and_then(|&u| sim.index_of(u))?;
         (sim.is_player(p)
@@ -255,8 +217,7 @@ impl MobKind for HappyGhast {
         .then_some(p)
     }
 
-    /// `HappyGhast.tickRidden` turns 8 percent of the way to the rider's yaw and takes half
-    /// the pitch. In `LivingEntity.travelRidden` only the rider's client moves the ghast.
+    /// In `LivingEntity.travelRidden` only the rider's client moves the ghast.
     fn travel_ridden(&self, sim: &mut Sim, i: usize, player: usize) {
         let (ry, x) = (sim.living(player).y_rot, sim.living(player).x_rot * 0.5);
         let l = sim.living_mut(i);
@@ -271,7 +232,6 @@ impl MobKind for HappyGhast {
         sim.note(p, "a ridden happy ghast moves as the player's client steers it, which the simulator does not copy");
     }
 
-    /// `HappyGhast.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);
         let m = sim.mob_mut(i);
@@ -280,8 +240,7 @@ impl MobKind for HappyGhast {
         m.goals.add(5, RandomFloatAroundGoal { distance_to_blocks: 16 });
     }
 
-    /// `HappyGhast`'s brain, made by `Mob`'s constructor for adults too: its sensors draw their
-    /// start delays from the ghast's generator. Only a baby runs it.
+    /// An adult has a brain too, whose sensors draw their start delays, but only a baby runs it.
     fn make_brain(&self, sim: &mut Sim, i: usize) -> Option<Brain> {
         let speed = |_: &Sim, _: usize| 1.1;
         let core = priorities(
@@ -331,12 +290,10 @@ impl MobKind for HappyGhast {
         Some(Box::new(HappyGhastExt { float_duration: 0, still_timeout: 0, baby_controls: false }))
     }
 
-    /// `GhastMoveControl(this, true, this::isOnStillTimeout)`.
     fn move_kind(&self) -> MoveKind {
         MoveKind::Custom
     }
 
-    /// `HappyGhastLookControl`.
     fn look_kind(&self) -> LookKind {
         LookKind::Custom
     }
@@ -348,12 +305,9 @@ impl MobKind for HappyGhast {
         sim.happy_ghast_mut(i).float_duration = fd;
     }
 
-    /// `HappyGhastLookControl.tick`: square to the axes while still, else face what it looks at
-    /// or the way it drifts.
     fn custom_look_tick(&self, sim: &mut Sim, i: usize) {
         if sim.happy_ghast_on_still_timeout(i) {
             let l = sim.living_mut(i);
-            // `Mth.wrapDegrees90`.
             let mut close = l.y_rot % 90.0;
             if close >= 45.0 {
                 close -= 90.0;
@@ -377,7 +331,6 @@ impl MobKind for HappyGhast {
         }
     }
 
-    /// `travel`: `travelFlying` at five thirds of the flying speed everywhere.
     fn travel(&self, sim: &mut Sim, i: usize, input: [f64; 3]) -> bool {
         let speed = sim.living(i).attributes.value("minecraft:flying_speed") as f32 * 5.0 / 3.0;
         sim.travel_flying(i, input, speed, speed);
@@ -396,17 +349,14 @@ impl MobKind for HappyGhast {
         Some(1.0)
     }
 
-    /// `canBreatheUnderwater`: a baby can.
     fn breathes_under_water(&self, sim: &Sim, i: usize) -> Option<bool> {
         sim.living(i).is_baby().then_some(true)
     }
 
-    /// `getAmbientSoundInterval`: six times as long with riders.
     fn ambient_sound_interval(&self, sim: &Sim, i: usize) -> i32 {
         if sim.entities[i].passengers.is_empty() { 120 } else { 720 }
     }
 
-    /// `getWalkTargetValue`: air over air over something is best.
     fn walk_target_value(&self, sim: &Sim, _i: usize, pos: Pos) -> f32 {
         if !sim.is_air(sim.get(pos)) {
             return 0.0;
@@ -422,12 +372,10 @@ impl MobKind for HappyGhast {
         BABY_SCALE
     }
 
-    /// `BABY_DIMENSIONS`: the 4 by 4 adult scaled by 0.2375, with its own eye height.
     fn baby_dims(&self) -> Option<(f32, f32, f32)> {
         Some((4.0 * BABY_SCALE, 4.0 * BABY_SCALE, 0.46875))
     }
 
-    /// `HappyGhast.sanitizeScale`: at most 1.
     fn sanitize_scale(&self, scale: f32) -> f32 {
         scale.min(1.0)
     }
@@ -437,8 +385,6 @@ impl MobKind for HappyGhast {
         sim.happy_ghast_setup(i, baby);
     }
 
-    /// `HappyGhast.customServerAiStep`: a baby's brain, then `HappyGhastAi.updateActivity`; and
-    /// its home.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
         if sim.living(i).is_baby() {
             let p = sim.entities[i].block_pos();
@@ -452,8 +398,6 @@ impl MobKind for HappyGhast {
         sim.happy_ghast_check_restriction(i);
     }
 
-    /// `HappyGhast.tick` after `super.tick()`: the still timeout runs down (after the first 60
-    /// ticks) and is held at 10 while a player stands on top.
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         if !sim.is_living(i) || !sim.entities[i].alive {
             return;
@@ -468,13 +412,11 @@ impl MobKind for HappyGhast {
         }
     }
 
-    /// `HappyGhast.aiStep` after `super.aiStep()`.
     fn ai_step_post(&self, sim: &mut Sim, i: usize) {
         sim.happy_ghast_heal(i);
     }
 }
 
-/// `HappyGhast.HappyGhastFloatGoal`: a `FloatGoal` that does nothing while still.
 #[derive(Clone, Debug)]
 pub struct HappyGhastFloatGoal(pub FloatGoal);
 

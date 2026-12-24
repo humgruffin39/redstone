@@ -1,9 +1,3 @@
-//! `AbstractPiglin`, `Piglin`, `PiglinAi`, `PiglinBrute` and `PiglinBruteAi`, with the piglin
-//! behaviors and sensors: brain-driven nether folk that admire and pick up gold, barter for gold
-//! ingots, eat, hunt hoglins, celebrate kills, ride baby hoglins, flee zombified ones and repellents,
-//! fight with swords, spears and crossbows, and turn into zombified piglins where piglins
-//! zombify. Brutes guard their home with axes.
-
 use super::farm_util::mob_loot_params;
 use crate::Sim;
 use crate::entity::EntityKind;
@@ -38,39 +32,26 @@ use crate::world::Stack;
 use rdk_core::Pos;
 use std::any::Any;
 
-/// `minecraft:piglin`.
 #[derive(Debug)]
 pub struct Piglin;
 
-/// `minecraft:piglin_brute`.
 #[derive(Debug)]
 pub struct PiglinBrute;
 
-/// `PiglinAi.TIME_BETWEEN_HUNTS`: 30 to 120 seconds.
 const TIME_BETWEEN_HUNTS: (i32, i32) = (600, 2400);
-/// `PiglinAi.RETREAT_DURATION`: 5 to 20 seconds.
 const RETREAT_DURATION: (i32, i32) = (100, 400);
-/// `PiglinAi.AVOID_ZOMBIFIED_DURATION` and `BABY_AVOID_NEMESIS_DURATION`: 5 to 7 seconds.
+/// Both `AVOID_ZOMBIFIED_DURATION` and `BABY_AVOID_NEMESIS_DURATION`.
 const AVOID_DURATION: (i32, i32) = (100, 140);
-/// `PiglinAi.RIDE_START_INTERVAL`: 10 to 40 seconds.
 const RIDE_START_INTERVAL: (i32, i32) = (200, 800);
-/// `PiglinAi.RIDE_DURATION`: 10 to 30 seconds.
 const RIDE_DURATION: (i32, i32) = (200, 600);
 
-/// What a piglin or brute keeps.
 #[derive(Clone, Debug)]
 pub struct PiglinExt {
-    /// `timeInOverworld`.
     pub time_in_overworld: i32,
-    /// `DATA_IMMUNE_TO_ZOMBIFICATION`.
     pub immune_to_zombification: bool,
-    /// `cannotHunt` (piglins).
     pub cannot_hunt: bool,
-    /// The piglin's eight-slot `inventory`.
     pub inventory: SimpleContainer,
-    /// `DATA_IS_CHARGING_CROSSBOW`.
     pub charging_crossbow: bool,
-    /// `DATA_IS_DANCING`.
     pub dancing: bool,
 }
 
@@ -105,7 +86,6 @@ fn ext_mut(sim: &mut Sim, i: usize) -> &mut PiglinExt {
 }
 
 impl Sim {
-    /// Sets a piglin's or brute's `IsImmuneToZombification`, as its NBT does.
     pub fn piglin_set_immune_to_zombification(&mut self, uid: u64, immune: bool) {
         if let Some(i) = self.index_of(uid)
             && let Some(e) = self.mob_ext_mut::<PiglinExt>(i)
@@ -114,7 +94,6 @@ impl Sim {
         }
     }
 
-    /// Sets a piglin's `CannotHunt`, as its NBT does.
     pub fn piglin_set_cannot_hunt(&mut self, uid: u64, cannot: bool) {
         if let Some(i) = self.index_of(uid)
             && let Some(e) = self.mob_ext_mut::<PiglinExt>(i)
@@ -123,22 +102,16 @@ impl Sim {
         }
     }
 
-    /// A piglin's inventory, for tests.
     pub fn piglin_inventory(&self, uid: u64) -> Option<Vec<Option<Stack>>> {
         let i = self.index_of(uid)?;
         self.mob_ext::<PiglinExt>(i).map(|e| e.inventory.items.clone())
     }
 
-    /// Whether a piglin is dancing (`isDancing`), for tests.
     pub fn piglin_dancing(&self, uid: u64) -> Option<bool> {
         let i = self.index_of(uid)?;
         self.mob_ext::<PiglinExt>(i).map(|e| e.dancing)
     }
 
-    /// `PiglinAi.angerNearbyPiglins(player, onlyIfTheySeeThePlayer)`: idle piglins within 16 of
-    /// the player get angry at it (at the nearest player they could attack, with universal
-    /// anger), if they see it when that is asked. Opening a container or breaking a block the
-    /// piglins guard does this.
     pub fn piglins_anger_nearby(&mut self, player: u64, only_if_they_see: bool) {
         let Some(p) = self.index_of(player) else { return };
         let area = crate::mob::sensing::inflate(&self.entities[p].aabb(), 16.0, 16.0, 16.0);
@@ -167,17 +140,14 @@ impl Sim {
 }
 
 impl Sim {
-    /// What the bench player opening or breaking a block that piglins guard would do: anger
-    /// the idle piglins within 16 of the player, who stands nowhere here; noted when there are
-    /// piglins. [`Sim::piglins_anger_nearby`] does it for a player entity.
+    /// The bench player stands nowhere, so this only notes what [`Sim::piglins_anger_nearby`] does for a
+    /// player entity.
     pub(crate) fn note_piglins_would_anger(&mut self, pos: Pos) {
         if self.entities.iter().any(|e| matches!(&e.kind, EntityKind::Living(l) if l.id == "minecraft:piglin")) {
             self.note(pos, "this angers the idle piglins near the player, who has no place in the simulator");
         }
     }
 }
-
-// ---- Shared tests ----
 
 fn is_piglin(sim: &Sim, j: usize) -> bool {
     sim.is_living(j) && sim.living(j).id == "minecraft:piglin"
@@ -187,7 +157,6 @@ fn is_abstract_piglin(sim: &Sim, j: usize) -> bool {
     sim.is_living(j) && matches!(sim.living(j).id.as_str(), "minecraft:piglin" | "minecraft:piglin_brute")
 }
 
-/// `AbstractPiglin.canHunt`: a piglin not marked `CannotHunt`; never a brute.
 fn can_hunt(sim: &Sim, j: usize) -> bool {
     is_piglin(sim, j) && sim.mob_ext::<PiglinExt>(j).is_some_and(|e| !e.cannot_hunt)
 }
@@ -256,7 +225,6 @@ fn always(_sim: &mut Sim, _i: usize) -> bool {
     true
 }
 
-/// `Piglin.canUseNonMeleeWeapon` held in either hand (`isHolding`): a crossbow or a spear.
 fn piglin_holds_non_melee(sim: &mut Sim, i: usize) -> bool {
     [Slot::MainHand, Slot::OffHand].iter().any(|&s| {
         sim.living(i).item(s).is_some_and(|st| {
@@ -265,7 +233,6 @@ fn piglin_holds_non_melee(sim: &mut Sim, i: usize) -> bool {
     })
 }
 
-/// `PiglinAi.isPlayerHoldingLovedItem`.
 fn is_player_holding_loved_item(sim: &Sim, j: usize) -> bool {
     sim.is_player(j)
         && [Slot::MainHand, Slot::OffHand].iter().any(|&s| sim.living(j).item(s).is_some_and(|st| is_loved(sim, st)))
@@ -279,19 +246,16 @@ fn doesnt_see_player_holding_loved_item(sim: &mut Sim, i: usize) -> bool {
     !sees_player_holding_loved_item(sim, i)
 }
 
-/// `PiglinAi.isWearingSafeArmor`: gold armor in any armor slot.
 fn is_wearing_safe_armor(sim: &Sim, j: usize) -> bool {
     [Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet, Slot::Body]
         .iter()
         .any(|&s| sim.living(j).item(s).is_some_and(|st| item_in_tag(sim, st, "minecraft:piglin_safe_armor")))
 }
 
-/// `PiglinAi.isZombified`.
 fn is_zombified(sim: &Sim, j: usize) -> bool {
     sim.is_living(j) && matches!(sim.living(j).id.as_str(), "minecraft:zombified_piglin" | "minecraft:zoglin")
 }
 
-/// `PiglinAi.isNearZombified`: within 6 of the zombified one it sees.
 fn is_near_zombified(sim: &mut Sim, i: usize) -> bool {
     match sim.brain_entity(i, Memory::NearestVisibleZombified) {
         Some(z) => sim.closer_than(i, z, 6.0),
@@ -303,7 +267,6 @@ fn was_hurt_recently(sim: &Sim, j: usize) -> bool {
     sim.brain_of(j).is_some_and(|b| b.has_memory(Memory::HurtBy))
 }
 
-/// `PiglinAi.wantsToStopRiding`.
 fn wants_to_stop_riding(sim: &mut Sim, i: usize, ridden: usize) -> bool {
     if !sim.is_mob(ridden) {
         return false;
@@ -315,17 +278,14 @@ fn wants_to_stop_riding(sim: &mut Sim, i: usize, ridden: usize) -> bool {
         || is_piglin(sim, ridden) && sim.entities[ridden].vehicle.is_none()
 }
 
-/// `PiglinAi.wantsToDance`: after killing a hoglin, one in ten by a generator seeded with the
-/// game time.
+/// The game draws this from a new generator seeded with the game time.
 fn wants_to_dance(sim: &mut Sim, _i: usize, killed: usize) -> bool {
     if !sim.is_living(killed) || sim.living(killed).id != "minecraft:hoglin" {
         return false;
     }
-    // RANDOM: `RandomSource.createThreadLocalInstance(level.getGameTime()).nextFloat() < 0.1F`.
     LegacyRandom::new(sim.game_time() as i64).next_float() < 0.1
 }
 
-/// `getAdultPiglins`: `NEARBY_ADULT_PIGLINS`.
 fn adult_piglins(sim: &Sim, i: usize) -> Vec<usize> {
     match sim.brain_of(i).and_then(|b| b.get(Memory::NearbyAdultPiglins)) {
         Some(MemoryValue::Entities(v)) => v.iter().filter_map(|&u| sim.index_of(u)).collect(),
@@ -333,7 +293,6 @@ fn adult_piglins(sim: &Sim, i: usize) -> Vec<usize> {
     }
 }
 
-/// `getVisibleAdultPiglins`: `NEAREST_VISIBLE_ADULT_PIGLINS`.
 fn visible_adult_piglins(sim: &Sim, i: usize) -> Vec<usize> {
     match sim.brain_of(i).and_then(|b| b.get(Memory::NearestVisibleAdultPiglins)) {
         Some(MemoryValue::Entities(v)) => v.iter().filter_map(|&u| sim.index_of(u)).collect(),
@@ -341,7 +300,6 @@ fn visible_adult_piglins(sim: &Sim, i: usize) -> Vec<usize> {
     }
 }
 
-/// `BehaviorUtils.getLivingEntityFromUUIDMemory(body, ANGRY_AT)`.
 fn anger_target(sim: &Sim, i: usize) -> Option<usize> {
     sim.brain_entity(i, Memory::AngryAt).filter(|&j| sim.is_living(j))
 }
@@ -353,16 +311,11 @@ fn hoglins_outnumber_piglins(sim: &Sim, i: usize) -> bool {
     hoglins > piglins
 }
 
-// ---- Anger ----
-
-/// `PiglinAi.dontKillAnyMoreHoglinsForAWhile`.
 fn dont_kill_any_more_hoglins_for_a_while(sim: &mut Sim, i: usize) {
-    // RANDOM: `TIME_BETWEEN_HUNTS.sample(body.level().getRandom())`.
     let ttl = sample(&mut sim.random, TIME_BETWEEN_HUNTS.0, TIME_BETWEEN_HUNTS.1);
     sim.brain_mut(i).set_with_expiry(Memory::HuntedRecently, MemoryValue::Bool(true), ttl as i64);
 }
 
-/// `PiglinAi.setAngerTarget`.
 fn set_anger_target(sim: &mut Sim, i: usize, target: usize) {
     if !sim.sensor_entity_attackable_ignoring_line_of_sight(i, target) {
         return;
@@ -379,7 +332,6 @@ fn set_anger_target(sim: &mut Sim, i: usize, target: usize) {
     }
 }
 
-/// `PiglinAi.getNearestVisibleTargetablePlayer`.
 fn nearest_visible_targetable_player(sim: &Sim, i: usize) -> Option<usize> {
     sim.brain_entity(i, Memory::NearestVisibleAttackablePlayer)
 }
@@ -389,7 +341,6 @@ fn set_anger_target_to_nearest_targetable_player_if_found(sim: &mut Sim, i: usiz
     set_anger_target(sim, i, t);
 }
 
-/// `PiglinAi.setAngerTargetIfCloserThanCurrent`.
 fn set_anger_target_if_closer_than_current(sim: &mut Sim, i: usize, new: usize) {
     let current = anger_target(sim, i);
     let nearest = sim.brain_nearest_target(i, current, new);
@@ -398,8 +349,6 @@ fn set_anger_target_if_closer_than_current(sim: &mut Sim, i: usize, new: usize) 
     }
 }
 
-/// `PiglinAi.broadcastAngerTarget`: the nearby adult piglins, but those that may not hunt the
-/// hoglin it is.
 fn broadcast_anger_target(sim: &mut Sim, i: usize, target: usize) {
     let tuid = sim.entities[target].uid;
     for p in adult_piglins(sim, i).into_iter().map(|p| sim.entities[p].uid).collect::<Vec<_>>() {
@@ -415,7 +364,6 @@ fn broadcast_anger_target(sim: &mut Sim, i: usize, target: usize) {
     }
 }
 
-/// `PiglinAi.broadcastUniversalAnger`.
 fn broadcast_universal_anger(sim: &mut Sim, i: usize) {
     for p in adult_piglins(sim, i).into_iter().map(|p| sim.entities[p].uid).collect::<Vec<_>>() {
         let Some(p) = sim.index_of(p) else { continue };
@@ -428,7 +376,6 @@ fn broadcast_universal_anger(sim: &mut Sim, i: usize) {
     }
 }
 
-/// `PiglinAi.maybeRetaliate`.
 fn maybe_retaliate(sim: &mut Sim, i: usize, attacker: usize) {
     if sim.brain(i).is_active(Activity::Avoid)
         || !sim.sensor_entity_attackable_ignoring_line_of_sight(i, attacker)
@@ -445,7 +392,6 @@ fn maybe_retaliate(sim: &mut Sim, i: usize, attacker: usize) {
     }
 }
 
-/// `PiglinAi.setAvoidTargetAndDontHuntForAWhile`.
 fn set_avoid_target_and_dont_hunt_for_a_while(sim: &mut Sim, i: usize, target: usize) {
     let uid = sim.entities[target].uid;
     {
@@ -454,13 +400,11 @@ fn set_avoid_target_and_dont_hunt_for_a_while(sim: &mut Sim, i: usize, target: u
         b.erase(Memory::AttackTarget);
         b.erase(Memory::WalkTarget);
     }
-    // RANDOM: `RETREAT_DURATION.sample(body.level().getRandom())`.
     let ttl = sample(&mut sim.random, RETREAT_DURATION.0, RETREAT_DURATION.1);
     sim.brain_mut(i).set_with_expiry(Memory::AvoidTarget, MemoryValue::Entity(uid), ttl as i64);
     dont_kill_any_more_hoglins_for_a_while(sim, i);
 }
 
-/// `PiglinAi.retreatFromNearestTarget`.
 fn retreat_from_nearest_target(sim: &mut Sim, i: usize, new_avoid: usize) {
     let avoid = sim.brain_entity(i, Memory::AvoidTarget);
     let nearest = sim.brain_nearest_target(i, avoid, new_avoid);
@@ -469,7 +413,6 @@ fn retreat_from_nearest_target(sim: &mut Sim, i: usize, new_avoid: usize) {
     set_avoid_target_and_dont_hunt_for_a_while(sim, i, nearest);
 }
 
-/// `PiglinAi.wasHurtBy`.
 fn piglin_was_hurt_by(sim: &mut Sim, i: usize, attacker: usize) {
     if is_piglin(sim, attacker) {
         return;
@@ -499,7 +442,6 @@ fn piglin_was_hurt_by(sim: &mut Sim, i: usize, attacker: usize) {
         }
     } else if sim.living(attacker).id == "minecraft:hoglin" && hoglins_outnumber_piglins(sim, i) {
         set_avoid_target_and_dont_hunt_for_a_while(sim, i, attacker);
-        // `broadcastRetreat`.
         let tuid = sim.entities[attacker].uid;
         for p in visible_adult_piglins(sim, i).into_iter().map(|p| sim.entities[p].uid).collect::<Vec<_>>() {
             let (Some(p), Some(t)) = (sim.index_of(p), sim.index_of(tuid)) else { continue };
@@ -512,7 +454,6 @@ fn piglin_was_hurt_by(sim: &mut Sim, i: usize, attacker: usize) {
     }
 }
 
-/// `PiglinAi.findNearestValidAttackTarget`.
 fn find_nearest_valid_attack_target(sim: &mut Sim, i: usize) -> Option<usize> {
     if is_near_zombified(sim, i) {
         return None;
@@ -538,7 +479,6 @@ fn not_nearest_valid_attack_target(sim: &mut Sim, i: usize, target: usize) -> bo
     find_nearest_valid_attack_target(sim, i) != Some(target)
 }
 
-/// `PiglinBruteAi.findNearestValidAttackTarget`.
 fn brute_find_nearest_valid_attack_target(sim: &mut Sim, i: usize) -> Option<usize> {
     if let Some(a) = anger_target(sim, i)
         && sim.sensor_entity_attackable_ignoring_line_of_sight(i, a)
@@ -553,7 +493,6 @@ fn brute_not_nearest_valid_attack_target(sim: &mut Sim, i: usize, target: usize)
     brute_find_nearest_valid_attack_target(sim, i) != Some(target)
 }
 
-/// `PiglinAi.wantsToStopFleeing`.
 fn wants_to_stop_fleeing(sim: &mut Sim, i: usize) -> bool {
     let Some(avoid) = sim.brain_entity(i, Memory::AvoidTarget) else { return true };
     if sim.is_living(avoid) && sim.living(avoid).id == "minecraft:hoglin" {
@@ -566,34 +505,27 @@ fn wants_to_stop_fleeing(sim: &mut Sim, i: usize) -> bool {
     false
 }
 
-// ---- Items ----
-
-/// `PiglinAi.stopWalking`.
 fn stop_walking(sim: &mut Sim, i: usize) {
     sim.brain_mut(i).erase(Memory::WalkTarget);
     sim.mob_nav_stop(i);
 }
 
-/// `spawnAtLocation(stack)`: an item where the mob stands, unless the stack is empty.
 fn spawn_at_location(sim: &mut Sim, i: usize, st: Stack) {
     if st.count > 0 {
         sim.mob_spawn_at_location(i, st, 0.0);
     }
 }
 
-/// `setItemSlotAndDropWhenKilled`.
 fn set_item_slot_and_drop_when_killed(sim: &mut Sim, i: usize, slot: Slot, st: Stack) {
     sim.mob_set_item_slot(i, slot, Some(st));
     sim.mob_set_guaranteed_drop(i, slot);
 }
 
-/// `Piglin.holdInMainHand`.
 fn hold_in_main_hand(sim: &mut Sim, i: usize, st: Stack) {
     set_item_slot_and_drop_when_killed(sim, i, Slot::MainHand, st);
     sim.mob_mut(i).persistent = true;
 }
 
-/// `PiglinAi.holdInOffhand`: what was in the off hand drops first.
 fn hold_in_offhand(sim: &mut Sim, i: usize, st: Stack) {
     if let Some(old) = offhand(sim, i) {
         spawn_at_location(sim, i, old);
@@ -609,26 +541,22 @@ fn admire_gold_item(sim: &mut Sim, i: usize) {
     sim.brain_mut(i).set_with_expiry(Memory::AdmiringItem, MemoryValue::Bool(true), 119);
 }
 
-/// `PiglinAi.getRandomNearbyPos`: `LandRandomPos.getPos(body, 4, 2)`, or where it stands.
 fn random_nearby_pos(sim: &mut Sim, i: usize) -> [f64; 3] {
     sim.mob_land_random_pos(i, 4, 2).unwrap_or(sim.entities[i].pos)
 }
 
-/// `throwItemsTowardPos`: each a meter above the point.
 fn throw_items_toward_pos(sim: &mut Sim, i: usize, items: Vec<Stack>, at: [f64; 3]) {
-    // `swing(OFF_HAND)`: only the arm's animation.
     for st in items {
         sim.behavior_throw_item(i, st, [at[0], at[1] + 1.0, at[2]]);
     }
 }
 
-/// `throwItemsTowardRandomPos`: the point is drawn even for no items.
+/// The point is drawn even for no items.
 fn throw_items_toward_random_pos(sim: &mut Sim, i: usize, items: Vec<Stack>) {
     let at = random_nearby_pos(sim, i);
     throw_items_toward_pos(sim, i, items, at);
 }
 
-/// `PiglinAi.throwItems`: toward the nearest player it sees, else a random point.
 fn throw_items(sim: &mut Sim, i: usize, items: Vec<Stack>) {
     match sim.brain_entity(i, Memory::NearestVisiblePlayer) {
         Some(p) => {
@@ -639,19 +567,17 @@ fn throw_items(sim: &mut Sim, i: usize, items: Vec<Stack>) {
     }
 }
 
-/// `PiglinAi.putInInventory`: what does not fit (an empty stack if all does) is thrown away.
+/// As in the game, an empty stack is thrown when everything fits.
 fn put_in_inventory(sim: &mut Sim, i: usize, st: Stack) {
     let empty = Stack { count: 0, ..st.clone() };
     let rest = ext_mut(sim, i).inventory.add_item(st).unwrap_or(empty);
     throw_items_toward_random_pos(sim, i, vec![rest]);
 }
 
-/// `equipItemIfPossible(...)` is not empty.
 fn equip_if_possible(sim: &mut Sim, i: usize, st: Stack) -> bool {
     sim.mob_equip_item_if_possible(i, st).is_some_and(|s| s.count > 0)
 }
 
-/// `PiglinAi.stopHoldingOffHandItem(barteringEnabled)`.
 fn stop_holding_off_hand_item(sim: &mut Sim, i: usize, bartering: bool) {
     let st = sim.living(i).item(Slot::OffHand).cloned().unwrap_or_else(|| Stack {
         item: "minecraft:air".into(),
@@ -663,8 +589,6 @@ fn stop_holding_off_hand_item(sim: &mut Sim, i: usize, bartering: bool) {
     if !sim.living(i).is_baby() {
         let currency = is_barter_currency(&st);
         if bartering && currency {
-            // `getBarterResponseItems`: the `piglin_bartering` table, with the piglin as
-            // `THIS_ENTITY`.
             let params = mob_loot_params(sim, i);
             let items = sim.loot_table("minecraft:gameplay/piglin_bartering", &params);
             throw_items(sim, i, items);
@@ -685,7 +609,6 @@ fn stop_holding_off_hand_item(sim: &mut Sim, i: usize, bartering: bool) {
     }
 }
 
-/// `PiglinAi.cancelAdmiring`: the admired item drops.
 fn cancel_admiring(sim: &mut Sim, i: usize) {
     if is_admiring_item(sim, i)
         && let Some(st) = offhand(sim, i)
@@ -695,7 +618,6 @@ fn cancel_admiring(sim: &mut Sim, i: usize) {
     }
 }
 
-/// `Piglin.canReplaceCurrentItem(newItemStack)`: against what is in the item's slot.
 fn can_replace_current_item_in_slot(sim: &Sim, i: usize, new: &Stack) -> bool {
     let slot = equippable_slot(&new.item).unwrap_or(Slot::MainHand);
     match sim.living(i).item(slot).filter(|s| s.count > 0) {
@@ -704,8 +626,6 @@ fn can_replace_current_item_in_slot(sim: &Sim, i: usize, new: &Stack) -> bool {
     }
 }
 
-/// `Piglin.canReplaceCurrentItem(new, current, slot)`: loved items and the preferred weapons
-/// first, then `Mob`'s comparison.
 fn piglin_can_replace(sim: &Sim, i: usize, new: &Stack, current: &Stack, slot: Slot) -> bool {
     if sim.ench_has(current, "minecraft:prevent_armor_change") {
         return false;
@@ -722,7 +642,6 @@ fn piglin_can_replace(sim: &Sim, i: usize, new: &Stack, current: &Stack, slot: S
     }
 }
 
-/// `PiglinAi.wantsToPickup`.
 fn piglin_wants_to_pickup(sim: &Sim, i: usize, st: &Stack) -> bool {
     if sim.living(i).is_baby() && item_in_tag(sim, st, "minecraft:ignored_by_piglin_babies") {
         return false;
@@ -749,8 +668,6 @@ fn piglin_wants_to_pickup(sim: &Sim, i: usize, st: &Stack) -> bool {
     }
 }
 
-/// `PiglinAi.pickUpItem`: a nugget stack whole, else one; loved items are admired, food eaten,
-/// the rest worn or kept.
 fn piglin_pick_up_item(sim: &mut Sim, i: usize, item: usize) {
     stop_walking(sim, i);
     let EntityKind::Item { stack, .. } = &sim.entities[item].kind else { return };
@@ -779,9 +696,6 @@ fn piglin_pick_up_item(sim: &mut Sim, i: usize, item: usize) {
     }
 }
 
-// ---- Behaviors ----
-
-/// `StartAdmiringItemIfSeen`: admires a loved item it sees for a while.
 #[derive(Clone, Debug)]
 struct StartAdmiringItemIfSeen {
     duration: i32,
@@ -819,8 +733,6 @@ impl Trigger for StartAdmiringItemIfSeen {
     }
 }
 
-/// `StartHuntingHoglin`: an adult that has not hunted lately, with no piglin about that has,
-/// goes for a huntable hoglin it sees and brings the others.
 #[derive(Clone, Debug)]
 struct StartHuntingHoglin;
 
@@ -868,8 +780,6 @@ impl Trigger for StartHuntingHoglin {
     }
 }
 
-/// `StopAdmiringIfItemTooFarAway`: with nothing in the off hand, admiring stops once the item is
-/// gone or too far.
 #[derive(Clone, Debug)]
 struct StopAdmiringIfItemTooFarAway {
     max_distance: i32,
@@ -899,8 +809,6 @@ impl Trigger for StopAdmiringIfItemTooFarAway {
     }
 }
 
-/// `StopAdmiringIfTiredOfTryingToReachItem`: counts the ticks spent going for the item, and
-/// past the limit gives up and walks to no admired item for a while.
 #[derive(Clone, Debug)]
 struct StopAdmiringIfTiredOfTryingToReachItem {
     max_time: i32,
@@ -945,8 +853,6 @@ impl Trigger for StopAdmiringIfTiredOfTryingToReachItem {
     }
 }
 
-/// `StopHoldingItemIfNoLongerAdmiring`: done admiring, it barters or keeps what is in its off
-/// hand (but a shield).
 #[derive(Clone, Debug)]
 struct StopHoldingItemIfNoLongerAdmiring;
 
@@ -963,7 +869,7 @@ impl Trigger for StopHoldingItemIfNoLongerAdmiring {
         if !sim.brain(me).check(Memory::AdmiringItem, MemoryStatus::ValueAbsent) {
             return false;
         }
-        // `BLOCKS_ATTACKS`: a shield.
+        // Only a shield has `BLOCKS_ATTACKS`.
         if offhand(sim, me).is_none_or(|s| s.item == "minecraft:shield") {
             return false;
         }
@@ -972,8 +878,6 @@ impl Trigger for StopHoldingItemIfNoLongerAdmiring {
     }
 }
 
-/// `RememberIfHoglinWasKilled`: a hoglin attack target that is dead or dying means no hunting
-/// for a while.
 #[derive(Clone, Debug)]
 struct RememberIfHoglinWasKilled;
 
@@ -995,7 +899,6 @@ impl Trigger for RememberIfHoglinWasKilled {
             && sim.living(t).id == "minecraft:hoglin"
             && sim.living(t).dead_or_dying()
         {
-            // RANDOM: `TIME_BETWEEN_HUNTS.sample(body.level().getRandom())`.
             let ttl = sample(&mut sim.random, TIME_BETWEEN_HUNTS.0, TIME_BETWEEN_HUNTS.1);
             sim.brain_mut(me).set_with_expiry(Memory::HuntedRecently, MemoryValue::Bool(true), ttl as i64);
         }
@@ -1003,8 +906,7 @@ impl Trigger for RememberIfHoglinWasKilled {
     }
 }
 
-/// `PiglinAi.babySometimesRideBabyHoglin`: `CopyMemoryWithExpiry` of the baby hoglin it sees
-/// into `RIDE_TARGET`, for a baby whose ticker (`SetEntityLookTargetSometimes.Ticker`) comes up.
+/// `PiglinAi.babySometimesRideBabyHoglin`, a `CopyMemoryWithExpiry` for a baby whose ticker comes up.
 #[derive(Clone, Debug)]
 struct BabySometimesRideBabyHoglin {
     ticks_until_next_start: i32,
@@ -1013,7 +915,6 @@ struct BabySometimesRideBabyHoglin {
 impl BabySometimesRideBabyHoglin {
     fn tick_down_and_check(&mut self, r: &mut LegacyRandom) -> bool {
         if self.ticks_until_next_start == 0 {
-            // RANDOM: `RIDE_START_INTERVAL.sample(e.level().getRandom())`.
             self.ticks_until_next_start = sample(r, RIDE_START_INTERVAL.0, RIDE_START_INTERVAL.1) - 1;
             false
         } else {
@@ -1041,16 +942,12 @@ impl Trigger for BabySometimesRideBabyHoglin {
             return false;
         }
         let Some(v) = sim.brain(me).get(Memory::NearestVisibleBabyHoglin).cloned() else { return false };
-        // RANDOM: `RIDE_DURATION.sample(level.getRandom())`.
         let ttl = sample(&mut sim.random, RIDE_DURATION.0, RIDE_DURATION.1);
         sim.brain_mut(me).set_with_expiry(Memory::RideTarget, v, ttl as i64);
         true
     }
 }
 
-// ---- Sensors ----
-
-/// `PiglinSpecificSensor.isValidRepellent`: a piglin repellent, a soul campfire only lit.
 fn is_valid_repellent(sim: &Sim, p: Pos) -> bool {
     let s = sim.get(p);
     let info = sim.p.info(s);
@@ -1060,7 +957,6 @@ fn is_valid_repellent(sim: &Sim, p: Pos) -> bool {
     info.id != "minecraft:soul_campfire" || sim.p.data.get(s, "lit") == Some("true")
 }
 
-/// `PiglinAi.findNearbyAdultPiglins`: the adult piglins and brutes among the living near it.
 fn find_nearby_adult_piglins(sim: &Sim, me: usize) -> Vec<u64> {
     let near = sim.brain(me).get_entities(Memory::NearestLivingEntities).cloned().unwrap_or_default();
     near.into_iter()
@@ -1068,7 +964,6 @@ fn find_nearby_adult_piglins(sim: &Sim, me: usize) -> Vec<u64> {
         .collect()
 }
 
-/// `PiglinSpecificSensor`.
 #[derive(Clone, Debug, Default)]
 pub struct PiglinSpecificSensor;
 
@@ -1122,7 +1017,6 @@ impl Sensor for PiglinSpecificSensor {
                 }
                 "minecraft:piglin_brute" => piglins.push(uid),
                 "minecraft:piglin" => {
-                    // A baby piglin it sees counts for nothing.
                     if !sim.living(j).is_baby() {
                         piglins.push(uid);
                     }
@@ -1161,8 +1055,6 @@ impl Sensor for PiglinSpecificSensor {
     }
 }
 
-/// `PiglinBruteSpecificSensor`: the nearest wither skeleton or wither it sees, and the adult
-/// piglins near it.
 #[derive(Clone, Debug, Default)]
 pub struct PiglinBruteSpecificSensor;
 
@@ -1187,9 +1079,6 @@ impl Sensor for PiglinBruteSpecificSensor {
     }
 }
 
-// ---- Brains ----
-
-/// `createLookBehaviors` and `DoNothing(30, 60)` (`createIdleLookBehaviors`).
 fn idle_look(sim: &mut Sim, brute: bool) -> GateBehavior {
     let mut list = vec![
         (set_entity_look_target(LookFilter::Type("minecraft:player"), 8.0), 1),
@@ -1203,7 +1092,6 @@ fn idle_look(sim: &mut Sim, brute: bool) -> GateBehavior {
     run_one(sim, Vec::new(), list)
 }
 
-/// `PiglinAi.createIdleMovementBehaviors`.
 fn piglin_idle_movement(sim: &mut Sim) -> GateBehavior {
     run_one(
         sim,
@@ -1430,9 +1318,6 @@ fn make_brute_brain(sim: &mut Sim, i: usize) -> Brain {
     b
 }
 
-// ---- AbstractPiglin ----
-
-/// `AbstractPiglin`'s constructor: it picks up loot and opens doors, and keeps out of fire.
 fn abstract_piglin_construct(sim: &mut Sim, i: usize) {
     let m = sim.mob_mut(i);
     m.can_pick_up_loot = true;
@@ -1443,13 +1328,10 @@ fn abstract_piglin_construct(sim: &mut Sim, i: usize) {
     }
 }
 
-/// `AbstractPiglin.isConverting`.
 fn is_converting(sim: &Sim, i: usize) -> bool {
     !ext(sim, i).immune_to_zombification && !sim.mob(i).no_ai && sim.rules.piglins_zombify
 }
 
-/// `AbstractPiglin.customServerAiStep`: the time to turn into a zombified piglin, with a
-/// sound (a drawn pitch) off peaceful.
 fn abstract_piglin_server_ai_step(sim: &mut Sim, i: usize) {
     if !sim.is_alive(i) {
         return;
@@ -1461,18 +1343,15 @@ fn abstract_piglin_server_ai_step(sim: &mut Sim, i: usize) {
     }
     if ext(sim, i).time_in_overworld > 300 {
         if sim.difficulty_id() != 0 {
-            // `playConvertedSound`: `makeSound(...)`.
             sim.voice_pitch(i);
         }
         if is_piglin(sim, i) {
-            // `Piglin.finishConversion`.
             cancel_admiring(sim, i);
             let items = ext_mut(sim, i).inventory.remove_all_items();
             for st in items {
                 spawn_at_location(sim, i, st);
             }
         }
-        // `AbstractPiglin.finishConversion`.
         let Some(j) = sim.mob_convert_to(i, "minecraft:zombified_piglin", true, true) else { return };
         sim.living_add_effect(j, EffectInstance::new("minecraft:nausea", 200, 0));
         let (from, to) = (sim.entities[i].uid, sim.entities[j].uid);
@@ -1480,7 +1359,6 @@ fn abstract_piglin_server_ai_step(sim: &mut Sim, i: usize) {
     }
 }
 
-/// The note a piglin's brain leaves about its shuffled choices.
 fn note_run_one(sim: &mut Sim, i: usize) {
     let p = sim.entities[i].block_pos();
     sim.note(
@@ -1513,8 +1391,6 @@ impl MobKind for Piglin {
         Some(b)
     }
 
-    /// `Piglin.customServerAiStep`: the brain, `PiglinAi.updateActivity`, then
-    /// `AbstractPiglin`'s.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
         sim.brain_tick(i);
         if !sim.is_living(i) || sim.brain_of(i).is_none() {
@@ -1531,7 +1407,6 @@ impl MobKind for Piglin {
         ]);
         let new = sim.brain(i).active_non_core_activity();
         if old != new && new.is_some() {
-            // `getSoundForCurrentActivity(body).ifPresent(body::makeSound)`.
             sim.voice_pitch(i);
         }
         let aggressive = sim.brain(i).has_memory(Memory::AttackTarget);
@@ -1547,17 +1422,11 @@ impl MobKind for Piglin {
         abstract_piglin_server_ai_step(sim, i);
     }
 
-    /// `Piglin.finalizeSpawn`: a fifth are babies (the level's generator) and the rest get a
-    /// weapon (their own), then the first hunt is put off, gold armor is drawn for an adult, and
-    /// the equipment may be enchanted.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         if reason != SpawnReason::Structure {
-            // RANDOM: `random.nextFloat() < 0.2F` on `level.getRandom()`.
             if sim.random.next_float() < 0.2 {
                 self.set_baby(sim, i, true);
             } else if !sim.living(i).is_baby() {
-                // `createSpawnWeapon`.
-                // RANDOM: `this.random.nextFloat() < 0.5`, then `this.random.nextInt(10) == 0`.
                 let r = &mut sim.entities[i].random;
                 let item = if (r.next_float() as f64) < 0.5 {
                     "minecraft:crossbow"
@@ -1570,8 +1439,6 @@ impl MobKind for Piglin {
                 sim.mob_set_item_slot(i, Slot::MainHand, Some(st));
             }
         }
-        // `PiglinAi.initMemories`.
-        // RANDOM: `TIME_BETWEEN_HUNTS.sample(level.getRandom())`.
         let ttl = sample(&mut sim.random, TIME_BETWEEN_HUNTS.0, TIME_BETWEEN_HUNTS.1);
         if sim.brain_of(i).is_some() {
             sim.brain_mut(i).set_with_expiry(Memory::HuntedRecently, MemoryValue::Bool(true), ttl as i64);
@@ -1583,7 +1450,6 @@ impl MobKind for Piglin {
                 (Slot::Legs, "minecraft:golden_leggings"),
                 (Slot::Feet, "minecraft:golden_boots"),
             ] {
-                // RANDOM: `random.nextFloat() < 0.1F` on `level.getRandom()`.
                 if sim.random.next_float() < 0.1 {
                     let st = sim.stack_of(item);
                     sim.mob_set_item_slot(i, slot, Some(st));
@@ -1600,7 +1466,6 @@ impl MobKind for Piglin {
         Some((0.49, 0.98, 0.78))
     }
 
-    /// `Piglin.setBaby`: the flag and a baby's speed boost.
     fn set_baby(&self, sim: &mut Sim, i: usize, baby: bool) {
         sim.mob_mut(i).flag_baby = baby;
         let a = &mut sim.living_mut(i).attributes;
@@ -1617,7 +1482,6 @@ impl MobKind for Piglin {
         }
     }
 
-    /// `hurtServer`: then `PiglinAi.wasHurtBy` a living attacker.
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
         let hurt = sim.living_hurt_server(i, src, amount);
         if hurt
@@ -1630,7 +1494,6 @@ impl MobKind for Piglin {
         hurt
     }
 
-    /// `Piglin.mobInteract`: an adult not admiring takes one gold ingot from the hand.
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         let Some(held) = sim.living(player).item(hand).cloned() else { return false };
         let can_admire = !is_admiring_disabled(sim, i)
@@ -1663,12 +1526,10 @@ impl MobKind for Piglin {
         piglin_can_replace(sim, i, new, current, slot)
     }
 
-    /// `Piglin.getPreferredWeaponType`: none for a baby.
     fn preferred_weapon_tag(&self, sim: &Sim, i: usize) -> Option<&'static str> {
         (!sim.living(i).is_baby()).then_some("minecraft:piglin_preferred_weapons")
     }
 
-    /// `Piglin.dropCustomDeathLoot`: then everything in its inventory.
     fn drop_custom_death_loot(&self, sim: &mut Sim, i: usize, _src: &DamageSource) {
         let items = ext_mut(sim, i).inventory.remove_all_items();
         for st in items {
@@ -1676,11 +1537,9 @@ impl MobKind for Piglin {
         }
     }
 
-    /// `performRangedAttack`: `performCrossbowAttack(this, 1.6F)`.
     fn perform_ranged_attack(&self, sim: &mut Sim, i: usize, _target: usize, _power: f32) {
         let target = sim.mob_target(i);
         sim.mob_crossbow_attack(i, target, 1.6);
-        // `onCrossbowAttackPerformed`: `noActionTime = 0`.
         sim.living_mut(i).no_action_time = 0;
     }
 
@@ -1688,7 +1547,6 @@ impl MobKind for Piglin {
         ext_mut(sim, i).charging_crossbow = charging;
     }
 
-    /// `Piglin.startRiding`: a baby climbs to the top of up to three riders on a hoglin.
     fn vehicle_to_ride(&self, sim: &Sim, i: usize, vehicle: usize) -> usize {
         if !sim.living(i).is_baby() || !sim.is_living(vehicle) || sim.living(vehicle).id != "minecraft:hoglin" {
             return vehicle;
@@ -1703,7 +1561,6 @@ impl MobKind for Piglin {
         v
     }
 
-    /// `AbstractPiglin.playAmbientSound`: only when idle.
     fn play_ambient_sound(&self, sim: &mut Sim, i: usize) {
         if sim.brain_of(i).is_some_and(|b| b.is_active(Activity::Idle)) {
             sim.voice_pitch(i);
@@ -1711,7 +1568,6 @@ impl MobKind for Piglin {
     }
 }
 
-/// `PiglinAi.isBabyRidingBaby`.
 fn is_baby_riding_baby(sim: &Sim, i: usize) -> bool {
     if !sim.living(i).is_baby() {
         return false;
@@ -1745,8 +1601,6 @@ impl MobKind for PiglinBrute {
         Some(b)
     }
 
-    /// `PiglinBrute.customServerAiStep`: the brain, `updateActivity` (a growl, a drawn pitch, on
-    /// starting a fight), a growl now and then while fighting, then `AbstractPiglin`'s.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
         sim.brain_tick(i);
         if !sim.is_living(i) || sim.brain_of(i).is_none() {
@@ -1756,20 +1610,16 @@ impl MobKind for PiglinBrute {
         sim.brain_mut(i).set_active_activity_to_first_valid(&[Activity::Fight, Activity::Idle]);
         let new = sim.brain(i).active_non_core_activity();
         if old != new && new == Some(Activity::Fight) {
-            // `playActivitySound`: `playAngrySound`.
             sim.voice_pitch(i);
         }
         let aggressive = sim.brain(i).has_memory(Memory::AttackTarget);
         sim.mob_mut(i).aggressive = aggressive;
-        // `maybePlayActivitySound`.
-        // RANDOM: `body.level().getRandom().nextFloat() < 0.0125`.
         if (sim.random.next_float() as f64) < 0.0125 && sim.brain(i).active_non_core_activity() == Some(Activity::Fight) {
             sim.voice_pitch(i);
         }
         abstract_piglin_server_ai_step(sim, i);
     }
 
-    /// `PiglinBrute.finalizeSpawn`: home where it spawns and a golden axe.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         let home = sim.entities[i].block_pos();
         if sim.brain_of(i).is_some() {
@@ -1780,7 +1630,6 @@ impl MobKind for PiglinBrute {
         sim.mob_finalize_spawn(i, reason);
     }
 
-    /// `hurtServer`: then `PiglinBruteAi.wasHurtBy`, which retaliates against all but piglins.
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
         let hurt = sim.living_hurt_server(i, src, amount);
         if hurt
@@ -1794,12 +1643,10 @@ impl MobKind for PiglinBrute {
         hurt
     }
 
-    /// `PiglinBrute.wantsToPickUp`: only a golden axe, which it may hold.
     fn wants_to_pick_up(&self, sim: &Sim, i: usize, stack: &Stack) -> bool {
         stack.item == "minecraft:golden_axe" && self.can_hold_item(sim, i, stack)
     }
 
-    /// `AbstractPiglin.playAmbientSound`: only when idle.
     fn play_ambient_sound(&self, sim: &mut Sim, i: usize) {
         if sim.brain_of(i).is_some_and(|b| b.is_active(Activity::Idle)) {
             sim.voice_pitch(i);

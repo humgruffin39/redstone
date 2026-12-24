@@ -1,12 +1,3 @@
-//! `AbstractNautilus`, `Nautilus` and `ZombieNautilus`, with `NautilusAi` and
-//! `ZombieNautilusAi`: tame water mounts. A wild nautilus is tamed with pufferfish, breeds on
-//! fish, panics when hurt and, in water, now and then charges a pufferfish or whoever angered it.
-//! A zombie nautilus never breeds nor is a baby, burns in daylight unless it wears armor, and
-//! is what a drowned with a trident sometimes rides.
-//!
-//! A player who rides one steers it from the client and dashes with the jump key, which the
-//! simulator does not have.
-
 use super::horse::{equip, equippable, held, split_held};
 use crate::Sim;
 use crate::living::{DamageSource, Slot};
@@ -29,20 +20,16 @@ use crate::world::Stack;
 use rdk_core::Pos;
 use std::any::Any;
 
-/// The two nautilus types.
 #[derive(Debug)]
 pub struct Nautilus {
-    /// `ZombieNautilus`, not `Nautilus`.
     pub zombie: bool,
 }
 
-/// What an `AbstractNautilus` keeps: `dashCooldown` and `DASH`, and a zombie nautilus's
-/// variant.
 #[derive(Clone, Debug, Default)]
 pub struct NautilusExt {
     pub dash_cooldown: i32,
     pub dashing: bool,
-    /// `ZombieNautilusVariants.WARM` rather than `TEMPERATE`.
+    /// `WARM` rather than `TEMPERATE`.
     pub warm: bool,
 }
 
@@ -55,13 +42,9 @@ impl MobExt for NautilusExt {
     }
 }
 
-/// `DASH_COOLDOWN_TICKS`.
 const DASH_COOLDOWN_TICKS: i32 = 40;
-/// `NautilusAi.TIME_BETWEEN_NON_PLAYER_ATTACKS`.
 const TIME_BETWEEN_NON_PLAYER_ATTACKS: (i32, i32) = (2400, 3600);
-/// `NautilusAi.ANGER_DURATION`.
 const ANGER_DURATION: i64 = 400;
-/// `EFFECT_DURATION`.
 const EFFECT_DURATION: i32 = 60;
 
 fn ext(sim: &Sim, i: usize) -> &NautilusExt {
@@ -76,18 +59,15 @@ fn is_nautilus(sim: &Sim, i: usize) -> bool {
     sim.is_mob(i) && sim.mob_ext::<NautilusExt>(i).is_some()
 }
 
-/// `isSaddled`: a saddle in the saddle slot.
 fn saddled(sim: &Sim, i: usize) -> bool {
     sim.living(i).item(Slot::Saddle).is_some_and(|s| s.count > 0 && s.item == "minecraft:saddle")
 }
 
-/// `NautilusAi.getTemptations()`: the `nautilus_food` tag (fish and fish buckets).
 fn nautilus_food(sim: &Sim, st: &Stack) -> bool {
     item_in_tag(sim, st, "minecraft:nautilus_food")
 }
 
-/// `setDashing`, with `onSyncedDataUpdated`: a change of `DASH` starts the cooldown if none
-/// runs.
+/// `onSyncedDataUpdated` starts the cooldown on any change of `DASH`, its end included.
 fn set_dashing(sim: &mut Sim, i: usize, dashing: bool) {
     let e = ext_mut(sim, i);
     if e.dashing != dashing {
@@ -98,7 +78,6 @@ fn set_dashing(sim: &mut Sim, i: usize, dashing: bool) {
     }
 }
 
-/// `AbstractNautilus.canUseSlot`: the saddle and the body only alive, grown and tame.
 fn can_use_slot(sim: &Sim, i: usize, slot: Slot) -> bool {
     if matches!(slot, Slot::Saddle | Slot::Body) {
         return sim.is_alive(i) && !sim.living(i).is_baby() && sim.is_tame(i);
@@ -106,7 +85,6 @@ fn can_use_slot(sim: &Sim, i: usize, slot: Slot) -> bool {
     true
 }
 
-/// `LivingEntity.isEquippableInSlot` for the equippables a nautilus may wear.
 fn is_equippable_in_slot(sim: &Sim, i: usize, st: &Stack, slot: Slot) -> bool {
     match equippable(sim, st) {
         None => slot == Slot::MainHand && can_use_slot(sim, i, Slot::MainHand),
@@ -114,8 +92,6 @@ fn is_equippable_in_slot(sim: &Sim, i: usize, st: &Stack, slot: Slot) -> bool {
     }
 }
 
-/// `TamableAnimal.feed(player, hand, stack, 2.0F, 1.0F)`: the item used up (a bucket leaves
-/// water), healed by twice the food's nutrition or by one, and the eating sound.
 fn feed(sim: &mut Sim, i: usize, p: usize, hand: Slot, st: &Stack) {
     let kind = sim.mob_kind(i);
     kind.use_player_item(sim, i, p, hand);
@@ -124,9 +100,7 @@ fn feed(sim: &mut Sim, i: usize, p: usize, hand: Slot, st: &Stack) {
     kind.play_eating_sound(sim, i);
 }
 
-/// `AbstractNautilus.tryToTame`: one in three tames it for the player and stops it.
 fn try_to_tame(sim: &mut Sim, i: usize, p: usize) {
-    // RANDOM: `this.random.nextInt(3) == 0`.
     if sim.entities[i].random.next_int(3) == 0 {
         sim.tamable_tame(i, p);
         sim.mob_nav_stop(i);
@@ -137,7 +111,6 @@ fn try_to_tame(sim: &mut Sim, i: usize, p: usize) {
     kind.play_eating_sound(sim, i);
 }
 
-/// `AbstractNautilus.doPlayerRide`: the player gets on; if that failed, the home is let go.
 fn do_player_ride(sim: &mut Sim, i: usize, p: usize) {
     sim.entity_start_riding(p, i, false);
     if sim.entities[i].passengers.is_empty() {
@@ -145,7 +118,6 @@ fn do_player_ride(sim: &mut Sim, i: usize, p: usize) {
     }
 }
 
-/// `AbstractNautilus.mobInteract`.
 fn mob_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot) -> bool {
     if sim.living(i).is_baby() {
         return sim.animal_mob_interact(i, p, hand);
@@ -169,8 +141,6 @@ fn mob_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot) -> bool {
             feed(sim, i, p, hand, st);
             return true;
         }
-        // `ItemStack.interactLivingEntity`: an equippable put on when used on it (a saddle,
-        // nautilus armor).
         if let Some((slot, true, _)) = equippable(sim, st)
             && is_equippable_in_slot(sim, i, st, slot)
             && sim.living(i).item(slot).is_none_or(|s| s.count == 0)
@@ -188,9 +158,6 @@ fn mob_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot) -> bool {
     sim.animal_mob_interact(i, p, hand)
 }
 
-/// `AbstractNautilus.checkRestriction`: a tame one not led nor ridden keeps a home where it is,
-/// 32 blocks round for a grown one without a saddle and 16 otherwise, moved when it strays 8
-/// blocks past it.
 fn check_restriction(sim: &mut Sim, i: usize) {
     if sim.mob(i).leash_holder.is_some() || !sim.entities[i].passengers.is_empty() || !sim.is_tame(i) {
         return;
@@ -209,8 +176,6 @@ fn check_restriction(sim: &mut Sim, i: usize) {
     }
 }
 
-/// `AbstractNautilus.applyEffects`: a player riding it breathes with the breath of the
-/// nautilus, renewed every two seconds.
 fn apply_effects(sim: &mut Sim, i: usize) {
     let Some(p) = sim.entities[i].passengers.first().and_then(|u| sim.index_of(*u)) else { return };
     if !sim.is_player(p) {
@@ -224,16 +189,14 @@ fn apply_effects(sim: &mut Sim, i: usize) {
     }
 }
 
-/// `AbstractNautilus.spawnBubbles`, run on the server too: the faster it goes, the likelier a
-/// bubble, whose spread and speeds are drawn.
+/// `AbstractNautilus.spawnBubbles`, which the server draws too.
 fn spawn_bubbles(sim: &mut Sim, i: usize) {
     let v = sim.entities[i].vel;
     let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     let chance = (speed * 2.0).clamp(0.15f32 as f64, 1.0);
     let r = &mut sim.entities[i].random;
-    // RANDOM: `this.random.nextFloat() < bubbleProbability`.
     if (r.next_float() as f64) < chance {
-        // RANDOM: `this.random.nextDouble()` for the spread, then `nextFloat()` for each speed.
+        // The spread and the three speeds of a bubble.
         r.next_double();
         r.next_float();
         r.next_float();
@@ -241,24 +204,17 @@ fn spawn_bubbles(sim: &mut Sim, i: usize) {
     }
 }
 
-/// `NautilusAi.initMemories`: a first wait before it looks for a pufferfish, from the level's
-/// generator.
 fn init_memories(sim: &mut Sim, i: usize) {
-    // RANDOM: `TIME_BETWEEN_NON_PLAYER_ATTACKS.sample(random)`.
     let t = sample(&mut sim.random, TIME_BETWEEN_NON_PLAYER_ATTACKS.0, TIME_BETWEEN_NON_PLAYER_ATTACKS.1);
     if let Some(b) = sim.brain_of_mut(i) {
         b.set(Memory::AttackTargetCooldown, MemoryValue::Int(t));
     }
 }
 
-/// `NautilusAi.isHostileTarget`: a pufferfish in water.
 fn is_hostile_target(sim: &mut Sim, j: usize) -> bool {
     sim.is_in_water(j) && sim.entity_type_is(j, "minecraft:nautilus_hostiles")
 }
 
-/// `NautilusAi.findNearestValidAttackTarget`: a wild grown one in water, not breeding, goes
-/// for whoever angered it if they are in water; else, once its wait is over, it waits again
-/// and half the time picks the nearest pufferfish in water it sees.
 fn find_attack_target(sim: &mut Sim, i: usize) -> Option<usize> {
     if sim.brain(i).has_memory(Memory::BreedTarget) || !sim.is_in_water(i) || sim.living(i).is_baby() || sim.is_tame(i)
     {
@@ -273,8 +229,6 @@ fn find_attack_target(sim: &mut Sim, i: usize) -> Option<usize> {
     if sim.brain(i).has_memory(Memory::AttackTargetCooldown) {
         return None;
     }
-    // RANDOM: `TIME_BETWEEN_NON_PLAYER_ATTACKS.sample(random)`, then `random.nextFloat() < 0.5F`,
-    // from the level's generator.
     let t = sample(&mut sim.random, TIME_BETWEEN_NON_PLAYER_ATTACKS.0, TIME_BETWEEN_NON_PLAYER_ATTACKS.1);
     sim.brain_mut(i).set(Memory::AttackTargetCooldown, MemoryValue::Int(t));
     if sim.random.next_float() < 0.5 {
@@ -283,8 +237,6 @@ fn find_attack_target(sim: &mut Sim, i: usize) -> Option<usize> {
     sim.visible_find_closest(i, is_hostile_target)
 }
 
-/// `NautilusAi.setAngerTarget`: hurt by one it may attack, it stays angry at them for twenty
-/// seconds.
 fn set_anger_target(sim: &mut Sim, i: usize, target: usize) {
     if sim.sensor_entity_attackable_ignoring_line_of_sight(i, target) {
         let uid = sim.entities[target].uid;
@@ -294,8 +246,6 @@ fn set_anger_target(sim: &mut Sim, i: usize, target: usize) {
     }
 }
 
-/// `NautilusAi.ATTACK_TARGET_CONDITIONS`: not an armor stand unless mobs may grief, and
-/// inside the world border.
 fn attack_target_conditions() -> Targeting {
     Targeting::combat().selector(|sim, _, j| {
         (sim.rule_on("mob_griefing", true) || sim.entity_type_id(j) != "minecraft:armor_stand")
@@ -303,8 +253,6 @@ fn attack_target_conditions() -> Targeting {
     })
 }
 
-/// The swim about once nothing else wants it to go anywhere: `RandomStroll.swim(1.0F)` and
-/// `SetWalkTargetFromLookTarget.create(1.0F, 3)`, tried in order.
 fn wander(sim: &mut Sim) -> GateBehavior {
     GateBehavior::new(
         sim,
@@ -316,8 +264,7 @@ fn wander(sim: &mut Sim) -> GateBehavior {
     )
 }
 
-/// `NautilusAi.getActivities()` or `ZombieNautilusAi.getActivities()`, then the sensors in the
-/// brain provider's order.
+/// The sensors keep the brain provider's order, as each draws its start delay when added.
 fn make_brain(sim: &mut Sim, i: usize, zombie: bool) -> Brain {
     let mut core = Vec::new();
     if !zombie {
@@ -375,7 +322,6 @@ impl MobKind for Nautilus {
         can_use_slot(sim, i, slot)
     }
 
-    /// `AbstractNautilus.canDispenserEquipIntoSlot`: the body and the saddle, else as `Mob`.
     fn can_dispenser_equip_into_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
         matches!(slot, Slot::Body | Slot::Saddle) || self.can_pick_up_loot(sim, i)
     }
@@ -384,17 +330,14 @@ impl MobKind for Nautilus {
         Some(Box::new(NautilusExt::default()))
     }
 
-    /// `AbstractNautilus`'s constructor: water costs nothing to its paths.
     fn construct(&self, sim: &mut Sim, i: usize) {
         sim.mob_mut(i).set_malus(PathType::Water, 0.0);
     }
 
-    /// `WaterBoundPathNavigation`.
     fn nav_kind(&self) -> NavKind {
         NavKind::WaterBound { allow_breaching: false }
     }
 
-    /// `SmoothSwimmingMoveControl(this, 85, 10, 0.011F, 0.0F, true)`.
     fn move_kind(&self) -> MoveKind {
         MoveKind::SmoothSwimming {
             max_turn_x: 85,
@@ -405,7 +348,6 @@ impl MobKind for Nautilus {
         }
     }
 
-    /// `SmoothSwimmingLookControl(this, 10)`.
     fn look_kind(&self) -> LookKind {
         LookKind::SmoothSwimming { max_y_rot_from_center: 10 }
     }
@@ -418,8 +360,6 @@ impl MobKind for Nautilus {
         Some(make_brain(sim, i, self.zombie))
     }
 
-    /// `ZombieNautilus.finalizeSpawn` draws its variant; then `AbstractNautilus`'s first wait
-    /// before attacking, and `Animal`'s.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         if self.zombie {
             let p = sim.entities[i].block_pos();
@@ -431,7 +371,6 @@ impl MobKind for Nautilus {
         sim.mob_finalize_spawn(i, reason);
     }
 
-    /// `customServerAiStep`: the brain, `updateActivity`, then `checkRestriction`.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
         sim.brain_tick(i);
         if !sim.is_living(i) || sim.brain_of(i).is_none() {
@@ -441,8 +380,6 @@ impl MobKind for Nautilus {
         check_restriction(sim, i);
     }
 
-    /// `AbstractNautilus.tick` after `super.tick()`: the rider's breath, the dash's cooldown
-    /// (and the ready sound), and the bubbles in water.
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         apply_effects(sim, i);
         if ext(sim, i).dashing && ext(sim, i).dash_cooldown < 35 {
@@ -451,7 +388,6 @@ impl MobKind for Nautilus {
         if ext(sim, i).dash_cooldown > 0 {
             ext_mut(sim, i).dash_cooldown -= 1;
             if ext(sim, i).dash_cooldown == 0 {
-                // `makeSound(getDashReadySound())`.
                 sim.voice_pitch(i);
             }
         }
@@ -460,7 +396,6 @@ impl MobKind for Nautilus {
         }
     }
 
-    /// `AbstractNautilus.hurtServer`: a hurt that took from a living attacker angers it.
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
         let hurt = sim.living_hurt_server(i, src, amount);
         if hurt
@@ -473,7 +408,6 @@ impl MobKind for Nautilus {
         hurt
     }
 
-    /// `AbstractNautilus.isFood`: a wild grown one takes only what tames it (pufferfish).
     fn is_food_of(&self, sim: &Sim, i: usize, stack: &Stack) -> bool {
         if !sim.is_tame(i) && !sim.living(i).is_baby() {
             item_in_tag(sim, stack, "minecraft:nautilus_taming_items")
@@ -482,7 +416,6 @@ impl MobKind for Nautilus {
         }
     }
 
-    /// `AbstractNautilus.usePlayerItem`: a fish bucket leaves a water bucket.
     fn use_player_item(&self, sim: &mut Sim, _i: usize, player: usize, hand: Slot) {
         if sim.living(player).item(hand).is_some_and(|s| item_in_tag(sim, s, "minecraft:nautilus_bucket_food")) {
             let water = sim.stack_of("minecraft:water_bucket");
@@ -492,19 +425,15 @@ impl MobKind for Nautilus {
         }
     }
 
-    /// `playEatingSound`: `makeSound`.
     fn play_eating_sound(&self, sim: &mut Sim, i: usize) {
         sim.voice_pitch(i);
     }
 
-    /// `AbstractNautilus.interact` keeps it, then `mobInteract`.
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         sim.mob_mut(i).persistent = true;
         mob_interact(sim, i, player, hand)
     }
 
-    /// `Nautilus.getBreedOffspring`: a nautilus, tame to the parent's owner; a zombie nautilus
-    /// has none.
     fn breed_offspring(&self, sim: &mut Sim, i: usize, _partner: usize) -> Option<usize> {
         if self.zombie {
             return None;
@@ -527,22 +456,18 @@ impl MobKind for Nautilus {
         sim.tamable_can_attack(i, target)
     }
 
-    /// `AbstractNautilus.removeWhenFarAway`: always, unless kept.
     fn removes_when_far_away(&self, _sim: &Sim, _i: usize, _dist_sqr: f64) -> bool {
         true
     }
 
-    /// `requiresCustomPersistence`: a tame one is kept.
     fn requires_custom_persistence(&self, sim: &Sim, i: usize) -> bool {
         sim.is_tame(i)
     }
 
-    /// `isPushedByFluid`.
     fn pushed_by_fluid(&self, _sim: &Sim, _i: usize) -> bool {
         false
     }
 
-    /// `AbstractNautilus.travelInWater`: no gravity, slowed by a tenth each tick.
     fn travel_in_water(&self, sim: &mut Sim, i: usize, input: [f64; 3]) -> bool {
         let speed = sim.living(i).speed;
         sim.move_relative(i, speed, input);
@@ -555,8 +480,6 @@ impl MobKind for Nautilus {
         true
     }
 
-    /// `Nautilus.handleAirSupply`, after `Mob.baseTick` unless it has no AI: out of water it
-    /// dries out, two hearts a second once out of air.
     fn base_tick_post(&self, sim: &mut Sim, i: usize, air_before: i32) {
         if self.zombie || sim.mob(i).no_ai {
             return;
@@ -572,19 +495,16 @@ impl MobKind for Nautilus {
         }
     }
 
-    /// `ZombieNautilus.sunProtectionSlot`: its armor shades it.
     fn sun_protection_slot(&self) -> Slot {
         if self.zombie { Slot::Body } else { Slot::Head }
     }
 
-    /// `getControllingPassenger`: a player on the saddle.
     fn controlling_player(&self, sim: &Sim, i: usize) -> Option<usize> {
         let p = sim.entities[i].passengers.first().and_then(|u| sim.index_of(*u))?;
         (sim.is_player(p) && saddled(sim, i)).then_some(p)
     }
 
-    /// `travelRidden` on the server: `tickRidden` turns it halfway to the rider's yaw and to
-    /// half their pitch; the client moves it, so here it stands still.
+    /// In `LivingEntity.travelRidden` only the rider's client moves the nautilus.
     fn travel_ridden(&self, sim: &mut Sim, i: usize, player: usize) {
         let (ry, rx) = (sim.living(player).y_rot, sim.living(player).x_rot * 0.5);
         let y = sim.living(i).y_rot;
@@ -602,14 +522,12 @@ impl MobKind for Nautilus {
 }
 
 impl Sim {
-    /// Whether the nautilus or zombie nautilus `uid` is dashing, and how long until it may dash
-    /// again.
+    /// Whether it is dashing, and the ticks until it may dash again.
     pub fn nautilus_dash(&self, uid: u64) -> Option<(bool, i32)> {
         let i = self.index_of(uid)?;
         is_nautilus(self, i).then(|| (ext(self, i).dashing, ext(self, i).dash_cooldown))
     }
 
-    /// Whether the zombie nautilus `uid` is the warm (coral) variant.
     pub fn zombie_nautilus_is_warm(&self, uid: u64) -> Option<bool> {
         let i = self.index_of(uid)?;
         is_nautilus(self, i).then(|| ext(self, i).warm)

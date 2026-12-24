@@ -1,10 +1,5 @@
-//! `EnderDragon`: the boss, with its eight parts, its phases (`boss/enderdragon/phases`), the
-//! node graph it flies between, crystal healing, the blocks it flies through, and its death.
-//!
-//! The dragon of the End's fight ([`crate::dragon_fight`]) also flies round the outer ring of
-//! nodes; any other keeps to the inner rings. The parts are kept by the dragon, not among the
-//! level's entities: projectiles, attacks and explosions ask for them with
-//! [`Sim::dragon_parts_in`], as `Level.getEntities` adds them, and other searches pass them by.
+//! The dragon keeps its parts, which are not among the level's entities. Only projectiles, attacks
+//! and explosions find them, with [`Sim::dragon_parts_in`].
 
 use crate::Sim;
 use crate::entity::{Aabb, EntityKind, intersects};
@@ -17,11 +12,10 @@ use crate::still::Cloud;
 use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::Pos;
 
-/// `minecraft:ender_dragon`.
 #[derive(Debug)]
 pub struct EnderDragon;
 
-/// `EnderDragonPhase`, in id order.
+/// In the order of the game's ids, which [`DragonPhase::id`] and `ALL` rely on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DragonPhase {
     HoldingPattern,
@@ -52,17 +46,14 @@ impl DragonPhase {
         DragonPhase::Hover,
     ];
 
-    /// `getId`, the `DragonPhase` tag.
     pub fn id(self) -> i32 {
         self as i32
     }
 
-    /// `EnderDragonPhase.getById`: the holding pattern for an unknown id.
     pub fn by_id(id: i32) -> DragonPhase {
         if (0..11).contains(&id) { DragonPhase::ALL[id as usize] } else { DragonPhase::HoldingPattern }
     }
 
-    /// `isSitting`: the three sitting phases, and hovering.
     pub fn is_sitting(self) -> bool {
         matches!(
             self,
@@ -73,7 +64,6 @@ impl DragonPhase {
         )
     }
 
-    /// `getFlySpeed`.
     fn fly_speed(self) -> f32 {
         match self {
             DragonPhase::Landing => 1.5,
@@ -84,7 +74,6 @@ impl DragonPhase {
     }
 }
 
-/// `EnderDragonPart`: a named box that follows the dragon, made with its own entity id.
 #[derive(Clone, Debug)]
 pub struct Part {
     pub name: &'static str,
@@ -96,7 +85,6 @@ pub struct Part {
 }
 
 impl Part {
-    /// `getBoundingBox`: `EntityDimensions.makeBoundingBox` at its place.
     pub fn aabb(&self) -> Aabb {
         let w = (self.width / 2.0) as f64;
         let h = self.height as f64;
@@ -104,13 +92,12 @@ impl Part {
         [p[0] - w, p[1], p[2] - w, p[0] + w, p[1] + h, p[2] + w]
     }
 
-    /// `getY(scale)`.
     fn y_at(&self, scale: f64) -> f64 {
         self.pos[1] + self.height as f64 * scale
     }
 }
 
-/// The parts the constructor makes, in `subEntities` order.
+/// Name, width and height, in `subEntities` order.
 const PARTS: [(&str, f32, f32); 8] = [
     ("head", 1.0, 1.0),
     ("neck", 3.0, 3.0),
@@ -128,13 +115,13 @@ const TAIL1: usize = 3;
 const WING1: usize = 6;
 const WING2: usize = 7;
 
-/// `nodeAdjacency`: which nodes each node leads to, as bits.
+/// `nodeAdjacency`: bit `k` of entry `n` joins node `n` to node `k`.
 const ADJACENCY: [i32; 24] = [
     6146, 8197, 8202, 16404, 32808, 32848, 65696, 131392, 131712, 263424, 526848, 525313, 1581057, 3166214, 2138120,
     6373424, 4358208, 12910976, 9044480, 9706496, 15216640, 13688832, 11763712, 8257536,
 ];
 
-/// Each phase's own fields, kept across its uses as the phase manager keeps its instances.
+/// Kept across phase changes, as the game's phase manager keeps its phase instances.
 #[derive(Clone, Debug, Default)]
 pub struct Phases {
     holding_path: Option<Path>,
@@ -163,29 +150,25 @@ pub struct Phases {
     hover_target: Option<[f64; 3]>,
 }
 
-/// What a dragon keeps.
 #[derive(Clone, Debug)]
 pub struct DragonExt {
     pub parts: Vec<Part>,
     pub flap_time: f32,
     pub o_flap_time: f32,
     pub in_wall: bool,
-    /// `dragonDeathTime`.
     pub death_time: i32,
     pub y_rot_a: f32,
     pub nearest_crystal: Option<u64>,
     pub fight_origin: Pos,
-    /// Whether `dragonFight` is set: it is the dragon of the End's fight.
     pub in_fight: bool,
     pub sitting_damage: f32,
-    /// `nodes`, worked out the first time they are needed.
     pub nodes: Option<Vec<Node>>,
-    /// `flightHistory`: the samples and the head.
+    /// `flightHistory`: a ring of the y and yaw of the last 64 ticks.
     pub history: Vec<(f64, f32)>,
     pub history_head: i32,
     pub phase: DragonPhase,
     pub phases: Phases,
-    /// The part being struck, while something acts on that part and not on the dragon.
+    /// Set only while something acts on a part and not on the dragon.
     struck: Option<usize>,
 }
 
@@ -199,12 +182,10 @@ impl MobExt for DragonExt {
 }
 
 impl DragonExt {
-    /// `DragonFlightHistory.get(delay)`.
     fn sample(&self, delay: i32) -> (f64, f32) {
         self.history[((self.history_head - delay) & 63) as usize]
     }
 
-    /// `DragonFlightHistory.record`.
     fn record(&mut self, y: f64, y_rot: f32) {
         if self.history_head < 0 {
             self.history.fill((y, y_rot));
@@ -217,7 +198,6 @@ impl DragonExt {
     }
 }
 
-/// `Mth.wrapDegrees(double)`.
 fn wrap_degrees_d(a: f64) -> f64 {
     let mut r = a % 360.0;
     if r >= 180.0 {
@@ -229,7 +209,6 @@ fn wrap_degrees_d(a: f64) -> f64 {
     r
 }
 
-/// `Vec3.normalize`.
 fn normalize(v: [f64; 3]) -> [f64; 3] {
     let d = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     if d < 1.0e-5f32 as f64 { [0.0; 3] } else { [v[0] / d, v[1] / d, v[2] / d] }
@@ -239,13 +218,11 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// `Vec3i.distToCenterSqr(position)`.
 fn dist_to_center_sqr(p: Pos, at: [f64; 3]) -> f64 {
     let (dx, dy, dz) = (p.x as f64 + 0.5 - at[0], p.y as f64 + 0.5 - at[1], p.z as f64 + 0.5 - at[2]);
     dx * dx + dy * dy + dz * dz
 }
 
-/// `Node.distanceToSqr(Node)`, in floats.
 fn node_dist_sqr(a: &Node, b: &Node) -> f32 {
     let (xd, yd, zd) = ((b.x - a.x) as f32, (b.y - a.y) as f32, (b.z - a.z) as f32);
     xd * xd + yd * yd + zd * zd
@@ -255,8 +232,6 @@ fn node_dist(a: &Node, b: &Node) -> f32 {
     a.distance_to(b.x, b.y, b.z)
 }
 
-/// The target node index for a holding pattern: one of the outer twelve in a fight with
-/// crystals, or one of the inner eight.
 fn ring(target: i32, outer: bool) -> usize {
     if outer { target.rem_euclid(12) as usize } else { inner_ring(target) }
 }
@@ -278,12 +253,10 @@ impl Sim {
         self.index_of(uid).and_then(|i| self.mob_ext::<DragonExt>(i))
     }
 
-    /// The dragon's phase (`getPhaseManager().getCurrentPhase().getPhase()`).
     pub fn dragon_phase(&self, uid: u64) -> Option<DragonPhase> {
         self.dragon_ext_of(uid).map(|d| d.phase)
     }
 
-    /// `getPhaseManager().setPhase`, as the `DragonPhase` tag sets it.
     pub fn dragon_set_phase(&mut self, uid: u64, phase: DragonPhase) {
         if let Some(i) = self.index_of(uid)
             && self.mob_ext::<DragonExt>(i).is_some()
@@ -292,39 +265,33 @@ impl Sim {
         }
     }
 
-    /// `EnderDragonPhase.getById`, for a phase from saved data: an unknown one holds the pattern.
     pub(crate) fn dragon_load_phase(&mut self, i: usize, id: i32) {
         let phase = usize::try_from(id).ok().and_then(|k| DragonPhase::ALL.get(k).copied());
         self.dragon_phase_to(i, phase.unwrap_or(DragonPhase::HoldingPattern));
     }
 
-    /// `setDragonFight`.
     pub(crate) fn dragon_set_in_fight(&mut self, uid: u64) {
         if let Some(i) = self.index_of(uid).filter(|&i| self.mob_ext::<DragonExt>(i).is_some()) {
             self.dragon_mut(i).in_fight = true;
         }
     }
 
-    /// `getDragonFight().aliveCrystals()`, `None` without a fight.
     fn dragon_crystals(&self, i: usize) -> Option<i32> {
         self.dragon_fight().filter(|_| self.dragon(i).in_fight).map(|f| f.alive_crystals)
     }
 
-    /// The first node that counts for a path: the outer ring only with crystals about.
     fn dragon_first_node(&self, i: usize) -> usize {
         if self.dragon_crystals(i).unwrap_or(0) == 0 { 12 } else { 0 }
     }
 
-    /// `setFightOrigin`: where its podium is.
     pub fn dragon_set_fight_origin(&mut self, uid: u64, origin: Pos) {
         if let Some(i) = self.index_of(uid) {
             self.dragon_mut(i).fight_origin = origin;
         }
     }
 
-    /// What `Level.getEntities(except, area)` adds after the entities themselves: the dragon
-    /// parts in `area`, by dragon and part, but for `except`'s own. The game goes through them by
-    /// a hash of their ids; here they are in `subEntities` order.
+    /// What `Level.getEntities(except, area)` adds after the entities themselves. The game orders
+    /// parts by a hash of their ids; here they are in `subEntities` order.
     pub(crate) fn dragon_parts_in(&self, area: &Aabb, except: Option<usize>) -> Vec<(usize, usize)> {
         let mut out = Vec::new();
         for i in 0..self.entities.len() {
@@ -342,7 +309,6 @@ impl Sim {
         self.is_living(i) && self.living(i).id == "minecraft:ender_dragon"
     }
 
-    /// `ServerLevel.getEntityOrPart`: an entity, or a dragon and which of its parts has the id.
     pub(crate) fn entity_or_part(&self, id: u64) -> Option<(usize, Option<usize>)> {
         self.index_of(id).map(|i| (i, None)).or_else(|| {
             let mut dragons = (0..self.entities.len()).filter(|&i| self.entities[i].alive && self.is_dragon(i));
@@ -350,7 +316,7 @@ impl Sim {
         })
     }
 
-    /// Runs `act`, in which what is done to dragon `i` is done to its part `part`, if any.
+    /// Runs `act` with whatever it does to dragon `i` done to its part `part`, if any.
     pub(crate) fn striking<T>(&mut self, i: usize, part: Option<usize>, act: impl FnOnce(&mut Sim) -> T) -> T {
         let Some(part) = part else { return act(self) };
         let dragon = self.entities[i].uid;
@@ -362,7 +328,6 @@ impl Sim {
         out
     }
 
-    /// The part of `i` being struck, if it is a dragon struck on a part.
     pub(crate) fn struck_part(&self, i: usize) -> Option<&Part> {
         if !self.is_dragon(i) {
             return None;
@@ -371,7 +336,7 @@ impl Sim {
         d.struck.map(|k| &d.parts[k])
     }
 
-    /// Whether what is struck is a `LivingEntity`, which a dragon's part is not.
+    /// Like `is_living`, but false for a dragon's part, which is not a `LivingEntity`.
     pub(crate) fn strikes_living(&self, i: usize) -> bool {
         self.is_living(i) && self.struck_part(i).is_none()
     }
@@ -380,61 +345,49 @@ impl Sim {
         self.dragon(i).parts[part].id
     }
 
-    /// The box of entity `i`, or of its part `part`.
     pub(crate) fn box_of(&self, i: usize, part: Option<usize>) -> Aabb {
         part.map_or_else(|| self.entities[i].aabb(), |k| self.dragon(i).parts[k].aabb())
     }
 
-    /// Where entity `i`, or its part `part`, is.
     pub(crate) fn spot_of(&self, i: usize, part: Option<usize>) -> [f64; 3] {
         part.map_or_else(|| self.entities[i].pos, |k| self.dragon(i).parts[k].pos)
     }
 
-    /// `getY(scale)` of entity `i`, or of its part `part`.
     pub(crate) fn y_of(&self, i: usize, part: Option<usize>, scale: f64) -> f64 {
         let e = &self.entities[i];
         part.map_or_else(|| e.pos[1] + e.size().1 as f64 * scale, |k| self.dragon(i).parts[k].y_at(scale))
     }
 
-    /// The dragon's parts (`getSubEntities`).
     pub fn dragon_parts(&self, uid: u64) -> Vec<Part> {
         self.dragon_ext_of(uid).map(|d| d.parts.clone()).unwrap_or_default()
     }
 
-    /// `nearestCrystal`, the crystal that heals it.
     pub fn dragon_nearest_crystal(&self, uid: u64) -> Option<u64> {
         self.dragon_ext_of(uid).and_then(|d| d.nearest_crystal)
     }
 
-    /// `dragonDeathTime`.
     pub fn dragon_death_time(&self, uid: u64) -> Option<i32> {
         self.dragon_ext_of(uid).map(|d| d.death_time)
     }
 
-    /// `yRotA`, how fast it is turning.
+    /// How fast it is turning.
     pub fn dragon_y_rot_a(&self, uid: u64) -> Option<f32> {
         self.dragon_ext_of(uid).map(|d| d.y_rot_a)
     }
 
-    /// The place its phase flies it to (`getFlyTargetLocation`).
     pub fn dragon_fly_target(&self, uid: u64) -> Option<[f64; 3]> {
         self.index_of(uid).filter(|&i| self.mob_ext::<DragonExt>(i).is_some()).and_then(|i| self.dragon_target_of(i))
     }
 
-    /// `onCrystalDestroyed(level, crystal, pos, source)`, which the dragon fight calls when one
-    /// of its crystals at `pos` goes: hurt in the head for 10 if it was the healing one, and a
-    /// holding dragon turns on the player who did it, or the nearest within 64 of `pos`.
     pub fn dragon_on_crystal_destroyed(&mut self, uid: u64, crystal: u64, pos: Pos, src: &DamageSource) {
         let Some(i) = self.index_of(uid).filter(|&i| self.mob_ext::<DragonExt>(i).is_some()) else { return };
         let by_player = src.causing.and_then(|u| self.met(u)).filter(|&j| self.is_player(j));
         let player = by_player.or_else(|| {
-            // `CRYSTAL_DESTROY_TARGETING`: for combat, within 64.
             let t = Targeting::combat().range(64.0);
             self.nearest_player_targeted(&t, None, [pos.x as f64, pos.y as f64, pos.z as f64])
         });
         if self.dragon(i).nearest_crystal == Some(crystal) {
             let causing = player.map(|j| self.entities[j].uid);
-            // `damageSources().explosion(crystal, player)`.
             let kind = if causing.is_some() { "minecraft:player_explosion" } else { "minecraft:explosion" };
             let s = DamageSource { kind, direct: Some(crystal), causing, at: None };
             self.dragon_hurt_part(i, HEAD, &s, 10.0);
@@ -447,13 +400,12 @@ impl Sim {
         }
     }
 
-    /// `EnderDragonPhaseManager.setPhase`: the old phase's `end`, then the new one's `begin`.
     fn dragon_phase_to(&mut self, i: usize, to: DragonPhase) {
         let from = self.dragon(i).phase;
         if from == to {
             return;
         }
-        // `end`: only the flaming phase has one, which takes its flame away.
+        // Only the flaming phase has an `end`.
         if from == DragonPhase::SittingFlaming
             && let Some(f) = self.dragon_mut(i).phases.flame.take()
             && let Some(j) = self.index_of(f)
@@ -462,7 +414,6 @@ impl Sim {
         }
         self.dragon_mut(i).phase = to;
         let ph = &mut self.dragon_mut(i).phases;
-        // `begin`.
         match to {
             DragonPhase::HoldingPattern => {
                 ph.holding_path = None;
@@ -502,7 +453,6 @@ impl Sim {
         }
     }
 
-    /// `getFlyTargetLocation` of the current phase.
     fn dragon_target_of(&self, i: usize) -> Option<[f64; 3]> {
         let d = self.dragon(i);
         let ph = &d.phases;
@@ -519,7 +469,6 @@ impl Sim {
         }
     }
 
-    /// `getTurnSpeed` of the current phase.
     fn dragon_turn_speed(&self, i: usize) -> f32 {
         let v = self.entities[i].vel;
         let rot_speed = (v[0] * v[0] + v[2] * v[2]).sqrt() as f32 + 1.0;
@@ -527,13 +476,11 @@ impl Sim {
         if self.dragon(i).phase == DragonPhase::Landing { dist / rot_speed } else { 0.7 / dist / rot_speed }
     }
 
-    /// The egg's place: `getHeightmapPos(type, getPodiumLocation(fightOrigin))`.
     fn dragon_egg(&self, i: usize, no_leaves: bool) -> Pos {
         let origin = self.dragon(i).fight_origin;
         self.heightmap_pos(origin, no_leaves)
     }
 
-    /// `getHeadLookVector(1.0F)`.
     fn dragon_head_look(&self, i: usize) -> [f64; 3] {
         let phase = self.dragon(i).phase;
         let l = self.living(i);
@@ -549,8 +496,6 @@ impl Sim {
         }
     }
 
-    /// The node graph, worked out the first time: twelve nodes on a ring of 60, eight on 40 and
-    /// four on 20, each at least at 73 and above the ground there.
     fn dragon_init_nodes(&mut self, i: usize) {
         if self.dragon(i).nodes.is_some() {
             return;
@@ -576,14 +521,12 @@ impl Sim {
         self.dragon_mut(i).nodes = Some(nodes);
     }
 
-    /// `findClosestNode()`: the nearest of the inner twelve nodes to where it is.
     fn dragon_closest_node(&mut self, i: usize) -> usize {
         self.dragon_init_nodes(i);
         let p = self.entities[i].pos;
         self.dragon_closest_node_at(i, p[0], p[1], p[2])
     }
 
-    /// `findClosestNode(x, y, z)`.
     fn dragon_closest_node_at(&self, i: usize, x: f64, y: f64, z: f64) -> usize {
         let here = Node::new(x.floor() as i32, y.floor() as i32, z.floor() as i32);
         let mut best = 10000.0f32;
@@ -600,8 +543,6 @@ impl Sim {
         index
     }
 
-    /// `findPath(startIndex, endIndex, finalNode)`: A* over the node graph, with
-    /// `last` put after the end if given; the way to the closest node reached if the end is not.
     fn dragon_find_path(&mut self, i: usize, start: usize, end: usize, last: Option<Node>) -> Option<Path> {
         self.dragon_init_nodes(i);
         let mut nodes = self.dragon(i).nodes.clone().expect("the nodes");
@@ -651,8 +592,6 @@ impl Sim {
         if closest == from { None } else { Some(dragon_reconstruct(&nodes, closest, last)) }
     }
 
-    /// `navigateToNextPathNode` of the holding, strafing and approaching phases: the next node,
-    /// at a random height up to 20 above it.
     fn dragon_next_node_target(&mut self, i: usize, path: &mut Option<Path>) -> Option<[f64; 3]> {
         let p = path.as_mut().filter(|p| !p.is_done())?;
         let c = p.next_node_pos();
@@ -660,10 +599,8 @@ impl Sim {
         Some([c.x as f64, self.dragon_random_y(i, c.y), c.z as f64])
     }
 
-    /// `current.getY() + random.nextFloat() * 20.0F`, drawn again while below the node.
     fn dragon_random_y(&mut self, i: usize, y: i32) -> f64 {
         loop {
-            // RANDOM: `this.dragon.getRandom().nextFloat() * 20.0F`, in a loop while below.
             let t = (y as f32 + self.entities[i].random.next_float() * 20.0) as f64;
             if t >= y as f64 {
                 return t;
@@ -671,12 +608,9 @@ impl Sim {
         }
     }
 
-    /// The node after the current one round the `outer` or inner ring, sometimes across the ring and the
-    /// other way round (`random.nextInt(8) == 0`).
     fn dragon_ring_path(&mut self, i: usize, clockwise: &mut bool, outer: bool) -> Option<Path> {
         let current = self.dragon_closest_node(i);
         let mut target = current as i32;
-        // RANDOM: `this.dragon.getRandom().nextInt(8) == 0`.
         if self.entities[i].random.next_int(8) == 0 {
             *clockwise = !*clockwise;
             target = current as i32 + 6;
@@ -693,13 +627,11 @@ impl Sim {
         path
     }
 
-    /// `DragonHoldingPatternPhase.strafePlayer`.
     fn dragon_strafe_player(&mut self, i: usize, player: usize) {
         self.dragon_phase_to(i, DragonPhase::StrafePlayer);
         self.dragon_strafe_set_target(i, player);
     }
 
-    /// `DragonStrafePlayerPhase.setTarget`.
     fn dragon_strafe_set_target(&mut self, i: usize, t: usize) {
         self.dragon_mut(i).phases.strafe_attack = Some(self.entities[t].uid);
         let current = self.dragon_closest_node(i);
@@ -722,7 +654,6 @@ impl Sim {
         self.dragon_mut(i).phases.strafe_path = path;
     }
 
-    /// `doServerTick` of the current phase.
     fn dragon_phase_tick(&mut self, i: usize) {
         match self.dragon(i).phase {
             DragonPhase::HoldingPattern => self.dragon_tick_holding(i),
@@ -751,32 +682,26 @@ impl Sim {
         }
     }
 
-    /// Whether a phase's target is reached or out of reach: within 10 or beyond 150 blocks, or
-    /// it ran into something.
     fn dragon_needs_new_target(&self, i: usize, target: Option<[f64; 3]>, collisions: bool) -> bool {
         let d = target.map_or(0.0, |t| crate::mob::util::dist_sqr(t, self.entities[i].pos));
         let e = &self.entities[i];
         d < 100.0 || d > 22500.0 || collisions && (e.horizontal_collision || e.vertical_collision)
     }
 
-    /// `DragonHoldingPatternPhase.doServerTick`.
     fn dragon_tick_holding(&mut self, i: usize) {
         let target = self.dragon(i).phases.holding_target;
         if !self.dragon_needs_new_target(i, target, true) {
             return;
         }
-        // `findNewTarget`.
         let mut path = self.dragon_mut(i).phases.holding_path.take();
         if path.as_ref().is_some_and(|p| p.is_done()) {
             let egg = self.dragon_egg(i, true);
             let crystals = self.dragon_crystals(i).unwrap_or(0);
-            // RANDOM: `this.dragon.getRandom().nextInt(crystals + 3) == 0`.
             if self.entities[i].random.next_int(crystals + 3) == 0 {
                 self.dragon_mut(i).phases.holding_path = path;
                 self.dragon_phase_to(i, DragonPhase::LandingApproach);
                 return;
             }
-            // `NEW_TARGET_TARGETING`: for combat, through walls.
             let t = Targeting::combat().ignore_line_of_sight();
             let at = [egg.x as f64, egg.y as f64, egg.z as f64];
             let player = self.nearest_player_targeted(&t, Some(i), at);
@@ -785,7 +710,6 @@ impl Sim {
                 None => 64.0,
             };
             if let Some(p) = player {
-                // RANDOM: `nextInt((int)(distSqr + 2.0)) == 0 || nextInt(crystals + 2) == 0`.
                 let r = &mut self.entities[i].random;
                 if r.next_int((dist_sqr + 2.0) as i32) == 0 || r.next_int(crystals + 2) == 0 {
                     self.dragon_mut(i).phases.holding_path = path;
@@ -796,7 +720,7 @@ impl Sim {
         }
         if path.as_ref().is_none_or(|p| p.is_done()) {
             let mut clockwise = self.dragon(i).phases.holding_clockwise;
-            // The game tests `aliveCrystals() >= 0` here: the outer ring in any fight.
+            // The game tests `aliveCrystals() >= 0` here, so any fight uses the outer ring.
             let outer = self.dragon_crystals(i).is_some();
             path = self.dragon_ring_path(i, &mut clockwise, outer);
             self.dragon_mut(i).phases.holding_clockwise = clockwise;
@@ -809,12 +733,9 @@ impl Sim {
         ph.holding_path = path;
     }
 
-    /// `DragonStrafePlayerPhase.doServerTick`: flies at its target and spits a fireball once it
-    /// has looked at it for five ticks.
     fn dragon_tick_strafe(&mut self, i: usize) {
         let attack = self.dragon(i).phases.strafe_attack.and_then(|u| self.index_of(u));
         let Some(t) = attack else {
-            // "Skipping player strafe phase because no player was found".
             self.dragon_phase_to(i, DragonPhase::HoldingPattern);
             return;
         };
@@ -828,7 +749,6 @@ impl Sim {
         }
         let target = self.dragon(i).phases.strafe_target;
         if self.dragon_needs_new_target(i, target, false) {
-            // `findNewTarget`.
             let mut path = self.dragon_mut(i).phases.strafe_path.take();
             if path.as_ref().is_none_or(|p| p.is_done()) {
                 let mut clockwise = self.dragon(i).phases.strafe_clockwise;
@@ -861,12 +781,9 @@ impl Sim {
                     let sz = head.pos[2] - view[2];
                     let te = &self.entities[t];
                     let dir = [te.pos[0] - sx, te.pos[1] + te.size().1 as f64 * 0.5 - sy, te.pos[2] - sz];
-                    // Level event 1017 draws nothing. `new DragonFireball(level, dragon,
-                    // direction.normalize())` moves at its direction normalized again times 0.1,
-                    // then is put at the start.
+                    // `DragonFireball` normalises the direction again.
                     let n = normalize(normalize(dir));
                     let f = self.summon_dragon_fireball([sx, sy, sz], [n[0] * 0.1, n[1] * 0.1, n[2] * 0.1]);
-                    // `new DragonFireball(level, dragon, direction)` owns it.
                     if let Some(k) = self.index_of(f) {
                         self.set_projectile_owner(k, Some(i));
                     }
@@ -887,7 +804,6 @@ impl Sim {
         }
     }
 
-    /// `DragonLandingApproachPhase.doServerTick`: a path to the podium, then landing.
     fn dragon_tick_approach(&mut self, i: usize) {
         let target = self.dragon(i).phases.approach_target;
         if !self.dragon_needs_new_target(i, target, true) {
@@ -897,7 +813,6 @@ impl Sim {
         if path.as_ref().is_none_or(|p| p.is_done()) {
             let current = self.dragon_closest_node(i);
             let egg = self.dragon_egg(i, true);
-            // `NEAR_EGG_TARGETING`: for combat, through walls.
             let t = Targeting::combat().ignore_line_of_sight();
             let player = self.nearest_player_targeted(&t, Some(i), [egg.x as f64, egg.y as f64, egg.z as f64]);
             let target = match player {
@@ -925,7 +840,6 @@ impl Sim {
         }
     }
 
-    /// `DragonLandingPhase.doServerTick`: down onto the podium, then sitting.
     fn dragon_tick_landing(&mut self, i: usize) {
         if self.dragon(i).phases.landing_target.is_none() {
             let egg = self.dragon_egg(i, true);
@@ -938,8 +852,6 @@ impl Sim {
         }
     }
 
-    /// `DragonTakeoffPhase.doServerTick`: a path away the way it looks, then holding once 10
-    /// blocks from the podium.
     fn dragon_tick_takeoff(&mut self, i: usize) {
         let ph = &self.dragon(i).phases;
         if !ph.takeoff_first_tick && ph.takeoff_path.is_some() {
@@ -950,13 +862,11 @@ impl Sim {
             return;
         }
         self.dragon_mut(i).phases.takeoff_first_tick = false;
-        // `findNewTarget`.
         let current = self.dragon_closest_node(i);
         let look = self.dragon_head_look(i);
         let target = self.dragon_closest_node_at(i, -look[0] * 40.0, 105.0, -look[2] * 40.0);
         let target = ring(target as i32, self.dragon_crystals(i).unwrap_or(0) > 0);
         let mut path = self.dragon_find_path(i, current, target, None);
-        // `navigateToNextPathNode`, which advances once first.
         let mut next = None;
         if let Some(p) = path.as_mut() {
             p.advance();
@@ -973,8 +883,6 @@ impl Sim {
         self.dragon_mut(i).phases.takeoff_path = path;
     }
 
-    /// `DragonSittingFlamingPhase.doServerTick`: a cloud of dragon's breath under its head after
-    /// ten ticks, for ten seconds.
     fn dragon_tick_flaming(&mut self, i: usize) {
         let ph = &mut self.dragon_mut(i).phases;
         ph.flame_ticks += 1;
@@ -1016,12 +924,9 @@ impl Sim {
         self.dragon_mut(i).phases.flame = Some(uid);
     }
 
-    /// `DragonSittingScanningPhase.doServerTick`: turns toward a player near and level with it,
-    /// then roars; with nobody for five seconds, takes off, charging a player within 150.
     fn dragon_tick_scanning(&mut self, i: usize) {
         self.dragon_mut(i).phases.scanning_time += 1;
         let time = self.dragon(i).phases.scanning_time;
-        // `scanTargeting`: for combat, within 20, and at most 10 above or below.
         let mut t = Targeting::combat().range(20.0);
         t.selector = Some(|sim: &Sim, me: Option<usize>, target: usize| {
             me.is_none_or(|me| (sim.entities[target].pos[1] - sim.entities[me].pos[1]).abs() <= 10.0)
@@ -1058,7 +963,6 @@ impl Sim {
                 self.living_mut(i).y_rot += a;
             }
         } else if time >= 100 {
-            // `CHARGE_TARGETING`: for combat, within 150.
             let t = Targeting::combat().range(150.0);
             let target = self.nearest_player_targeted(&t, Some(i), p);
             self.dragon_phase_to(i, DragonPhase::Takeoff);
@@ -1069,14 +973,12 @@ impl Sim {
         }
     }
 
-    /// `DragonChargePlayerPhase.doServerTick`.
     fn dragon_tick_charge(&mut self, i: usize) {
         let Some(target) = self.dragon(i).phases.charge_target else {
-            // "Aborting charge player as no target was set."
             self.dragon_phase_to(i, DragonPhase::HoldingPattern);
             return;
         };
-        // `timeSinceCharge > 0 && timeSinceCharge++ >= 10`: counted on once it has started.
+        // The count starts only once the target is reached, below.
         let time = self.dragon(i).phases.charge_time;
         if time > 0 {
             self.dragon_mut(i).phases.charge_time += 1;
@@ -1090,7 +992,6 @@ impl Sim {
         }
     }
 
-    /// `DragonDeathPhase.doServerTick`: flies to the podium, dying once there (or stuck).
     fn dragon_tick_dying(&mut self, i: usize) {
         self.dragon_mut(i).phases.death_time += 1;
         if self.dragon(i).phases.death_target.is_none() {
@@ -1102,18 +1003,14 @@ impl Sim {
         self.living_mut(i).set_health(health);
     }
 
-    /// `EnderDragon.hurt(level, part, source, damage)`: the body takes a quarter (plus up to 1),
-    /// and only players and the `always_hurts_ender_dragons` damage really hurt it.
     fn dragon_hurt_part(&mut self, i: usize, part: usize, src: &DamageSource, damage: f32) -> bool {
         let phase = self.dragon(i).phase;
         if phase == DragonPhase::Dying {
             return false;
         }
         let mut damage = damage;
-        // `onHurt`: sitting, it takes nothing from arrows and what is thrown, which catch fire.
         if phase.is_sitting() && src.is("minecraft:cannot_hurt_perching_ender_dragon") {
             if let Some(d) = src.direct.and_then(|u| self.met(u)) {
-                // `igniteForSeconds(1.0F)`.
                 self.ignite(d, 20);
             }
             damage = 0.0;
@@ -1127,7 +1024,6 @@ impl Sim {
         let by_player = src.causing.and_then(|u| self.met(u)).is_some_and(|j| self.is_player(j));
         if by_player || src.is("minecraft:always_hurts_ender_dragons") {
             let before = self.living(i).health;
-            // `reallyHurt`: `super.hurtServer`.
             if !self.living_invulnerable_to(i, src) {
                 self.living_hurt_server(i, src, damage);
             }
@@ -1145,8 +1041,6 @@ impl Sim {
         true
     }
 
-    /// `checkCrystals`: healed a point every ten ticks by its crystal, and now and then the
-    /// nearest crystal within 32 blocks becomes its crystal.
     fn dragon_check_crystals(&mut self, i: usize) {
         if let Some(c) = self.dragon(i).nearest_crystal {
             if self.index_of(c).is_none_or(|j| !self.entities[j].alive) {
@@ -1159,7 +1053,6 @@ impl Sim {
                 }
             }
         }
-        // RANDOM: `this.random.nextInt(10) == 0`.
         if self.entities[i].random.next_int(10) == 0 {
             let area = inflate(&self.entities[i].aabb(), 32.0, 32.0, 32.0);
             let crystals = self.entities_in(&area, |e| matches!(e.kind, EntityKind::EndCrystal { .. }));
@@ -1176,8 +1069,6 @@ impl Sim {
         }
     }
 
-    /// `EnderDragon.knockBack`: living entities under a wing are thrown off, and hurt for 5
-    /// unless it sits or they were hurt by a mob in the last two ticks.
     fn dragon_knock_back(&mut self, i: usize, area: Aabb) {
         let body = self.dragon(i).parts[BODY].aabb();
         let (xm, zm) = ((body[0] + body[3]) / 2.0, (body[2] + body[5]) / 2.0);
@@ -1201,7 +1092,6 @@ impl Sim {
         }
     }
 
-    /// `EnderDragon.hurt(level, entities)`: living entities at its head or neck take 10.
     fn dragon_bite(&mut self, i: usize, area: Aabb) {
         let me = self.entities[i].uid;
         for u in self.dragon_victims(i, area) {
@@ -1214,7 +1104,6 @@ impl Sim {
         }
     }
 
-    /// `getEntities(this, area, NO_CREATIVE_OR_SPECTATOR)`, by id.
     fn dragon_victims(&self, i: usize, area: Aabb) -> Vec<u64> {
         let me = self.entities[i].uid;
         let found = self.entities_in(&area, |e| e.uid != me);
@@ -1225,8 +1114,7 @@ impl Sim {
             .collect()
     }
 
-    /// `checkWalls`: breaks what it flies through, unless it is immune or griefing is off, when
-    /// it is in a wall.
+    /// Returns whether it is in a wall.
     fn dragon_check_walls(&mut self, i: usize, b: Aabb) -> bool {
         let (x0, y0, z0) = (b[0].floor() as i32, b[1].floor() as i32, b[2].floor() as i32);
         let (x1, y1, z1) = (b[3].floor() as i32, b[4].floor() as i32, b[5].floor() as i32);
@@ -1251,8 +1139,7 @@ impl Sim {
         }
         if destroyed {
             let r = &mut self.entities[i].random;
-            // RANDOM: `x0 + random.nextInt(x1 - x0 + 1)`, then y, then z, for level event 2008,
-            // which draws nothing more.
+            // The position of level event 2008, which nothing here uses.
             r.next_int(x1 - x0 + 1);
             r.next_int(y1 - y0 + 1);
             r.next_int(z1 - z0 + 1);
@@ -1260,36 +1147,30 @@ impl Sim {
         hit_wall
     }
 
-    /// `tickPart`.
     fn dragon_tick_part(&mut self, i: usize, k: usize, x: f64, y: f64, z: f64) {
         let p = self.entities[i].pos;
         self.dragon_mut(i).parts[k].pos = [p[0] + x, p[1] + y, p[2] + z];
     }
 
-    /// `EnderDragon.aiStep`, which runs in place of `LivingEntity.aiStep`.
     fn dragon_ai_step(&mut self, i: usize) {
-        // `processFlappingMovement`.
         let d = self.dragon(i);
         let tau = std::f32::consts::PI * 2.0;
         let flap = cos((d.flap_time * tau) as f64);
         let old_flap = cos((d.o_flap_time * tau) as f64);
         if old_flap <= -0.3 && flap >= -0.3 {
-            // `onFlap` makes a sound only on clients.
             let uid = self.entities[i].uid;
             let at = self.entities[i].pos;
             self.game_event(GameEvent::Flap, at, Context::of(Some(Source::Entity(uid)), None));
         }
         let d = self.dragon_mut(i);
         d.o_flap_time = d.flap_time;
-        // `maybeOurFight`.
         let uid = self.entities[i].uid;
         if self.dragon_fight().is_some_and(|f| f.dragon == Some(uid)) {
             self.dragon_mut(i).in_fight = true;
         }
         if self.living(i).dead_or_dying() {
             let r = &mut self.entities[i].random;
-            // RANDOM: the explosion particle's three `(this.random.nextFloat() - 0.5F) * n`,
-            // drawn on the server too.
+            // The position of the explosion particle, which the server draws too.
             r.next_float();
             r.next_float();
             r.next_float();
@@ -1334,7 +1215,6 @@ impl Sim {
         self.dragon_update_parts(i);
     }
 
-    /// The steering of `aiStep` toward the phase's target.
     fn dragon_fly_toward(&mut self, i: usize, t: [f64; 3]) {
         let p = self.entities[i].pos;
         let (xdd, mut ydd, zdd) = (t[0] - p[0], t[1] - p[1], t[2] - p[2]);
@@ -1377,8 +1257,6 @@ impl Sim {
         self.entities[i].vel = [v[0] * slide, v[1] * 0.91f32 as f64, v[2] * slide];
     }
 
-    /// The parts' half of `aiStep`: each part moved round the dragon, the wings knocking back
-    /// and the head and neck biting what they meet, then the walls.
     fn dragon_update_parts(&mut self, i: usize) {
         let old: Vec<[f64; 3]> = self.dragon(i).parts.iter().map(|p| p.pos).collect();
         let d = self.dragon(i);
@@ -1454,7 +1332,6 @@ impl Sim {
         }
     }
 
-    /// `EnderDragon.kill`: gone at once, and dead to its fight.
     pub(crate) fn dragon_kill(&mut self, i: usize) {
         let (uid, at) = (self.entities[i].uid, self.entities[i].pos);
         let in_fight = self.dragon(i).in_fight;
@@ -1466,8 +1343,6 @@ impl Sim {
         }
     }
 
-    /// `EnderDragon.tickDeath`: rises for ten seconds, giving out experience from 7.5 seconds,
-    /// then is gone.
     fn dragon_tick_death(&mut self, i: usize) {
         if self.dragon(i).in_fight {
             self.dragon_fight_saw(self.entities[i].uid);
@@ -1477,13 +1352,11 @@ impl Sim {
         let t = d.death_time;
         if (180..=200).contains(&t) {
             let r = &mut self.entities[i].random;
-            // RANDOM: the explosion emitter's three `(this.random.nextFloat() - 0.5F) * n`, drawn
-            // on the server too.
+            // The position of the explosion emitter, which the server draws too.
             r.next_float();
             r.next_float();
             r.next_float();
         }
-        // The first kill of the fight gives more.
         let first = self.dragon(i).in_fight && self.dragon_fight().is_some_and(|f| !f.previously_killed);
         let xp = if first { 12000 } else { 500 };
         let drops = self.rule_on("mob_drops", true);
@@ -1491,7 +1364,6 @@ impl Sim {
             let at = self.entities[i].pos;
             self.award_experience(at, (xp as f32 * 0.08).floor() as i32);
         }
-        // Global level event 1028 draws nothing.
         self.entity_move(i, [0.0, 0.1f32 as f64, 0.0]);
         for part in self.dragon_mut(i).parts.iter_mut() {
             part.old = part.pos;
@@ -1513,7 +1385,6 @@ impl Sim {
     }
 }
 
-/// `reconstructPath`: back from `to` (then `last` after it) to the start.
 fn dragon_reconstruct(nodes: &[Node], to: usize, last: Option<Node>) -> Path {
     let mut list = Vec::new();
     let mut k = Some(to);
@@ -1533,7 +1404,6 @@ fn dragon_reconstruct(nodes: &[Node], to: usize, last: Option<Node>) -> Path {
 }
 
 impl MobKind for EnderDragon {
-    /// `EnderDragon.canRide`: never.
     fn can_ride(&self) -> bool {
         false
     }
@@ -1553,16 +1423,13 @@ impl MobKind for EnderDragon {
             nodes: None,
             history: vec![(0.0, 0.0); 64],
             history_head: -1,
-            // The phase manager's constructor: `setPhase(HOVERING)`, whose `begin` clears the
-            // target.
             phase: DragonPhase::Hover,
             phases: Phases::default(),
             struck: None,
         }))
     }
 
-    /// The constructor: eight parts, each an entity with its own id (and random), at the
-    /// origin; and no physics.
+    /// Each part is an entity in the game, so it takes an id and a random.
     fn construct(&self, sim: &mut Sim, i: usize) {
         let mut parts = Vec::with_capacity(8);
         for (name, width, height) in PARTS {
@@ -1584,8 +1451,6 @@ impl MobKind for EnderDragon {
         true
     }
 
-    /// `EnderDragon.handleKillingBlow`: unless sitting, it lives on at 1 health to fly to its
-    /// podium and die there.
     fn handle_killing_blow(&self, sim: &mut Sim, i: usize) {
         if !sim.dragon(i).phase.is_sitting() {
             sim.living_mut(i).set_health(1.0);
@@ -1593,8 +1458,7 @@ impl MobKind for EnderDragon {
         }
     }
 
-    /// `EnderDragon.hurtServer`: as the body, or `EnderDragonPart.hurtServer` of the part struck,
-    /// which fire does not hurt (`isInvulnerableToBase`).
+    /// `EnderDragonPart.hurtServer` for a struck part, which fire does not hurt.
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
         let struck = sim.dragon(i).struck;
         if struck.is_some() && src.is("minecraft:is_fire") {
@@ -1603,12 +1467,10 @@ impl MobKind for EnderDragon {
         sim.dragon_hurt_part(i, struck.unwrap_or(BODY), src, amount)
     }
 
-    /// `EnderDragon.checkDespawn` does nothing.
     fn check_despawn(&self, _sim: &mut Sim, _i: usize) -> bool {
         true
     }
 
-    /// `EnderDragon.sanitizeScale`: always 1.
     fn sanitize_scale(&self, _scale: f32) -> f32 {
         1.0
     }
@@ -1621,13 +1483,12 @@ impl MobKind for EnderDragon {
         false
     }
 
-    /// `EnderDragon.isPickable`: only its parts are.
+    /// Only its parts are pickable.
     fn is_pickable(&self, _sim: &Sim, _i: usize) -> bool {
         false
     }
 
-    /// `EnderDragon.canAttack`: `target.canBeSeenAsEnemy()`, which the plain check ends with;
-    /// it also attacks players in peaceful, which the plain check refuses.
+    /// Unlike the default, `EnderDragon.canAttack` allows players in peaceful.
     fn can_attack(&self, _sim: &Sim, _i: usize, _target: usize) -> bool {
         true
     }
@@ -1637,8 +1498,6 @@ impl MobKind for EnderDragon {
 mod tests {
     use super::*;
 
-    /// `EnderDragon.aiStep`: it climbs by a tenth of the slope to its target, which `flySpeed`
-    /// limits.
     #[test]
     fn a_dragon_climbs_by_a_tenth_of_the_slope() {
         for (up, slope) in [(5.0, 0.25), (100.0, 0.6f32 as f64)] {

@@ -1,6 +1,3 @@
-//! `Ravager`: the raiders' beast, which tramples through leaves, bites, and roars after it has
-//! been stunned.
-
 use super::raider::{raider_finalize_spawn, raider_ai_step, raider_hurt, raider_loot_data, raider_pick_up_item,
     raider_removes_when_far_away, raider_requires_custom_persistence, register_raider_goals};
 use crate::Sim;
@@ -15,39 +12,31 @@ use crate::path::PathType;
 use crate::vibration::GameEvent;
 use rdk_core::Pos;
 
-/// `minecraft:ravager`.
 #[derive(Debug)]
 pub struct Ravager;
 
 impl Sim {
-    /// `Ravager.blockedByItem`: a shield's block stuns an unroaring ravager for 40 ticks half
-    /// the time, else knocks the defender back hard.
     pub fn ravager_blocked_by_item(&mut self, uid: u64, defender: u64) {
         let (Some(i), Some(d)) = (self.index_of(uid), self.index_of(defender)) else { return };
         if self.raider(i).is_none_or(|r| r.roar_tick != 0) {
             return;
         }
-        // RANDOM: `this.random.nextDouble() < 0.5`.
         if self.entities[i].random.next_double() < 0.5 {
             if let Some(r) = self.raider_mut(i) {
                 r.stunned_tick = 40;
             }
-            // `defender.push(this)`.
             self.entity_push(d, i);
         } else {
             strong_knockback(self, i, d);
         }
     }
 
-    /// The ravager's `attackTick`, `stunnedTick` and `roarTick`.
     pub fn ravager_ticks(&self, uid: u64) -> Option<(i32, i32, i32)> {
         let r = self.raider_by_id(uid)?;
         Some((r.attack_tick, r.stunned_tick, r.roar_tick))
     }
 }
 
-/// `Ravager.strongKnockback`: `entity.push` away from the ravager, four over the squared
-/// distance across, and a fifth of a block up.
 fn strong_knockback(sim: &mut Sim, i: usize, j: usize) {
     let (a, b) = (sim.entities[i].pos, sim.entities[j].pos);
     let xd = b[0] - a[0];
@@ -56,8 +45,6 @@ fn strong_knockback(sim: &mut Sim, i: usize, j: usize) {
     sim.entity_push_by(j, [xd / dd * 4.0, 0.2, zd / dd * 4.0]);
 }
 
-/// `Ravager.roar`: the living within 4 (bar ravagers, and armor stands without mob griefing)
-/// take 6 attack damage unless they are illagers, and all but players are knocked away.
 fn roar(sim: &mut Sim, i: usize) {
     if !sim.is_alive(i) {
         return;
@@ -82,7 +69,6 @@ fn roar(sim: &mut Sim, i: usize) {
 }
 
 impl MobKind for Ravager {
-    /// `Ravager.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         register_raider_goals(sim, i);
         let float = FloatGoal::new(sim, i);
@@ -102,7 +88,6 @@ impl MobKind for Ravager {
         m.targets.add(4, NearestAttackableTargetGoal::new(EntityFilter::Type("minecraft:iron_golem"), true));
     }
 
-    /// The constructor: leaves cost nothing to path through.
     fn construct(&self, sim: &mut Sim, i: usize) {
         sim.mob_mut(i).set_malus(PathType::Leaves, 0.0);
     }
@@ -111,13 +96,11 @@ impl MobKind for Ravager {
         super::raider::new_raider_ext()
     }
 
-    /// `Raider.finalizeSpawn`: a ravager never leads (`canBeLeader` is false).
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         raider_finalize_spawn(sim, i, reason, false);
     }
 
-    /// `Ravager.updateControlFlags`, which `Mob.tick` calls every fifth tick: a raider riding it
-    /// does not take its controls, and the `TARGET` flag follows too.
+    /// `Ravager.updateControlFlags`, which `Mob.tick` calls every fifth tick.
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         if !sim.entities[i].ticks.is_multiple_of(5) {
             return;
@@ -140,8 +123,6 @@ impl MobKind for Ravager {
         raider_ai_step(sim, i);
     }
 
-    /// `Ravager.aiStep` after `Mob`'s: its speed eases toward 0.3 (0.35 with a target), it
-    /// tramples leaves it bumps into (or jumps), and its attack, stun and roar times run down.
     fn ai_step_post(&self, sim: &mut Sim, i: usize) {
         if !sim.is_alive(i) {
             return;
@@ -158,7 +139,7 @@ impl MobKind for Ravager {
             let mut destroyed = false;
             let bb: Aabb = inflate(&sim.entities[i].aabb(), 0.2, 0.2, 0.2);
             let uid = sim.entities[i].uid;
-            // `BlockPos.betweenClosed` runs along x, then y, then z.
+            // The order of `BlockPos.betweenClosed`: x fastest, then y, then z.
             for z in bb[2].floor() as i32..=bb[5].floor() as i32 {
                 for y in bb[1].floor() as i32..=bb[4].floor() as i32 {
                     for x in bb[0].floor() as i32..=bb[3].floor() as i32 {
@@ -191,8 +172,7 @@ impl MobKind for Ravager {
         if r.stunned_tick > 0 {
             r.stunned_tick -= 1;
             let done = r.stunned_tick == 0;
-            // `stunEffect`.
-            // RANDOM: `this.random.nextInt(6) == 0`, then two `nextDouble()` for the particle.
+            // The particle of `stunEffect`.
             if sim.entities[i].random.next_int(6) == 0 {
                 sim.entities[i].random.next_double();
                 sim.entities[i].random.next_double();
@@ -203,19 +183,16 @@ impl MobKind for Ravager {
         }
     }
 
-    /// `Ravager.isImmobile`: dead or dying, or while attacking, stunned or roaring.
     fn is_immobile(&self, sim: &Sim, i: usize) -> bool {
         sim.living(i).dead_or_dying()
             || sim.raider(i).is_some_and(|r| r.attack_tick > 0 || r.stunned_tick > 0 || r.roar_tick > 0)
     }
 
-    /// `Ravager.hasLineOfSight`: blind while stunned or roaring.
     fn has_line_of_sight(&self, sim: &Sim, i: usize, target: usize) -> bool {
         let dazed = sim.raider(i).is_some_and(|r| r.stunned_tick > 0 || r.roar_tick > 0);
         !dazed && sim.has_line_of_sight(i, target)
     }
 
-    /// `Ravager.doHurtTarget`: 10 ticks of the attack, then `Mob`'s.
     fn do_hurt_target(&self, sim: &mut Sim, i: usize, target: usize) -> bool {
         if let Some(r) = sim.raider_mut(i) {
             r.attack_tick = 10;
@@ -223,7 +200,6 @@ impl MobKind for Ravager {
         sim.mob_do_hurt_target_default(i, target)
     }
 
-    /// `Ravager.getAttackBoundingBox`: `Mob`'s, 0.05 narrower each side.
     fn attack_bounding_box(&self, _sim: &Sim, _i: usize, b: Aabb) -> Aabb {
         [b[0] + 0.05, b[1], b[2] + 0.05, b[3] - 0.05, b[4], b[5] - 0.05]
     }
@@ -232,7 +208,6 @@ impl MobKind for Ravager {
         45.0
     }
 
-    /// `Raider.die`, before `LivingEntity`'s.
     fn died(&self, sim: &mut Sim, i: usize, src: &DamageSource) {
         sim.raid_raider_died(i, src.causing);
     }

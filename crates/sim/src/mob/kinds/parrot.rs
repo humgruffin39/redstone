@@ -1,8 +1,4 @@
-//! `Parrot` (and `ShoulderRidingEntity`): a flying tame-able animal that wanders toward
-//! leaves and logs, follows other mobs and imitates the hostile ones' sounds. Seeds tame it one
-//! time in ten (a callable [`Sim::interact_mob`]); a cookie kills it. It rides on its owner's
-//! shoulder until the player falls, swims, sleeps or is hurt. Only the client tells a parrot that
-//! a record plays (`setRecordPlayingNearby`), so on the server none ever dances.
+//! Only the client calls `setRecordPlayingNearby`, so no parrot dances on the server.
 
 use super::tamable::TamableAnimalPanicGoal;
 use crate::Sim;
@@ -21,10 +17,10 @@ use crate::world::Stack;
 use rdk_core::Pos;
 use std::any::Any;
 
-/// `Parrot.Variant`, by id.
+/// Indexed by variant id.
 pub const PARROT_VARIANTS: [&str; 5] = ["red_blue", "blue", "green", "yellow_blue", "gray"];
 
-/// The keys of `Parrot.MOB_SOUND_MAP`: the types a parrot imitates.
+/// The keys of `Parrot.MOB_SOUND_MAP`.
 pub(crate) const IMITATED: [&str; 42] = [
     "minecraft:blaze",
     "minecraft:bogged",
@@ -70,16 +66,13 @@ pub(crate) const IMITATED: [&str; 42] = [
     "minecraft:zombie_villager",
 ];
 
-/// What a parrot keeps of its own.
 #[derive(Clone, Debug, Default)]
 pub struct ParrotExt {
-    /// `Parrot.getVariant`, an index into [`PARROT_VARIANTS`].
+    /// An index into [`PARROT_VARIANTS`].
     pub variant: usize,
-    /// `ShoulderRidingEntity.rideCooldownCounter`.
     pub ride_cooldown_counter: i32,
     pub flap_speed: f32,
     pub flapping: f32,
-    /// `Entity.flyDist` and `Parrot.nextFlap`.
     pub fly_dist: f32,
     pub next_flap: f32,
 }
@@ -101,17 +94,13 @@ fn ext_mut(sim: &mut Sim, i: usize) -> &mut ParrotExt {
     sim.mob_ext_mut::<ParrotExt>(i).expect("a parrot")
 }
 
-/// The parrot state of mob `uid`.
 pub fn parrot_ext(sim: &Sim, uid: u64) -> Option<&ParrotExt> {
     sim.index_of(uid).filter(|&i| sim.is_mob(i)).and_then(|i| sim.mob_ext::<ParrotExt>(i))
 }
 
 impl Sim {
-    /// `Parrot.imitateNearbyMobs`: one time in two (from the level's generator), the sound of
-    /// a mob within 20 blocks that a parrot imitates and that is not silent, picked by a draw, with a drawn pitch.
     /// Returns whether a sound played.
     pub(crate) fn parrot_imitate_nearby_mobs(&mut self, i: usize) -> bool {
-        // RANDOM: `random.nextInt(2) == 0`, on `level.getRandom()`.
         if !self.is_alive(i) || self.living(i).silent || self.random.next_int(2) != 0 {
             return false;
         }
@@ -124,17 +113,16 @@ impl Sim {
         if mobs.is_empty() {
             return false;
         }
-        // RANDOM: `mobs.get(random.nextInt(mobs.size()))`.
+        // Which mob it imitates.
         self.random.next_int(mobs.len() as i32);
-        // RANDOM: `getPitch(random)`: `(random.nextFloat() - random.nextFloat()) * 0.2F + 1.0F`.
+        // The pitch.
         self.random.next_float();
         self.random.next_float();
         true
     }
 }
 
-/// A parrot on a player's shoulder (`ServerPlayer.shoulderEntityLeft` and `Right`): what it was
-/// as it landed, which stands for its saved data.
+/// A parrot on a player's shoulder, kept as it was when it landed in place of its saved data.
 #[derive(Clone, Debug)]
 pub struct ShoulderParrot {
     living: Living,
@@ -143,23 +131,19 @@ pub struct ShoulderParrot {
 }
 
 impl Sim {
-    /// `ServerPlayer.handleShoulderEntities`, at the end of `Player.aiStep`: the parrots on its
-    /// shoulders make their sounds, and get off as it falls, swims, sleeps or sinks in snow.
     pub(crate) fn player_handle_shoulder_entities(&mut self, i: usize) {
         for side in 0..2 {
             let Some(p) = self.living(i).player.as_ref().and_then(|p| p.shoulders[side].as_ref()) else { continue };
-            // RANDOM: `this.random.nextInt(200) == 0`, on the player's generator.
             if p.living.silent || self.entities[i].random.next_int(200) != 0 || self.parrot_imitate_nearby_mobs(i) {
                 continue;
             }
             let peaceful = self.difficulty_id() == 0;
             let r = &mut self.entities[i].random;
-            // RANDOM: `Parrot.getAmbient(level, this.random)`: `random.nextInt(1000) == 0`, then a
-            // pick of the imitated types.
+            // `Parrot.getAmbient`, on the player's generator.
             if !peaceful && r.next_int(1000) == 0 {
                 r.next_int(IMITATED.len() as i32);
             }
-            // RANDOM: `getPitch(this.random)`: two `nextFloat()`s.
+            // The pitch.
             r.next_float();
             r.next_float();
         }
@@ -170,7 +154,6 @@ impl Sim {
         }
     }
 
-    /// `ServerPlayer.removeEntitiesOnShoulder`: a second after the last one landed, both get off.
     pub(crate) fn player_remove_shoulder_entities(&mut self, i: usize) {
         let time = self.time;
         let Some(p) = self.living_mut(i).player.as_mut() else { return };
@@ -182,8 +165,6 @@ impl Sim {
         }
     }
 
-    /// `ServerPlayer.respawnEntityOnShoulder`: a new parrot from the saved data, the player's, at
-    /// its shoulder.
     fn respawn_shoulder_parrot(&mut self, i: usize, saved: ShoulderParrot) {
         let owner = self.entities[i].uid;
         let [x, y, z] = self.entities[i].pos;
@@ -229,24 +210,20 @@ impl Sim {
         n.owner = Some(owner);
     }
 
-    /// How many parrots sit on the shoulders of player `uid`.
     pub fn parrots_on_shoulders(&self, uid: u64) -> usize {
         let Some(i) = self.index_of(uid).filter(|&i| self.is_living(i)) else { return 0 };
         self.living(i).player.as_ref().map_or(0, |p| p.shoulders.iter().flatten().count())
     }
 }
 
-/// `minecraft:parrot`.
 #[derive(Debug)]
 pub struct Parrot;
 
-/// `ItemTags.PARROT_FOOD`.
 fn parrot_food(sim: &Sim, s: &Stack) -> bool {
     item_in_tag(sim, s, "minecraft:parrot_food")
 }
 
 impl MobKind for Parrot {
-    /// `Parrot.checkFallDamage` does nothing.
     fn checks_fall_damage(&self) -> bool {
         false
     }
@@ -255,34 +232,28 @@ impl MobKind for Parrot {
         ext_mut(sim, i).fly_dist += moved;
     }
 
-    /// `Parrot.isFlapping`.
     fn is_flapping(&self, sim: &Sim, i: usize) -> bool {
         let e = ext(sim, i);
         e.fly_dist > e.next_flap
     }
 
-    /// `Parrot.onFlap`: the sound, and when the next one comes.
     fn on_flap(&self, sim: &mut Sim, i: usize) {
         let e = ext_mut(sim, i);
         e.next_flap = e.fly_dist + e.flap_speed / 2.0;
     }
 
-    /// `canBeABaby`: never.
     fn can_be_a_baby(&self) -> bool {
         false
     }
 
-    /// `Parrot.isPushable`: always.
     fn pushable(&self, _m: &crate::mob::MobState, _ridden: bool, _base: bool) -> bool {
         true
     }
 
-    /// `Parrot.doPush`: it pushes no player.
     fn pushes(&self, sim: &Sim, other: usize) -> bool {
         !sim.is_player(other)
     }
 
-    /// `Parrot.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);
         let g = &mut sim.mob_mut(i).goals;
@@ -296,20 +267,17 @@ impl MobKind for Parrot {
         g.add(3, FollowMobGoal::new(1.0, 3.0, 7.0));
     }
 
-    /// The constructor: fire and cocoa avoided.
     fn construct(&self, sim: &mut Sim, i: usize) {
         let m = sim.mob_mut(i);
         m.set_malus(PathType::FireInNeighbor, -1.0);
         m.set_malus(PathType::Fire, -1.0);
         m.set_malus(PathType::AvoidInAir, -1.0);
-        // `createNavigation`: a `FlyingPathNavigation` that does not open doors and floats.
         if let Some(n) = m.nav.as_mut() {
             n.set_can_open_doors(false);
             n.set_can_float(true);
         }
     }
 
-    /// `Parrot.omnidirectionalAirMover`.
     fn omnidirectional_air_mover(&self, _sim: &Sim, _i: usize) -> bool {
         true
     }
@@ -318,7 +286,6 @@ impl MobKind for Parrot {
         NavKind::Flying
     }
 
-    /// `FlyingMoveControl(this, 10, false)`.
     fn move_kind(&self) -> MoveKind {
         MoveKind::Flying { max_turn: 10, hovers_in_place: false }
     }
@@ -327,47 +294,34 @@ impl MobKind for Parrot {
         Some(Box::new(ParrotExt { flapping: 1.0, next_flap: 1.0, ..Default::default() }))
     }
 
-    /// `Parrot.finalizeSpawn`: a variant from the level's generator, then `AgeableMob`'s with
-    /// `AgeableMobGroupData(false)` (no baby).
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
-        // RANDOM: `Util.getRandom(Parrot.Variant.values(), level.getRandom())`: `nextInt(5)`.
         let v = sim.random.next_int(5) as usize;
         ext_mut(sim, i).variant = v;
         sim.default_group(None);
         sim.mob_finalize_spawn(i, reason);
     }
 
-    /// `playAmbientSound` with `Parrot.getAmbientSound`, which draws from the level's
-    /// generator: one time in 1000 (not on peaceful) an imitated mob's sound, picked by a draw
-    /// over the keys of a `HashMap` (whose order decides which, not how many draws); then
-    /// `getVoicePitch`, `getPitch(this.random)`.
+    /// The game picks from the keys of a `HashMap`, whose order decides the sound but not the draws.
     fn play_ambient_sound(&self, sim: &mut Sim, i: usize) {
-        // RANDOM: `random.nextInt(1000) == 0` on `level.getRandom()`.
         if sim.difficulty_id() != 0 && sim.random.next_int(1000) == 0 {
-            // RANDOM: `keys.get(random.nextInt(keys.size()))`.
             sim.random.next_int(IMITATED.len() as i32);
         }
-        // RANDOM: `(random.nextFloat() - random.nextFloat()) * 0.2F + 1.0F` on `this.random`.
+        // The pitch.
         let r = &mut sim.entities[i].random;
         r.next_float();
         r.next_float();
     }
 
-    /// `ShoulderRidingEntity.tick` before `super.tick()`.
     fn tick_pre(&self, sim: &mut Sim, i: usize) {
         ext_mut(sim, i).ride_cooldown_counter += 1;
     }
 
-    /// `Parrot.aiStep` before `super.aiStep()`: no jukebox has told it a record plays (only the
-    /// client does), then one time in 400 it imitates a mob nearby.
     fn ai_step_pre(&self, sim: &mut Sim, i: usize) {
-        // RANDOM: `this.level().getRandom().nextInt(400) == 0`.
         if sim.random.next_int(400) == 0 {
             sim.parrot_imitate_nearby_mobs(i);
         }
     }
 
-    /// `Parrot.aiStep` after `super.aiStep()`: `calculateFlapping`, which slows its fall.
     fn ai_step_post(&self, sim: &mut Sim, i: usize) {
         let on_ground = sim.entities[i].on_ground;
         let riding = sim.entities[i].vehicle.is_some();
@@ -384,20 +338,16 @@ impl MobKind for Parrot {
         }
     }
 
-    /// `Parrot.mobInteract`: seeds tame a wild parrot one time in ten; a cookie poisons and
-    /// kills it; its owner makes a tame one that is not flying sit or stand.
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         let st = sim.living(player).item(hand).cloned();
         if !sim.is_tame(i) && st.as_ref().is_some_and(|s| parrot_food(sim, s)) {
             sim.use_player_item(player, hand);
             if !sim.living(i).silent {
                 let r = &mut sim.entities[i].random;
-                // RANDOM: `1.0F + (this.random.nextFloat() - this.random.nextFloat()) * 0.2F`,
-                // the eating sound's pitch.
+                // The pitch of the eating sound.
                 r.next_float();
                 r.next_float();
             }
-            // RANDOM: `this.random.nextInt(10) == 0`.
             if sim.entities[i].random.next_int(10) == 0 {
                 sim.tamable_tame(i, player);
             }
@@ -421,7 +371,6 @@ impl MobKind for Parrot {
         true
     }
 
-    /// `Parrot.isFood`: nothing; seeds tame, they do not breed.
     fn is_food(&self, _sim: &Sim, _stack: &Stack) -> bool {
         false
     }
@@ -430,7 +379,6 @@ impl MobKind for Parrot {
         sim.tamable_can_attack(i, target)
     }
 
-    /// `Parrot.hurtServer`: being hurt makes it stand.
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
         if sim.living_invulnerable_to(i, src) {
             return false;
@@ -439,7 +387,6 @@ impl MobKind for Parrot {
         sim.living_hurt_server(i, src, amount)
     }
 
-    /// `Parrot.canMate`.
     fn can_mate(&self, _sim: &Sim, _i: usize, _partner: usize) -> bool {
         false
     }
@@ -448,8 +395,6 @@ impl MobKind for Parrot {
         true
     }
 
-    /// `ShoulderRidingEntity.setEntityOnShoulder` and `ServerPlayer.setEntityOnShoulder`: onto a
-    /// free shoulder, left first, of a player standing on dry ground; the parrot leaves the level.
     fn set_entity_on_shoulder(&self, sim: &mut Sim, i: usize, owner: usize) -> bool {
         if sim.entities[owner].vehicle.is_some()
             || !sim.entities[owner].on_ground
@@ -469,40 +414,33 @@ impl MobKind for Parrot {
         true
     }
 
-    /// `ShoulderRidingEntity.canSitOnShoulder`.
     fn can_sit_on_shoulder(&self, sim: &Sim, i: usize) -> bool {
         ext(sim, i).ride_cooldown_counter > 100
     }
 }
 
-/// `Parrot.isFlying`: off the ground.
 fn ext_flying(sim: &Sim, i: usize) -> bool {
     !sim.entities[i].on_ground
 }
 
-/// `Parrot.ParrotWanderGoal`: a `WaterAvoidingRandomFlyingGoal` that would rather go to the
-/// top of leaves or a log nearby.
 #[derive(Clone, Debug)]
 pub struct ParrotWanderGoal {
     pub base: RandomStrollGoal,
 }
 
 impl ParrotWanderGoal {
-    /// `getPosition`.
     fn get_position(&self, sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
         let mut pos = None;
         if sim.is_in_water(me) {
             pos = sim.mob_land_random_pos(me, 15, 15);
         }
-        // RANDOM: `this.mob.getRandom().nextFloat() >= this.probability`, 0.001.
         if sim.entities[me].random.next_float() >= 0.001 {
             pos = ParrotWanderGoal::tree_pos(sim, me);
         }
         pos.or_else(|| self.base.get_position(sim, me))
     }
 
-    /// `getTreePos`: the first air block within 3 across and 6 up or down, x fastest, then y,
-    /// then z (`BlockPos.betweenClosed`), with air above and leaves or a log below.
+    /// The first match wins, in the order of `BlockPos.betweenClosed`: x fastest, then y, then z.
     fn tree_pos(sim: &Sim, me: usize) -> Option<[f64; 3]> {
         let p = sim.entities[me].pos;
         let at = sim.entities[me].block_pos();
@@ -534,7 +472,6 @@ impl Goal for ParrotWanderGoal {
         Flags::MOVE
     }
 
-    /// `RandomStrollGoal.canUse` with this goal's `getPosition`.
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         if sim.mob_has_controlling_passenger(me) {
             return false;
@@ -543,7 +480,6 @@ impl Goal for ParrotWanderGoal {
             if self.base.check_no_action_time && sim.living(me).no_action_time >= 100 {
                 return false;
             }
-            // RANDOM: `this.mob.getRandom().nextInt(reducedTickDelay(this.interval)) != 0`.
             if sim.entities[me].random.next_int(reduced_tick_delay(self.base.interval)) != 0 {
                 return false;
             }
@@ -569,8 +505,6 @@ impl Goal for ParrotWanderGoal {
 
 #[cfg(test)]
 mod tests {
-    /// `Parrot.imitateNearbyMobs`: a silent mob is not among those it picks from, so with no
-    /// other near nothing more is drawn. A frostbite is imitated and a happy ghast is not.
     #[test]
     fn a_parrot_imitates_only_what_makes_a_sound() {
         for (mob, silent, heard) in
@@ -581,7 +515,7 @@ mod tests {
             let (parrot, other) = (summon("minecraft:parrot", 0.5), summon(&format!("minecraft:{mob}"), 6.5));
             let (i, j) = (sim.index_of(parrot).unwrap(), sim.index_of(other).unwrap());
             sim.living_mut(j).silent = silent;
-            // Until the one in two comes up.
+            // Skips draws until the one in two comes up.
             let mut want = loop {
                 let mut r = sim.random.clone();
                 if r.next_int(2) == 0 {

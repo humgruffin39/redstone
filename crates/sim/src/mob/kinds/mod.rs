@@ -1,7 +1,4 @@
-//! The mob types whose AI is copied, one file each, and the registry that finds a type's kind.
-//!
-//! To add a type: write `kinds/<family>.rs` with a unit struct implementing
-//! [`MobKind`](super::MobKind), add `mod <family>;` here and one line to [`kind_of`].
+//! To add a type, write its module here and add it to [`kind_of`] and [`COPIED`].
 
 mod armadillo;
 mod bat;
@@ -154,7 +151,7 @@ pub use wolf::{Wolf, WolfAvoidEntityGoal, WolfExt, wolf_ext};
 
 use super::MobKind;
 
-/// A mob type whose own AI is not copied: it runs as a plain `Mob` with no goals.
+/// A type whose own AI is not copied: a plain `Mob` with no goals.
 #[derive(Debug)]
 pub struct Unported;
 
@@ -164,7 +161,6 @@ impl MobKind for Unported {
     }
 }
 
-/// The kind of the mob type `id` (`minecraft:cow`...).
 pub fn kind_of(id: &str) -> &'static dyn MobKind {
     match id {
         "minecraft:armadillo" => &Armadillo,
@@ -262,7 +258,7 @@ pub fn kind_of(id: &str) -> &'static dyn MobKind {
     }
 }
 
-/// The ids of the types [`kind_of`] knows, for the coverage report.
+/// The ids [`kind_of`] knows, for the coverage report.
 pub const COPIED: &[&str] = &[
     "minecraft:armadillo",
     "minecraft:bat",
@@ -357,13 +353,11 @@ pub const COPIED: &[&str] = &[
     "minecraft:turtle",
 ];
 
-/// The slot of an item a mount wears on its body or as a saddle, all of which shears take off
-/// (`Equippable.canBeSheared`).
+/// The slot of an item a mount wears on its body or as a saddle. Shears take any of these off.
 pub(crate) fn mount_equippable_slot(sim: &crate::Sim, st: &crate::world::Stack) -> Option<crate::Slot> {
     horse::equippable(sim, st).map(|e| e.0)
 }
 
-/// A world of the bench's game data, for the tests of the kinds.
 #[cfg(test)]
 fn test_sim() -> crate::Sim {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");

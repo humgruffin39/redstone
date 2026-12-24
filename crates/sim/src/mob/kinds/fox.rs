@@ -1,8 +1,3 @@
-//! `Fox`: a shy animal that sleeps by day under cover, stalks chickens and rabbits and pounces
-//! on them (face first into snow, sometimes), picks up items and eats the food among them, eats
-//! sweet and glow berries, and trusts the players whose love made it, defending them. The
-//! variant follows the biome.
-
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::Slot;
@@ -33,15 +28,11 @@ const SLEEPING: u8 = 32;
 const FACEPLANTED: u8 = 64;
 const DEFENDING: u8 = 128;
 
-/// What a fox keeps of its own.
 #[derive(Clone, Debug, Default)]
 pub struct FoxExt {
-    /// `Fox.Variant`: `red` or `snow`.
+    /// `red` or `snow`.
     pub variant: &'static str,
-    /// `DATA_FLAGS_ID`: sitting 1, crouching 4, interested 8, pouncing 16, sleeping 32,
-    /// faceplanted 64, defending 128.
     pub flags: u8,
-    /// `DATA_TRUSTED_ID_0` and `DATA_TRUSTED_ID_1`, by entity id.
     pub trusted: [Option<u64>; 2],
     pub ticks_since_eaten: i32,
     pub crouch_amount: f32,
@@ -88,7 +79,6 @@ fn ext_mut(sim: &mut Sim, i: usize) -> &mut FoxExt {
     sim.mob_ext_mut::<FoxExt>(i).expect("a fox")
 }
 
-/// The fox state of mob `uid`.
 pub fn fox_ext(sim: &Sim, uid: u64) -> Option<&FoxExt> {
     sim.index_of(uid).filter(|&i| sim.is_mob(i)).and_then(|i| sim.mob_ext::<FoxExt>(i))
 }
@@ -102,7 +92,6 @@ fn set_flag(sim: &mut Sim, i: usize, f: u8, v: bool) {
     }
 }
 
-/// `Entity.getLookAngle`: `calculateViewVector(xRot, yRot)`.
 fn look_angle(sim: &Sim, i: usize) -> [f64; 3] {
     let l = sim.living(i);
     let x = (l.x_rot * (std::f32::consts::PI / 180.0)) as f64;
@@ -115,16 +104,15 @@ fn last_hurt_mob(sim: &Sim, j: usize) -> (Option<u64>, u32) {
     sim.last_hurt_mob_of(j)
 }
 
-/// `Fox.isConsumableFood`: the `FOOD` and `CONSUMABLE` components, which the foods have.
 fn consumable_food(st: Option<&Stack>) -> bool {
     st.is_some_and(|s| super::tamable::food_nutrition(&s.item).is_some())
 }
 
-/// An effect id, its duration and amplifier.
+/// The id, the duration in ticks and the amplifier.
 type Effect = (&'static str, i32, i32);
 
-/// The `ApplyStatusEffectsConsumeEffect`s of the foods that have one (`Consumables`): each
-/// draws `user.getRandom().nextFloat() >= probability` once, then gives all its effects.
+/// The probability and effects of a food's `ApplyStatusEffectsConsumeEffect`. One draw decides
+/// all its effects.
 pub(crate) fn food_effects(item: &str) -> Option<(f32, &'static [Effect])> {
     Some(match item.trim_start_matches("minecraft:") {
         "chicken" => (0.3, &[("minecraft:hunger", 600, 0)]),
@@ -148,7 +136,7 @@ pub(crate) fn food_effects(item: &str) -> Option<(f32, &'static [Effect])> {
     })
 }
 
-/// `SuspiciousStewEffects` of a stew: each effect's id and duration, 160 unless given.
+/// Effect ids and durations; an effect without a duration lasts 160 ticks.
 pub(crate) fn stew_effects(st: &Stack) -> Vec<(String, i32)> {
     let Some(Nbt::List(list)) = crate::loot::component(st, "minecraft:suspicious_stew_effects") else {
         return Vec::new();
@@ -166,23 +154,19 @@ pub(crate) fn stew_effects(st: &Stack) -> Vec<(String, i32)> {
 }
 
 impl Sim {
-    /// `Fox.clearStates`.
     fn fox_clear_states(&mut self, i: usize) {
         ext_mut(self, i).flags &= !(INTERESTED | CROUCHING | SITTING | SLEEPING | DEFENDING | FACEPLANTED);
     }
 
-    /// `Fox.canMove`.
     fn fox_can_move(&self, i: usize) -> bool {
         ext(self, i).flags & (SLEEPING | SITTING | FACEPLANTED) == 0
     }
 
-    /// `Fox.trusts(entity)`.
     pub fn fox_trusts(&self, i: usize, j: usize) -> bool {
         let uid = self.entities[j].uid;
         ext(self, i).trusted.contains(&Some(uid))
     }
 
-    /// `Fox.addTrustedEntity`: the second slot once the first is taken.
     fn fox_add_trusted(&mut self, i: usize, uid: u64) {
         let e = ext_mut(self, i);
         if e.trusted[0].is_some() {
@@ -192,7 +176,7 @@ impl Sim {
         }
     }
 
-    /// `Fox.readAdditionalSaveData`: whom it trusts, its variant, flags and target goals.
+    /// `flags` are sleeping, sitting and crouching.
     pub(crate) fn load_fox(&mut self, i: usize, trusted: Vec<u64>, variant: &'static str, flags: [bool; 3]) {
         ext_mut(self, i).trusted = [None; 2];
         for uid in trusted {
@@ -205,7 +189,6 @@ impl Sim {
         set_target_goals(self, i);
     }
 
-    /// `FoxBehaviorGoal.hasShelter`: no sky over the top of its box, somewhere it would walk.
     fn fox_has_shelter(&self, i: usize) -> bool {
         let e = &self.entities[i];
         let top = e.aabb()[4];
@@ -213,15 +196,12 @@ impl Sim {
         !self.can_see_sky(p) && self.walk_target_value(i, p) >= 0.0
     }
 
-    /// `FoxBehaviorGoal.alertable`: a living thing within 12 (6 up or down) that a fox minds.
     fn fox_alertable(&mut self, i: usize) -> bool {
         let t = Targeting::combat().range(12.0).ignore_line_of_sight().selector(alertable_selector);
         let area = inflate(&self.entities[i].aabb(), 12.0, 6.0, 12.0);
         !self.nearby_targeted(EntityFilter::Living, &t, i, &area).is_empty()
     }
 
-    /// `Fox.isPathClear(fox, target)`: six steps toward the target, three blocks up from each,
-    /// all replaceable.
     fn fox_path_clear(&self, i: usize, t: usize) -> bool {
         let (f, g) = (self.entities[i].pos, self.entities[t].pos);
         let zdiff = g[2] - f[2];
@@ -242,45 +222,36 @@ impl Sim {
         true
     }
 
-    /// `new ItemEntity(level, x, y, z, stack)` added to the level: the dropped item draws its
-    /// yaw and speed from its own generator.
     fn fox_drop(&mut self, at: [f64; 3], st: Stack, pickup_delay: i32) -> usize {
         self.spawn_item(at, st, pickup_delay)
     }
 
-    /// `Fox.spitOutItem`: thrown a block up, ahead, not to be picked up for 40 ticks.
     fn fox_spit_out(&mut self, i: usize, st: Option<Stack>) {
         let Some(st) = st.filter(|s| s.count > 0) else { return };
         let p = self.entities[i].pos;
         let l = look_angle(self, i);
         let item = self.fox_drop([p[0] + l[0], p[1] + 1.0, p[2] + l[2]], st, 40);
-        // `setThrower(this)`.
         self.set_owner_ref(item, Some(self.entities[i].uid));
     }
 
-    /// `ItemStack.finishUsingItem` of the food in a fox's mouth: `Consumable.onConsume`'s
-    /// sounds and 16 particles, `FoodProperties.onConsume`'s sound, the food's effects, then one
-    /// is used up (a bowl or bottle is left from a stew or honey).
     fn fox_finish_eating(&mut self, i: usize) {
         let Some(st) = self.living(i).item(Slot::MainHand).cloned() else { return };
         let r = &mut self.entities[i].random;
-        // RANDOM: `emitParticlesAndSounds`: `random.nextBoolean()` (volume),
-        // `random.triangle(1.0F, 0.2F)` (pitch), `Mth.randomBetween(random, 0.9F, 1.0F)`.
+        // The volume and pitch of `emitParticlesAndSounds`.
         r.next_bool();
         r.triangle_f(1.0, 0.2);
         r.next_float();
         for _ in 0..16 {
-            // RANDOM: `spawnItemParticles`: two `nextFloat`s for the speed, two for the place.
+            // The speed and place of a particle.
             r.next_float();
             r.next_float();
             r.next_float();
             r.next_float();
         }
-        // RANDOM: `FoodProperties.onConsume`: `random.triangle(1.0F, 0.4F)`, the eating pitch.
+        // The eating pitch of `FoodProperties.onConsume`.
         r.triangle_f(1.0, 0.4);
         let uid = self.entities[i].uid;
         if let Some((probability, effects)) = food_effects(&st.item) {
-            // RANDOM: `user.getRandom().nextFloat() >= this.probability`.
             if self.entities[i].random.next_float() < probability {
                 for (id, duration, amplifier) in effects {
                     self.add_effect(uid, id, *duration, *amplifier);
@@ -291,11 +262,9 @@ impl Sim {
             "minecraft:chorus_fruit" => {
                 self.consume_teleport_randomly(i);
             }
-            // `RemoveStatusEffectsConsumeEffect(POISON)`.
             "minecraft:honey_bottle" => {
                 self.living_remove_effect(i, "minecraft:poison");
             }
-            // `SuspiciousStewEffects.onConsume`.
             "minecraft:suspicious_stew" => {
                 for (id, duration) in stew_effects(&st) {
                     self.add_effect(uid, &id, duration, 0);
@@ -307,16 +276,12 @@ impl Sim {
         let remainder = self.use_remainder(&st);
         let left = if st.count > 1 { Some(Stack { count: st.count - 1, ..st }) } else { None };
         let new = left.or(remainder);
-        // `if (!remainingFood.isEmpty()) setItemSlot(MAINHAND, remainingFood)`: an emptied
-        // stack stays empty in the slot.
         self.living_mut(i).equipment[Slot::MainHand as usize] = new;
     }
 
-    /// `FoxEatBerriesGoal.pickSweetBerries`.
     fn fox_pick_sweet_berries(&mut self, i: usize, pos: Pos) {
         let s = self.get(pos);
         let age = self.p.data.get(s, "age").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
-        // RANDOM: `Fox.this.level().getRandom().nextInt(2)`.
         let mut count = 1 + self.random.next_int(2) + if age == 3 { 1 } else { 0 };
         if self.living(i).item(Slot::MainHand).is_none() {
             let st = Stack { item: "minecraft:sweet_berries".to_string(), count: 1, max: 64, components: None };
@@ -333,12 +298,11 @@ impl Sim {
         self.game_event(GameEvent::BlockChange, at, Context::of(Some(Source::Entity(uid)), None));
     }
 
-    /// `CaveVines.use(fox, state, level, pos)`.
     fn fox_pick_glow_berry(&mut self, i: usize, pos: Pos) {
         let s = self.get(pos);
         // The `harvest_cave_vine` loot table gives one berry and draws nothing.
         self.pop_resource(pos, "minecraft:glow_berries", 1);
-        // RANDOM: `Mth.randomBetween(serverLevel.random, 0.8F, 1.2F)`, the sound's pitch.
+        // The pitch of the sound.
         self.random.next_float();
         let ns = self.p.data.with(s, "berries", "false");
         self.set_block(pos, ns, crate::level::flag::CLIENTS);
@@ -347,8 +311,6 @@ impl Sim {
         self.game_event(GameEvent::BlockChange, at, Context::of(Some(Source::Entity(uid)), Some(ns)));
     }
 
-    /// `FoxBreedGoal.breed`: the offspring trusts the players whose love made it; then both
-    /// parents wait, the child joins the level, and the experience orb comes after it.
     fn fox_breed(&mut self, i: usize, partner: usize) {
         let kind = self.mob_kind(i);
         let Some(c) = kind.breed_offspring(self, i, partner) else { return };
@@ -377,7 +339,6 @@ impl Sim {
         l.y_rot_o = 0.0;
         l.x_rot_o = 0.0;
         if self.rule_on("mob_drops", true) {
-            // RANDOM: `this.animal.getRandom().nextInt(7) + 1`, after the child has joined.
             let xp = self.entities[i].random.next_int(7) + 1;
             self.new_orb(at, [0.0; 3], xp);
             let p = self.entities[i].block_pos();
@@ -386,7 +347,6 @@ impl Sim {
     }
 }
 
-/// `Fox.FoxAlertableEntitiesSelector`.
 fn alertable_selector(sim: &Sim, fox: Option<usize>, t: usize) -> bool {
     let id = sim.living(t).id.as_str();
     if id == "minecraft:fox" {
@@ -404,29 +364,25 @@ fn alertable_selector(sim: &Sim, fox: Option<usize>, t: usize) -> bool {
     if fox.is_some_and(|f| sim.fox_trusts(f, t)) {
         return false;
     }
-    // `!isSleeping() && !isDiscrete()`: nothing sleeps here but foxes; a crouching player is
-    // discrete.
+    // The game also excludes whatever sleeps; here only crouching (`isDiscrete`) counts.
     !sim.player_state(t).is_some_and(|p| p.crouching)
 }
 
-/// `Fox.TRUSTED_TARGET_SELECTOR`: something that hurt a mob less than 600 ticks ago.
+/// The game tests the time against `tickCount + 600`, which always passes.
 fn trusted_target(sim: &Sim, fox: Option<usize>, t: usize) -> bool {
     let (hurt, ts) = last_hurt_mob(sim, t);
     hurt.is_some() && (ts as i64) < sim.entities[t].ticks as i64 + 600 && !fox.is_some_and(|f| sim.fox_trusts(f, t))
 }
 
-/// `(target, level) -> target instanceof Chicken || target instanceof Rabbit`.
 fn land_prey(sim: &Sim, _me: Option<usize>, t: usize) -> bool {
     matches!(sim.living(t).id.as_str(), "minecraft:chicken" | "minecraft:rabbit")
 }
 
-/// `(target, level) -> target instanceof AbstractSchoolingFish`.
 fn schooling_fish(sim: &Sim, _me: Option<usize>, t: usize) -> bool {
     sim.entity_is_class(t, "AbstractSchoolingFish")
 }
 
-/// `Fox.setTargetGoals`: a red fox goes for land prey first, a snow fox for fish. Goals it has
-/// already stay as they are.
+/// Goals it already has stay as they are.
 fn set_target_goals(sim: &mut Sim, i: usize) {
     if sim.mob(i).targets.goals.iter().any(|g| g.goal.name() == "NearestAttackableTargetGoal") {
         return;
@@ -459,24 +415,20 @@ fn set_target_goals(sim: &mut Sim, i: usize) {
     }
 }
 
-/// `minecraft:fox`.
 #[derive(Debug)]
 pub struct Fox;
 
 impl MobKind for Fox {
-    /// `Fox.canDispenserEquipIntoSlot`: only the main hand, and only when it picks up loot.
     fn can_dispenser_equip_into_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
         slot == Slot::MainHand && self.can_pick_up_loot(sim, i)
     }
 
-    /// `Fox.registerGoals`. The target goals for prey wait for `finalizeSpawn`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         if let Some(n) = sim.mob_mut(i).nav.as_mut() {
-            // `FoxFloatGoal`'s `FloatGoal` constructor.
+            // `FoxFloatGoal` inherits this from the constructor of `FloatGoal`.
             n.set_can_float(true);
         }
-        // `SleepGoal`'s constructor draws its first wait.
-        // RANDOM: `Fox.this.random.nextInt(WAIT_TIME_BEFORE_SLEEP)`, `reducedTickDelay(140)`.
+        // The constructor of `SleepGoal` draws its first wait.
         let countdown = sim.entities[i].random.next_int(reduced_tick_delay(140));
         let g = &mut sim.mob_mut(i).goals;
         g.add(0, FoxFloatGoal);
@@ -509,7 +461,6 @@ impl MobKind for Fox {
         );
     }
 
-    /// The constructor: damaging blocks not avoided, loot picked up, paths up to 32 long.
     fn construct(&self, sim: &mut Sim, i: usize) {
         let pm = sim.path_mob(i);
         let m = sim.mob_mut(i);
@@ -529,15 +480,12 @@ impl MobKind for Fox {
         LookKind::Custom
     }
 
-    /// `FoxMoveControl.tick`: only when it can move.
     fn custom_move_tick(&self, sim: &mut Sim, i: usize) {
         if sim.fox_can_move(i) {
             sim.default_move_tick(i);
         }
     }
 
-    /// `FoxLookControl.tick`: not while asleep; the pitch is kept while pouncing, crouching,
-    /// interested or face down.
     fn custom_look_tick(&self, sim: &mut Sim, i: usize) {
         let e = ext(sim, i);
         if !e.is_sleeping() {
@@ -550,18 +498,13 @@ impl MobKind for Fox {
         Some(Box::new(FoxExt { variant: "red", ..Default::default() }))
     }
 
-    /// `Fox.onOffspringSpawnedFromEgg`: it trusts who used the egg.
     fn offspring_from_egg(&self, sim: &mut Sim, _i: usize, player: usize, baby: usize) {
         let uid = sim.entities[player].uid;
         sim.fox_add_trusted(baby, uid);
     }
 
-    /// `Fox.finalizeSpawn`: its group's variant, or the biome's for the first, the
-    /// target goals for its prey, `populateDefaultEquipmentSlots` from the level's generator,
-    /// then `AgeableMob`'s. From the third of a group on, foxes are kits.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         let p = sim.entities[i].block_pos();
-        // `Fox.Variant.byBiome`.
         let snowy = sim.biome_is(p, "minecraft:spawns_snow_foxes", "whether a fox is snowy");
         let mut baby = false;
         let variant = match sim.group_data() {
@@ -580,9 +523,6 @@ impl MobKind for Fox {
             sim.mob_set_age(i, -24000);
         }
         set_target_goals(sim, i);
-        // RANDOM: `populateDefaultEquipmentSlots(level.getRandom(), ...)`: `random.nextFloat() <
-        // 0.2F`, then `random.nextFloat()` for which item, and `random.nextBoolean()` between a
-        // rabbit's foot and hide.
         if sim.random.next_float() < 0.2 {
             let odds = sim.random.next_float();
             let item = if odds < 0.05 {
@@ -606,9 +546,8 @@ impl MobKind for Fox {
         sim.mob_finalize_spawn(i, reason);
     }
 
-    /// `Fox.playAmbientSound`: `getAmbientSound` once to see whether it screeches, and if not
-    /// `Mob.playAmbientSound` asks again; each time, awake and not in daylight, it draws for a
-    /// screech. Then the voice pitch.
+    /// `Fox.playAmbientSound` and `Mob.playAmbientSound` both ask `getAmbientSound`, which draws each
+    /// time.
     fn play_ambient_sound(&self, sim: &mut Sim, i: usize) {
         let screech = fox_ambient_is_screech(sim, i);
         if !screech {
@@ -617,8 +556,6 @@ impl MobKind for Fox {
         sim.voice_pitch(i);
     }
 
-    /// `Fox.aiStep` before `super.aiStep()`: eating the food in its mouth after 600 ticks,
-    /// crouching and interest dropped without a target, and no moving while asleep.
     fn ai_step_pre(&self, sim: &mut Sim, i: usize) {
         if sim.is_alive(i) && !sim.mob(i).no_ai {
             ext_mut(sim, i).ticks_since_eaten += 1;
@@ -633,7 +570,7 @@ impl MobKind for Fox {
                     sim.fox_finish_eating(i);
                     ext_mut(sim, i).ticks_since_eaten = 0;
                 } else if t > 560 {
-                    // RANDOM: `this.random.nextFloat() < 0.1F`, for the eating sound.
+                    // The draw decides the eating sound.
                     sim.entities[i].random.next_float();
                 }
             }
@@ -649,16 +586,13 @@ impl MobKind for Fox {
         }
     }
 
-    /// `Fox.aiStep` after `super.aiStep()`: a defending fox growls now and then.
     fn ai_step_post(&self, sim: &mut Sim, i: usize) {
         if ext(sim, i).is_defending() {
-            // RANDOM: `this.random.nextFloat() < 0.05F`, for the aggressive sound.
+            // The draw decides the aggressive sound.
             sim.entities[i].random.next_float();
         }
     }
 
-    /// `Fox.tick` after `super.tick()`: woken by water, a target or thunder, no sitting while asleep or
-    /// in water, dirt flying from a face in the snow, and the crouch.
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         if !sim.mob(i).no_ai {
             let in_water = sim.is_in_water(i);
@@ -668,9 +602,8 @@ impl MobKind for Fox {
             if in_water || ext(sim, i).is_sleeping() {
                 set_flag(sim, i, SITTING, false);
             }
-            // RANDOM: `this.level().getRandom().nextFloat() < 0.2F`, for the block particles.
             if ext(sim, i).is_faceplanted() && sim.random.next_float() < 0.2 {
-                // `levelEvent(2001, ...)` draws nothing on the server.
+                // The block particles draw nothing on the server.
             }
         }
         let e = ext_mut(sim, i);
@@ -681,8 +614,6 @@ impl MobKind for Fox {
         }
     }
 
-    /// `Fox.setTarget`: a defending fox stops defending once its target is gone, then
-    /// `Mob.setTarget`.
     fn set_target(&self, sim: &mut Sim, i: usize, target: Option<usize>) {
         if target.is_none() && ext(sim, i).is_defending() {
             set_flag(sim, i, DEFENDING, false);
@@ -694,8 +625,6 @@ impl MobKind for Fox {
         item_in_tag(sim, stack, "minecraft:fox_food")
     }
 
-    /// `Mob.aiStep`'s pickup with `Fox.canHoldItem` (`wantsToPickUp`) and `Fox.pickUpItem`:
-    /// one of the stack into its mouth (the rest dropped), the item it held spat out.
     fn pick_up_item(&self, sim: &mut Sim, i: usize, item: usize) {
         let crate::entity::EntityKind::Item { stack, .. } = &sim.entities[item].kind else { return };
         let st = stack.clone();
@@ -711,14 +640,12 @@ impl MobKind for Fox {
         }
         sim.fox_spit_out(i, held);
         sim.living_mut(i).equipment[Slot::MainHand as usize] = Some(Stack { count: 1, ..st });
-        // `setGuaranteedDrop(MAINHAND)`; `take` only tells the clients.
         if let Some(k) = sim.entities.iter().position(|e| e.uid == sim.entities[item].uid) {
             sim.entities[k].alive = false;
         }
         ext_mut(sim, i).ticks_since_eaten = 0;
     }
 
-    /// `Fox.dropAllDeathLoot`: the item in its mouth falls first.
     fn before_death_loot(&self, sim: &mut Sim, i: usize) {
         if let Some(st) = sim.living_mut(i).equipment[Slot::MainHand as usize].take().filter(|s| s.count > 0) {
             let at = sim.entities[i].pos;
@@ -726,31 +653,25 @@ impl MobKind for Fox {
         }
     }
 
-    /// `Fox.BABY_DIMENSIONS`: the fox's 0.6 by 0.7, scaled by 0.6.
     fn baby_dims(&self) -> Option<(f32, f32, f32)> {
         Some((0.6 * 0.6, 0.7 * 0.6, 0.34375))
     }
 
-    /// `Fox.getBreedOffspring`: either parent's variant.
     fn breed_offspring(&self, sim: &mut Sim, i: usize, partner: usize) -> Option<usize> {
         let at = sim.entities[i].pos;
         let opts = MobOptions { reason: None, ..Default::default() };
         let uid = sim.summon_mob("minecraft:fox", at, &opts)?;
         let c = sim.index_of(uid)?;
-        // RANDOM: `this.random.nextBoolean() ? this.getVariant() : partner.getVariant()`.
         let v = if sim.entities[i].random.next_bool() { ext(sim, i).variant } else { ext(sim, partner).variant };
         ext_mut(sim, c).variant = v;
         Some(c)
     }
 }
 
-/// `Fox.getAmbientSound` is the screech: awake, not in daylight, a one-in-ten draw, and no
-/// player (but spectators) within 16.
 fn fox_ambient_is_screech(sim: &mut Sim, i: usize) -> bool {
     if ext(sim, i).is_sleeping() || bright_outside(sim) {
         return false;
     }
-    // RANDOM: `this.random.nextFloat() < 0.1F`.
     if sim.entities[i].random.next_float() >= 0.1 {
         return false;
     }
@@ -758,8 +679,6 @@ fn fox_ambient_is_screech(sim: &mut Sim, i: usize) -> bool {
     sim.entities_in(&area, |_| true).into_iter().all(|j| !sim.is_player(j) || sim.is_spectator(j))
 }
 
-/// `Fox.FoxFloatGoal`: a `FloatGoal` deeper than 0.25 in water, or in lava, which clears the
-/// fox's states.
 #[derive(Clone, Debug)]
 pub struct FoxFloatGoal;
 
@@ -771,7 +690,6 @@ impl Goal for FoxFloatGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // `isInFluidDeeperThan(0.25, fluid) || isInLava()`.
         let e = &sim.entities[me];
         let lava = e.in_lava > 0.0;
         e.in_water.max(e.in_lava) > 0.25 || lava
@@ -786,14 +704,12 @@ impl Goal for FoxFloatGoal {
     }
 
     fn tick(&mut self, sim: &mut Sim, me: usize) {
-        // RANDOM: `this.mob.getRandom().nextFloat() < 0.8F`.
         if sim.entities[me].random.next_float() < 0.8 {
             sim.mob_jump(me);
         }
     }
 }
 
-/// `Fox.FaceplantGoal`: face down in the snow for 40 ticks.
 #[derive(Clone, Debug)]
 pub struct FaceplantGoal {
     countdown: i32,
@@ -827,7 +743,6 @@ impl Goal for FaceplantGoal {
     }
 }
 
-/// `Fox.FoxPanicGoal`: no panic while defending.
 #[derive(Clone, Debug)]
 pub struct FoxPanicGoal {
     pub base: PanicGoal,
@@ -845,7 +760,6 @@ impl Goal for FoxPanicGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // `shouldPanic`, the first thing `PanicGoal.canUse` asks.
         !ext(sim, me).is_defending() && self.base.can_use(sim, me)
     }
 
@@ -862,8 +776,6 @@ impl Goal for FoxPanicGoal {
     }
 }
 
-/// `Fox.FoxBreedGoal`: `BreedGoal`, clearing both foxes' states at the start, with its own
-/// `breed`.
 #[derive(Clone, Debug)]
 pub struct FoxBreedGoal {
     pub partner: Option<u64>,
@@ -882,7 +794,6 @@ impl Goal for FoxBreedGoal {
         if !sim.animal_in_love(me) {
             return false;
         }
-        // `getFreePartner`: the nearest fox in love within 8 that may mate.
         let t = Targeting::non_combat().range(8.0).ignore_line_of_sight();
         let area = inflate(&sim.entities[me].aabb(), 8.0, 8.0, 8.0);
         let found = sim.nearby_targeted(EntityFilter::Type("minecraft:fox"), &t, me, &area);
@@ -927,19 +838,14 @@ impl Goal for FoxBreedGoal {
     }
 }
 
-/// Which of a fox's three `AvoidEntityGoal`s.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AvoidKind {
-    /// Players that are not discrete, creative or spectating, and that it does not trust.
     Player,
-    /// Wolves that are not tame.
     Wolf,
     PolarBear,
 }
 
-/// The fox's `AvoidEntityGoal`s (16 for players, 8 for wolves and polar bears; walking at
-/// 1.6, sprinting at 1.4), none while defending. The predicates read the fox, so the goal is
-/// `AvoidEntityGoal` written out here.
+/// `AvoidEntityGoal` written out, as its predicates read the fox.
 #[derive(Clone, Debug)]
 pub struct FoxAvoidGoal {
     pub kind: AvoidKind,
@@ -953,7 +859,6 @@ impl FoxAvoidGoal {
         FoxAvoidGoal { kind, max_dist, to_avoid: None, path: None }
     }
 
-    /// The goal's predicates on an entity of its class.
     fn avoids(&self, sim: &Sim, me: usize, j: usize) -> bool {
         if ext(sim, me).is_defending() {
             return false;
@@ -1029,8 +934,6 @@ impl Goal for FoxAvoidGoal {
     }
 }
 
-/// `Fox.StalkPreyGoal`: creeps toward a chicken or rabbit it targets until within 6, then
-/// crouches, interested.
 #[derive(Clone, Debug)]
 pub struct StalkPreyGoal;
 
@@ -1083,8 +986,6 @@ impl Goal for StalkPreyGoal {
     }
 }
 
-/// `Fox.FoxPounceGoal` (a `JumpGoal`): fully crouched, with a clear path to its target, the
-/// fox leaps at it, biting on landing, or ends face down in snow.
 #[derive(Clone, Debug)]
 pub struct FoxPounceGoal;
 
@@ -1100,10 +1001,10 @@ impl Goal for FoxPounceGoal {
             return false;
         }
         let Some(t) = sim.mob_target(me).filter(|&t| sim.is_alive(t)) else { return false };
-        // `target.getMotionDirection() != target.getDirection()`: the same for living things.
+        // `getMotionDirection` and `getDirection` are the same for living things, so their test is left out.
         let clear = sim.fox_path_clear(me, t);
         if !clear {
-            // `getNavigation().createPath(target, 0)`, whose path is thrown away.
+            // The game computes this path and throws it away.
             sim.mob_create_path_to(me, t, 0);
             set_flag(sim, me, CROUCHING | INTERESTED, false);
         }
@@ -1153,7 +1054,6 @@ impl Goal for FoxPounceGoal {
             let v = sim.entities[me].vel;
             let x_rot = sim.living(me).x_rot;
             if v[1] * v[1] < 0.03f32 as f64 && x_rot != 0.0 {
-                // `Mth.rotLerp(0.2F, xRot, 0.0F)`.
                 sim.living_mut(me).x_rot = x_rot + 0.2 * wrap_degrees(0.0 - x_rot);
             } else {
                 let direction = (v[0] * v[0] + v[2] * v[2]).sqrt();
@@ -1183,8 +1083,6 @@ impl Goal for FoxPounceGoal {
     }
 }
 
-/// `Fox.SeekShelterGoal`: under the open sky, in a thunderstorm at once, else by day every 100
-/// ticks outside a village, the fox heads for shade.
 #[derive(Clone, Debug)]
 pub struct SeekShelterGoal {
     pub base: FleeSunGoal,
@@ -1227,7 +1125,6 @@ impl Goal for SeekShelterGoal {
     }
 }
 
-/// `Fox.FoxMeleeAttackGoal`: not while sitting, asleep, crouching or face down.
 #[derive(Clone, Debug)]
 pub struct FoxMeleeAttackGoal {
     pub base: MeleeAttackGoal,
@@ -1262,14 +1159,11 @@ impl Goal for FoxMeleeAttackGoal {
         self.base.requires_update_every_tick()
     }
 
-    /// `checkAndPerformAttack` only adds the bite sound, which draws nothing.
     fn tick(&mut self, sim: &mut Sim, me: usize) {
         self.base.tick(sim, me);
     }
 }
 
-/// `Fox.SleepGoal`: still, by day, under cover, with nothing alarming near, after a drawn
-/// wait, the fox sleeps.
 #[derive(Clone, Debug)]
 pub struct SleepGoal {
     countdown: i32,
@@ -1306,7 +1200,6 @@ impl Goal for SleepGoal {
     }
 
     fn stop(&mut self, sim: &mut Sim, me: usize) {
-        // RANDOM: `Fox.this.random.nextInt(WAIT_TIME_BEFORE_SLEEP)`.
         self.countdown = sim.entities[me].random.next_int(reduced_tick_delay(140));
         sim.fox_clear_states(me);
     }
@@ -1321,7 +1214,6 @@ impl Goal for SleepGoal {
     }
 }
 
-/// `Fox.FoxFollowParentGoal`: not while defending; clears the states at the start.
 #[derive(Clone, Debug)]
 pub struct FoxFollowParentGoal {
     pub base: FollowParentGoal,
@@ -1356,7 +1248,6 @@ impl Goal for FoxFollowParentGoal {
     }
 }
 
-/// `Fox.FoxStrollThroughVillageGoal`: only a fox free to move.
 #[derive(Clone, Debug)]
 pub struct FoxStrollThroughVillageGoal {
     pub base: StrollThroughVillageGoal,
@@ -1396,8 +1287,6 @@ impl Goal for FoxStrollThroughVillageGoal {
     }
 }
 
-/// `Fox.FoxEatBerriesGoal`: a `MoveToBlockGoal` to ripe sweet berries or glow berries within
-/// 12, accepted 2 blocks off, where the fox waits 40 ticks and picks them.
 #[derive(Clone, Debug)]
 pub struct FoxEatBerriesGoal {
     pub base: MoveToBlock,
@@ -1406,18 +1295,15 @@ pub struct FoxEatBerriesGoal {
 }
 
 impl FoxEatBerriesGoal {
-    /// `isValidTarget`.
     fn valid(sim: &Sim, p: Pos) -> bool {
         let s = sim.get(p);
         if sim.id_is(s, "minecraft:sweet_berry_bush") {
             return sim.p.data.get(s, "age").and_then(|v| v.parse::<i32>().ok()).is_some_and(|a| a >= 2);
         }
-        // `CaveVines.hasGlowBerries`.
         sim.p.data.get(s, "berries") == Some("true")
             && (sim.id_is(s, "minecraft:cave_vines") || sim.id_is(s, "minecraft:cave_vines_plant"))
     }
 
-    /// `onReachedTarget`.
     fn on_reached_target(&self, sim: &mut Sim, me: usize) {
         if !sim.rule_on("mob_griefing", true) {
             return;
@@ -1466,11 +1352,9 @@ impl Goal for FoxEatBerriesGoal {
                 self.ticks_waited += 1;
             }
         } else {
-            // RANDOM: `Fox.this.random.nextFloat() < 0.05F`, for the sniffing sound.
+            // The draw decides the sniffing sound.
             sim.entities[me].random.next_float();
         }
-        // `MoveToBlockGoal.tick` with `acceptedDistance` 2 and `shouldRecalculatePath` every
-        // 100 tries.
         let target = self.base.block_pos.above();
         if !closer_to_center_than(target, sim.entities[me].pos, 2.0) {
             self.reached = false;
@@ -1486,13 +1370,10 @@ impl Goal for FoxEatBerriesGoal {
     }
 }
 
-/// `Fox.FoxSearchForItemsGoal`: with an empty mouth and nothing to fight, now and then the fox
-/// goes for an item within 8.
 #[derive(Clone, Debug)]
 pub struct FoxSearchForItemsGoal;
 
 impl FoxSearchForItemsGoal {
-    /// The items within 8 that can be picked up (`ALLOWED_ITEMS`), in the level's order.
     fn items(sim: &Sim, me: usize) -> Vec<usize> {
         let area = inflate(&sim.entities[me].aabb(), 8.0, 8.0, 8.0);
         sim.entities_in(&area, |e| {
@@ -1518,7 +1399,6 @@ impl Goal for FoxSearchForItemsGoal {
         if !sim.fox_can_move(me) {
             return false;
         }
-        // RANDOM: `Fox.this.getRandom().nextInt(reducedTickDelay(10)) != 0`.
         if sim.entities[me].random.next_int(reduced_tick_delay(10)) != 0 {
             return false;
         }
@@ -1541,7 +1421,6 @@ impl Goal for FoxSearchForItemsGoal {
     }
 }
 
-/// `Fox.FoxLookAtPlayerGoal`: not while face down or interested.
 #[derive(Clone, Debug)]
 pub struct FoxLookAtPlayerGoal {
     pub base: LookAtPlayerGoal,
@@ -1575,8 +1454,6 @@ impl Goal for FoxLookAtPlayerGoal {
     }
 }
 
-/// `Fox.PerchAndSearchGoal`: now and then, idle and unalarmed, the fox sits and looks about
-/// two to four times.
 #[derive(Clone, Debug)]
 pub struct PerchAndSearchGoal {
     rel_x: f64,
@@ -1586,14 +1463,11 @@ pub struct PerchAndSearchGoal {
 }
 
 impl PerchAndSearchGoal {
-    /// `resetLook`.
     fn reset_look(&mut self, sim: &mut Sim, me: usize) {
         let r = &mut sim.entities[me].random;
-        // RANDOM: `(Math.PI * 2) * Fox.this.getRandom().nextDouble()`.
         let rnd = std::f64::consts::TAU * r.next_double();
         self.rel_x = rnd.cos();
         self.rel_z = rnd.sin();
-        // RANDOM: `this.adjustedTickDelay(80 + Fox.this.getRandom().nextInt(20))`.
         self.look_time = adjusted_tick_delay(false, 80 + r.next_int(20));
     }
 }
@@ -1609,7 +1483,6 @@ impl Goal for PerchAndSearchGoal {
         if sim.living(me).last_hurt_by_mob.is_some() {
             return false;
         }
-        // RANDOM: `Fox.this.getRandom().nextFloat() < 0.02F`.
         if sim.entities[me].random.next_float() >= 0.02 {
             return false;
         }
@@ -1626,7 +1499,6 @@ impl Goal for PerchAndSearchGoal {
 
     fn start(&mut self, sim: &mut Sim, me: usize) {
         self.reset_look(sim, me);
-        // RANDOM: `2 + Fox.this.getRandom().nextInt(3)`.
         self.looks_remaining = 2 + sim.entities[me].random.next_int(3);
         set_flag(sim, me, SITTING, true);
         sim.mob_nav_stop(me);
@@ -1649,8 +1521,6 @@ impl Goal for PerchAndSearchGoal {
     }
 }
 
-/// `Fox.DefendTrustedTargetGoal`: targets whatever last hurt a player the fox trusts, once per
-/// hurt, defending meanwhile.
 #[derive(Clone, Debug)]
 pub struct DefendTrustedTargetGoal {
     pub base: NearestAttackableTargetGoal,
@@ -1667,7 +1537,6 @@ impl Goal for DefendTrustedTargetGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // RANDOM: `this.mob.getRandom().nextInt(this.randomInterval) != 0`.
         let interval = self.base.random_interval;
         if interval > 0 && sim.entities[me].random.next_int(interval) != 0 {
             return false;

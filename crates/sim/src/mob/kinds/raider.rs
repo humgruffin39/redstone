@@ -1,9 +1,3 @@
-//! What the raiders share: `PatrollingMonster` (patrols, the patrol leader's banner),
-//! `Raider` (its part in a raid and its goals there), `AbstractIllager`, and helpers the illagers, the
-//! ravager and the witch use: `DifficultyInstance`, `Mob.populateDefaultEquipmentEnchantments`,
-//! mob arrows (`ProjectileUtil.getMobArrow`) and crossbow shots (`CrossbowAttackMob`).
-//! The raids themselves are in [`crate::raid`].
-
 use crate::Sim;
 use crate::enchant::Rng;
 use crate::goal_basics;
@@ -20,37 +14,28 @@ use crate::world::Stack;
 use rdk_core::Pos;
 use std::any::Any;
 
-/// The state every raider keeps (`PatrollingMonster` and `Raider`), with what each raider type
-/// adds.
 #[derive(Clone, Debug, Default)]
 pub struct RaiderExt {
-    /// `PatrollingMonster.patrolTarget`, `patrolLeader` and `patrolling`.
     pub patrol_target: Option<Pos>,
     pub patrol_leader: bool,
     pub patrolling: bool,
-    /// `Raider.canJoinRaid`, `wave` and `IS_CELEBRATING`.
     pub can_join_raid: bool,
     pub wave: i32,
     pub celebrating: bool,
-    /// `Raider.raid`, by the simulator's key, and `ticksOutsideRaid`. A stopped raid stays its
-    /// raiders' raid.
+    /// The simulator's key of the raid. A stopped raid stays its raiders' raid.
     pub raid: Option<usize>,
     pub ticks_outside_raid: i32,
-    /// `Pillager.IS_CHARGING_CROSSBOW`.
     pub charging_crossbow: bool,
-    /// `Vindicator.isJohnny`.
     pub johnny: bool,
-    /// `Pillager.inventory`, once saved data has filled it: nothing else does.
+    /// Only saved data fills it.
     pub inventory: SimpleContainer,
-    /// `SpellcasterIllager.spellCastingTickCount` and `currentSpell` (`IllagerSpell` id).
+    /// `spell` is an `IllagerSpell` id.
     pub spell_ticks: i32,
     pub spell: i32,
-    /// `Evoker.wololoTarget`, by entity id.
+    /// An entity id.
     pub wololo_target: Option<u64>,
-    /// `Witch.usingTime` and `DATA_USING_ITEM`.
     pub using_time: i32,
     pub drinking: bool,
-    /// `Ravager.attackTick`, `stunnedTick` and `roarTick`.
     pub attack_tick: i32,
     pub stunned_tick: i32,
     pub roar_tick: i32,
@@ -65,28 +50,23 @@ impl MobExt for RaiderExt {
     }
 }
 
-/// A new raider's state.
 pub(super) fn new_raider_ext() -> Option<Box<dyn MobExt>> {
     Some(Box::new(RaiderExt::default()))
 }
 
 impl Sim {
-    /// The raider state of mob `i`, if it is a raider whose AI is copied.
     pub fn raider(&self, i: usize) -> Option<&RaiderExt> {
         self.mob_ext::<RaiderExt>(i)
     }
 
-    /// The raider state of the mob with id `uid`.
     pub fn raider_by_id(&self, uid: u64) -> Option<&RaiderExt> {
         self.raider(self.index_of(uid)?)
     }
 
-    /// The raider state of mob `i` to change.
     pub fn raider_mut(&mut self, i: usize) -> Option<&mut RaiderExt> {
         self.mob_ext_mut::<RaiderExt>(i)
     }
 
-    /// `PatrollingMonster.setPatrolTarget`.
     pub fn raider_set_patrol_target(&mut self, i: usize, target: Pos) {
         if let Some(r) = self.raider_mut(i) {
             r.patrol_target = Some(target);
@@ -94,7 +74,6 @@ impl Sim {
         }
     }
 
-    /// `PatrollingMonster.setPatrolLeader`.
     pub fn raider_set_patrol_leader(&mut self, i: usize, leader: bool) {
         if let Some(r) = self.raider_mut(i) {
             r.patrol_leader = leader;
@@ -102,11 +81,8 @@ impl Sim {
         }
     }
 
-    /// `PatrollingMonster.findPatrolTarget`: somewhere up to 500 blocks off, from the mob's own
-    /// generator.
     pub fn raider_find_patrol_target(&mut self, i: usize) {
         let r = &mut self.entities[i].random;
-        // RANDOM: `-500 + this.random.nextInt(1000)` for x, then for z.
         let dx = -500 + r.next_int(1000);
         let dz = -500 + r.next_int(1000);
         let p = self.entities[i].block_pos();
@@ -114,28 +90,20 @@ impl Sim {
     }
 }
 
-/// `Mob.enchantSpawnedEquipment(level, slot, random, chance, difficulty)`: a draw for an item in
-/// the slot, then enchanting it from `MOB_SPAWN_EQUIPMENT`.
 fn enchant_spawned_equipment(sim: &mut Sim, i: usize, slot: Slot, chance: f32, special: f32) {
     if sim.living(i).item(slot).is_none() {
         return;
     }
-    // RANDOM: `random.nextFloat() < chance * difficulty.getSpecialMultiplier()`, on
-    // `level.getRandom()`.
     if sim.random.next_float() < chance * special {
         sim.mob_enchant_from_provider(i, slot, "minecraft:mob_spawn_equipment", special, Rng::Level);
     }
 }
 
-/// `Mob.populateDefaultEquipmentEnchantments`: the weapon (`enchantSpawnedWeapon`, with the
-/// type's own extra), then each armor slot, feet first.
 pub(super) fn populate_default_equipment_enchantments(sim: &mut Sim, i: usize, pillager: bool) {
     let p = sim.entities[i].block_pos();
     let special = sim.special_multiplier(p);
     enchant_spawned_equipment(sim, i, Slot::MainHand, 0.25, special);
     if pillager {
-        // `Pillager.enchantSpawnedWeapon`.
-        // RANDOM: `random.nextInt(300) == 0`, on `level.getRandom()`.
         if sim.random.next_int(300) == 0 && sim.living(i).item(Slot::MainHand).is_some_and(|s| s.item == "minecraft:crossbow")
         {
             sim.mob_enchant_from_provider(i, Slot::MainHand, "minecraft:pillager_spawn_crossbow", special, Rng::Level);
@@ -146,11 +114,9 @@ pub(super) fn populate_default_equipment_enchantments(sim: &mut Sim, i: usize, p
     }
 }
 
-/// `Raid.getOminousBannerInstance`: a white banner with the ominous patterns and name.
 pub(crate) fn ominous_banner(sim: &Sim) -> Stack {
     let mut st = sim.stack_of("minecraft:white_banner");
-    // `Raid.getOminousBannerTemplate`, written out by hand: its patterns, its name, the uncommon
-    // rarity and the hidden pattern tooltip.
+    // `Raid.getOminousBannerTemplate`, written out by hand.
     st.components = Some(
         "{\"minecraft:banner_patterns\":[{color:\"cyan\",pattern:\"minecraft:rhombus\"},{color:\"light_gray\",pattern:\"minecraft:stripe_bottom\"},{color:\"gray\",pattern:\"minecraft:stripe_center\"},{color:\"light_gray\",pattern:\"minecraft:border\"},{color:\"black\",pattern:\"minecraft:stripe_middle\"},{color:\"light_gray\",pattern:\"minecraft:half_horizontal\"},{color:\"light_gray\",pattern:\"minecraft:circle\"},{color:\"black\",pattern:\"minecraft:border\"}],\"minecraft:item_name\":{translate:\"block.minecraft.ominous_banner\"},\"minecraft:rarity\":\"uncommon\",\"minecraft:tooltip_display\":{hidden_components:[\"minecraft:banner_patterns\"]}}"
             .to_string(),
@@ -158,16 +124,13 @@ pub(crate) fn ominous_banner(sim: &Sim) -> Stack {
     st
 }
 
-/// `Raider.finalizeSpawn` and `PatrollingMonster.finalizeSpawn`, then `Mob`'s: whether it may
-/// join a raid, a chance to lead a patrol (with the ominous banner), and `PATROL` spawns patrol.
 pub(super) fn raider_finalize_spawn(sim: &mut Sim, i: usize, reason: SpawnReason, can_be_leader: bool) {
     let witch = sim.living(i).id == "minecraft:witch";
     let can_join = !witch || reason != SpawnReason::Natural;
     if let Some(r) = sim.raider_mut(i) {
         r.can_join_raid = can_join;
     }
-    // RANDOM: `level.getRandom().nextFloat() < 0.06F`, unless spawned by a patrol, an event or a
-    // structure; `canBeLeader` is asked after the draw.
+    // As in the game, `can_be_leader` is tested after the draw.
     if !matches!(reason, SpawnReason::Patrol | SpawnReason::Event | SpawnReason::Structure)
         && sim.random.next_float() < 0.06
         && can_be_leader
@@ -188,9 +151,6 @@ pub(super) fn raider_finalize_spawn(sim: &mut Sim, i: usize, reason: SpawnReason
     sim.mob_finalize_spawn(i, reason);
 }
 
-/// `Raider.aiStep` before `Monster`'s, one that may join a raid joins the one about every 20
-/// ticks and keeps acting while it has a player or an iron golem for a target; then
-/// `Raider.updateNoActionTime`: two more ticks every tick, light or not.
 pub(super) fn raider_ai_step(sim: &mut Sim, i: usize) {
     if sim.is_alive(i)
         && let Some(r) = sim.raider(i).filter(|r| r.can_join_raid)
@@ -210,17 +170,14 @@ pub(super) fn raider_ai_step(sim: &mut Sim, i: usize) {
     sim.living_mut(i).no_action_time += 2;
 }
 
-/// `Raider.removeWhenFarAway`: never with a raid, else `PatrollingMonster`'s.
 pub(super) fn raider_removes_when_far_away(sim: &Sim, i: usize, dist_sqr: f64) -> bool {
     sim.raider(i).is_none_or(|r| r.raid.is_none() && (!r.patrolling || dist_sqr > 16384.0))
 }
 
-/// `Raider.requiresCustomPersistence`.
 pub(super) fn raider_requires_custom_persistence(sim: &Sim, i: usize) -> bool {
     sim.raider(i).is_some_and(|r| r.raid.is_some())
 }
 
-/// Whether a stack is the ominous banner (`ItemStack.matches`).
 fn is_ominous_banner(sim: &Sim, stack: Option<&Stack>) -> bool {
     stack.is_some_and(|s| {
         s.item == "minecraft:white_banner"
@@ -229,8 +186,6 @@ fn is_ominous_banner(sim: &Sim, stack: Option<&Stack>) -> bool {
     })
 }
 
-/// `Raider.pickUpItem`: in an active raid whose wave has no leader, the ominous banner goes on
-/// its head and it leads; anything else as any mob.
 pub(super) fn raider_pick_up_item(sim: &mut Sim, i: usize, item: usize) {
     let crate::EntityKind::Item { stack, .. } = &sim.entities[item].kind else { return };
     let stack = stack.clone();
@@ -243,7 +198,6 @@ pub(super) fn raider_pick_up_item(sim: &mut Sim, i: usize, item: usize) {
     let uid = sim.entities[item].uid;
     if let Some(current) = sim.living(i).item(Slot::Head).cloned() {
         let chance = sim.mob(i).drop_chances[Slot::Head as usize];
-        // RANDOM: `Math.max(this.random.nextFloat() - 0.1F, 0.0F) < dropChance`.
         if (sim.entities[i].random.next_float() - 0.1).max(0.0) < chance {
             sim.mob_spawn_at_location(i, current, 0.0);
         }
@@ -256,7 +210,6 @@ pub(super) fn raider_pick_up_item(sim: &mut Sim, i: usize, item: usize) {
     sim.raider_set_patrol_leader(i, true);
 }
 
-/// `Raider.isCaptain` and `hasRaid`, for `RaiderPredicate`.
 pub(super) fn raider_loot_data(sim: &Sim, i: usize) -> Option<serde_json::Value> {
     let r = sim.raider(i)?;
     let captain = r.patrol_leader && is_ominous_banner(sim, sim.living(i).item(Slot::Head));
@@ -267,16 +220,12 @@ pub(super) fn raider_loot_data(sim: &Sim, i: usize) -> Option<serde_json::Value>
 }
 
 impl Sim {
-    /// `applyRaidBuffs(level, wave, false)` of a raider of raid `k`: by the raid's omen level a
-    /// pillager gets a crossbow with quick charge after wave 3, and a vindicator's axe gets
-    /// sharpness. The others get nothing.
     pub(crate) fn raider_apply_raid_buffs(&mut self, i: usize, k: usize, wave: i32) {
         let vindicator = match self.living(i).id.as_str() {
             "minecraft:vindicator" => true,
             "minecraft:pillager" => false,
             _ => return,
         };
-        // RANDOM: `this.random.nextFloat() <= raid.getEnchantOdds()`.
         let enchant = self.entities[i].random.next_float() <= self.raid(k).enchant_odds();
         let normal = crate::raid::num_groups(2);
         let provider = match (vindicator, enchant) {
@@ -299,20 +248,18 @@ impl Sim {
     }
 }
 
-/// `Enemy`: monsters and the other hostile types the game marks so.
+/// The classes that implement `Enemy`.
 pub(crate) fn is_enemy(sim: &Sim, j: usize) -> bool {
     ["Monster", "Slime", "MagmaCube", "Ghast", "Phantom", "Shulker", "Hoglin", "EnderDragon"]
         .iter()
         .any(|c| sim.entity_is_class(j, c))
 }
 
-/// `PatrollingMonster.LongDistancePatrolGoal`: a patrolling mob with a patrol target walks there
-/// ten blocks at a time, swerving, its leader picking new targets for the patrol.
 #[derive(Clone, Debug)]
 pub struct LongDistancePatrolGoal {
     pub speed_modifier: f64,
     pub leader_speed_modifier: f64,
-    /// `cooldownUntil`, a game time.
+    /// A game time.
     pub cooldown_until: i64,
 }
 
@@ -321,19 +268,15 @@ impl LongDistancePatrolGoal {
         LongDistancePatrolGoal { speed_modifier, leader_speed_modifier, cooldown_until: -1 }
     }
 
-    /// `findPatrolCompanions`: the patrolling monsters within 16 that may join, other than it.
     fn companions(sim: &Sim, me: usize) -> Vec<usize> {
         let area = inflate(&sim.entities[me].aabb(), 16.0, 16.0, 16.0);
         let mut found = sim.living_in(&area, EntityFilter::Class("PatrollingMonster"));
-        // `canJoinPatrol`: a raider only without an active raid.
         found.retain(|&j| j != me && !sim.mob_kind(j).has_active_raid(sim, j));
         found
     }
 
-    /// `moveRandomly`.
     fn move_randomly(&self, sim: &mut Sim, me: usize) -> bool {
         let r = &mut sim.entities[me].random;
-        // RANDOM: `-8 + random.nextInt(16)` for x, then for z.
         let dx = -8 + r.next_int(16);
         let dz = -8 + r.next_int(16);
         let p = sim.entities[me].block_pos();
@@ -378,7 +321,7 @@ impl Goal for LongDistancePatrolGoal {
             sim.raider_find_patrol_target(me);
         } else {
             let t = [target.x as f64 + 0.5, target.y as f64, target.z as f64 + 0.5];
-            // `distance.yRot(90).scale(0.4).add(target)`: `Vec3.yRot` turns in floats.
+            // `Vec3.yRot(90)`: the angle is in radians, as in the game, and the turn is computed in floats.
             let d = [pos[0] - t[0], pos[1] - t[1], pos[2] - t[2]];
             let (c, s) = (cos(90.0) as f64, sin(90.0) as f64);
             let rot = [d[0] * c + d[2] * s, d[1], d[2] * c - d[0] * s];
@@ -402,9 +345,6 @@ impl Goal for LongDistancePatrolGoal {
     }
 }
 
-/// `Raider.HoldGroundAttackGoal`: a patrolling illager with a target it is not yet fighting
-/// stands its ground, shouting to the raiders near; once the target comes within
-/// `hostileRadius` it turns aggressive.
 #[derive(Clone, Debug)]
 pub struct HoldGroundAttackGoal {
     pub hostile_radius_sqr: f32,
@@ -415,7 +355,6 @@ impl HoldGroundAttackGoal {
         HoldGroundAttackGoal { hostile_radius_sqr: hostile_radius * hostile_radius }
     }
 
-    /// `shoutTargeting`: the raiders within 8.
     fn nearby_raiders(sim: &mut Sim, me: usize) -> Vec<usize> {
         let t = Targeting::non_combat().range(8.0).ignore_line_of_sight().ignore_invisibility_testing();
         let area = inflate(&sim.entities[me].aabb(), 8.0, 8.0, 8.0);
@@ -464,7 +403,6 @@ impl Goal for HoldGroundAttackGoal {
         let Some(t) = sim.mob_target(me) else { return };
         if sim.dist_sqr_between(me, t) > self.hostile_radius_sqr as f64 {
             sim.mob_look_at_entity_with(me, t, 30.0, 30.0);
-            // RANDOM: `this.mob.random.nextInt(50) == 0`, then `playAmbientSound`.
             if sim.entities[me].random.next_int(50) == 0 {
                 let kind = sim.mob_kind(me);
                 if kind.has_ambient_sound(sim, me) {
@@ -477,20 +415,17 @@ impl Goal for HoldGroundAttackGoal {
     }
 }
 
-/// `Raider.ObtainRaidLeaderBannerGoal`: in a raid whose wave has no living leader, one that may
-/// lead goes for an ominous banner lying within its follow range and puts it on.
 #[derive(Clone, Debug, Default)]
 pub struct ObtainRaidLeaderBannerGoal {
-    /// `unreachableBannerCache`: until when each item is not tried again.
+    /// The game time until which each item is not tried again.
     unreachable: Vec<(u64, i64)>,
-    /// `pathToBanner`, the object the navigation walks if it took it (`shared`).
+    /// While `shared`, the same object as the path the navigation walks.
     path: Option<Path>,
     shared: bool,
     banner: Option<u64>,
 }
 
 impl ObtainRaidLeaderBannerGoal {
-    /// `cannotPickUpBanner`.
     fn cannot_pick_up(sim: &Sim, me: usize) -> bool {
         let Some((k, wave)) = sim.raider(me).and_then(|r| Some((r.raid?, r.wave))) else { return true };
         let raid = sim.raid(k);
@@ -501,8 +436,7 @@ impl ObtainRaidLeaderBannerGoal {
             || raid.leader(wave).and_then(|u| sim.index_of(u)).is_some_and(|j| sim.is_alive(j))
     }
 
-    /// Brings the goal's path up to where the navigation has walked it, while it is the same
-    /// object.
+    /// Copies how far the navigation has walked the shared path.
     fn follow(&mut self, sim: &Sim, me: usize) {
         let walked = sim.mob(me).nav.as_ref().and_then(|n| n.path());
         if self.shared
@@ -587,7 +521,6 @@ impl Goal for ObtainRaidLeaderBannerGoal {
     }
 }
 
-/// `Raider.RaiderCelebration`: once the raid is won for the raiders, they cheer and jump.
 #[derive(Clone, Debug)]
 pub struct RaiderCelebration;
 
@@ -617,12 +550,9 @@ impl Goal for RaiderCelebration {
     }
 
     fn tick(&mut self, sim: &mut Sim, me: usize) {
-        // RANDOM: `this.mob.random.nextInt(this.adjustedTickDelay(100)) == 0`, unless silent,
-        // then the cheer's pitch.
         if !sim.living(me).silent && sim.entities[me].random.next_int(adjusted_tick_delay(false, 100)) == 0 {
             sim.voice_pitch(me);
         }
-        // RANDOM: `this.mob.random.nextInt(this.adjustedTickDelay(50)) == 0`, unless riding.
         if sim.entities[me].vehicle.is_none()
             && sim.entities[me].random.next_int(adjusted_tick_delay(false, 50)) == 0
         {
@@ -631,8 +561,6 @@ impl Goal for RaiderCelebration {
     }
 }
 
-/// `Raider.RaiderMoveThroughVillageGoal`: in a raid with no target, goes from bed to bed of the
-/// village, not back to the last few.
 #[derive(Clone, Debug)]
 pub struct RaiderMoveThroughVillageGoal {
     speed_modifier: f64,
@@ -662,7 +590,6 @@ impl Goal for RaiderMoveThroughVillageGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // `updateVisited`.
         if self.visited.len() > 2 {
             self.visited.remove(0);
         }
@@ -670,8 +597,6 @@ impl Goal for RaiderMoveThroughVillageGoal {
         if !raid.is_some_and(|k| sim.raid(k).active && !sim.raid(k).is_over()) {
             return false;
         }
-        // `hasSuitablePoi`.
-        // RANDOM: `Util.toShuffledList` on `this.raider.random` in `PoiManager.getRandom`.
         let at = sim.entities[me].block_pos();
         let visited = &self.visited;
         let home = sim.poi_get_random(
@@ -714,8 +639,6 @@ impl Goal for RaiderMoveThroughVillageGoal {
             return;
         }
         let to = [self.poi.x as f64 + 0.5, self.poi.y as f64, self.poi.z as f64 + 0.5];
-        // RANDOM: `DefaultRandomPos.getPosTowards(this.raider, 16, 7, poiVec, PI / 10)`, then
-        // `(8, 7, poiVec, PI / 2)` if it finds none, from the raider's generator.
         let tenth = (std::f64::consts::PI / 10.0) as f32 as f64;
         let next = sim
             .mob_default_random_pos_towards(me, 16, 7, to, tenth)
@@ -729,8 +652,6 @@ impl Goal for RaiderMoveThroughVillageGoal {
     }
 }
 
-/// `Vindicator.VindicatorBreakDoorGoal`: in a raid on normal or hard, a [`BreakDoorGoal`] that
-/// starts one time in ten.
 #[derive(Clone, Debug)]
 pub struct VindicatorBreakDoorGoal {
     pub base: BreakDoorGoal,
@@ -750,7 +671,6 @@ impl Goal for VindicatorBreakDoorGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // RANDOM: `vindicator.random.nextInt(reducedTickDelay(10)) == 0`, only in a raid.
         sim.mob_kind(me).has_active_raid(sim, me)
             && sim.entities[me].random.next_int(crate::mob::util::reduced_tick_delay(10)) == 0
             && self.base.can_use(sim, me)
@@ -778,8 +698,6 @@ impl Goal for VindicatorBreakDoorGoal {
     }
 }
 
-/// `AbstractIllager.RaiderOpenDoorGoal`: an `OpenDoorGoal` that runs only in a raid; its own
-/// `canUse` is asked first.
 #[derive(Clone, Debug)]
 pub struct RaiderOpenDoorGoal {
     pub base: OpenDoorGoal,
@@ -819,7 +737,6 @@ impl Goal for RaiderOpenDoorGoal {
     }
 }
 
-/// `Raider.registerGoals` after `PatrollingMonster`'s: the patrol, then the raid goals.
 pub(super) fn register_raider_goals(sim: &mut Sim, i: usize) {
     let g = &mut sim.mob_mut(i).goals;
     g.add(4, LongDistancePatrolGoal::new(0.7, 0.595));
@@ -829,13 +746,11 @@ pub(super) fn register_raider_goals(sim: &mut Sim, i: usize) {
     g.add(5, RaiderCelebration);
 }
 
-/// `AbstractIllager.canAttack`: never a baby villager.
 pub(super) fn illager_can_attack(sim: &Sim, target: usize) -> bool {
     !(sim.entity_is_class(target, "AbstractVillager") && sim.living(target).is_baby())
 }
 
-/// `Level.getHeightmapPos(MOTION_BLOCKING_NO_LEAVES, pos)`, as the village goals compute it
-/// (their copy is private to `mob/goals`).
+/// `Level.getHeightmapPos` for `MOTION_BLOCKING_NO_LEAVES`.
 pub(super) fn motion_blocking_no_leaves(sim: &Sim, pos: Pos) -> Pos {
     let mut y = sim.max_y();
     while y >= sim.min_y() {
@@ -853,7 +768,7 @@ pub(super) fn motion_blocking_no_leaves(sim: &Sim, pos: Pos) -> Pos {
     Pos::new(pos.x, sim.min_y(), pos.z)
 }
 
-/// `Raider.hurtServer`: `Mob`'s, after its raid's boss bar, which the simulator does not keep.
+/// `Raider.hurtServer` also updates the raid's boss bar, which the simulator does not keep.
 pub(super) fn raider_hurt(sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
     sim.living_hurt_server(i, src, amount)
 }

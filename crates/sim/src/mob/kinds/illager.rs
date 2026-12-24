@@ -1,5 +1,3 @@
-//! `Pillager` and `Vindicator`: the illagers that fight with a crossbow and an axe.
-
 use super::raider::{
     HoldGroundAttackGoal, RaiderOpenDoorGoal, VindicatorBreakDoorGoal, illager_can_attack,
     populate_default_equipment_enchantments, raider_finalize_spawn, raider_hurt,
@@ -17,22 +15,18 @@ use crate::mob::goals::{
 use crate::mob::{EntityFilter, MobExt, MobKind, SpawnReason};
 use rdk_core::Pos;
 
-/// `minecraft:pillager`.
 #[derive(Debug)]
 pub struct Pillager;
 
-/// `minecraft:vindicator`.
 #[derive(Debug)]
 pub struct Vindicator;
 
-/// `AbstractIllager.considersEntityAsAlly`: any `#illager_friends`, while neither is on a team.
 pub(super) fn illager_ally(sim: &Sim, i: usize, other: usize) -> bool {
     sim.team_of(i).is_none()
         && sim.team_of(other).is_none()
         && sim.is_living(other) && crate::living::type_in_tag(&sim.living(other).id, "minecraft:illager_friends")
 }
 
-/// `Raider.registerGoals`, then the illagers' first goals: `FloatGoal` and fleeing creakings.
 fn illager_start_goals(sim: &mut Sim, i: usize, avoid_walk: f64, avoid_sprint: f64) {
     register_raider_goals(sim, i);
     let float = FloatGoal::new(sim, i);
@@ -42,12 +36,10 @@ fn illager_start_goals(sim: &mut Sim, i: usize, avoid_walk: f64, avoid_sprint: f
 }
 
 impl MobKind for Pillager {
-    /// `Pillager.getPreferredWeaponType`.
     fn preferred_weapon_tag(&self, _sim: &Sim, _i: usize) -> Option<&'static str> {
         Some("minecraft:pillager_preferred_weapons")
     }
 
-    /// `Pillager.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         illager_start_goals(sim, i, 1.0, 1.2);
         let m = sim.mob_mut(i);
@@ -66,12 +58,10 @@ impl MobKind for Pillager {
         super::raider::new_raider_ext()
     }
 
-    /// `Pillager.readAdditionalSaveData`: a loaded one picks up loot.
     fn loaded(&self, sim: &mut Sim, i: usize) {
         sim.mob_mut(i).can_pick_up_loot = true;
     }
 
-    /// `Pillager.finalizeSpawn`: a crossbow, its enchanting draws, then `Raider`'s.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         let crossbow = sim.stack_of("minecraft:crossbow");
         sim.living_mut(i).equipment[Slot::MainHand as usize] = Some(crossbow);
@@ -83,7 +73,6 @@ impl MobKind for Pillager {
         raider_ai_step(sim, i);
     }
 
-    /// `Pillager.getWalkTargetValue`: anywhere is as good.
     fn walk_target_value(&self, _sim: &Sim, _i: usize, _pos: Pos) -> f32 {
         0.0
     }
@@ -96,7 +85,6 @@ impl MobKind for Pillager {
         illager_ally(sim, i, other)
     }
 
-    /// `Raider.die`, before `LivingEntity`'s.
     fn died(&self, sim: &mut Sim, i: usize, src: &DamageSource) {
         sim.raid_raider_died(i, src.causing);
     }
@@ -105,8 +93,8 @@ impl MobKind for Pillager {
         raider_requires_custom_persistence(sim, i)
     }
 
-    /// `Pillager.pickUpItem`: banners only. `wantsItem` asks for a white banner, which the first
-    /// branch has already taken, so nothing it picks up ever goes into its inventory of five.
+    /// Nothing it picks up goes into its inventory: `wantsItem` asks only for white banners, which the
+    /// banner branch takes first.
     fn pick_up_item(&self, sim: &mut Sim, i: usize, item: usize) {
         if let crate::EntityKind::Item { stack, .. } = &sim.entities[item].kind
             && stack.item.ends_with("_banner")
@@ -127,11 +115,9 @@ impl MobKind for Pillager {
         raider_hurt(sim, i, src, amount)
     }
 
-    /// `Pillager.performRangedAttack`: `performCrossbowAttack(this, 1.6F)`.
     fn perform_ranged_attack(&self, sim: &mut Sim, i: usize, _target: usize, _power: f32) {
         let target = sim.mob_target(i);
         sim.mob_crossbow_attack(i, target, 1.6);
-        // `onCrossbowAttackPerformed`: `noActionTime = 0`.
         sim.living_mut(i).no_action_time = 0;
     }
 
@@ -142,8 +128,6 @@ impl MobKind for Pillager {
     }
 }
 
-/// `Vindicator.VindicatorJohnnyAttackGoal`: a vindicator named Johnny goes for any living thing
-/// it can see and reach (bar armor stands, which are not `attackable`).
 #[derive(Clone, Debug)]
 pub struct VindicatorJohnnyAttackGoal {
     pub base: NearestAttackableTargetGoal,
@@ -184,8 +168,7 @@ impl Goal for VindicatorJohnnyAttackGoal {
 }
 
 impl Sim {
-    /// `Vindicator.setCustomName(Component.literal("Johnny"))`: the vindicator turns on anyone.
-    /// The simulator keeps no names, so this is the one name it copies.
+    /// Stands in for naming it Johnny, as the simulator keeps no names.
     pub fn vindicator_name_johnny(&mut self, uid: u64) {
         let Some(i) = self.index_of(uid) else { return };
         if self.living(i).id != "minecraft:vindicator" {
@@ -198,7 +181,6 @@ impl Sim {
 }
 
 impl MobKind for Vindicator {
-    /// `Vindicator.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         illager_start_goals(sim, i, 1.0, 1.2);
         let m = sim.mob_mut(i);
@@ -220,8 +202,7 @@ impl MobKind for Vindicator {
         super::raider::new_raider_ext()
     }
 
-    /// `Vindicator.finalizeSpawn`: `Raider`'s first, then doors, the iron axe (with no raid,
-    /// whose buffs give it one) and its enchanting draws.
+    /// In a raid, the raid's buffs give it the axe.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         raider_finalize_spawn(sim, i, reason, true);
         if let Some(n) = sim.mob_mut(i).nav.as_mut() {
@@ -238,7 +219,6 @@ impl MobKind for Vindicator {
         raider_ai_step(sim, i);
     }
 
-    /// `Vindicator.customServerAiStep`: doors open only where there is a raid.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
         let raided = sim.is_raided(sim.entities[i].block_pos());
         if !sim.mob(i).no_ai
@@ -256,7 +236,6 @@ impl MobKind for Vindicator {
         illager_ally(sim, i, other)
     }
 
-    /// `Raider.die`, before `LivingEntity`'s.
     fn died(&self, sim: &mut Sim, i: usize, src: &DamageSource) {
         sim.raid_raider_died(i, src.causing);
     }

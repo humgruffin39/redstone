@@ -1,6 +1,3 @@
-//! `Phantom`: a flier that circles a point in the sky and swoops down at the highest player it
-//! can see, then climbs back to circle again.
-
 use crate::Sim;
 use crate::goal_basics;
 use crate::mob::goal::{Flags, Goal};
@@ -10,22 +7,18 @@ use crate::mob::{LookKind, MobExt, MobKind, MobState, MoveKind, SpawnReason};
 use rdk_core::Pos;
 use rdk_core::data::flags;
 
-/// `minecraft:phantom`.
 #[derive(Debug)]
 pub struct Phantom;
 
-/// `Phantom.TICKS_PER_FLAP`: `Mth.ceil(24.166098F)`.
+/// `Mth.ceil(24.166098F)`.
 const TICKS_PER_FLAP: i64 = 25;
 
-/// `Phantom.AttackPhase`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttackPhase {
     Circle,
     Swoop,
 }
 
-/// What a phantom keeps: its size (`ID_SIZE`), `moveTargetPoint`, `anchorPoint`,
-/// `attackPhase`, and its move control's `speed`.
 #[derive(Clone, Debug)]
 pub struct PhantomExt {
     pub size: i32,
@@ -53,8 +46,6 @@ impl Sim {
         self.mob_ext_mut::<PhantomExt>(i).expect("a phantom")
     }
 
-    /// `Phantom.setPhantomSize`: clamped to 0..=64; a change resizes it and sets its attack
-    /// damage to `6 + size` (`updatePhantomSizeInfo`, from `onSyncedDataUpdated`).
     pub fn phantom_set_size(&mut self, uid: u64, size: i32) {
         let Some(i) = self.index_of(uid) else { return };
         let size = size.clamp(0, 64);
@@ -67,33 +58,27 @@ impl Sim {
         super::fish::refresh_dimensions(self, i, old);
     }
 
-    /// `Phantom.getPhantomSize`.
     pub fn phantom_size(&self, uid: u64) -> Option<i32> {
         self.index_of(uid).and_then(|i| self.mob_ext::<PhantomExt>(i)).map(|p| p.size)
     }
 
-    /// `Phantom.attackPhase`: true while swooping.
     pub fn phantom_swooping(&self, uid: u64) -> bool {
         self.index_of(uid).and_then(|i| self.mob_ext::<PhantomExt>(i)).is_some_and(|p| p.phase == AttackPhase::Swoop)
     }
 
-    /// `Phantom.anchorPoint`.
     pub fn phantom_anchor(&self, uid: u64) -> Option<Pos> {
         self.index_of(uid).and_then(|i| self.mob_ext::<PhantomExt>(i)).and_then(|p| p.anchor)
     }
 
-    /// `Phantom.moveTargetPoint`.
     pub fn phantom_move_target(&self, uid: u64) -> Option<[f64; 3]> {
         self.index_of(uid).and_then(|i| self.mob_ext::<PhantomExt>(i)).map(|p| p.move_target)
     }
 
-    /// `Level.getHeightmapPos(MOTION_BLOCKING or MOTION_BLOCKING_NO_LEAVES, pos)`: the block
-    /// above the highest that blocks motion or holds fluid (leaves skipped if `no_leaves`), or the
-    /// bottom of the world.
+    /// `Level.getHeightmapPos` for `MOTION_BLOCKING`, or `MOTION_BLOCKING_NO_LEAVES` if `no_leaves`.
     pub(crate) fn heightmap_pos(&self, p: Pos, no_leaves: bool) -> Pos {
         for y in (self.min_y()..=self.max_y()).rev() {
             let s = self.get(Pos::new(p.x, y, p.z));
-            // `blocksMotion`: solid, but not cobweb or a bamboo sapling.
+            // `BlockState.blocksMotion`.
             let id = &self.p.info(s).id;
             let blocks =
                 self.p.has_flag(s, flags::SOLID) && id != "minecraft:cobweb" && id != "minecraft:bamboo_sapling";
@@ -106,8 +91,7 @@ impl Sim {
         Pos::new(p.x, self.min_y(), p.z)
     }
 
-    /// `LivingEntity.travelFlying(input, fluidSpeed, airSpeed)`: of the fluids it is in, the one
-    /// with the lowest drag factor (`EntityFluidInteraction.getDrag`) slows it.
+    /// Of the fluids it is in, the one with the lowest drag factor slows it.
     pub(crate) fn travel_flying(&mut self, i: usize, input: [f64; 3], fluid: f32, air: f32) {
         let e = &self.entities[i];
         let (speed, scale) = if e.in_lava > 0.0 {
@@ -124,12 +108,10 @@ impl Sim {
         *v = [v[0] * scale, v[1] * scale, v[2] * scale];
     }
 
-    /// `Phantom.canAttack(level, target, TargetingConditions.DEFAULT)`.
     fn phantom_can_attack(&mut self, i: usize, t: usize) -> bool {
         self.targeting_test(&Targeting::combat(), Some(i), t)
     }
 
-    /// `PhantomMoveTargetGoal.touchingTarget`.
     fn phantom_touching_target(&self, i: usize) -> bool {
         let p = self.entities[i].pos;
         crate::mob::util::dist_sqr(self.phantom(i).move_target, p) < 4.0
@@ -137,12 +119,10 @@ impl Sim {
 }
 
 impl MobKind for Phantom {
-    /// `Phantom.onClimbable`.
     fn on_climbable(&self, _m: &MobState) -> Option<bool> {
         Some(false)
     }
 
-    /// `Phantom.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let m = sim.mob_mut(i);
         m.goals.add(1, AttackStrategyGoal { next_sweep_tick: 0 });
@@ -169,22 +149,18 @@ impl MobKind for Phantom {
         }))
     }
 
-    /// `Phantom.finalizeSpawn`: the anchor five blocks above; size 0 changes nothing.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         let above = sim.entities[i].block_pos().offset_n(rdk_core::Dir::Up, 5);
         sim.phantom_mut(i).anchor = Some(above);
         sim.mob_finalize_spawn(i, reason);
     }
 
-    /// `Phantom.getDefaultDimensions`: `scale(1.0F + 0.15F * size)`.
     fn dims(&self, m: &MobState, base: (f32, f32, f32)) -> (f32, f32, f32) {
         let size = m.ext.as_ref().and_then(|e| e.as_any().downcast_ref::<PhantomExt>()).map_or(0, |p| p.size);
         let k = 1.0 + 0.15 * size as f32;
         (base.0 * k, base.1 * k, base.2 * k)
     }
 
-    /// `Phantom.travel`: `travelFlying(input, 0.2F)`. (`onClimbable` is false, which only the
-    /// travel it replaces would ask.)
     fn travel(&self, sim: &mut Sim, i: usize, input: [f64; 3]) -> bool {
         sim.travel_flying(i, input, 0.02, 0.2);
         true
@@ -194,24 +170,19 @@ impl MobKind for Phantom {
         false
     }
 
-    /// `Phantom.isFlapping`.
     fn is_flapping(&self, sim: &Sim, i: usize) -> bool {
         let e = &sim.entities[i];
         (sim.entity_number(i) as i64 * 3 + e.ticks as i64) % TICKS_PER_FLAP == 0
     }
 
-    /// `PhantomBodyRotationControl.clientTick`.
     fn body_tick(&self, sim: &mut Sim, i: usize) {
         let l = sim.living_mut(i);
         l.y_head_rot = l.y_body_rot;
         l.y_body_rot = l.y_rot;
     }
 
-    /// `PhantomLookControl.tick` does nothing.
     fn custom_look_tick(&self, _sim: &mut Sim, _i: usize) {}
 
-    /// `PhantomMoveControl.tick`: turns toward `moveTargetPoint` at most 4 degrees a tick,
-    /// speeding up while it flies straight.
     fn custom_move_tick(&self, sim: &mut Sim, i: usize) {
         if sim.entities[i].horizontal_collision {
             sim.living_mut(i).y_rot += 180.0;
@@ -256,20 +227,16 @@ impl MobKind for Phantom {
     }
 }
 
-/// `Mth.approach`.
 fn approach(current: f32, target: f32, inc: f32) -> f32 {
     let inc = inc.abs();
     if current < target { (current + inc).clamp(current, target) } else { (current - inc).clamp(target, current) }
 }
 
-/// `Mth.approachDegrees`.
 fn approach_degrees(current: f32, target: f32, step: f32) -> f32 {
     let diff = wrap_degrees(target - current);
     approach(current, current + diff, step)
 }
 
-/// `Phantom.PhantomAttackPlayerTargetGoal`: every three seconds, the highest player in reach it
-/// can attack.
 #[derive(Clone, Debug)]
 pub struct AttackPlayerTargetGoal {
     next_scan_tick: i32,
@@ -288,8 +255,7 @@ impl Goal for AttackPlayerTargetGoal {
             return false;
         }
         self.next_scan_tick = reduced_tick_delay(60);
-        // `getNearbyPlayers(forCombat().range(64.0), this, getBoundingBox().inflate(16, 64, 16))`:
-        // players whose feet are inside the box.
+        // `getNearbyPlayers` tests whether the feet, not the whole body, are in the box.
         let area = inflate(&sim.entities[me].aabb(), 16.0, 64.0, 16.0);
         let t = Targeting::combat().range(64.0);
         let mut players = Vec::new();
@@ -300,7 +266,7 @@ impl Goal for AttackPlayerTargetGoal {
                 players.push(j);
             }
         }
-        // A stable sort, highest first.
+        // The game's sort is stable too.
         players.sort_by(|&a, &b| sim.entities[b].pos[1].total_cmp(&sim.entities[a].pos[1]));
         for j in players {
             if sim.phantom_can_attack(me, j) {
@@ -319,24 +285,20 @@ impl Goal for AttackPlayerTargetGoal {
     }
 }
 
-/// `Phantom.PhantomAttackStrategyGoal`: switches between circling and swooping.
 #[derive(Clone, Debug)]
 pub struct AttackStrategyGoal {
     next_sweep_tick: i32,
 }
 
 impl AttackStrategyGoal {
-    /// `setAnchorAboveTarget`.
     fn set_anchor_above_target(sim: &mut Sim, me: usize) {
         if sim.phantom(me).anchor.is_none() {
             return;
         }
         let Some(t) = sim.mob_target(me) else { return };
         let base = sim.entities[t].block_pos();
-        // RANDOM: `getTarget().blockPosition().above(20 + Phantom.this.random.nextInt(20))`.
         let up = 20 + sim.entities[me].random.next_int(20);
         let mut a = base.offset_n(rdk_core::Dir::Up, up);
-        // `level().getSeaLevel()`.
         let sea_level = sim.dimension_type().sea_level;
         if a.y < sea_level {
             a = Pos::new(a.x, sea_level + 1, a.z);
@@ -368,7 +330,6 @@ impl Goal for AttackStrategyGoal {
     fn stop(&mut self, sim: &mut Sim, me: usize) {
         if let Some(a) = sim.phantom(me).anchor {
             let top = sim.heightmap_pos(a, false);
-            // RANDOM: `.above(10 + Phantom.this.random.nextInt(20))`.
             let up = 10 + sim.entities[me].random.next_int(20);
             sim.phantom_mut(me).anchor = Some(top.offset_n(rdk_core::Dir::Up, up));
         }
@@ -382,17 +343,14 @@ impl Goal for AttackStrategyGoal {
         if self.next_sweep_tick <= 0 {
             sim.phantom_mut(me).phase = AttackPhase::Swoop;
             AttackStrategyGoal::set_anchor_above_target(sim, me);
-            // RANDOM: `adjustedTickDelay((8 + Phantom.this.random.nextInt(4)) * 20)`.
             let n = sim.entities[me].random.next_int(4);
             self.next_sweep_tick = adjusted_tick_delay(false, (8 + n) * 20);
-            // RANDOM: the swoop sound's `0.95F + Phantom.this.random.nextFloat() * 0.1F`.
+            // The pitch of the swoop sound.
             sim.entities[me].random.next_float();
         }
     }
 }
 
-/// `Phantom.PhantomSweepAttackGoal`: dives at the target until it hits, bumps into something,
-/// is hurt, or a cat is near.
 #[derive(Clone, Debug)]
 pub struct SweepAttackGoal {
     scared_of_cat: bool,
@@ -431,7 +389,7 @@ impl Goal for SweepAttackGoal {
                 .filter(|&c| sim.is_alive(c))
                 .collect();
             for &c in &cats {
-                // RANDOM: `cat.hiss()`: `makeSound` draws the cat's `getVoicePitch()`.
+                // `Cat.hiss` draws a pitch.
                 sim.voice_pitch(c);
             }
             self.scared_of_cat = !cats.is_empty();
@@ -456,14 +414,12 @@ impl Goal for SweepAttackGoal {
             if sim.has_line_of_sight(me, t) {
                 sim.mob_do_hurt_target(me, t);
             }
-            // Level event 1039 (the bite sound) draws nothing on the server.
         } else if sim.entities[me].horizontal_collision || sim.living(me).hurt_time > 0 {
             sim.phantom_mut(me).phase = AttackPhase::Circle;
         }
     }
 }
 
-/// `Phantom.PhantomCircleAroundAnchorGoal`.
 #[derive(Clone, Debug)]
 pub struct CircleAroundAnchorGoal {
     angle: f32,
@@ -473,7 +429,6 @@ pub struct CircleAroundAnchorGoal {
 }
 
 impl CircleAroundAnchorGoal {
-    /// `selectNext`: fifteen degrees further round the anchor.
     fn select_next(&mut self, sim: &mut Sim, me: usize) {
         if sim.phantom(me).anchor.is_none() {
             let here = sim.entities[me].block_pos();
@@ -503,8 +458,6 @@ impl Goal for CircleAroundAnchorGoal {
 
     fn start(&mut self, sim: &mut Sim, me: usize) {
         let r = &mut sim.entities[me].random;
-        // RANDOM: `5.0F + random.nextFloat() * 10.0F`, `-4.0F + random.nextFloat() * 9.0F`,
-        // `random.nextBoolean() ? 1.0F : -1.0F`, in that order.
         self.distance = 5.0 + r.next_float() * 10.0;
         self.height = -4.0 + r.next_float() * 9.0;
         self.clockwise = if r.next_bool() { 1.0 } else { -1.0 };
@@ -512,11 +465,9 @@ impl Goal for CircleAroundAnchorGoal {
     }
 
     fn tick(&mut self, sim: &mut Sim, me: usize) {
-        // RANDOM: `random.nextInt(adjustedTickDelay(350)) == 0`, then `-4.0F + nextFloat() * 9.0F`.
         if sim.entities[me].random.next_int(adjusted_tick_delay(false, 350)) == 0 {
             self.height = -4.0 + sim.entities[me].random.next_float() * 9.0;
         }
-        // RANDOM: `random.nextInt(adjustedTickDelay(250)) == 0`.
         if sim.entities[me].random.next_int(adjusted_tick_delay(false, 250)) == 0 {
             self.distance += 1.0;
             if self.distance > 15.0 {
@@ -524,8 +475,6 @@ impl Goal for CircleAroundAnchorGoal {
                 self.clockwise = -self.clockwise;
             }
         }
-        // RANDOM: `random.nextInt(adjustedTickDelay(450)) == 0`, then `random.nextFloat() * 2.0F
-        // * (float) Math.PI`.
         if sim.entities[me].random.next_int(adjusted_tick_delay(false, 450)) == 0 {
             self.angle = sim.entities[me].random.next_float() * 2.0 * std::f32::consts::PI;
             self.select_next(sim, me);
@@ -550,8 +499,6 @@ impl Goal for CircleAroundAnchorGoal {
 mod tests {
     use super::*;
 
-    /// `PhantomSweepAttackGoal.tick`: a phantom that touches its target circles again, but bites
-    /// only one it can see.
     #[test]
     fn a_phantom_does_not_bite_through_a_wall() {
         for walled in [false, true] {
@@ -574,8 +521,6 @@ mod tests {
         }
     }
 
-    /// `EntityFluidInteraction.getDrag`: water keeps 0.8 of a flier's speed, lava 0.5, and both at
-    /// once the least.
     #[test]
     fn a_flier_in_water_and_lava_is_slowed_as_by_lava() {
         let kept = [

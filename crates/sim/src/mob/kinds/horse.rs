@@ -1,18 +1,3 @@
-//! The equines: `AbstractHorse`, `AbstractChestedHorse`, `Horse`, `Donkey`, `Mule`,
-//! `SkeletonHorse` (with `SkeletonTrapGoal`), `ZombieHorse`, `Llama` and `TraderLlama`.
-//!
-//! They wander, follow their parents and their tempting food, rear up now and then and when
-//! hurt, eat grass (the horses), breed when tamed, and drop their saddle, armor, chest and
-//! inventory when they die. A player tames one by riding it until its temper wins
-//! (`RunAroundLikeCrazyGoal`), feeds, saddles, armors and chests it, and rides it: those are the
-//! instant actions [`Sim::horse_interact`] runs, as `Mob.interact` would for the player's click.
-//! A player in the saddle steers with its client's input, which the simulator does not have: on
-//! the server the horse then runs no AI and does not move by itself.
-//!
-//! Llamas form caravans behind a leashed llama (`LlamaFollowCaravanGoal`), spit at what hurt
-//! them and at wild wolves, and carry a chest sized by their strength. A trader llama counts
-//! down to despawning and defends the wandering trader leading it.
-
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::{DamageSource, Slot};
@@ -33,7 +18,6 @@ use std::any::Any;
 
 mod camel;
 
-/// Which equine an [`Equine`] kind is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EquineType {
     Horse,
@@ -47,61 +31,45 @@ pub enum EquineType {
     CamelHusk,
 }
 
-/// The kind of every equine type: `minecraft:horse`, `donkey`, `mule`, `skeleton_horse`,
-/// `zombie_horse`, `llama`, `trader_llama`, `camel` and `camel_husk`.
 #[derive(Debug)]
 pub struct Equine(pub EquineType);
 
-/// `Horse.Variant`, by id.
+/// Indexed by variant id.
 pub const HORSE_VARIANTS: [&str; 7] = ["white", "creamy", "chestnut", "brown", "black", "gray", "dark_brown"];
-/// `Markings`, by id.
+/// Indexed by markings id.
 pub const HORSE_MARKINGS: [&str; 5] = ["none", "white", "white_field", "white_dots", "black_dots"];
-/// `Llama.Variant`, by id.
+/// Indexed by variant id.
 pub const LLAMA_VARIANTS: [&str; 4] = ["creamy", "white", "brown", "gray"];
 
-/// `TraderLlama.DEFAULT_DESPAWN_DELAY`.
 const DEFAULT_DESPAWN_DELAY: i32 = 47999;
-/// `SkeletonHorse.TRAP_MAX_LIFE`.
 const TRAP_MAX_LIFE: i32 = 18000;
 
-/// What an equine keeps: `AbstractHorse`'s flags, temper, counters, inventory; the type's own.
 #[derive(Clone, Debug)]
 pub struct HorseExt {
-    /// `FLAG_TAME`, `FLAG_BRED`, `FLAG_EATING`, `FLAG_STANDING`, `FLAG_OPEN_MOUTH`.
     pub tamed: bool,
     pub bred: bool,
     pub eating: bool,
     pub standing: bool,
     pub mouth_open: bool,
-    /// `temper`.
     pub temper: i32,
     pub eating_counter: i32,
     pub mouth_counter: i32,
     pub stand_counter: i32,
     pub tail_counter: i32,
-    /// `allowStandSliding`.
     pub allow_stand_sliding: bool,
-    /// `Horse.DATA_ID_TYPE_VARIANT` (variant in the low byte, markings in the next), or
-    /// `Llama.DATA_VARIANT_ID`.
+    /// A horse has its variant in the low byte and its markings in the next; a llama its variant.
     pub variant: i32,
-    /// `AbstractChestedHorse.DATA_ID_CHEST`.
     pub chest: bool,
-    /// `inventory`: `getInventoryColumns() * 3` slots.
     pub inventory: Vec<Option<Stack>>,
-    /// `Llama.DATA_STRENGTH_ID` and `didSpit`.
     pub strength: i32,
     pub did_spit: bool,
-    /// `SkeletonHorse.isTrap` and `trapTime`.
     pub trap: bool,
     pub trap_time: i32,
-    /// The trap goal turned the trap off while its selector ran: the goal goes after it.
+    /// Set when the trap goal turns the trap off while its selector runs; the goal goes after it.
     trap_goal_stale: bool,
-    /// `TraderLlama.despawnDelay`.
     pub despawn_delay: i32,
-    /// `Camel.LAST_POSE_CHANGE_TICK`: the game time it last stood up, or less that it last sat
-    /// down.
+    /// The game time it last stood up, or the negated time it last sat down.
     pub camel_pose_tick: i64,
-    /// `Camel.DASH` and `dashCooldown`.
     pub dashing: bool,
     pub dash_cooldown: i32,
 }
@@ -177,42 +145,34 @@ impl EquineType {
         matches!(self, EquineType::Llama | EquineType::TraderLlama)
     }
 
-    /// `AbstractChestedHorse`.
     fn is_chested(self) -> bool {
         matches!(self, EquineType::Donkey | EquineType::Mule | EquineType::Llama | EquineType::TraderLlama)
     }
 
-    /// `Camel`, which `CamelHusk` extends.
     fn is_camel(self) -> bool {
         matches!(self, EquineType::Camel | EquineType::CamelHusk)
     }
 
-    /// `canPerformRearing`: not a llama or a camel.
     fn can_perform_rearing(self) -> bool {
         !self.is_llama() && !self.is_camel()
     }
 
-    /// `getEatingSound` is not null: all but the skeleton horse.
     fn has_eating_sound(self) -> bool {
         self != EquineType::SkeletonHorse
     }
 
-    /// `getAngrySound` is not null: all but the skeleton horse.
     fn has_angry_sound(self) -> bool {
         self != EquineType::SkeletonHorse
     }
 
-    /// `canEatGrass`: not a llama.
     fn can_eat_grass(self) -> bool {
         !self.is_llama()
     }
 
-    /// `canAgeUp` overridden false by the undead horses.
     fn may_age_up(self) -> bool {
         !matches!(self, EquineType::SkeletonHorse | EquineType::ZombieHorse)
     }
 
-    /// `getMaxTemper`.
     fn max_temper(self) -> i32 {
         if self.is_llama() { 30 } else { 100 }
     }
@@ -232,16 +192,12 @@ impl EquineType {
     }
 }
 
-// Attributes.
-
-/// `AbstractHorse.generateMaxHealth`: `15.0F + nextInt(8) + nextInt(9)`.
 fn generate_max_health(next_int: &mut impl FnMut(i32) -> i32) -> f32 {
     let a = next_int(8);
     let b = next_int(9);
     15.0f32 + a as f32 + b as f32
 }
 
-/// `AbstractHorse.generateJumpStrength`.
 fn generate_jump_strength(next: &mut impl FnMut() -> f64) -> f64 {
     let a = next();
     let b = next();
@@ -249,7 +205,6 @@ fn generate_jump_strength(next: &mut impl FnMut() -> f64) -> f64 {
     0.4f32 as f64 + a * 0.2 + b * 0.2 + c * 0.2
 }
 
-/// `AbstractHorse.generateSpeed`.
 fn generate_speed(next: &mut impl FnMut() -> f64) -> f64 {
     let a = next();
     let b = next();
@@ -257,7 +212,6 @@ fn generate_speed(next: &mut impl FnMut() -> f64) -> f64 {
     (0.45f32 as f64 + a * 0.3 + b * 0.3 + c * 0.3) * 0.25
 }
 
-/// `ZombieHorse.generateZombieHorseJumpStrength`.
 fn generate_zombie_horse_jump_strength(next: &mut impl FnMut() -> f64) -> f64 {
     let a = next();
     let b = next();
@@ -265,7 +219,6 @@ fn generate_zombie_horse_jump_strength(next: &mut impl FnMut() -> f64) -> f64 {
     0.5 + a * 0.06666666666666667 + b * 0.06666666666666667 + c * 0.06666666666666667
 }
 
-/// `ZombieHorse.generateZombieHorseSpeed`.
 fn generate_zombie_horse_speed(next: &mut impl FnMut() -> f64) -> f64 {
     let a = next();
     let b = next();
@@ -273,7 +226,7 @@ fn generate_zombie_horse_speed(next: &mut impl FnMut() -> f64) -> f64 {
     (9.0 + a * 1.0 + b * 1.0 + c * 1.0) / 42.16f32 as f64
 }
 
-/// `MIN_HEALTH`, `MAX_HEALTH`, `MIN_JUMP_STRENGTH`... as the floats `AbstractHorse` keeps.
+/// The bounds are rounded to `f32`, as `AbstractHorse` keeps them as floats.
 fn attribute_ranges() -> [(&'static str, f64, f64); 3] {
     let min_health = generate_max_health(&mut |_| 0) as f64;
     let max_health = generate_max_health(&mut |n| n - 1) as f64;
@@ -288,14 +241,12 @@ fn attribute_ranges() -> [(&'static str, f64, f64); 3] {
     ]
 }
 
-/// `AbstractHorse.createOffspringAttribute`.
 pub fn create_offspring_attribute(a: f64, b: f64, min: f64, max: f64, random: &mut LegacyRandom) -> f64 {
     let a = a.clamp(min, max);
     let b = b.clamp(min, max);
     let margin = 0.15 * (max - min);
     let range = (a - b).abs() + margin * 2.0;
     let average = (a + b) / 2.0;
-    // RANDOM: `(random.nextDouble() + random.nextDouble() + random.nextDouble()) / 3.0 - 0.5`.
     let x = random.next_double();
     let y = random.next_double();
     let z = random.next_double();
@@ -310,8 +261,7 @@ pub fn create_offspring_attribute(a: f64, b: f64, min: f64, max: f64, random: &m
     }
 }
 
-/// `setOffspringAttributes`: health, jump strength and speed, in that order, from parent `i`'s
-/// generator.
+/// The order of `attribute_ranges` is the order of the draws.
 fn set_offspring_attributes(sim: &mut Sim, i: usize, partner: usize, baby: usize) {
     for (attr, min, max) in attribute_ranges() {
         let a = sim.living(i).attributes.base(attr);
@@ -323,33 +273,25 @@ fn set_offspring_attributes(sim: &mut Sim, i: usize, partner: usize, baby: usize
     }
 }
 
-/// `randomizeAttributes(level.getRandom())` of each type.
 fn randomize_attributes(sim: &mut Sim, i: usize, t: EquineType) {
     let mut r = sim.random.clone();
     let mut set = Vec::new();
     match t {
         EquineType::Horse => {
-            // RANDOM: `generateMaxHealth(random::nextInt)`, `generateSpeed(random::nextDouble)`,
-            // `generateJumpStrength(random::nextDouble)`, on the level's generator.
             set.push(("minecraft:max_health", generate_max_health(&mut |n| r.next_int(n)) as f64));
             set.push(("minecraft:movement_speed", generate_speed(&mut || r.next_double())));
             set.push(("minecraft:jump_strength", generate_jump_strength(&mut || r.next_double())));
         }
         EquineType::Donkey | EquineType::Mule | EquineType::Llama | EquineType::TraderLlama => {
-            // RANDOM: `AbstractChestedHorse.randomizeAttributes`: `generateMaxHealth(random::nextInt)`.
             set.push(("minecraft:max_health", generate_max_health(&mut |n| r.next_int(n)) as f64));
         }
         EquineType::SkeletonHorse => {
-            // RANDOM: `generateJumpStrength(random::nextDouble)`.
             set.push(("minecraft:jump_strength", generate_jump_strength(&mut || r.next_double())));
         }
         EquineType::ZombieHorse => {
-            // RANDOM: `generateZombieHorseJumpStrength(random::nextDouble)`, then
-            // `generateZombieHorseSpeed(random::nextDouble)`.
             set.push(("minecraft:jump_strength", generate_zombie_horse_jump_strength(&mut || r.next_double())));
             set.push(("minecraft:movement_speed", generate_zombie_horse_speed(&mut || r.next_double())));
         }
-        // `AbstractHorse`'s, which draws nothing.
         EquineType::Camel | EquineType::CamelHusk => {}
     }
     sim.random = r;
@@ -358,14 +300,10 @@ fn randomize_attributes(sim: &mut Sim, i: usize, t: EquineType) {
     }
 }
 
-// Flags and state.
-
-/// `setEating`.
 fn set_eating(sim: &mut Sim, i: usize, eating: bool) {
     ext_mut(sim, i).eating = eating;
 }
 
-/// `setStanding(ticks)`.
 fn set_standing(sim: &mut Sim, i: usize, ticks: i32) {
     let e = ext_mut(sim, i);
     e.eating = false;
@@ -373,39 +311,33 @@ fn set_standing(sim: &mut Sim, i: usize, ticks: i32) {
     e.stand_counter = ticks;
 }
 
-/// `clearStanding`.
 fn clear_standing(sim: &mut Sim, i: usize) {
     let e = ext_mut(sim, i);
     e.standing = false;
     e.stand_counter = 0;
 }
 
-/// `standIfPossible`.
 fn stand_if_possible(sim: &mut Sim, i: usize, t: EquineType) {
     if t.can_perform_rearing() {
         set_standing(sim, i, 20);
     }
 }
 
-/// `makeMad`: rears and makes its angry sound, whose pitch is drawn.
 fn make_mad(sim: &mut Sim, i: usize, t: EquineType) {
     if !ext(sim, i).standing {
         stand_if_possible(sim, i, t);
         if t.has_angry_sound() {
-            // RANDOM: `makeSound(getAngrySound())`: `getVoicePitch()`, two `nextFloat`s.
             sim.voice_pitch(i);
         }
     }
 }
 
-/// `modifyTemper`.
 fn modify_temper(sim: &mut Sim, i: usize, t: EquineType, amount: i32) -> i32 {
     let e = ext_mut(sim, i);
     e.temper = (e.temper + amount).clamp(0, t.max_temper());
     e.temper
 }
 
-/// `getInventoryColumns`: a chest's five (a llama's strength), none without one.
 fn inventory_columns(sim: &Sim, i: usize, t: EquineType) -> usize {
     let e = ext(sim, i);
     if !t.is_chested() || !e.chest {
@@ -417,7 +349,6 @@ fn inventory_columns(sim: &Sim, i: usize, t: EquineType) -> usize {
     }
 }
 
-/// `createInventory`: a new container of the size for now, keeping what fits.
 fn create_inventory(sim: &mut Sim, i: usize, t: EquineType) {
     let size = inventory_columns(sim, i, t) * 3;
     let e = ext_mut(sim, i);
@@ -428,7 +359,6 @@ fn create_inventory(sim: &mut Sim, i: usize, t: EquineType) {
     e.inventory = inv;
 }
 
-/// `AbstractHorse.canParent`.
 fn can_parent(sim: &Sim, i: usize) -> bool {
     let e = &sim.entities[i];
     let l = sim.living(i);
@@ -440,7 +370,6 @@ fn can_parent(sim: &Sim, i: usize) -> bool {
         && sim.animal_in_love(i)
 }
 
-/// `ageUp(seconds, forced)`.
 fn age_up(sim: &mut Sim, i: usize, seconds: i32, forced: bool) {
     let old = sim.mob(i).age;
     let age = (old + seconds * 20).min(0);
@@ -465,9 +394,6 @@ fn entity_event(sim: &mut Sim, i: usize, event: GameEvent, source: usize) {
     sim.game_event(event, at, Context::of(Some(Source::Entity(uid)), None));
 }
 
-// Equipment.
-
-/// Who an `Equippable` lets wear it.
 #[derive(Clone, Copy)]
 pub(super) enum Allowed {
     Tag(&'static str),
@@ -475,7 +401,6 @@ pub(super) enum Allowed {
 }
 
 impl Allowed {
-    /// Whether mob `i` may wear it.
     pub(super) fn allows(self, sim: &Sim, i: usize) -> bool {
         match self {
             Allowed::Tag(tag) => sim.entity_type_is(i, tag),
@@ -484,9 +409,8 @@ impl Allowed {
     }
 }
 
-/// The `equippable` component of the items whose slot is the body or the saddle, hard-coded from
-/// `Items` and `Equippable` (the game data has no components): the slot, `equipOnInteract`, and
-/// who may wear it.
+/// The slot, `equipOnInteract` and who may wear it, hard-coded from `Items` and `Equippable`
+/// because the game data has no components.
 pub(super) fn equippable(sim: &Sim, st: &Stack) -> Option<(Slot, bool, Allowed)> {
     let id = st.item.as_str();
     if id == "minecraft:saddle" {
@@ -501,15 +425,13 @@ pub(super) fn equippable(sim: &Sim, st: &Stack) -> Option<(Slot, bool, Allowed)>
     if id.ends_with("nautilus_armor") {
         return Some((Slot::Body, true, Allowed::Tag("minecraft:can_wear_nautilus_armor")));
     }
-    // `Equippable.llamaSwag`, for the wool carpets.
     if item_in_tag(sim, st, "minecraft:wool_carpets") {
         return Some((Slot::Body, false, Allowed::Llamas));
     }
     None
 }
 
-/// `canUseSlot`: a donkey, a mule or a camel takes a saddle only alive, grown and tamed; the
-/// other types override it to take anything.
+/// The types not listed override `canUseSlot` to take anything.
 fn can_use_slot(sim: &Sim, i: usize, t: EquineType, slot: Slot) -> bool {
     if matches!(t, EquineType::Donkey | EquineType::Mule | EquineType::Camel | EquineType::CamelHusk)
         && slot == Slot::Saddle
@@ -519,7 +441,6 @@ fn can_use_slot(sim: &Sim, i: usize, t: EquineType, slot: Slot) -> bool {
     true
 }
 
-/// `LivingEntity.isEquippableInSlot`.
 fn is_equippable_in_slot(sim: &Sim, i: usize, t: EquineType, st: &Stack, slot: Slot) -> bool {
     match equippable(sim, st) {
         None => slot == Slot::MainHand && can_use_slot(sim, i, t, Slot::MainHand),
@@ -534,13 +455,10 @@ fn is_equippable_in_slot(sim: &Sim, i: usize, t: EquineType, st: &Stack, slot: S
     }
 }
 
-/// `hasValidEquippableItemForSlot`: `isSaddled`, `isWearingBodyArmor`.
 fn has_valid_equippable(sim: &Sim, i: usize, t: EquineType, slot: Slot) -> bool {
     sim.living(i).item(slot).filter(|s| s.count > 0).is_some_and(|s| is_equippable_in_slot(sim, i, t, s, slot))
 }
 
-/// `setItemSlot` with `onEquipItem`, and `setGuaranteedDrop`: the equip sound's seed is drawn
-/// unless silent, and an `equip` vibration goes out.
 pub(super) fn equip(sim: &mut Sim, i: usize, slot: Slot, st: Stack) {
     let old = sim.living(i).item(slot).cloned();
     sim.living_mut(i).equipment[slot as usize] = Some(st.clone());
@@ -549,7 +467,7 @@ pub(super) fn equip(sim: &mut Sim, i: usize, slot: Slot, st: Stack) {
     if !same && !sim.entities[i].first_tick {
         let eq = equippable(sim, &st);
         if !sim.living(i).silent && eq.is_some_and(|e| e.0 == slot) {
-            // RANDOM: `playSeededSound(..., this.random.nextLong())`.
+            // The seed of the equip sound.
             sim.entities[i].random.next_long();
         }
         let ev = if eq.is_some() { GameEvent::Equip } else { GameEvent::Unequip };
@@ -557,13 +475,10 @@ pub(super) fn equip(sim: &mut Sim, i: usize, slot: Slot, st: Stack) {
     }
 }
 
-// Players' items.
-
 pub(super) fn held(sim: &Sim, p: usize, hand: Slot) -> Option<Stack> {
     sim.living(p).item(hand).filter(|s| s.count > 0).cloned()
 }
 
-/// `ItemStack.consume(1, player)`: none used up in creative.
 fn consume_held(sim: &mut Sim, p: usize, hand: Slot) {
     if sim.is_creative(p) {
         return;
@@ -571,7 +486,7 @@ fn consume_held(sim: &mut Sim, p: usize, hand: Slot) {
     split_held(sim, p, hand);
 }
 
-/// `ItemStack.split(1)`: one taken even in creative.
+/// Takes one even in creative, unlike `consume_held`.
 pub(super) fn split_held(sim: &mut Sim, p: usize, hand: Slot) {
     let slot = &mut sim.living_mut(p).equipment[hand as usize];
     if let Some(st) = slot {
@@ -586,22 +501,18 @@ fn holding(sim: &Sim, p: usize, item: &str) -> bool {
     [Slot::MainHand, Slot::OffHand].into_iter().any(|h| held(sim, p, h).is_some_and(|s| s.item == item))
 }
 
-// Eating.
-
-/// `AbstractHorse.eating`: the mouth opens, the eating sound's pitch is drawn unless silent.
 fn eating(sim: &mut Sim, i: usize, t: EquineType) {
     let e = ext_mut(sim, i);
     e.mouth_counter = 1;
     e.mouth_open = true;
     if !sim.living(i).silent && t.has_eating_sound() {
-        // RANDOM: `1.0F + (this.random.nextFloat() - this.random.nextFloat()) * 0.2F`.
+        // The pitch of the eating sound.
         let r = &mut sim.entities[i].random;
         r.next_float();
         r.next_float();
     }
 }
 
-/// `handleEating`, `AbstractHorse`'s or `Llama`'s.
 fn handle_eating(sim: &mut Sim, i: usize, p: usize, t: EquineType, st: &Stack) -> bool {
     let tamed = ext(sim, i).tamed;
     let mut used = false;
@@ -624,8 +535,7 @@ fn handle_eating(sim: &mut Sim, i: usize, p: usize, t: EquineType, st: &Stack) -
             _ => (0.0, 0, 0, false),
         }
     };
-    // Golden food (or a llama's hay): a tamed adult not in love falls in love. The zombie horse
-    // cannot (`canFallInLove`), which only the llama's check asks.
+    // Only the llama's version asks `canFallInLove`, so a zombie horse is not tested here.
     if love && tamed && sim.mob(i).age == 0 && !sim.animal_in_love(i) {
         used = true;
         sim.animal_set_in_love(i, Some(p));
@@ -636,8 +546,7 @@ fn handle_eating(sim: &mut Sim, i: usize, p: usize, t: EquineType, st: &Stack) -
         used = true;
     }
     if sim.mob(i).is_baby() && age_by > 0 && !sim.mob(i).age_locked {
-        // RANDOM: the happy villager particle's `getRandomX(1.0)`, `getRandomY()`,
-        // `getRandomZ(1.0)`.
+        // The place of the happy villager particle.
         sim.random_xyz(i, 1.0);
         age_up(sim, i, age_by, false);
         used = true;
@@ -649,7 +558,7 @@ fn handle_eating(sim: &mut Sim, i: usize, p: usize, t: EquineType, st: &Stack) -
     if used {
         if t.is_llama() {
             if !sim.living(i).silent {
-                // RANDOM: `1.0F + (this.random.nextFloat() - this.random.nextFloat()) * 0.2F`.
+                // The pitch of the eating sound.
                 let r = &mut sim.entities[i].random;
                 r.next_float();
                 r.next_float();
@@ -662,9 +571,6 @@ fn handle_eating(sim: &mut Sim, i: usize, p: usize, t: EquineType, st: &Stack) -
     used
 }
 
-// Interacting.
-
-/// `AbstractHorse.doPlayerRide` (a trader llama led by its trader refuses).
 fn do_player_ride(sim: &mut Sim, i: usize, p: usize, t: EquineType) {
     if t == EquineType::TraderLlama && leashed_to_wandering_trader(sim, i) {
         return;
@@ -678,7 +584,6 @@ fn do_player_ride(sim: &mut Sim, i: usize, p: usize, t: EquineType) {
         l.x_rot = x;
     }
     if sim.entity_start_riding(p, i, false) {
-        // `addPassenger`: `absSnapRotationTo(getViewYRot(0), getViewXRot(0))`.
         let l = sim.living_mut(p);
         l.y_rot = y;
         l.y_rot_o = y;
@@ -687,7 +592,6 @@ fn do_player_ride(sim: &mut Sim, i: usize, p: usize, t: EquineType) {
     }
 }
 
-/// `Animal.mobInteract`, then `AgeableMob.mobInteract`'s golden dandelion.
 fn animal_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: EquineType) -> bool {
     let Some(st) = held(sim, p, hand) else { return false };
     if sim.animal_is_food(i, &st) {
@@ -700,7 +604,6 @@ fn animal_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: EquineType)
         }
         if t.may_age_up() && sim.mob(i).is_baby() && !sim.mob(i).age_locked {
             consume_held(sim, p, hand);
-            // `getSpeedUpSecondsWhenFeeding(-age)`.
             let seconds = ((-age / 20) as f32 * 0.1f32) as i32;
             age_up(sim, i, seconds, true);
             return true;
@@ -709,7 +612,6 @@ fn animal_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: EquineType)
     sim.ageable_mob_interact(i, p, hand)
 }
 
-/// `AbstractHorse.mobInteract`.
 fn abstract_horse_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: EquineType) -> bool {
     let crouching = sim.player_state(p).is_some_and(|s| s.crouching);
     if !sim.entities[i].passengers.is_empty() || sim.mob(i).is_baby() {
@@ -720,7 +622,6 @@ fn abstract_horse_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: Equ
         return true;
     }
     if let Some(st) = held(sim, p, hand) {
-        // `ItemStack.interactLivingEntity`: an equippable put on when used on it (a saddle).
         if let Some((slot, true, _)) = equippable(sim, &st)
             && is_equippable_in_slot(sim, i, t, &st, slot)
             && sim.living(i).item(slot).is_none_or(|s| s.count == 0)
@@ -731,7 +632,6 @@ fn abstract_horse_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: Equ
             return true;
         }
         if is_equippable_in_slot(sim, i, t, &st, Slot::Body) && !has_valid_equippable(sim, i, t, Slot::Body) {
-            // `equipBodyArmor`: `consumeAndReturn(1, player)`.
             consume_held(sim, p, hand);
             equip(sim, i, Slot::Body, Stack { count: 1, ..st });
             return true;
@@ -741,7 +641,6 @@ fn abstract_horse_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: Equ
     true
 }
 
-/// `mobInteract` of each type.
 fn mob_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: EquineType) -> bool {
     if t.is_camel() {
         return camel::mob_interact(sim, i, p, hand, t);
@@ -760,7 +659,6 @@ fn mob_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: EquineType) ->
         && let Some(st) = held(sim, p, hand)
     {
         if sim.animal_is_food(i, &st) {
-            // `fedFood`.
             let ate = handle_eating(sim, i, p, t, &st);
             if ate {
                 consume_held(sim, p, hand);
@@ -772,10 +670,8 @@ fn mob_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: EquineType) ->
             return true;
         }
         if t.is_chested() && !ext(sim, i).chest && st.item == "minecraft:chest" {
-            // `equipChest`.
             ext_mut(sim, i).chest = true;
-            // RANDOM: `playChestEquipsSound`: `(this.random.nextFloat() -
-            // this.random.nextFloat()) * 0.2F + 1.0F`.
+            // The pitch of `playChestEquipsSound`.
             let r = &mut sim.entities[i].random;
             r.next_float();
             r.next_float();
@@ -787,8 +683,6 @@ fn mob_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: EquineType) ->
     abstract_horse_interact(sim, i, p, hand, t)
 }
 
-// Llamas.
-
 fn leashed_to_wandering_trader(sim: &Sim, i: usize) -> bool {
     sim.mob(i)
         .leash_holder
@@ -796,13 +690,11 @@ fn leashed_to_wandering_trader(sim: &Sim, i: usize) -> bool {
         .is_some_and(|h| sim.entity_type_id(h) == "minecraft:wandering_trader")
 }
 
-/// `Llama.spit`: [`Sim::mob_spit`], after which the llama has spat.
 fn spit(sim: &mut Sim, i: usize, target: usize) {
     sim.mob_spit(i, target);
     ext_mut(sim, i).did_spit = true;
 }
 
-/// `Llama.LlamaHurtByTargetGoal`: `HurtByTargetGoal` that lets go once it has spat.
 #[derive(Clone, Debug)]
 pub struct LlamaHurtByTargetGoal(pub HurtByTargetGoal);
 
@@ -834,8 +726,6 @@ impl Goal for LlamaHurtByTargetGoal {
     }
 }
 
-/// `Llama.LlamaAttackWolfGoal`: `NearestAttackableTargetGoal` for untamed wolves, every 16 ticks
-/// or so, within a quarter of its follow range (`getFollowDistance` overridden).
 #[derive(Clone, Debug)]
 pub struct LlamaAttackWolfGoal {
     base: TargetGoal,
@@ -844,7 +734,6 @@ pub struct LlamaAttackWolfGoal {
 }
 
 impl LlamaAttackWolfGoal {
-    /// `new LlamaAttackWolfGoal(llama)`: `super(llama, Wolf.class, 16, false, true, ...)`.
     pub fn new() -> LlamaAttackWolfGoal {
         LlamaAttackWolfGoal {
             base: TargetGoal::new(false, true),
@@ -864,7 +753,6 @@ impl Default for LlamaAttackWolfGoal {
     }
 }
 
-/// `(target, level) -> !((Wolf)target).isTame()`.
 fn untamed_wolf(sim: &Sim, _source: Option<usize>, j: usize) -> bool {
     !(sim.is_mob(j) && sim.mob(j).owner.is_some())
 }
@@ -877,11 +765,9 @@ impl Goal for LlamaAttackWolfGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // RANDOM: `this.mob.getRandom().nextInt(this.randomInterval) != 0`.
         if self.random_interval > 0 && sim.entities[me].random.next_int(self.random_interval) != 0 {
             return false;
         }
-        // `findTarget`.
         let d = LlamaAttackWolfGoal::follow_distance(sim, me);
         let t = Targeting::combat().range(d).selector(untamed_wolf);
         let area = inflate(&sim.entities[me].aabb(), d, d, d);
@@ -893,7 +779,6 @@ impl Goal for LlamaAttackWolfGoal {
         self.target.is_some()
     }
 
-    /// `TargetGoal.canContinueToUse` with the shortened follow distance; it need not see.
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         let target = sim.mob_target(me).or_else(|| self.base.target_mob.and_then(|u| sim.index_of(u)));
         let Some(t) = target else { return false };
@@ -919,8 +804,6 @@ impl Goal for LlamaAttackWolfGoal {
     }
 }
 
-/// `TraderLlama.TraderLlamaDefendWanderingTraderGoal`: targets whatever last hurt the wandering
-/// trader leading it.
 #[derive(Clone, Debug)]
 pub struct TraderLlamaDefendWanderingTraderGoal {
     base: TargetGoal,
@@ -964,7 +847,6 @@ impl Goal for TraderLlamaDefendWanderingTraderGoal {
         self.owner_last_hurt_by = l.last_hurt_by_mob;
         let ts = l.last_hurt_by_mob_time;
         let by = self.owner_last_hurt_by.and_then(|u| sim.index_of(u));
-        // `TargetingConditions.DEFAULT`: for combat.
         ts != self.timestamp && self.base.can_attack(sim, me, by, &Targeting::combat())
     }
 
@@ -986,11 +868,9 @@ impl Goal for TraderLlamaDefendWanderingTraderGoal {
     }
 }
 
-/// `TraderLlama.maybeDespawn`.
 fn trader_llama_maybe_despawn(sim: &mut Sim, i: usize) {
     let to_trader = leashed_to_wandering_trader(sim, i);
     let leashed_elsewhere = sim.mob(i).leash_holder.is_some() && !to_trader;
-    // `hasExactlyOnePlayerPassenger`, counting the direct passengers.
     let players =
         sim.entities[i].passengers.iter().filter_map(|u| sim.index_of(*u)).filter(|&j| sim.is_player(j)).count();
     let m = sim.mob(i);
@@ -1007,10 +887,7 @@ fn trader_llama_maybe_despawn(sim: &mut Sim, i: usize) {
     }
 }
 
-// Skeleton traps.
-
-/// `SkeletonHorse.setTrap`: the trap goal is added at priority 1, or taken away. While the goal
-/// selector runs (`deferred`) it is taken away right after.
+/// With `deferred`, while the goal selector runs, the goal is taken away right after it.
 fn set_trap(sim: &mut Sim, i: usize, trap: bool, deferred: bool) {
     if ext(sim, i).trap == trap {
         return;
@@ -1025,14 +902,10 @@ fn set_trap(sim: &mut Sim, i: usize, trap: bool, deferred: bool) {
     }
 }
 
-/// `SkeletonTrapGoal`: when a player comes within 10 blocks of a trap horse, lightning strikes
-/// (only to be seen) and four skeleton horsemen appear: the trap horse, tamed, with a skeleton on
-/// it, and three more skeleton horses pushed off at random, each with a skeleton.
 #[derive(Clone, Debug, Default)]
 pub struct SkeletonTrapGoal;
 
 impl SkeletonTrapGoal {
-    /// `createHorse`.
     fn create_horse(sim: &mut Sim, me: usize) -> Option<usize> {
         let at = sim.entities[me].pos;
         let opts = MobOptions { reason: Some(SpawnReason::Triggered), ..Default::default() };
@@ -1045,8 +918,6 @@ impl SkeletonTrapGoal {
         Some(h)
     }
 
-    /// `createSkeleton`: a skeleton (its `finalizeSpawn` as its kind does it) with an iron helmet
-    /// if it has none, its hand and head items enchanted.
     fn create_skeleton(sim: &mut Sim, horse: usize) -> Option<usize> {
         let at = sim.entities[horse].pos;
         let opts = MobOptions { reason: Some(SpawnReason::Triggered), ..Default::default() };
@@ -1058,8 +929,6 @@ impl SkeletonTrapGoal {
             let helmet = sim.stack_of("minecraft:iron_helmet");
             sim.living_mut(s).equipment[Slot::Head as usize] = Some(helmet);
         }
-        // `enchant`: the item's enchantments emptied, then `MOB_SPAWN_EQUIPMENT` on the
-        // skeleton's generator, at the difficulty where the horse is.
         let special = sim.special_multiplier(sim.entities[horse].block_pos());
         for slot in [Slot::MainHand, Slot::Head] {
             if let Some(st) = sim.living_mut(s).equipment[slot as usize].as_mut() {
@@ -1078,7 +947,6 @@ impl Goal for SkeletonTrapGoal {
         Flags::NONE
     }
 
-    /// `level.hasNearbyAlivePlayer(x, y, z, 10.0)`.
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         let at = sim.entities[me].pos;
         sim.nearest_player(at, 10.0, |s, j| !s.is_spectator(j) && s.is_alive(j)).is_some()
@@ -1096,8 +964,6 @@ impl Goal for SkeletonTrapGoal {
             let Some(h) = SkeletonTrapGoal::create_horse(sim, me) else { continue };
             let Some(s) = SkeletonTrapGoal::create_skeleton(sim, h) else { continue };
             sim.entity_start_riding(s, h, false);
-            // RANDOM: `this.horse.getRandom().triangle(0.0, 1.1485)` for x, then for z, on the trap
-            // horse's generator.
             let r = &mut sim.entities[me].random;
             let x = r.triangle(0.0, 1.1485);
             let z = r.triangle(0.0, 1.1485);
@@ -1107,8 +973,6 @@ impl Goal for SkeletonTrapGoal {
         sim.chance(p, "a skeleton trap pushes its horsemen apart by amounts drawn by chance");
     }
 }
-
-// The kind.
 
 fn horse_food(sim: &Sim, s: &Stack) -> bool {
     item_in_tag(sim, s, "minecraft:horse_food")
@@ -1130,18 +994,15 @@ fn llama_tempt(sim: &Sim, s: &Stack) -> bool {
     item_in_tag(sim, s, "minecraft:llama_tempt_items")
 }
 
-/// `(target, level) -> !target.is(EntityTypes.ZOMBIFIED_PIGLIN)`.
 fn not_zombified_piglin(sim: &Sim, _source: Option<usize>, j: usize) -> bool {
     sim.entity_type_id(j) != "minecraft:zombified_piglin"
 }
 
-/// The selector of `MOMMY_TARGETING`: a bred horse.
 fn bred_horse(sim: &Sim, _source: Option<usize>, j: usize) -> bool {
     is_equine(sim, j) && ext(sim, j).bred
 }
 
-/// `AbstractHorse.followMommy`: a bred foal finds the nearest bred horse within 16 and, if more
-/// than 2 away, makes a path to it, which it never follows.
+/// The game makes this path and never follows it.
 fn follow_mommy(sim: &mut Sim, i: usize) {
     if !(ext(sim, i).bred && sim.mob(i).is_baby() && !ext(sim, i).eating) {
         return;
@@ -1158,7 +1019,6 @@ fn follow_mommy(sim: &mut Sim, i: usize) {
 }
 
 impl Equine {
-    /// `AbstractHorse.registerGoals` and `addBehaviourGoals`.
     fn register_horse_goals(&self, sim: &mut Sim, i: usize) {
         let mut breed = BreedGoal::new(1.0);
         breed.partner_class = Some("AbstractHorse");
@@ -1171,7 +1031,6 @@ impl Equine {
             g.add(6, RandomStrollGoal::water_avoiding(0.7));
             g.add(7, LookAtPlayerGoal::new(EntityFilter::Player, 6.0));
             g.add(8, RandomLookAroundGoal::new());
-            // `canPerformRearing`: every horse here.
             g.add(9, stand);
         }
         match self.0 {
@@ -1186,15 +1045,13 @@ impl Equine {
                 let float = FloatGoal::new(sim, i);
                 let g = &mut sim.mob_mut(i).goals;
                 g.add(0, float);
-                // `MountPanicGoal`: a `PanicGoal` unless `isMobControlled`, which is never true
-                // for the types that have it.
+                // `MountPanicGoal` is a `PanicGoal` unless `isMobControlled`, never true for these types.
                 g.add(1, PanicGoal::new(1.2));
                 g.add(3, TemptGoal::new(1.25, horse_tempt, false));
             }
         }
     }
 
-    /// `Llama.registerGoals`, and `TraderLlama`'s after it.
     fn register_llama_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);
         let m = sim.mob_mut(i);
@@ -1229,7 +1086,6 @@ impl Equine {
         }
     }
 
-    /// `getBreedOffspring`.
     fn offspring(&self, sim: &mut Sim, i: usize, partner: usize) -> Option<usize> {
         let partner_type = equine_type(sim, partner);
         let child_type = match self.0 {
@@ -1246,8 +1102,6 @@ impl Equine {
                 let mine = ext(sim, i).variant;
                 let theirs = ext(sim, partner).variant;
                 let r = &mut sim.entities[i].random;
-                // RANDOM: `this.random.nextInt(9)`: under 4 this parent's variant, under 8 the
-                // partner's, else `Util.getRandom(Variant.values(), this.random)`.
                 let skin = r.next_int(9);
                 let variant = if skin < 4 {
                     mine & 0xFF
@@ -1256,8 +1110,6 @@ impl Equine {
                 } else {
                     r.next_int(7)
                 };
-                // RANDOM: `this.random.nextInt(5)`: under 2 this parent's markings, under 4 the
-                // partner's, else `Util.getRandom(Markings.values(), this.random)`.
                 let mark = r.next_int(5);
                 let markings = if mark < 2 {
                     (mine & 0xFF00) >> 8
@@ -1278,13 +1130,10 @@ impl Equine {
                 let mine = ext(sim, i).strength;
                 let theirs = ext(sim, partner).strength;
                 let r = &mut sim.entities[i].random;
-                // RANDOM: `this.random.nextInt(Math.max(this.getStrength(),
-                // otherLlama.getStrength())) + 1`, then `this.random.nextFloat() < 0.03F`.
                 let mut strength = r.next_int(mine.max(theirs)) + 1;
                 if r.next_float() < 0.03 {
                     strength += 1;
                 }
-                // RANDOM: `this.random.nextBoolean() ? this.getVariant() : otherLlama.getVariant()`.
                 let variant = if r.next_bool() { ext(sim, i).variant } else { ext(sim, partner).variant };
                 let e = ext_mut(sim, c);
                 e.strength = strength.clamp(1, 5);
@@ -1297,27 +1146,22 @@ impl Equine {
 }
 
 impl MobKind for Equine {
-    /// `Llama.getStrength`.
     fn llama_strength(&self, sim: &Sim, i: usize) -> i32 {
         ext(sim, i).strength
     }
 
-    /// `ZombieHorse.sunProtectionSlot`: its armour shades it.
     fn sun_protection_slot(&self) -> Slot {
         if self.0 == EquineType::ZombieHorse { Slot::Body } else { Slot::Head }
     }
 
-    /// `SkeletonHorse.getWaterSlowDown`.
     fn water_slow_down(&self) -> f32 {
         if self.0 == EquineType::SkeletonHorse { 0.96 } else { 0.8 }
     }
 
-    /// `AbstractHorse.isPushable`: while nobody rides it, wherever it stands.
     fn pushable(&self, _m: &crate::mob::MobState, ridden: bool, _base: bool) -> bool {
         !ridden
     }
 
-    /// `AbstractHorse.onClimbable`.
     fn on_climbable(&self, _m: &crate::mob::MobState) -> Option<bool> {
         Some(false)
     }
@@ -1326,7 +1170,6 @@ impl MobKind for Equine {
         equine_type(sim, i).is_some_and(|t| mob_interact(sim, i, player, hand, t))
     }
 
-    /// `AbstractHorse.onElasticLeashPull` stops it eating, and `Camel`'s makes it stand up.
     fn on_elastic_leash_pull(&self, sim: &mut Sim, i: usize) {
         if ext(sim, i).eating {
             set_eating(sim, i, false);
@@ -1340,8 +1183,6 @@ impl MobKind for Equine {
         can_use_slot(sim, i, self.0, slot)
     }
 
-    /// `AbstractHorse.canDispenserEquipIntoSlot`: the body and the saddle when tamed, else as
-    /// `Mob`.
     fn can_dispenser_equip_into_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
         matches!(slot, Slot::Body | Slot::Saddle) && ext(sim, i).tamed || self.can_pick_up_loot(sim, i)
     }
@@ -1385,12 +1226,10 @@ impl MobKind for Equine {
         camel::look_tick(sim, i);
     }
 
-    /// `CamelBodyRotationControl`: not while it will not move.
     fn body_control_enabled(&self, sim: &Sim, i: usize) -> bool {
         !self.0.is_camel() || !camel::refuse_to_move(sim, i)
     }
 
-    /// `Camel.travel`.
     fn travel(&self, sim: &mut Sim, i: usize, input: [f64; 3]) -> bool {
         if !self.0.is_camel() {
             return false;
@@ -1399,7 +1238,6 @@ impl MobKind for Equine {
         true
     }
 
-    /// `Camel.actuallyHurt`: it stands up at once first.
     fn replaces_actually_hurt(&self, sim: &mut Sim, i: usize, _src: &DamageSource, _damage: f32) -> bool {
         if self.0.is_camel() {
             camel::stand_up_instantly(sim, i);
@@ -1407,8 +1245,6 @@ impl MobKind for Equine {
         false
     }
 
-    /// `Llama`'s constructor: `navigation.setRequiredPathLength(40.0F)`; `Camel`'s: the
-    /// navigation floats and walks over fences, and a camel is always tamed (`isTamed`).
     fn construct(&self, sim: &mut Sim, i: usize) {
         if self.0.is_camel() {
             ext_mut(sim, i).tamed = true;
@@ -1425,13 +1261,9 @@ impl MobKind for Equine {
         }
     }
 
-    /// `finalizeSpawn` of each type, then `AbstractHorse`'s `randomizeAttributes`, then
-    /// `AgeableMob`'s and `Mob`'s. The group data a lone spawn makes has a group size of 0, so
-    /// `AgeableMob` draws no baby.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         if self.0.is_camel() {
-            // `CamelAi.initMemories` (nothing), standing since long ago, then `AbstractHorse`'s,
-            // whose attributes draw nothing.
+            // A camel's attributes are not random.
             camel::reset_to_full_stand(sim, i);
             sim.default_group(Some(0.2));
             sim.mob_finalize_spawn(i, reason);
@@ -1439,8 +1271,6 @@ impl MobKind for Equine {
         }
         match self.0 {
             EquineType::Horse => {
-                // RANDOM: `Util.getRandom(Variant.values(), random)` for the first of a group,
-                // then `Util.getRandom(Markings.values(), random)`, on the level's generator.
                 let variant = match sim.group_data().map(|g| g.kind) {
                     Some(GroupKind::Horse(v)) => v,
                     _ => {
@@ -1456,11 +1286,8 @@ impl MobKind for Equine {
                 if self.0 == EquineType::TraderLlama && reason == SpawnReason::Event {
                     sim.mob_set_age(i, 0);
                 }
-                // RANDOM: `setRandomStrength`: `random.nextFloat() < 0.04F ? 5 : 3`, then
-                // `1 + random.nextInt(maxStrength)`.
                 let max = if sim.random.next_float() < 0.04 { 5 } else { 3 };
                 let strength = 1 + sim.random.next_int(max);
-                // RANDOM: `Util.getRandom(Llama.Variant.values(), random)` for the first of a group.
                 let variant = match sim.group_data().map(|g| g.kind) {
                     Some(GroupKind::Llama(v)) => v,
                     _ => {
@@ -1474,8 +1301,7 @@ impl MobKind for Equine {
                 e.variant = variant;
             }
             EquineType::ZombieHorse if reason == SpawnReason::Natural => {
-                // A zombie with an iron spear rides it (`EntitySpawnReason.JOCKEY`, finalized
-                // with the horse's reason).
+                // The game creates the rider as `JOCKEY` but finalises it with the horse's reason.
                 let at = sim.entities[i].pos;
                 let opts = MobOptions { reason: Some(reason), ..Default::default() };
                 if let Some(z) = sim.summon_mob("minecraft:zombie", at, &opts).and_then(|u| sim.index_of(u)) {
@@ -1499,29 +1325,22 @@ impl MobKind for Equine {
         sim.chance(p, "a spawned horse's health, speed and jump strength are drawn by chance");
     }
 
-    /// `AbstractHorse.getAmbientSoundInterval`.
     fn ambient_sound_interval(&self, _sim: &Sim, _i: usize) -> i32 {
         400
     }
 
-    /// `AbstractHorse.aiStep` before `super.aiStep()`: the tail swishes now and then.
     fn ai_step_pre(&self, sim: &mut Sim, i: usize) {
-        // RANDOM: `this.random.nextInt(200) == 0`.
         if sim.entities[i].random.next_int(200) == 0 {
             ext_mut(sim, i).tail_counter = 1;
         }
     }
 
-    /// The rest of `AbstractHorse.aiStep`: healing, grazing, following its mother; then
-    /// `SkeletonHorse`'s trap time and `TraderLlama.maybeDespawn`.
     fn ai_step_post(&self, sim: &mut Sim, i: usize) {
         if sim.is_alive(i) {
-            // RANDOM: `this.random.nextInt(900) == 0`, then `deathTime == 0`.
             if sim.entities[i].random.next_int(900) == 0 && sim.living(i).death_time == 0 {
                 sim.living_heal(i, 1.0);
             }
             if self.0.can_eat_grass() {
-                // RANDOM: `this.random.nextInt(300) == 0`, when not eating and not ridden.
                 if !ext(sim, i).eating
                     && sim.entities[i].passengers.is_empty()
                     && sim.entities[i].random.next_int(300) == 0
@@ -1540,7 +1359,6 @@ impl MobKind for Equine {
                     }
                 }
             }
-            // `Llama.followMommy`: not in a caravan.
             if !self.0.is_llama() || (!sim.llama_in_caravan(i) && sim.mob(i).is_baby()) {
                 follow_mommy(sim, i);
             }
@@ -1562,7 +1380,6 @@ impl MobKind for Equine {
         }
     }
 
-    /// After the goal selectors: a trap goal that turned itself off goes.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
         if self.0.is_camel() {
             camel::server_ai_step(sim, i);
@@ -1576,8 +1393,6 @@ impl MobKind for Equine {
         }
     }
 
-    /// `AbstractHorse.tick` after `super.tick()`: the mouth closes, the rearing ends, the tail
-    /// settles.
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         let e = ext_mut(sim, i);
         if e.mouth_counter > 0 {
@@ -1608,10 +1423,8 @@ impl MobKind for Equine {
         }
     }
 
-    /// `AbstractHorse.hurtServer`: when hurt, a one in three chance to rear.
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
         let hurt = sim.living_hurt_server(i, src, amount);
-        // RANDOM: `this.random.nextInt(3) == 0`, after a hurt that took.
         if hurt && sim.entities[i].random.next_int(3) == 0 {
             stand_if_possible(sim, i, self.0);
         }
@@ -1628,12 +1441,10 @@ impl MobKind for Equine {
         }
     }
 
-    /// `ZombieHorse.removeWhenFarAway` and `CamelHusk`'s: always.
     fn removes_when_far_away(&self, _sim: &Sim, _i: usize, _dist_sqr: f64) -> bool {
         matches!(self.0, EquineType::ZombieHorse | EquineType::CamelHusk)
     }
 
-    /// `getBreedOffspring`: none for a camel husk.
     fn breed_offspring(&self, sim: &mut Sim, i: usize, partner: usize) -> Option<usize> {
         if self.0 == EquineType::CamelHusk {
             return None;
@@ -1641,8 +1452,6 @@ impl MobKind for Equine {
         self.offspring(sim, i, partner)
     }
 
-    /// `AbstractHorse.BABY_SCALE` for the horses; the chested ones and llamas are half size,
-    /// camels `Camel.BABY_SCALE`.
     fn age_scale(&self) -> f32 {
         if self.0.is_camel() {
             camel::BABY_SCALE
@@ -1653,12 +1462,10 @@ impl MobKind for Equine {
         }
     }
 
-    /// `Camel.BABY_STANDING_DIMENSIONS`.
     fn baby_dims(&self) -> Option<(f32, f32, f32)> {
         self.0.is_camel().then_some(camel::BABY_STANDING)
     }
 
-    /// `Camel.getDefaultDimensions`: lower while it sits.
     fn dims(&self, m: &crate::mob::MobState, base: (f32, f32, f32)) -> (f32, f32, f32) {
         if !self.0.is_camel() {
             return base;
@@ -1670,23 +1477,18 @@ impl MobKind for Equine {
         camel::dims_for(m.is_baby(), true, base)
     }
 
-    /// `Camel.MAX_HEAD_Y_ROT`.
     fn max_head_y_rot(&self, _sim: &Sim, _i: usize) -> f32 {
         if self.0.is_camel() { 30.0 } else { 75.0 }
     }
 
-    /// `CamelHusk.canBeABaby`.
     fn can_be_a_baby(&self) -> bool {
         self.0 != EquineType::CamelHusk
     }
 
-    /// `CamelHusk.canFallInLove` and `ZombieHorse.canFallInLove`: never.
     fn can_fall_in_love(&self, sim: &Sim, i: usize) -> bool {
         !matches!(self.0, EquineType::CamelHusk | EquineType::ZombieHorse) && sim.mob(i).in_love <= 0
     }
 
-    /// `AbstractHorse.causeFallDamage`: its riders fall only when it is hurt itself, and after it;
-    /// `Llama`'s hurts neither below six blocks.
     fn own_fall_damage(&self, sim: &mut Sim, i: usize, fall: f64, modifier: f32, src: &DamageSource) -> Option<bool> {
         let dmg = sim.calculate_fall_damage(i, fall, modifier);
         if dmg <= 0 {
@@ -1699,12 +1501,11 @@ impl MobKind for Equine {
         Some(true)
     }
 
-    /// `Camel.canAddPassenger`: up to two riders (it checks before adding, so a third fits).
+    /// As in the game, the check comes before the rider is added, so a third one fits on a camel.
     fn can_add_passenger(&self, sim: &Sim, i: usize, _passenger: usize) -> bool {
         if self.0.is_camel() { sim.entities[i].passengers.len() <= 2 } else { sim.entities[i].passengers.is_empty() }
     }
 
-    /// `CamelHusk.chargeSpeedModifier` and `ZombieHorse.chargeSpeedModifier`.
     fn charge_speed_modifier(&self, _sim: &Sim, _i: usize) -> f32 {
         match self.0 {
             EquineType::CamelHusk => 4.0,
@@ -1713,8 +1514,6 @@ impl MobKind for Equine {
         }
     }
 
-    /// `AbstractHorse.canMate` (never), `Horse`'s and `Donkey`'s (a horse or a donkey), `Llama`'s
-    /// (another llama), both able to parent.
     fn can_mate(&self, sim: &Sim, i: usize, partner: usize) -> bool {
         if partner == i || !is_equine(sim, partner) {
             return false;
@@ -1724,7 +1523,7 @@ impl MobKind for Equine {
                 matches!(equine_type(sim, partner), Some(EquineType::Horse | EquineType::Donkey))
             }
             EquineType::Llama | EquineType::TraderLlama => sim.entity_is_class(partner, "Llama"),
-            // `instanceof Camel`, which a camel husk is, though it never mates itself.
+            // A camel husk is a `Camel` too, though it never mates itself.
             EquineType::Camel => equine_type(sim, partner).is_some_and(EquineType::is_camel),
             _ => false,
         };
@@ -1738,15 +1537,12 @@ impl MobKind for Equine {
     }
 
     fn drop_equipment(&self, sim: &mut Sim, i: usize) {
-        // `AbstractHorse.dropEquipment`: the inventory.
         let inv: Vec<Stack> = ext(sim, i).inventory.iter().flatten().filter(|s| s.count > 0).cloned().collect();
         for st in inv {
-            // Not what has `PREVENT_EQUIPMENT_DROP` (curse of vanishing).
             if !sim.ench_has(&st, "minecraft:prevent_equipment_drop") {
                 sim.mob_spawn_at_location(i, st, 0.0);
             }
         }
-        // `AbstractChestedHorse.dropEquipment`: the chest.
         if self.0.is_chested() && ext(sim, i).chest {
             let chest = sim.stack_of("minecraft:chest");
             sim.mob_spawn_at_location(i, chest, 0.0);
@@ -1766,7 +1562,6 @@ impl MobKind for Equine {
         modify_temper(sim, i, self.0, amount);
     }
 
-    /// `tameWithName`: the player owns it; entity event 7 (hearts) is for clients.
     fn horse_tame_with_name(&self, sim: &mut Sim, i: usize, player: usize) {
         let uid = sim.entities[player].uid;
         sim.mob_mut(i).owner = Some(uid);
@@ -1781,13 +1576,11 @@ impl MobKind for Equine {
         stand_if_possible(sim, i, self.0);
     }
 
-    /// `getAmbientStandInterval`: the ambient sound interval.
     fn horse_ambient_stand_interval(&self) -> i32 {
         400
     }
 
-    /// `AbstractHorse.isImmobile` (dead, ridden and saddled; or eating; or rearing), or
-    /// `Llama`'s (dead or eating).
+    /// As in `AbstractHorse.isImmobile`, a dead horse is immobile only while ridden and saddled.
     fn is_immobile(&self, sim: &Sim, i: usize) -> bool {
         let e = ext(sim, i);
         let dead = sim.living(i).dead_or_dying();
@@ -1799,20 +1592,17 @@ impl MobKind for Equine {
             || e.standing
     }
 
-    /// `ZombieHorse.isMobControlled`: a mob rides in front.
     fn horse_is_mob_controlled(&self, sim: &Sim, i: usize) -> bool {
         matches!(self.0, EquineType::ZombieHorse | EquineType::CamelHusk)
             && sim.entities[i].passengers.first().and_then(|u| sim.index_of(*u)).is_some_and(|j| sim.is_mob(j))
     }
 
-    /// `AbstractHorse.getControllingPassenger`: a player in front, on a saddle.
     fn controlling_player(&self, sim: &Sim, i: usize) -> Option<usize> {
         let p = sim.entities[i].passengers.first().and_then(|u| sim.index_of(*u))?;
         (sim.is_player(p) && has_valid_equippable(sim, i, self.0, Slot::Saddle)).then_some(p)
     }
 
-    /// `travelRidden` on the server: `tickRidden` turns it the rider's way (`getRiddenRotation`:
-    /// half the rider's pitch, its yaw); the client moves it, so here it stands still.
+    /// In `LivingEntity.travelRidden` only the rider's client moves the horse.
     fn travel_ridden(&self, sim: &mut Sim, i: usize, player: usize) {
         let (y, x) = (sim.living(player).y_rot, sim.living(player).x_rot * 0.5);
         let l = sim.living_mut(i);
@@ -1828,10 +1618,7 @@ impl MobKind for Equine {
 }
 
 impl Sim {
-    /// A player right-clicks the equine `horse` (`Mob.interact`), with its main hand, then its off
-    /// hand if that did nothing: feeding (healing, growing, temper, love), angering an untamed
-    /// one, putting on a chest, a saddle, horse armor or a carpet, and getting on. Items are used
-    /// up from the player's hands except in creative. Returns whether the click was used.
+    /// Returns whether the click was used.
     pub fn horse_interact(&mut self, horse: u64, player: u64) -> bool {
         let (Some(i), Some(p)) = (self.index_of(horse), self.index_of(player)) else { return false };
         if !self.is_player(p) || !is_equine(self, i) {
@@ -1840,7 +1627,6 @@ impl Sim {
         [Slot::MainHand, Slot::OffHand].into_iter().any(|hand| self.interact_mob(horse, player, hand))
     }
 
-    /// `AbstractHorse.tameWithName(player)`: tames the equine `horse` for `player`.
     pub fn horse_tame(&mut self, horse: u64, player: u64) {
         let (Some(i), Some(p)) = (self.index_of(horse), self.index_of(player)) else { return };
         if is_equine(self, i) {
@@ -1849,8 +1635,6 @@ impl Sim {
         }
     }
 
-    /// `SkeletonHorse.setTrap`: turns a skeleton horse into a trap (as a thunderstorm makes
-    /// one), or back.
     pub fn horse_set_skeleton_trap(&mut self, horse: u64, trap: bool) {
         let Some(i) = self.index_of(horse) else { return };
         if equine_type(self, i) == Some(EquineType::SkeletonHorse) {
@@ -1858,12 +1642,10 @@ impl Sim {
         }
     }
 
-    /// `SkeletonHorse.setTrap` as `readAdditionalSaveData` calls it.
     pub(crate) fn load_horse_trap(&mut self, i: usize, trap: bool) {
         set_trap(self, i, trap, false);
     }
 
-    /// `AbstractChestedHorse.readAdditionalSaveData`: the chest, and what was in its slots.
     pub(crate) fn load_horse_chest(&mut self, i: usize, chest: bool, items: Vec<(usize, Stack)>) {
         let Some(t) = equine_type(self, i) else { return };
         ext_mut(self, i).chest = chest;
@@ -1875,7 +1657,6 @@ impl Sim {
         }
     }
 
-    /// The equine state of `horse`.
     pub fn horse_state(&self, horse: u64) -> Option<&HorseExt> {
         let i = self.index_of(horse)?;
         if !self.is_mob(i) {
@@ -1884,8 +1665,6 @@ impl Sim {
         self.mob_ext::<HorseExt>(i)
     }
 
-    /// The equine state of `horse` to change, as its NBT would (`Tame`, `Bred`, `Temper`,
-    /// `Variant`, `Strength`, `ChestedHorse`, `DespawnDelay`...).
     pub fn horse_state_mut(&mut self, horse: u64) -> Option<&mut HorseExt> {
         let i = self.index_of(horse)?;
         if !self.is_mob(i) {
@@ -1894,15 +1673,13 @@ impl Sim {
         self.mob_ext_mut::<HorseExt>(i)
     }
 
-    /// `AbstractChestedHorse`: for a donkey, mule or llama, whether it has a chest and whether it
-    /// is tamed.
+    /// Whether it has a chest, and whether it is tamed.
     pub(crate) fn chested_horse(&self, i: usize) -> Option<(bool, bool)> {
         equine_type(self, i).filter(|t| t.is_chested())?;
         let e = ext(self, i);
         Some((e.chest, e.tamed))
     }
 
-    /// The equine `horse` puts a chest on or off and remakes its inventory, as its NBT would.
     pub fn horse_set_chest(&mut self, horse: u64, chest: bool) {
         let Some(i) = self.index_of(horse) else { return };
         let Some(t) = equine_type(self, i).filter(|t| t.is_chested()) else { return };

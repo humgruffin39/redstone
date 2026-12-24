@@ -1,9 +1,3 @@
-//! `Guardian` and `ElderGuardian`: water monsters that swim by their own move control, flop
-//! about on land, prick what hits them while they keep still, and lock a beam on a player,
-//! squid or axolotl more than three blocks off: after `getAttackDuration` ticks (80, or 60 for
-//! an elder) of seeing it, magic damage and a melee hit. An elder also gives mining fatigue to
-//! players within 50 blocks every minute.
-
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::{DamageSource, EffectInstance};
@@ -19,16 +13,14 @@ use crate::path::PathType;
 use rdk_core::Pos;
 use std::any::Any;
 
-/// `minecraft:guardian`.
 #[derive(Debug)]
 pub struct Guardian;
 
-/// `minecraft:elder_guardian`.
 #[derive(Debug)]
 pub struct ElderGuardian;
 
-/// A guardian's `DATA_ID_MOVING` and `DATA_ID_ATTACK_TARGET`, and a `randomStrollGoal.trigger()`
-/// waiting for the stroll goal (which is out of reach while its selector runs).
+/// `stroll_trigger` is a `randomStrollGoal.trigger()` that waits for the goal, which is out of reach
+/// while its selector runs.
 #[derive(Clone, Debug)]
 pub struct GuardianExt {
     pub moving: bool,
@@ -54,26 +46,20 @@ impl Sim {
         self.mob_ext_mut::<GuardianExt>(i).expect("a guardian")
     }
 
-    /// `Guardian.hasActiveAttackTarget`, as the id of the entity its beam is on, of the guardian
-    /// with id `uid`.
     pub fn guardian_beam_target(&self, uid: u64) -> Option<u64> {
         let i = self.index_of(uid)?;
         self.mob_ext::<GuardianExt>(i).and_then(|g| g.active_target)
     }
 
-    /// `Guardian.isMoving` of the guardian with id `uid`.
     pub fn guardian_moving(&self, uid: u64) -> Option<bool> {
         let i = self.index_of(uid)?;
         self.mob_ext::<GuardianExt>(i).map(|g| g.moving)
     }
 
-    /// `randomStrollGoal.trigger()`.
     fn guardian_trigger_stroll(&mut self, i: usize) {
         self.guardian_mut(i).stroll_trigger = true;
     }
 
-    /// `GuardianMoveControl.tick`: turns and drifts toward the wanted point with a wobble, and
-    /// looks a little ahead.
     fn guardian_move_tick(&mut self, i: usize) {
         let mc = self.mob(i).move_control.clone();
         if mc.operation == Operation::MoveTo && !self.mob_nav_done(i) {
@@ -113,7 +99,6 @@ impl Sim {
     }
 }
 
-/// `GuardianAttackSelector`: players, squids and axolotls more than three blocks away.
 fn guardian_attack_selector(sim: &Sim, me: Option<usize>, t: usize) -> bool {
     let kind = sim.entity_is_class(t, "Player") || sim.entity_is_class(t, "Squid") || sim.entity_is_class(t, "Axolotl");
     kind && me.is_some_and(|m| sim.dist_sqr_between(t, m) > 9.0)
@@ -122,8 +107,6 @@ fn guardian_attack_selector(sim: &Sim, me: Option<usize>, t: usize) -> bool {
 macro_rules! guardian_kind {
     ($kind:ident, $elder:expr) => {
         impl MobKind for $kind {
-            /// `Guardian.registerGoals` (an elder's stroll waits 400 ticks, set by its
-            /// constructor).
             fn register_goals(&self, sim: &mut Sim, i: usize) {
                 let m = sim.mob_mut(i);
                 m.goals.add(4, GuardianAttackGoal { attack_time: 0, elder: $elder });
@@ -138,11 +121,9 @@ macro_rules! guardian_kind {
                 );
             }
 
-            /// `Guardian`'s constructor: water costs nothing, and the tail's starting point is
-            /// drawn; an elder is also persistent.
             fn construct(&self, sim: &mut Sim, i: usize) {
                 sim.mob_mut(i).set_malus(PathType::Water, 0.0);
-                // RANDOM: `this.clientSideTailAnimation = this.random.nextFloat()`.
+                // `clientSideTailAnimation`, which the server draws too.
                 sim.entities[i].random.next_float();
                 if $elder {
                     sim.mob_mut(i).persistent = true;
@@ -173,12 +154,11 @@ macro_rules! guardian_kind {
                 180.0
             }
 
-            /// `MovementEmission.EVENTS`: game events but no sounds, so no pitch draws.
+            /// `MovementEmission.EVENTS`.
             fn movement_emission(&self) -> (bool, bool) {
                 (false, true)
             }
 
-            /// `Guardian.getWalkTargetValue`: water is worth 10 plus its light.
             fn walk_target_value(&self, sim: &Sim, i: usize, pos: Pos) -> f32 {
                 if sim.fluid_at(pos).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water) {
                     10.0 + sim.pathfinding_cost_from_light(pos)
@@ -187,8 +167,6 @@ macro_rules! guardian_kind {
                 }
             }
 
-            /// `Guardian.aiStep` before `super.aiStep()`: breath in water, flopping on land, and
-            /// facing the beam's target. The rest is the client's.
             fn ai_step_pre(&self, sim: &mut Sim, i: usize) {
                 if !(sim.entities[i].alive && sim.living(i).health > 0.0) {
                     return;
@@ -197,10 +175,8 @@ macro_rules! guardian_kind {
                     sim.living_mut(i).air = 300;
                 } else if sim.entities[i].on_ground {
                     let r = &mut sim.entities[i].random;
-                    // RANDOM: `(this.random.nextFloat() * 2.0F - 1.0F) * 0.4F` for x, then for z.
                     let x = (r.next_float() * 2.0 - 1.0) * 0.4;
                     let z = (r.next_float() * 2.0 - 1.0) * 0.4;
-                    // RANDOM: `this.setYRot(this.random.nextFloat() * 360.0F)`.
                     let y_rot = r.next_float() * 360.0;
                     let v = &mut sim.entities[i].vel;
                     v[0] += x as f64;
@@ -215,8 +191,6 @@ macro_rules! guardian_kind {
                 }
             }
 
-            /// `Guardian.hurtServer`: two thorns damage back at a living attacker while it keeps
-            /// still, and off it strolls.
             fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
                 let direct = src.direct.and_then(|u| sim.met(u)).filter(|&j| sim.is_living(j));
                 if !sim.guardian(i).moving
@@ -232,7 +206,6 @@ macro_rules! guardian_kind {
                 sim.living_hurt_server(i, src, amount)
             }
 
-            /// `Guardian.travelInWater`.
             fn travel_in_water(&self, sim: &mut Sim, i: usize, input: [f64; 3]) -> bool {
                 sim.move_relative(i, 0.1, input);
                 let v = sim.entities[i].vel;
@@ -247,8 +220,6 @@ macro_rules! guardian_kind {
                 true
             }
 
-            /// `ElderGuardian.customServerAiStep`: mining fatigue around it every 1200 ticks, and
-            /// a home where it is.
             fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
                 if !$elder {
                     return;
@@ -269,14 +240,12 @@ macro_rules! guardian_kind {
 guardian_kind!(Guardian, false);
 guardian_kind!(ElderGuardian, true);
 
-/// `MobEffectUtil.addEffectToPlayersAround(level, elder, position, 50.0, MINING_FATIGUE 6000 x2,
-/// 1200)`: survival players within 50 blocks without as strong an effect lasting past a minute.
 fn elder_mining_fatigue(sim: &mut Sim, i: usize) -> Vec<usize> {
     let at = sim.entities[i].pos;
     sim.add_effect_to_players_around(Some(i), at, 50.0, &EffectInstance::new("minecraft:mining_fatigue", 6000, 2), 1200)
 }
 
-/// A goal with the flags `setFlags` gave it in place of its own.
+/// A goal whose own flags `setFlags` replaced.
 #[derive(Clone, Debug)]
 pub struct WithFlags<G: Goal + Clone> {
     pub inner: G,
@@ -319,8 +288,7 @@ impl<G: Goal + Clone> Goal for WithFlags<G> {
     }
 }
 
-/// The guardian's `RandomStrollGoal(this, 1.0, 80)` with `setFlags(MOVE, LOOK)`; a waiting
-/// `trigger()` is passed on before it asks whether it can run, the only place it reads it.
+/// Passes a waiting trigger on in `can_use`, the only place where the goal reads it.
 #[derive(Clone, Debug)]
 pub struct GuardianStrollGoal(pub RandomStrollGoal);
 
@@ -354,7 +322,6 @@ impl Goal for GuardianStrollGoal {
     }
 }
 
-/// `Guardian.GuardianAttackGoal`: the beam.
 #[derive(Clone, Debug)]
 pub struct GuardianAttackGoal {
     attack_time: i32,
@@ -410,7 +377,6 @@ impl Goal for GuardianAttackGoal {
         }
         self.attack_time += 1;
         if self.attack_time == 0 {
-            // Entity event 21 starts the beam's sound on clients.
             let uid = sim.entities[t].uid;
             sim.guardian_mut(me).active_target = Some(uid);
         } else if self.attack_time >= self.attack_duration() {

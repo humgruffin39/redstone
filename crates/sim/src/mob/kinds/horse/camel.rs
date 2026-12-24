@@ -1,10 +1,3 @@
-//! `Camel`, `CamelAi` and `CamelHusk`: equines driven by a brain rather than goals. A camel
-//! wanders, follows its food and its parents, breeds, panics, and now and then sits down or
-//! stands up again, which takes it two seconds or more; it will not walk while it sits or
-//! changes pose, and stands up at once when hurt, when it panics or in water. It is always tamed
-//! and carries two riders. A camel husk is a camel that never grows, never breeds and despawns,
-//! which a parched skeleton rides as a jockey.
-
 use super::{
     EquineType, age_up, animal_interact, consume_held, do_player_ride, entity_event, equip, equippable, ext, ext_mut,
     held, holding, is_equippable_in_slot, split_held,
@@ -26,47 +19,35 @@ use crate::mob::kinds::fish::refresh_dimensions;
 use crate::vibration::GameEvent;
 use crate::world::Stack;
 
-/// `SITDOWN_DURATION_TICKS`.
 const SITDOWN_TICKS: i64 = 40;
-/// `STANDUP_DURATION_TICKS`.
 const STANDUP_TICKS: i64 = 52;
-/// `SITTING_HEIGHT_DIFFERENCE`.
 const SITTING_HEIGHT_DIFFERENCE: f32 = 1.43;
-/// `BABY_STANDING_DIMENSIONS`.
+/// Width, height and eye height.
 pub(super) const BABY_STANDING: (f32, f32, f32) = (0.95, 1.4, 1.38);
-/// `BABY_SITTING_DIMENSIONS`.
 const BABY_SITTING: (f32, f32, f32) = (0.95, 0.425, 0.41);
-/// `ADULT_SITTING_DIMENSIONS`' eye height.
 const ADULT_SITTING_EYE: f32 = 0.845;
-/// `Camel.BABY_SCALE`.
 pub(super) const BABY_SCALE: f32 = 0.6;
 
 fn game_time(sim: &Sim) -> i64 {
     sim.game_time() as i64
 }
 
-/// `isCamelSitting`: the pose tick is negative while it sits.
 pub(super) fn is_sitting(sim: &Sim, i: usize) -> bool {
     ext(sim, i).camel_pose_tick < 0
 }
 
-/// `getPoseTime`.
 fn pose_time(sim: &Sim, i: usize) -> i64 {
     game_time(sim) - ext(sim, i).camel_pose_tick.abs()
 }
 
-/// `isInPoseTransition`.
 fn in_pose_transition(sim: &Sim, i: usize) -> bool {
     pose_time(sim, i) < if is_sitting(sim, i) { SITDOWN_TICKS } else { STANDUP_TICKS }
 }
 
-/// `refuseToMove`: sitting, or sitting down or standing up.
 pub(super) fn refuse_to_move(sim: &Sim, i: usize) -> bool {
     is_sitting(sim, i) || in_pose_transition(sim, i)
 }
 
-/// `getDefaultDimensions(pose)`: width, height, eye height, sitting or not, from the type's
-/// own (`base`).
 pub(super) fn dims_for(baby: bool, sitting: bool, base: (f32, f32, f32)) -> (f32, f32, f32) {
     match (baby, sitting) {
         (true, true) => BABY_SITTING,
@@ -76,51 +57,43 @@ pub(super) fn dims_for(baby: bool, sitting: bool, base: (f32, f32, f32)) -> (f32
     }
 }
 
-/// `resetLastPoseChangeTick` with `setPose`: the dimensions follow the pose.
 fn set_pose_tick(sim: &mut Sim, i: usize, tick: i64) {
     let old = sim.entities[i].size();
     ext_mut(sim, i).camel_pose_tick = tick;
     refresh_dimensions(sim, i, old);
 }
 
-/// `resetLastPoseChangeTickToFullStand`: standing, as if it stood up long ago.
 pub(super) fn reset_to_full_stand(sim: &mut Sim, i: usize) {
     let t = (game_time(sim) - STANDUP_TICKS - 1).max(0);
     set_pose_tick(sim, i, t);
 }
 
-/// `sitDown`: the sound's pitch is drawn (`makeSound`).
 fn sit_down(sim: &mut Sim, i: usize) {
     if is_sitting(sim, i) {
         return;
     }
-    // RANDOM: `makeSound(getSitDownSound())`: `getVoicePitch()`.
     sim.voice_pitch(i);
     let t = -game_time(sim);
     set_pose_tick(sim, i, t);
     entity_event(sim, i, GameEvent::EntityAction, i);
 }
 
-/// `standUp`: the sound's pitch is drawn (`makeSound`).
 fn stand_up(sim: &mut Sim, i: usize) {
     if !is_sitting(sim, i) {
         return;
     }
-    // RANDOM: `makeSound(getStandUpSound())`: `getVoicePitch()`.
     sim.voice_pitch(i);
     let t = game_time(sim);
     set_pose_tick(sim, i, t);
     entity_event(sim, i, GameEvent::EntityAction, i);
 }
 
-/// `Camel.onElasticLeashPull`: a sitting camel stands up if it can.
 pub(super) fn leash_pull(sim: &mut Sim, i: usize) {
     if is_sitting(sim, i) && !in_pose_transition(sim, i) && can_change_pose(sim, i) {
         stand_up(sim, i);
     }
 }
 
-/// `standUpInstantly`.
 pub(super) fn stand_up_instantly(sim: &mut Sim, i: usize) {
     let old = sim.entities[i].size();
     let t = (game_time(sim) - STANDUP_TICKS - 1).max(0);
@@ -129,8 +102,6 @@ pub(super) fn stand_up_instantly(sim: &mut Sim, i: usize) {
     entity_event(sim, i, GameEvent::EntityAction, i);
 }
 
-/// `canCamelChangePose`: `wouldNotSuffocateAtTargetPose`, no block where the other pose's box
-/// would be.
 fn can_change_pose(sim: &Sim, i: usize) -> bool {
     let l = sim.living(i);
     let base = (l.info.width, l.info.height, l.info.eye_height);
@@ -142,18 +113,15 @@ fn can_change_pose(sim: &Sim, i: usize) -> bool {
     sim.colliders(&b, &ctx).is_empty()
 }
 
-/// `CamelHusk.isMobControlled`: a mob rides in front.
 pub(super) fn is_mob_controlled(sim: &Sim, i: usize) -> bool {
     sim.living(i).id == "minecraft:camel_husk"
         && sim.entities[i].passengers.first().and_then(|u| sim.index_of(*u)).is_some_and(|j| sim.is_mob(j))
 }
 
-/// `hasControllingPassenger`: a player in the saddle (`AbstractHorse`), or a mob (`Mob`).
 fn has_controlling_passenger(sim: &Sim, i: usize) -> bool {
     sim.mob_kind(i).controlling_player(sim, i).is_some() || sim.mob_has_controlling_passenger(i)
 }
 
-/// `setDashing`: the synched flag, whose change starts the dash cooldown when it has none.
 fn set_dashing(sim: &mut Sim, i: usize, dashing: bool) {
     let first = sim.entities[i].first_tick;
     let e = ext_mut(sim, i);
@@ -166,8 +134,6 @@ fn set_dashing(sim: &mut Sim, i: usize, dashing: bool) {
     }
 }
 
-/// `Camel.tick` after `super.tick()`: a dash ends on landing, its cooldown counts down, the head
-/// stays near the body while it will not move, and water stands it up.
 pub(super) fn tick(sim: &mut Sim, i: usize) {
     let e = ext(sim, i);
     let settled = sim.entities[i].on_ground
@@ -182,7 +148,6 @@ pub(super) fn tick(sim: &mut Sim, i: usize) {
         e.dash_cooldown -= 1;
     }
     if refuse_to_move(sim, i) {
-        // `clampHeadRotationToBody`.
         let limit = sim.mob_max_head_y_rot(i);
         let l = sim.living(i);
         let head = l.y_head_rot;
@@ -195,7 +160,6 @@ pub(super) fn tick(sim: &mut Sim, i: usize) {
     }
 }
 
-/// `Camel.travel`: on the ground it does not move sideways while it will not move.
 pub(super) fn travel(sim: &mut Sim, i: usize, mut input: [f64; 3]) {
     if refuse_to_move(sim, i) && sim.entities[i].on_ground {
         let v = &mut sim.entities[i].vel;
@@ -207,7 +171,6 @@ pub(super) fn travel(sim: &mut Sim, i: usize, mut input: [f64; 3]) {
     sim.living_travel_base(i, input);
 }
 
-/// `CamelMoveControl.tick`: told to move while it sits, it stands up first.
 pub(super) fn move_tick(sim: &mut Sim, i: usize) {
     if sim.mob(i).move_control.operation == Operation::MoveTo
         && sim.mob(i).leash_holder.is_none()
@@ -220,14 +183,12 @@ pub(super) fn move_tick(sim: &mut Sim, i: usize) {
     sim.default_move_tick(i);
 }
 
-/// `CamelLookControl.tick`: not while something steers it.
 pub(super) fn look_tick(sim: &mut Sim, i: usize) {
     if !has_controlling_passenger(sim, i) {
         sim.default_look_tick(i, true);
     }
 }
 
-/// `Camel.handleEating`: heals, falls in love or grows a little; the eating sound's pitch.
 fn handle_eating(sim: &mut Sim, i: usize, p: usize, st: &Stack) -> bool {
     if !sim.animal_is_food(i, st) {
         return false;
@@ -244,8 +205,7 @@ fn handle_eating(sim: &mut Sim, i: usize, p: usize, st: &Stack) -> bool {
     }
     let could_age = sim.mob(i).is_baby() && !sim.mob(i).age_locked;
     if could_age {
-        // RANDOM: the happy villager particle's `getRandomX(1.0)`, `getRandomY()`,
-        // `getRandomZ(1.0)`.
+        // The place of the happy villager particle.
         sim.random_xyz(i, 1.0);
         age_up(sim, i, 10, false);
     }
@@ -253,7 +213,7 @@ fn handle_eating(sim: &mut Sim, i: usize, p: usize, st: &Stack) -> bool {
         return false;
     }
     if !sim.living(i).silent {
-        // RANDOM: `1.0F + (this.random.nextFloat() - this.random.nextFloat()) * 0.2F`.
+        // The pitch of the eating sound.
         let r = &mut sim.entities[i].random;
         r.next_float();
         r.next_float();
@@ -262,7 +222,6 @@ fn handle_eating(sim: &mut Sim, i: usize, p: usize, st: &Stack) -> bool {
     true
 }
 
-/// `Camel.mobInteract`.
 pub(super) fn mob_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: EquineType) -> bool {
     let baby = sim.mob(i).is_baby();
     let crouching = sim.player_state(p).is_some_and(|s| s.crouching);
@@ -271,7 +230,6 @@ pub(super) fn mob_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: Equ
         return true;
     }
     if let Some(st) = held(sim, p, hand) {
-        // `ItemStack.interactLivingEntity`: an equippable put on when used on it (a saddle).
         if let Some((slot, true, _)) = equippable(sim, &st)
             && is_equippable_in_slot(sim, i, t, &st, slot)
             && sim.living(i).item(slot).is_none_or(|s| s.count == 0)
@@ -282,7 +240,6 @@ pub(super) fn mob_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: Equ
             return true;
         }
         if sim.animal_is_food(i, &st) {
-            // `fedFood`.
             let ate = handle_eating(sim, i, p, &st);
             if ate {
                 consume_held(sim, p, hand);
@@ -294,13 +251,10 @@ pub(super) fn mob_interact(sim: &mut Sim, i: usize, p: usize, hand: Slot, t: Equ
         do_player_ride(sim, i, p, t);
         return true;
     }
-    // A baby given a golden dandelion: `AbstractHorse.mobInteract`, which for a baby is
-    // `Animal`'s and `AgeableMob`'s.
+    // `AbstractHorse.mobInteract` does no more than this for a baby.
     baby && holding(sim, p, "minecraft:golden_dandelion") && animal_interact(sim, i, p, hand, t)
 }
 
-/// `CamelAi.RandomSitting`: sits down after twenty seconds standing, or stands up after twenty
-/// sitting.
 #[derive(Clone, Debug)]
 struct RandomSitting {
     minimal_pose_ticks: i64,
@@ -333,7 +287,6 @@ fn may_move(sim: &mut Sim, i: usize) -> bool {
     !refuse_to_move(sim, i)
 }
 
-/// `CamelAi.getActivities` with the camel's sensors.
 pub(super) fn make_brain(sim: &mut Sim, i: usize) -> Option<Brain> {
     let core = priorities(
         0,
@@ -395,7 +348,6 @@ pub(super) fn make_brain(sim: &mut Sim, i: usize) -> Option<Brain> {
     Some(b)
 }
 
-/// `customServerAiStep`: the brain, then `CamelAi.updateActivity`.
 pub(super) fn server_ai_step(sim: &mut Sim, i: usize) {
     sim.brain_tick(i);
     if !sim.is_living(i) || sim.brain_of(i).is_none() {
@@ -405,14 +357,13 @@ pub(super) fn server_ai_step(sim: &mut Sim, i: usize) {
 }
 
 impl Sim {
-    /// A camel's pose: whether it sits, and whether it is sitting down or standing up.
+    /// Whether it sits, and whether it is sitting down or standing up.
     pub fn camel_pose(&self, camel: u64) -> Option<(bool, bool)> {
         let i = self.index_of(camel)?;
         let t = super::equine_type(self, i)?;
         t.is_camel().then(|| (is_sitting(self, i), in_pose_transition(self, i)))
     }
 
-    /// A camel sits down (or stands up) as `RandomSitting` would make it.
     pub fn camel_set_sitting(&mut self, camel: u64, sitting: bool) {
         let Some(i) = self.index_of(camel) else { return };
         if !super::equine_type(self, i).is_some_and(EquineType::is_camel) {

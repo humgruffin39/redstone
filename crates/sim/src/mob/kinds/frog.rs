@@ -1,8 +1,3 @@
-//! `Frog` and the brain of its `Tadpole` (a fish, in [`super::fish`]): frogs long jump toward
-//! the blocks they like, croak, swim, eat small slimes and magma cubes with their tongue, look
-//! for land, and after breeding lay frogspawn on still water by land; tadpoles swim about and
-//! grow up into frogs.
-
 use super::fish::{self, fudge_position_after_size_change};
 use crate::Sim;
 use crate::living::Slot;
@@ -34,11 +29,9 @@ use crate::world::Stack;
 use rdk_core::{Dir, Pos};
 use std::any::Any;
 
-/// `minecraft:frog`.
 #[derive(Debug)]
 pub struct Frog;
 
-/// The poses a frog takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrogPose {
     Standing,
@@ -47,7 +40,6 @@ pub enum FrogPose {
     UsingTongue,
 }
 
-/// What a `Frog` keeps: `DATA_VARIANT_ID`, its pose, and `DATA_TONGUE_TARGET_ID`.
 #[derive(Clone, Debug)]
 pub struct FrogExt {
     pub variant: &'static str,
@@ -82,15 +74,12 @@ fn set_pose(sim: &mut Sim, i: usize, p: FrogPose) {
     }
 }
 
-/// `FrogAi.TIME_BETWEEN_LONG_JUMPS`.
 const TIME_BETWEEN_LONG_JUMPS: (i32, i32) = (100, 140);
 
-/// `i -> i.is(ItemTags.FROG_FOOD)`.
 fn frog_food(sim: &Sim, s: &Stack) -> bool {
     item_in_tag(sim, s, "minecraft:frog_food")
 }
 
-/// `Frog.canEat`: a cube mob only at size 1, and then what frogs eat.
 fn can_eat(sim: &Sim, j: usize) -> bool {
     if sim.is_mob(j) && sim.mob_kind(j).cube_size(sim, j).is_some_and(|s| s != 1) {
         return false;
@@ -98,18 +87,14 @@ fn can_eat(sim: &Sim, j: usize) -> bool {
     sim.entity_type_is(j, "minecraft:frog_food")
 }
 
-/// `FrogAi.canAttack`: not while breeding.
 fn can_attack(sim: &mut Sim, i: usize) -> bool {
     !sim.brain(i).has_memory(Memory::BreedTarget)
 }
 
-/// `body.getBrain().getMemory(NEAREST_ATTACKABLE)`.
 fn nearest_attackable(sim: &mut Sim, i: usize) -> Option<usize> {
     sim.brain_entity(i, Memory::NearestAttackable)
 }
 
-/// `FrogAi.isAcceptableLandingSpot`: out of any fluid, anywhere by a block frogs like, and
-/// otherwise the default spot (or anywhere by a trapdoor).
 fn acceptable_landing_spot(sim: &Sim, i: usize, pos: Pos) -> bool {
     let below = pos.below();
     if sim.fluid_at(pos).is_some() || sim.fluid_at(below).is_some() || sim.fluid_at(pos.above()).is_some() {
@@ -128,12 +113,11 @@ fn acceptable_landing_spot(sim: &Sim, i: usize, pos: Pos) -> bool {
     }
 }
 
-/// `getDimensions(Pose.LONG_JUMPING)`: a frog's size does not change with its pose.
+/// A frog's size does not change with its pose.
 fn jumping_dims(sim: &Sim, i: usize) -> (f32, f32) {
     sim.entities[i].size()
 }
 
-/// The long jump's `setPose(LONG_JUMPING)` and back to `STANDING`.
 fn set_long_jumping(sim: &mut Sim, i: usize, on: bool) {
     if on {
         set_pose(sim, i, FrogPose::LongJumping);
@@ -142,33 +126,25 @@ fn set_long_jumping(sim: &mut Sim, i: usize, on: bool) {
     }
 }
 
-/// `FrogAi.initMemories`.
 fn init_memories(sim: &mut Sim, i: usize) {
-    // RANDOM: `TIME_BETWEEN_LONG_JUMPS.sample(random)` on the level's generator.
     let t = sample(&mut sim.random, TIME_BETWEEN_LONG_JUMPS.0, TIME_BETWEEN_LONG_JUMPS.1);
     sim.brain_mut(i).set(Memory::LongJumpCooldownTicks, MemoryValue::Int(t));
 }
 
-/// The frog sensors' tempting: `FROG_TEMPTATIONS`.
 fn frog_temptations() -> TemptingSensor {
     TemptingSensor { temptations: |sim, _me, st| frog_food(sim, st) }
 }
 
-/// `CollisionContext.of(body)`: whether the block at `pos` has no collision shape for it.
 fn no_collision_for(sim: &Sim, me: usize, state_at: Pos, pos: Pos) -> bool {
     let ctx = sim.coll_ctx(me);
     sim.collision_boxes(sim.get(state_at), pos, &ctx).is_empty()
 }
 
-// --- behaviors ---------------------------------------------------------------------------------
-
-/// `Croak`: a frog standing out of water croaks for three seconds.
 #[derive(Clone, Debug, Default)]
 pub struct Croak {
     croak_counter: i32,
 }
 
-/// `new Croak()`.
 pub fn croak() -> Box<dyn BehaviorControl> {
     Behavior::new(Croak::default(), vec![(Memory::WalkTarget, MemoryStatus::ValueAbsent)], 100, 100).boxed()
 }
@@ -186,7 +162,6 @@ impl Task for Croak {
         self.croak_counter < 60
     }
 
-    /// In a liquid it neither croaks nor resets its count.
     fn start(&mut self, sim: &mut Sim, me: usize, _time: i64) {
         if !sim.in_liquid(me) {
             set_pose(sim, me, FrogPose::Croaking);
@@ -203,8 +178,6 @@ impl Task for Croak {
     }
 }
 
-/// `TryFindLand.create(range, speedModifier)`: a frog in water walks to the first dry spot it
-/// can stand on, by Manhattan distance, no more often than every three seconds.
 #[derive(Clone, Debug)]
 pub struct TryFindLand {
     range: i32,
@@ -257,9 +230,6 @@ impl Trigger for TryFindLand {
     }
 }
 
-/// `TryFindLandNearLiquid.create(range, speedModifier, fluidTag)`: a frog out of the fluid
-/// walks to the first open spot on solid ground beside an air block over the fluid, no more
-/// often than every two seconds.
 #[derive(Clone, Debug)]
 pub struct TryFindLandNearLiquid {
     range: i32,
@@ -301,7 +271,7 @@ impl Trigger for TryFindLandNearLiquid {
             if p.x == here.x && p.z == here.z {
                 return false;
             }
-            // The block below's shape is asked for at this position, as the game does.
+            // As in the game, the shape of the block below is asked for at `p`.
             if !no_collision_for(sim, me, p, p) || no_collision_for(sim, me, p.below(), p) {
                 return false;
             }
@@ -321,8 +291,6 @@ impl Trigger for TryFindLandNearLiquid {
     }
 }
 
-/// `TryLaySpawnOnFluidNearLand.create(spawnBlock)`: a pregnant frog on the ground, out of water,
-/// lays its spawn on the first open fluid (or block) beside the one it stands on.
 #[derive(Clone, Debug)]
 pub struct TryLaySpawnOnFluidNearLand {
     spawn_block: &'static str,
@@ -332,7 +300,6 @@ pub fn try_lay_spawn_on_fluid_near_land(spawn_block: &'static str) -> Box<dyn Be
     OneShot::boxed(TryLaySpawnOnFluidNearLand { spawn_block })
 }
 
-/// `getCollisionShape(level, pos).getFaceShape(UP).isEmpty()`: nothing reaches the top.
 fn top_face_empty(sim: &Sim, pos: Pos) -> bool {
     !sim.block_shape(pos).iter().any(|b| b[4] >= 1.0 - 1.0e-7)
 }
@@ -382,7 +349,6 @@ impl Trigger for TryLaySpawnOnFluidNearLand {
     }
 }
 
-/// `ShootTongue.State`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TongueState {
     MoveToTarget,
@@ -391,7 +357,6 @@ enum TongueState {
     Done,
 }
 
-/// `ShootTongue`: walks up to its attack target, pulls it in with its tongue and eats it.
 #[derive(Clone, Debug)]
 pub struct ShootTongue {
     eat_animation_timer: i32,
@@ -411,12 +376,10 @@ pub fn shoot_tongue() -> Box<dyn BehaviorControl> {
 }
 
 impl ShootTongue {
-    /// `canPathfindToTarget`: a path there that ends within 1.75.
     fn can_pathfind_to(sim: &mut Sim, me: usize, t: usize) -> bool {
         sim.mob_create_path_to(me, t, 0).is_some_and(|p| p.dist_to_target() < 1.75)
     }
 
-    /// `addUnreachableTargetToMemory`: up to five, for five seconds.
     fn add_unreachable(sim: &mut Sim, me: usize, uid: u64) {
         let mut list = match sim.brain(me).get(Memory::UnreachableTongueTargets) {
             Some(MemoryValue::Entities(v)) => v.clone(),
@@ -436,7 +399,6 @@ impl ShootTongue {
         sim.entities[t].pos
     }
 
-    /// `eatEntity`: the frog attacks it, and what dies is gone at once.
     fn eat_entity(sim: &mut Sim, me: usize) {
         let Some(t) = ext(sim, me).tongue_target.and_then(|u| sim.index_of(u)) else { return };
         if sim.is_alive(t) {
@@ -495,7 +457,6 @@ impl Task for ShootTongue {
                 let dist = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
                 if sim.distance_to(t, me) < 1.75 {
                     set_pose(sim, me, FrogPose::UsingTongue);
-                    // `target.position().vectorTo(body.position()).normalize().scale(0.75)`.
                     let n = if dist < 1.0e-5 { [0.0; 3] } else { [d[0] / dist, d[1] / dist, d[2] / dist] };
                     sim.entities[t].vel = [n[0] * 0.75, n[1] * 0.75, n[2] * 0.75];
                     self.eat_animation_timer = 0;
@@ -528,8 +489,6 @@ impl Task for ShootTongue {
     }
 }
 
-/// `FrogAttackablesSensor`: the nearest visible attackable thing within 10 that a frog eats and
-/// has not lately failed to reach (`NEAREST_ATTACKABLE`).
 #[derive(Clone, Debug, Default)]
 pub struct FrogAttackablesSensor;
 
@@ -577,14 +536,12 @@ impl MobKind for Frog {
         Some(Box::new(FrogExt { variant: "minecraft:temperate", pose: FrogPose::Standing, tongue_target: None }))
     }
 
-    /// `Frog.get`: its variant, which a magma cube's loot asks for.
+    /// A magma cube's loot asks for the variant.
     fn loot_entity_data(&self, sim: &Sim, i: usize) -> Option<serde_json::Value> {
         let variant = sim.mob_ext::<FrogExt>(i).map(|f| f.variant)?;
         Some(serde_json::json!({ "minecraft:components": { "minecraft:frog/variant": variant } }))
     }
 
-    /// `Frog`'s constructor: its look control, water costs 4 and trapdoors are shut, and the
-    /// `FrogPathNavigation` with its `FrogNodeEvaluator`, which prefers shallow water.
     fn construct(&self, sim: &mut Sim, i: usize) {
         let m = sim.mob_mut(i);
         m.set_malus(PathType::Water, 4.0);
@@ -598,7 +555,6 @@ impl MobKind for Frog {
         NavKind::Amphibious
     }
 
-    /// `SmoothSwimmingMoveControl(this, 85, 10, 0.02F, 0.1F, true)`.
     fn move_kind(&self) -> MoveKind {
         MoveKind::SmoothSwimming {
             max_turn_x: 85,
@@ -609,7 +565,6 @@ impl MobKind for Frog {
         }
     }
 
-    /// `FrogLookControl`: the pitch resets each tick unless it has a tongue target.
     fn look_kind(&self) -> LookKind {
         LookKind::Custom
     }
@@ -631,9 +586,8 @@ impl MobKind for Frog {
         true
     }
 
-    /// `Frog.BRAIN_PROVIDER.makeBrain`: `FrogAi.getActivities()` makes the behaviors (the
-    /// `RunOne` and `GateBehavior` lists and the long jump's shuffle each seeding a generator),
-    /// then the sensors in order, each drawing its start delay from the frog's generator.
+    /// The order matters: each `RunOne`, each `GateBehavior` and the long jump seed a generator, then
+    /// each sensor draws its start delay.
     fn make_brain(&self, sim: &mut Sim, i: usize) -> Option<Brain> {
         let core = priorities(
             0,
@@ -771,7 +725,6 @@ impl MobKind for Frog {
         Some(b)
     }
 
-    /// `Frog.customServerAiStep`: the brain, then `FrogAi.updateActivity`.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
         sim.brain_tick(i);
         if !sim.is_living(i) || sim.brain_of(i).is_none() {
@@ -786,7 +739,6 @@ impl MobKind for Frog {
         ]);
     }
 
-    /// `Frog.finalizeSpawn`: the variant for the biome, the first long jump, then `Animal`'s.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         let p = sim.entities[i].block_pos();
         if let Some(v) = sim.spawn_variant("minecraft:frog_variant", p) {
@@ -800,13 +752,10 @@ impl MobKind for Frog {
         frog_food(sim, stack)
     }
 
-    /// `canBeABaby`: never.
     fn can_be_a_baby(&self) -> bool {
         false
     }
 
-    /// `getBreedOffspring`: a frog with its first long jump drawn (which only
-    /// `spawnChildFromBreeding` would ask for; a frog's breeding makes it pregnant instead).
     fn breed_offspring(&self, sim: &mut Sim, i: usize, _partner: usize) -> Option<usize> {
         let at = sim.entities[i].pos;
         let uid = sim.summon_mob("minecraft:frog", at, &MobOptions { reason: None, ..Default::default() })?;
@@ -815,25 +764,20 @@ impl MobKind for Frog {
         Some(j)
     }
 
-    /// `Frog.spawnChildFromBreeding`: no child; the parents' wait and experience, and it is
-    /// pregnant.
     fn spawn_child_from_breeding(&self, sim: &mut Sim, i: usize, partner: usize) -> bool {
         sim.animal_finalize_spawn_child_from_breeding(i, partner);
         sim.brain_mut(i).set(Memory::IsPregnant, MemoryValue::Unit);
         true
     }
 
-    /// `calculateFallDamage`: five less.
     fn fall_damage_reduction(&self) -> i32 {
         5
     }
 
-    /// `isPushedByFluid`: never.
     fn pushed_by_fluid(&self, _sim: &Sim, _i: usize) -> bool {
         false
     }
 
-    /// `Frog.travelInWater`: it moves at its own speed and slows by a tenth.
     fn travel_in_water(&self, sim: &mut Sim, i: usize, input: [f64; 3]) -> bool {
         let speed = sim.living(i).speed;
         sim.move_relative(i, speed, input);
@@ -848,14 +792,12 @@ impl MobKind for Frog {
 }
 
 impl Sim {
-    /// Frog `uid`'s variant, pose and tongue target.
     pub fn frog_state(&self, uid: u64) -> Option<(&'static str, FrogPose, Option<u64>)> {
         let i = self.index_of(uid)?;
         let f = self.mob_ext::<FrogExt>(i)?;
         Some((f.variant, f.pose, f.tongue_target))
     }
 
-    /// Tadpole `uid`'s age and whether it is age locked.
     pub fn tadpole_age(&self, uid: u64) -> Option<(i32, bool)> {
         let i = self.index_of(uid)?;
         if self.living(i).id != "minecraft:tadpole" {
@@ -865,7 +807,6 @@ impl Sim {
         Some((e.age, e.age_locked))
     }
 
-    /// Sets tadpole `uid`'s age (`Age`), which may make it a frog at once.
     pub fn set_tadpole_age(&mut self, uid: u64, age: i32) -> bool {
         let Some(i) = self.index_of(uid).filter(|&i| self.living(i).id == "minecraft:tadpole") else { return false };
         tadpole_set_age(self, i, age);
@@ -873,12 +814,8 @@ impl Sim {
     }
 }
 
-// --- tadpole -----------------------------------------------------------------------------------
-
-/// `Tadpole.ticksToBeFrog`.
 pub const TICKS_TO_BE_FROG: i32 = 24000;
 
-/// `Tadpole.BRAIN_PROVIDER.makeBrain`: `TadpoleAi.getActivities()`, then the sensors.
 pub(crate) fn tadpole_brain(sim: &mut Sim, i: usize) -> Brain {
     let core = priorities(
         0,
@@ -916,7 +853,6 @@ pub(crate) fn tadpole_brain(sim: &mut Sim, i: usize) -> Brain {
     b
 }
 
-/// `Tadpole.setAge`: at the age to be a frog, it becomes one.
 pub(crate) fn tadpole_set_age(sim: &mut Sim, i: usize, age: i32) {
     fish::ext_mut(sim, i).age = age;
     if age >= TICKS_TO_BE_FROG {
@@ -924,8 +860,6 @@ pub(crate) fn tadpole_set_age(sim: &mut Sim, i: usize, age: i32) {
     }
 }
 
-/// `Tadpole.ageUp()`: `convertTo(FROG, single(this, false, false))`, and in the callback the
-/// frog's `finalizeSpawn` (a conversion), kept for good, moved to keep the tadpole's center.
 fn tadpole_age_up(sim: &mut Sim, i: usize) {
     let old = sim.entities[i].size();
     let Some(j) = sim.mob_convert_to(i, "minecraft:frog", false, false) else { return };
@@ -937,8 +871,6 @@ fn tadpole_age_up(sim: &mut Sim, i: usize) {
     sim.mob_finish_conversion(from, to);
 }
 
-/// `Tadpole.aiStep` after `AbstractFish`'s: it ages unless locked, and the age lock particles
-/// draw their places.
 pub(crate) fn tadpole_ai_step(sim: &mut Sim, i: usize) {
     if !fish::ext(sim, i).age_locked {
         let age = fish::ext(sim, i).age + 1;
@@ -947,26 +879,21 @@ pub(crate) fn tadpole_ai_step(sim: &mut Sim, i: usize) {
             return;
         }
     }
-    // `AgeableMob.makeAgeLockedParticle`.
     let t = fish::ext(sim, i).age_lock_particle_timer;
     if t > 0 {
         if t % 2 == 0 {
-            // RANDOM: `getRandomX(1.0)`, `getRandomY(0.2)`, `getRandomZ(1.0)`.
+            // The place of `AgeableMob.makeAgeLockedParticle`.
             sim.random_xyz(i, 1.0);
         }
         fish::ext_mut(sim, i).age_lock_particle_timer -= 1;
     }
 }
 
-/// `Tadpole.mobInteract` before the bucket: frog food ages it up (unless locked); a golden
-/// dandelion locks or unlocks its age.
 pub(crate) fn tadpole_interact(sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
     let Some(held) = sim.living(player).item(hand).cloned() else { return false };
     let e = fish::ext(sim, i);
     let (age, locked, timer) = (e.age, e.age_locked, e.age_lock_particle_timer);
     if frog_food(sim, &held) && !locked {
-        // `feed`: `itemStack.consume(1, player)`, then `ageUp(getSpeedUpSecondsWhenFeeding(...))`;
-        // the particle is the client's.
         sim.use_player_item(player, hand);
         let left = (TICKS_TO_BE_FROG - age).max(0);
         let seconds = ((left / 20) as f32 * 0.1f32) as i32;
@@ -975,7 +902,6 @@ pub(crate) fn tadpole_interact(sim: &mut Sim, i: usize, player: usize, hand: Slo
     }
     let golden = held.item == "minecraft:golden_dandelion";
     if golden && timer == 0 && !sim.entity_type_is(i, "minecraft:cannot_be_age_locked") {
-        // `setAgeLockedData`, then the dandelion is used up.
         let e = fish::ext_mut(sim, i);
         e.age_locked = !locked;
         e.age = 0;

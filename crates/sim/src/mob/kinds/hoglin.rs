@@ -1,8 +1,3 @@
-//! `Hoglin`, `HoglinAi` and `Zoglin`, with `HoglinBase`'s attack: brain-driven beasts that
-//! charge players (a zoglin anything but zoglins and creepers) and toss what they hit. A hoglin
-//! breeds on crimson fungi, shies from warped fungi, portals and respawn anchors, flees piglins
-//! that outnumber it, and turns into a zoglin where piglins zombify.
-
 use crate::Sim;
 use crate::living::{DamageSource, EffectInstance, y_rot_vec};
 use crate::mob::brain::behaviors::combat::{
@@ -28,24 +23,17 @@ use crate::world::Stack;
 use rdk_core::Pos;
 use std::any::Any;
 
-/// `minecraft:hoglin`.
 #[derive(Debug)]
 pub struct Hoglin;
 
-/// `minecraft:zoglin`.
 #[derive(Debug)]
 pub struct Zoglin;
 
-/// What a hoglin or zoglin keeps.
 #[derive(Clone, Debug, Default)]
 pub struct HoglinExt {
-    /// `attackAnimationRemainingTicks`.
     pub attack_animation: i32,
-    /// `timeInOverworld` (hoglins).
     pub time_in_overworld: i32,
-    /// `DATA_IMMUNE_TO_ZOMBIFICATION` (hoglins).
     pub immune_to_zombification: bool,
-    /// `cannotBeHunted` (hoglins).
     pub cannot_be_hunted: bool,
 }
 
@@ -67,7 +55,6 @@ fn ext_mut(sim: &mut Sim, i: usize) -> &mut HoglinExt {
 }
 
 impl Sim {
-    /// Sets a hoglin's `IsImmuneToZombification`, as its NBT does.
     pub fn hoglin_set_immune_to_zombification(&mut self, uid: u64, immune: bool) {
         if let Some(i) = self.index_of(uid)
             && let Some(e) = self.mob_ext_mut::<HoglinExt>(i)
@@ -76,30 +63,25 @@ impl Sim {
         }
     }
 
-    /// A hoglin's or zoglin's `attackAnimationRemainingTicks`, for tests.
     pub fn hoglin_attack_animation(&self, uid: u64) -> Option<i32> {
         let i = self.index_of(uid)?;
         self.mob_ext::<HoglinExt>(i).map(|e| e.attack_animation)
     }
 
-    /// A hoglin's `timeInOverworld`, for tests.
     pub fn hoglin_time_in_overworld(&self, uid: u64) -> Option<i32> {
         let i = self.index_of(uid)?;
         self.mob_ext::<HoglinExt>(i).map(|e| e.time_in_overworld)
     }
 
-    /// `Hoglin.canBeHunted`: an adult that is not marked `CannotBeHunted`.
     pub(crate) fn hoglin_can_be_hunted(&self, j: usize) -> bool {
         !self.living(j).is_baby() && self.mob_ext::<HoglinExt>(j).is_some_and(|e| !e.cannot_be_hunted)
     }
 
-    /// `HoglinBase.hurtAndThrowTarget`: an adult hits for half its attack damage plus a draw
-    /// below it, a baby for its attack damage; a hit adult target is thrown.
     pub(crate) fn hoglin_hurt_and_throw_target(&mut self, i: usize, j: usize) -> bool {
         let attack = self.living(i).attributes.value("minecraft:attack_damage") as f32;
         let baby = self.living(i).is_baby();
         let damage = if !baby && attack as i32 > 0 {
-            // RANDOM: `level.getRandom().nextInt((int)attackDamage)`.
+            // `next_int` needs a positive bound.
             attack / 2.0 + self.random.next_int(attack as i32) as f32
         } else {
             attack
@@ -116,8 +98,7 @@ impl Sim {
         hurt
     }
 
-    /// `HoglinBase.throwTarget`: the target is pushed away and up by the knockback beyond its
-    /// resistance, turned by a drawn angle (in radians, though the game means degrees).
+    /// The angle is in radians, as in the game, although degrees are meant.
     pub(crate) fn hoglin_throw_target(&mut self, i: usize, j: usize) {
         let power = self.living(i).attributes.value("minecraft:attack_knockback");
         let resistance = self.living(j).attributes.value("minecraft:knockback_resistance");
@@ -127,8 +108,6 @@ impl Sim {
         }
         let xd = self.entities[j].pos[0] - self.entities[i].pos[0];
         let zd = self.entities[j].pos[2] - self.entities[i].pos[2];
-        // RANDOM: `random.nextInt(21) - 10`, then `random.nextFloat() * 0.5F + 0.2F`, then
-        // `random.nextFloat()`, all on `level.getRandom()`.
         let angle = (self.random.next_int(21) - 10) as f32;
         let horizontal = effective * (self.random.next_float() * 0.5 + 0.2) as f64;
         let len = (xd * xd + zd * zd).sqrt();
@@ -138,7 +117,6 @@ impl Sim {
         self.entity_push_by(j, [push[0], vertical, push[2]]);
     }
 
-    /// `blockedByItem` of a hoglin or zoglin: an adult throws the shield's holder.
     pub fn hoglin_blocked_by_item(&mut self, uid: u64, defender: u64) {
         let (Some(i), Some(j)) = (self.index_of(uid), self.index_of(defender)) else { return };
         if !self.living(i).is_baby() {
@@ -155,8 +133,6 @@ fn is_baby(sim: &mut Sim, i: usize) -> bool {
     sim.living(i).is_baby()
 }
 
-/// The idle movement (`createIdleMovementBehaviors` and the zoglin's): stroll, walk to what it
-/// looks at, or wait.
 fn idle_movement(sim: &mut Sim) -> GateBehavior {
     run_one(
         sim,
@@ -165,9 +141,6 @@ fn idle_movement(sim: &mut Sim) -> GateBehavior {
     )
 }
 
-// ---- Hoglin ----
-
-/// `Hoglin.isConverting`: not immune, with AI, where piglins zombify.
 fn is_converting(sim: &Sim, i: usize) -> bool {
     !ext(sim, i).immune_to_zombification && !sim.mob(i).no_ai && sim.rules.piglins_zombify
 }
@@ -180,8 +153,6 @@ fn is_breeding(sim: &mut Sim, i: usize) -> bool {
     sim.brain(i).has_memory(Memory::BreedTarget)
 }
 
-/// `HoglinAi.findNearestValidAttackTarget`: the nearest attackable player it sees, unless it is
-/// pacified or breeding.
 fn find_nearest_valid_attack_target(sim: &mut Sim, i: usize) -> Option<usize> {
     if is_pacified(sim, i) || is_breeding(sim, i) {
         return None;
@@ -189,7 +160,6 @@ fn find_nearest_valid_attack_target(sim: &mut Sim, i: usize) -> Option<usize> {
     sim.brain_entity(i, Memory::NearestVisibleAttackablePlayer)
 }
 
-/// `HoglinAi.piglinsOutnumberHoglins`.
 fn piglins_outnumber_hoglins(sim: &Sim, i: usize) -> bool {
     if sim.living(i).is_baby() {
         return false;
@@ -211,9 +181,7 @@ fn visible_adult_hoglins(sim: &Sim, i: usize) -> Vec<usize> {
     }
 }
 
-/// `HoglinAi.setAvoidTarget`: flees for 5 to 20 seconds.
 fn set_avoid_target(sim: &mut Sim, i: usize, avoid: usize) {
-    // RANDOM: `RETREAT_DURATION.sample(body.level().getRandom())`: `UniformInt.of(100, 400)`.
     let ttl = crate::mob::brain::behaviors::sample(&mut sim.random, 100, 400);
     let uid = sim.entities[avoid].uid;
     let b = sim.brain_mut(i);
@@ -222,7 +190,6 @@ fn set_avoid_target(sim: &mut Sim, i: usize, avoid: usize) {
     b.set_with_expiry(Memory::AvoidTarget, MemoryValue::Entity(uid), ttl as i64);
 }
 
-/// `HoglinAi.retreatFromNearestTarget`.
 fn retreat_from_nearest_target(sim: &mut Sim, i: usize, new_avoid: usize) {
     let avoid = sim.brain_entity(i, Memory::AvoidTarget);
     let nearest = sim.brain_nearest_target(i, avoid, new_avoid);
@@ -240,7 +207,6 @@ fn broadcast_retreat(sim: &mut Sim, i: usize, target: usize) {
     }
 }
 
-/// `HoglinAi.setAttackTarget`: for 200 ticks.
 fn set_attack_target(sim: &mut Sim, i: usize, target: usize) {
     let uid = sim.entities[target].uid;
     let b = sim.brain_mut(i);
@@ -253,7 +219,6 @@ fn broadcast_attack_target(sim: &mut Sim, i: usize, target: usize) {
     let uid = sim.entities[target].uid;
     for h in visible_adult_hoglins(sim, i) {
         let Some(t) = sim.index_of(uid) else { return };
-        // `setAttackTargetIfCloserThanCurrent`.
         if !is_pacified(sim, h) {
             let current = sim.brain_entity(h, Memory::AttackTarget);
             let nearest = sim.brain_nearest_target(h, current, t);
@@ -262,8 +227,6 @@ fn broadcast_attack_target(sim: &mut Sim, i: usize, target: usize) {
     }
 }
 
-/// `HoglinAi.onHitTarget`: an adult that hits a piglin while piglins outnumber the hoglins
-/// flees it and has the others flee; otherwise the others join the attack.
 fn on_hit_target(sim: &mut Sim, i: usize, target: usize) {
     if sim.living(i).is_baby() {
         return;
@@ -276,7 +239,6 @@ fn on_hit_target(sim: &mut Sim, i: usize, target: usize) {
     }
 }
 
-/// `HoglinAi.wasHurtBy`.
 fn was_hurt_by(sim: &mut Sim, i: usize, attacker: usize) {
     let b = sim.brain_mut(i);
     b.erase(Memory::Pacified);
@@ -285,7 +247,6 @@ fn was_hurt_by(sim: &mut Sim, i: usize, attacker: usize) {
         retreat_from_nearest_target(sim, i, attacker);
         return;
     }
-    // `maybeRetaliate`.
     let id = sim.living(attacker).id.clone();
     if sim.brain(i).is_active(Activity::Avoid) && id == "minecraft:piglin" {
         return;
@@ -299,12 +260,10 @@ fn was_hurt_by(sim: &mut Sim, i: usize, attacker: usize) {
     }
 }
 
-/// `HoglinAi.getSoundForCurrentActivity` is present: an activity other than the core runs.
 fn has_activity_sound(sim: &Sim, i: usize) -> bool {
     sim.brain_of(i).is_some_and(|b| b.active_non_core_activity().is_some())
 }
 
-/// `HoglinAi.isPosNearNearestRepellent`.
 fn near_repellent(sim: &Sim, i: usize, pos: Pos) -> bool {
     match sim.brain_of(i).and_then(|b| b.get(Memory::NearestRepellent)) {
         Some(MemoryValue::Pos(r)) => {
@@ -315,8 +274,6 @@ fn near_repellent(sim: &Sim, i: usize, pos: Pos) -> bool {
     }
 }
 
-/// `HoglinSpecificSensor`: the nearest repellent within 8 across and 4 up or down, by Manhattan
-/// distance; the adult piglins and hoglins it sees.
 #[derive(Clone, Debug, Default)]
 pub struct HoglinSpecificSensor;
 
@@ -367,7 +324,6 @@ impl Sensor for HoglinSpecificSensor {
     }
 }
 
-/// `Hoglin.ageBoundaryReached`: the attack damage of a baby or an adult.
 fn hoglin_set_attack_for_age(sim: &mut Sim, i: usize) {
     let v = if sim.living(i).is_baby() { 0.5 } else { 6.0 };
     sim.living_mut(i).attributes.set_base("minecraft:attack_damage", v);
@@ -454,8 +410,6 @@ impl MobKind for Hoglin {
         Some(b)
     }
 
-    /// `customServerAiStep`: the brain, `HoglinAi.updateActivity`, and the time to turn into a
-    /// zoglin.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
         sim.brain_tick(i);
         if !sim.is_living(i) || sim.brain_of(i).is_none() {
@@ -465,7 +419,6 @@ impl MobKind for Hoglin {
         sim.brain_mut(i).set_active_activity_to_first_valid(&[Activity::Fight, Activity::Avoid, Activity::Idle]);
         let new = sim.brain(i).active_non_core_activity();
         if old != new && new.is_some() {
-            // `getSoundForCurrentActivity(body).ifPresent(body::makeSound)`.
             sim.voice_pitch(i);
         }
         let aggressive = sim.brain(i).has_memory(Memory::AttackTarget);
@@ -521,9 +474,7 @@ impl MobKind for Hoglin {
         hoglin_set_attack_for_age(sim, i);
     }
 
-    /// `finalizeSpawn`: a fifth are babies, drawn from the level's generator.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
-        // RANDOM: `level.getRandom().nextFloat() < 0.2F`.
         if sim.random.next_float() < 0.2 {
             sim.mob_set_baby(i, true);
         }
@@ -573,7 +524,6 @@ impl MobKind for Hoglin {
     }
 }
 
-/// `Hoglin.finishConversion`: a zoglin with its equipment, made sick for 10 seconds.
 fn finish_conversion(sim: &mut Sim, i: usize) {
     let Some(j) = sim.mob_convert_to(i, "minecraft:zoglin", true, false) else { return };
     sim.living_add_effect(j, EffectInstance::new("minecraft:nausea", 200, 0));
@@ -581,10 +531,6 @@ fn finish_conversion(sim: &mut Sim, i: usize) {
     sim.mob_finish_conversion(from, to);
 }
 
-// ---- Zoglin ----
-
-/// `Zoglin.findNearestValidAttackTarget`: the nearest it sees that is no zoglin or creeper
-/// and that it may attack.
 fn zoglin_find_target(sim: &mut Sim, i: usize) -> Option<usize> {
     sim.visible_find_closest(i, |s, j| {
         let id = &s.living(j).id;
@@ -647,8 +593,6 @@ impl MobKind for Zoglin {
         Some(b)
     }
 
-    /// `customServerAiStep`: the brain and `updateActivity`, which growls (a drawn pitch) on
-    /// starting a fight.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
         sim.brain_tick(i);
         if !sim.is_living(i) || sim.brain_of(i).is_none() {
@@ -658,7 +602,6 @@ impl MobKind for Zoglin {
         sim.brain_mut(i).set_active_activity_to_first_valid(&[Activity::Fight, Activity::Idle]);
         let new = sim.brain(i).active_non_core_activity();
         if new == Some(Activity::Fight) && old != Some(Activity::Fight) {
-            // `playAngrySound`: `makeSound(ZOGLIN_ANGRY)`.
             sim.voice_pitch(i);
         }
         let aggressive = sim.brain(i).has_memory(Memory::AttackTarget);
@@ -680,8 +623,6 @@ impl MobKind for Zoglin {
         sim.hoglin_hurt_and_throw_target(i, j)
     }
 
-    /// `hurtServer`: one that hurts it and is not much further than its target becomes its
-    /// target for 200 ticks.
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
         let hurt = sim.living_hurt_server(i, src, amount);
         if hurt
@@ -703,7 +644,7 @@ impl MobKind for Zoglin {
         Some((0.75, 0.85, 0.625))
     }
 
-    /// `Zoglin.setBaby`: the flag, and a baby's weaker attack (never undone).
+    /// The game never undoes the weaker attack of a baby.
     fn set_baby(&self, sim: &mut Sim, i: usize, baby: bool) {
         sim.mob_mut(i).flag_baby = baby;
         if baby {
@@ -711,9 +652,7 @@ impl MobKind for Zoglin {
         }
     }
 
-    /// `finalizeSpawn`: a fifth are babies, drawn from the level's generator.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
-        // RANDOM: `level.getRandom().nextFloat() < 0.2F`.
         if sim.random.next_float() < 0.2 {
             self.set_baby(sim, i, true);
         }
