@@ -1,6 +1,3 @@
-//! Behaviors most brains run in their core activity: `Swim`, `AnimalPanic`, `LookAtTargetSink`,
-//! `MoveToTargetSink`, `CountDownCooldownTicks`.
-
 use crate::Sim;
 use crate::mob::brain::behavior::{Behavior, BehaviorControl, Task};
 use crate::mob::brain::memory::{Memory, MemoryStatus, MemoryValue, WalkTarget};
@@ -8,20 +5,18 @@ use crate::mob::goals::PanicGoal;
 use crate::path::Path;
 use rdk_core::Pos;
 
-/// `Swim`: jumps, mostly, while in water deeper than it can stand in, or in lava.
+/// Jumps in water too deep to stand in, or in lava.
 #[derive(Clone, Debug)]
 pub struct Swim {
     pub chance: f32,
 }
 
-/// `new Swim(chance)`, with `FluidTags.ENTITY_FLOATABLE`.
 pub fn swim(chance: f32) -> Box<dyn BehaviorControl> {
     Behavior::with_default_duration(Swim { chance }, Vec::new()).boxed()
 }
 
 impl Swim {
     fn in_fluid(sim: &Sim, me: usize) -> bool {
-        // `isInFluidDeeperThan(getFluidJumpThreshold(), ENTITY_FLOATABLE) || isInLava()`.
         let e = &sim.entities[me];
         let lava = e.in_lava > 0.0;
         e.in_water.max(e.in_lava) > sim.fluid_jump_threshold(me) || lava
@@ -42,40 +37,35 @@ impl Task for Swim {
     }
 
     fn tick(&mut self, sim: &mut Sim, me: usize, _time: i64) {
-        // RANDOM: `body.getRandom().nextFloat() < this.chance`.
         if sim.entities[me].random.next_float() < self.chance {
             sim.mob_jump(me);
         }
     }
 }
 
-/// `AnimalPanic`: when hurt by a damage type of a tag, or while `IS_PANICKING`, runs to places
-/// `LandRandomPos.getPos(mob, 5, 4)` picks (or to water when burning) for 100 to 120 ticks.
+/// Runs away when hurt by a damage type in the tag `causes`, or while `IS_PANICKING`.
 #[derive(Clone, Debug)]
 pub struct AnimalPanic {
     pub name: &'static str,
     pub speed: f32,
-    /// The damage type tag (`panicCausingDamageTypes`).
+    /// The tag of `panicCausingDamageTypes`.
     pub causes: &'static str,
-    /// What a subclass's `start` does before `AnimalPanic.start` (`ArmadilloPanic` rolls out).
+    /// What a subclass's `start` does before the common part, as in `ArmadilloPanic`.
     pub before_start: Option<fn(&mut Sim, usize)>,
-    /// A subclass's `checkExtraStartConditions` beyond `AnimalPanic`'s (`CamelPanic`: not
-    /// steered by a mob).
+    /// What a subclass's `checkExtraStartConditions` adds, as in `CamelPanic`.
     pub extra_start: Option<fn(&Sim, usize) -> bool>,
-    /// `new AnimalPanic(speedMultiplier, flyHeight)`: where it runs is
-    /// `AirAndWaterRandomPos.getPos(mob, 5, 4, flyHeight, ...)` the way it looks, not
-    /// `LandRandomPos`.
+    /// When set, the target comes from `AirAndWaterRandomPos` in the direction the mob looks, not
+    /// from `LandRandomPos`.
     pub fly_height: Option<i32>,
 }
 
-/// `new AnimalPanic(speedMultiplier, panicCausingDamageTypes)`.
 pub fn animal_panic(speed: f32, causes: &'static str) -> Behavior<AnimalPanic> {
     let entry = vec![(Memory::IsPanicking, MemoryStatus::Registered), (Memory::HurtBy, MemoryStatus::Registered)];
     let t = AnimalPanic { name: "AnimalPanic", speed, causes, before_start: None, extra_start: None, fly_height: None };
     Behavior::new(t, entry, 100, 120)
 }
 
-/// `new AnimalPanic(speedMultiplier, flyHeight)`: `#panic_causes`, fleeing through the air.
+/// Flees through the air from `#panic_causes`.
 pub fn animal_panic_flying(speed: f32, fly_height: i32) -> Behavior<AnimalPanic> {
     let mut b = animal_panic(speed, "minecraft:panic_causes");
     b.task.fly_height = Some(fly_height);
@@ -83,17 +73,13 @@ pub fn animal_panic_flying(speed: f32, fly_height: i32) -> Behavior<AnimalPanic>
 }
 
 impl AnimalPanic {
-    /// `getPanicPos`.
     fn panic_pos(&self, sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
         if sim.on_fire(me)
             && let Some(w) = PanicGoal::look_for_water(sim, me, 5)
         {
-            // `Vec3.atBottomCenterOf`.
             return Some([w.x as f64 + 0.5, w.y as f64, w.z as f64 + 0.5]);
         }
         if let Some(h) = self.fly_height {
-            // RANDOM: `AirAndWaterRandomPos.getPos(mob, 5, 4, flyHeight, view.x, view.z, PI / 2)`,
-            // from the mob's generator.
             let d = crate::mob::goals::view_vector_old(sim, me);
             let dir = [d[0], d[2]];
             return sim.with_nav(me, |s, nav, pm, r| {
@@ -102,7 +88,6 @@ impl AnimalPanic {
                 })
             });
         }
-        // RANDOM: `LandRandomPos.getPos(mob, 5, 4)`, from the mob's generator.
         sim.mob_land_random_pos(me, 5, 4)
     }
 }
@@ -146,11 +131,9 @@ impl Task for AnimalPanic {
     }
 }
 
-/// `LookAtTargetSink`: looks at `LOOK_TARGET` while it is visible.
 #[derive(Clone, Debug)]
 pub struct LookAtTargetSink;
 
-/// `new LookAtTargetSink(minDuration, maxDuration)`.
 pub fn look_at_target_sink(min: i32, max: i32) -> Box<dyn BehaviorControl> {
     Behavior::new(LookAtTargetSink, vec![(Memory::LookTarget, MemoryStatus::ValuePresent)], min, max).boxed()
 }
@@ -179,29 +162,27 @@ impl Task for LookAtTargetSink {
     }
 }
 
-/// `MoveToTargetSink`: paths to `WALK_TARGET` and follows the path.
 #[derive(Clone, Debug)]
 pub struct MoveToTargetSink {
     remaining_cooldown: i32,
     path: Option<Path>,
     last_target_pos: Option<Pos>,
     speed_modifier: f32,
-    /// A subclass's `checkExtraStartConditions` that refuses before `MoveToTargetSink`'s.
+    /// A subclass's check, which runs before the cooldown counts down.
     pub refuse: Option<fn(&Sim, usize) -> bool>,
 }
 
-/// `new MoveToTargetSink()`: 150 to 250 ticks.
+/// The default duration is 150 to 250 ticks.
 pub fn move_to_target_sink(refuse: Option<fn(&Sim, usize) -> bool>) -> Box<dyn BehaviorControl> {
     move_to_target_sink_timed(150, 250, refuse)
 }
 
 impl MoveToTargetSink {
-    /// The task of a `MoveToTargetSink`, for a subclass to wrap.
+    /// For a subclass to wrap.
     pub fn new(refuse: Option<fn(&Sim, usize) -> bool>) -> MoveToTargetSink {
         MoveToTargetSink { remaining_cooldown: 0, path: None, last_target_pos: None, speed_modifier: 0.0, refuse }
     }
 
-    /// Its entry conditions.
     pub fn entry() -> Vec<(Memory, MemoryStatus)> {
         vec![
             (Memory::CantReachWalkTargetSince, MemoryStatus::Registered),
@@ -211,7 +192,6 @@ impl MoveToTargetSink {
     }
 }
 
-/// `new MoveToTargetSink(minTimeout, maxTimeout)`.
 pub fn move_to_target_sink_timed(
     min: i32,
     max: i32,
@@ -221,19 +201,16 @@ pub fn move_to_target_sink_timed(
 }
 
 impl MoveToTargetSink {
-    /// `reachedTarget`.
     fn reached_target(sim: &Sim, me: usize, w: &WalkTarget) -> bool {
         let t = w.target.current_block_position(sim);
         let b = sim.entities[me].block_pos();
         (t.x - b.x).abs() + (t.y - b.y).abs() + (t.z - b.z).abs() <= w.close_enough
     }
 
-    /// `isWalkTargetSpectator`.
     fn walk_target_spectator(sim: &Sim, w: &WalkTarget) -> bool {
         w.target.entity_uid().and_then(|u| sim.index_of(u)).is_some_and(|j| sim.is_spectator(j))
     }
 
-    /// `tryComputePath`.
     fn try_compute_path(&mut self, sim: &mut Sim, me: usize, w: &WalkTarget, time: i64) -> bool {
         let target = w.target.current_block_position(sim);
         self.path = sim.with_nav(me, |s, nav, pm, r| nav.create_path(s, pm, r, target, 0));
@@ -253,7 +230,6 @@ impl MoveToTargetSink {
             }
             let towards = [target.x as f64 + 0.5, target.y as f64, target.z as f64 + 0.5];
             let max = std::f32::consts::FRAC_PI_2 as f64;
-            // RANDOM: `DefaultRandomPos.getPosTowards(body, 10, 7, ...)`, from the mob's generator.
             if let Some(p) = sim.mob_default_random_pos_towards(me, 10, 7, towards, max) {
                 self.path = sim.with_nav(me, |s, nav, pm, r| nav.create_path_xyz(s, pm, r, p, 0));
                 return self.path.is_some();
@@ -262,7 +238,7 @@ impl MoveToTargetSink {
         false
     }
 
-    /// Whether two paths are the same object; the simulator compares their nodes.
+    /// The game compares object identity; the simulator compares the nodes.
     fn same_path(a: Option<&Path>, b: Option<&Path>) -> bool {
         match (a, b) {
             (None, None) => true,
@@ -316,7 +292,6 @@ impl Task for MoveToTargetSink {
             && !MoveToTargetSink::reached_target(sim, me, &w)
             && sim.mob(me).nav.as_ref().is_some_and(|n| n.is_stuck())
         {
-            // RANDOM: `level.getRandom().nextInt(40)`.
             self.remaining_cooldown = sim.random.next_int(40);
         }
         sim.mob_nav_stop(me);
@@ -332,8 +307,8 @@ impl Task for MoveToTargetSink {
         let followed = |sim: &Sim| sim.mob(me).nav.as_ref().and_then(|n| n.path()).map(|p| p.next_node_index());
         let new = self.path.as_ref().map(|p| p.next_node_index());
         sim.mob_move_to_path(me, self.path.clone(), self.speed_modifier as f64);
-        // `moveTo` goes on along its own path when the new one has the same nodes, while the
-        // memory holds the new one.
+        // `moveTo` keeps its own path when the new one has the same nodes, while the memory holds
+        // the new one.
         let held = self.path.clone().filter(|_| followed(sim).is_some() && followed(sim) != new);
         if let Some(n) = sim.mob_mut(me).nav.as_mut() {
             n.hold_path(held);
@@ -364,13 +339,11 @@ impl Task for MoveToTargetSink {
     }
 }
 
-/// `CountDownCooldownTicks`: counts a memory down to zero, then erases it.
 #[derive(Clone, Debug)]
 pub struct CountDownCooldownTicks {
     pub memory: Memory,
 }
 
-/// `new CountDownCooldownTicks(memory)`.
 pub fn count_down_cooldown_ticks(memory: Memory) -> Box<dyn BehaviorControl> {
     Behavior::with_default_duration(CountDownCooldownTicks { memory }, vec![(memory, MemoryStatus::ValuePresent)])
         .boxed()

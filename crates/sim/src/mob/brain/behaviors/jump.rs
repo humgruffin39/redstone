@@ -1,6 +1,3 @@
-//! Long jumps (goats and frogs): `LongJumpMidJump`, `LongJumpToRandomPos` and
-//! `LongJumpToPreferredBlock`, with `LongJumpUtil.calculateJumpVectorForAngle`.
-
 use super::idle::sample;
 use crate::Sim;
 use crate::entity::Aabb;
@@ -11,20 +8,17 @@ use crate::random::LegacyRandom;
 use rdk_core::Pos;
 use rdk_core::data::flags;
 
-/// What a mob does as it starts or ends a long jump beside the behaviors' own: `setPose`
-/// (`LONG_JUMPING` when true, `STANDING` when false), which changes a goat's size.
+/// Called with true for `Pose.LONG_JUMPING` and false for `STANDING`, which changes a goat's size.
 pub type PoseHook = fn(&mut Sim, usize, bool);
 
-/// `LongJumpMidJump`: while in the air after a long jump, friction is off; on landing it slows
-/// and the next jump is a drawn time away.
+/// Turns friction off in the air. Landing slows the mob and starts the cooldown.
 #[derive(Clone, Debug)]
 pub struct LongJumpMidJump {
-    /// `timeBetweenLongJumps`.
     pub time_between: (i32, i32),
     pub set_pose: Option<PoseHook>,
 }
 
-/// `new LongJumpMidJump(timeBetweenLongJumps, landingSound)`; sounds draw nothing.
+/// The landing sound is left out, as it draws nothing.
 pub fn long_jump_mid_jump(time_between: (i32, i32), set_pose: Option<PoseHook>) -> Box<dyn BehaviorControl> {
     let entry = vec![(Memory::LookTarget, MemoryStatus::Registered), (Memory::LongJumpMidJump, MemoryStatus::ValuePresent)];
     Behavior::new(LongJumpMidJump { time_between, set_pose }, entry, 100, 100).boxed()
@@ -56,7 +50,6 @@ impl Task for LongJumpMidJump {
         if let Some(f) = self.set_pose {
             f(sim, me, false);
         }
-        // RANDOM: `this.timeBetweenLongJumps.sample(level.getRandom())`.
         let t = sample(&mut sim.random, self.time_between.0, self.time_between.1);
         let b = sim.brain_mut(me);
         b.erase(Memory::LongJumpMidJump);
@@ -64,26 +57,24 @@ impl Task for LongJumpMidJump {
     }
 }
 
-/// `LongJumpToRandomPos.PossibleJump`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PossibleJump {
     pub target: Pos,
     pub weight: i32,
 }
 
-/// `LongJumpToRandomPos` (and `LongJumpToPreferredBlock` when `preferred` is set): looks for a
-/// spot within reach it cannot walk to, turns to it for two seconds and jumps.
+/// Looks for a place within reach that the mob cannot walk to, turns to it for 40 ticks and jumps.
+/// With `preferred` it is `LongJumpToPreferredBlock`.
 #[derive(Clone, Debug)]
 pub struct LongJumpToRandomPos {
     pub time_between: (i32, i32),
     pub max_height: i32,
     pub max_width: i32,
     pub max_jump_velocity_multiplier: f32,
-    /// `acceptableLandingSpot`.
     pub acceptable: fn(&Sim, usize, Pos) -> bool,
-    /// `getDimensions(Pose.LONG_JUMPING)`: width and height.
+    /// The width and height in `Pose.LONG_JUMPING`.
     pub jumping_dims: fn(&Sim, usize) -> (f32, f32),
-    /// `LongJumpToPreferredBlock`'s `preferredBlockTag` and `preferredBlocksChance`.
+    /// The `preferredBlockTag` and `preferredBlocksChance`.
     pub preferred: Option<(&'static str, f32)>,
     candidates: Vec<PossibleJump>,
     not_preferred: Vec<PossibleJump>,
@@ -92,26 +83,22 @@ pub struct LongJumpToRandomPos {
     chosen_jump: Option<[f64; 3]>,
     find_jump_tries: i32,
     prepare_jump_start: i64,
-    /// The generator `Collections.shuffle(allowedAngles)` takes: a static `java.util.Random`
-    /// the game seeds from the clock.
+    /// For `Collections.shuffle`, whose static generator the game seeds from the clock.
     shuffle_random: LegacyRandom,
 }
 
-/// `LongJumpToRandomPos.ALLOWED_ANGLES`.
 const ALLOWED_ANGLES: [i32; 4] = [65, 70, 75, 80];
 
-/// `LongJumpToRandomPos.defaultAcceptableLandingSpot`: a full block below, and no malus here.
+/// Needs a full block below and no malus.
 pub fn default_acceptable_landing_spot(sim: &Sim, me: usize, pos: Pos) -> bool {
     sim.p.has_flag(sim.get(pos.below()), flags::SOLID_RENDER) && mob_malus(sim, me, path_type_static(sim, pos)) == 0.0
 }
 
-/// `Mob.getPathfindingMalus`.
 pub fn mob_malus(sim: &Sim, me: usize, t: PathType) -> f32 {
     sim.mob(me).malus[t as usize].unwrap_or_else(|| t.malus())
 }
 
-/// `new LongJumpToRandomPos(...)` or, with `preferred`, `new LongJumpToPreferredBlock(...)`.
-/// The shuffling generator takes its seed where entities take theirs.
+/// `sim` provides the seed for the shuffle, as it does for entities.
 #[allow(clippy::too_many_arguments)]
 pub fn long_jump_to_random_pos(
     sim: &mut Sim,
@@ -149,14 +136,12 @@ pub fn long_jump_to_random_pos(
 }
 
 impl LongJumpToRandomPos {
-    /// `LongJumpToRandomPos.getJumpCandidate`: `WeightedRandom.getRandomItem` on the level's
-    /// generator, and the pick leaves the list.
+    /// `WeightedRandom.getRandomItem`; the pick leaves the list.
     fn random_candidate(&mut self, sim: &mut Sim) -> Option<PossibleJump> {
         let total: i64 = self.candidates.iter().map(|c| c.weight as i64).sum();
         if total == 0 {
             return None;
         }
-        // RANDOM: `random.nextInt(totalWeight)` on `level.getRandom()`.
         let mut index = sim.random.next_int(total as i32);
         let k = self.candidates.iter().position(|c| {
             index -= c.weight;
@@ -165,7 +150,7 @@ impl LongJumpToRandomPos {
         Some(self.candidates.remove(k))
     }
 
-    /// `getJumpCandidate`, `LongJumpToPreferredBlock`'s when it wants its preferred blocks.
+    /// The override of `LongJumpToPreferredBlock` applies while the mob wants its preferred blocks.
     fn jump_candidate(&mut self, sim: &mut Sim) -> Option<PossibleJump> {
         let Some((tag, _)) = self.preferred.filter(|_| self.wanting_preferred) else {
             return self.random_candidate(sim);
@@ -181,12 +166,11 @@ impl LongJumpToRandomPos {
         if self.not_preferred.is_empty() { None } else { Some(self.not_preferred.remove(0)) }
     }
 
-    /// `pickCandidate`: candidates until one it may land on, can jump to, and cannot walk to.
+    /// Stops at the first candidate that the mob can jump to but not walk to.
     fn pick_candidate(&mut self, sim: &mut Sim, me: usize, time: i64) {
         while !self.candidates.is_empty() {
             let Some(c) = self.jump_candidate(sim) else { continue };
             let target = c.target;
-            // `isAcceptableLandingPosition`.
             let here = sim.entities[me].block_pos();
             if here.x == target.x && here.z == target.z || !(self.acceptable)(sim, me, target) {
                 continue;
@@ -203,12 +187,10 @@ impl LongJumpToRandomPos {
         }
     }
 
-    /// `calculateOptimalJumpVector`: the allowed angles in a shuffled order, the first that
-    /// reaches.
+    /// The first angle in the shuffled order that reaches the target wins.
     fn optimal_jump_vector(&mut self, sim: &Sim, me: usize, target: [f64; 3]) -> Option<[f64; 3]> {
         let mut angles = ALLOWED_ANGLES.to_vec();
-        // RANDOM: `Collections.shuffle(allowedAngles)` on the static generator: swaps from the
-        // end with `nextInt(i)`, which the simulator draws from a generator of its own seed.
+        // `Collections.shuffle` swaps from the end with `nextInt(i)`.
         for k in (1..angles.len()).rev() {
             let j = self.shuffle_random.next_int(k as i32 + 1) as usize;
             angles.swap(k, j);
@@ -220,8 +202,7 @@ impl LongJumpToRandomPos {
     }
 }
 
-/// `LongJumpUtil.calculateJumpVectorForAngle`; with `dims`, the jumping size, the path is checked
-/// for collisions (`checkCollision`).
+/// `dims` is the size in the jump; without it, collisions are not checked.
 pub fn jump_vector_for_angle(
     sim: &Sim,
     me: usize,
@@ -275,19 +256,16 @@ pub fn jump_vector_for_angle(
     Some([v0r * cosxz * s, v0y * s, v0r * sinxz * s])
 }
 
-/// `Vec3.normalize`.
 fn normalize(v: [f64; 3]) -> [f64; 3] {
     let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     if l < 1.0e-5f32 as f64 { [0.0; 3] } else { [v[0] / l, v[1] / l, v[2] / l] }
 }
 
-/// `EntityDimensions.makeBoundingBox(pos)`.
 fn dims_box(dims: (f32, f32), at: [f64; 3]) -> Aabb {
     let w = dims.0 as f64 / 2.0;
     [at[0] - w, at[1], at[2] - w, at[0] + w, at[1] + dims.1 as f64, at[2] + w]
 }
 
-/// `LongJumpUtil.isClearTransition`.
 fn is_clear_transition(sim: &Sim, me: usize, dims: (f32, f32), a: [f64; 3], b: [f64; 3]) -> bool {
     let dir = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     let min = dims.0.min(dims.1) as f64;
@@ -317,7 +295,6 @@ impl Task for LongJumpToRandomPos {
         let can_start =
             e.on_ground && !sim.is_in_water(me) && !sim.is_in_lava(me) && sim.p.info(here).id != "minecraft:honey_block";
         if !can_start {
-            // RANDOM: `this.timeBetweenLongJumps.sample(level.getRandom()) / 2`.
             let t = sample(&mut sim.random, self.time_between.0, self.time_between.1) / 2;
             sim.brain_mut(me).set(Memory::LongJumpCooldownTicks, MemoryValue::Int(t));
         }
@@ -330,7 +307,6 @@ impl Task for LongJumpToRandomPos {
             && !sim.is_in_water(me)
             && (self.chosen_jump.is_some() || !self.candidates.is_empty());
         if !valid && !sim.brain(me).has_memory(Memory::LongJumpMidJump) {
-            // RANDOM: `this.timeBetweenLongJumps.sample(level.getRandom()) / 2`.
             let t = sample(&mut sim.random, self.time_between.0, self.time_between.1) / 2;
             let b = sim.brain_mut(me);
             b.set(Memory::LongJumpCooldownTicks, MemoryValue::Int(t));
@@ -346,7 +322,7 @@ impl Task for LongJumpToRandomPos {
         let m = sim.entities[me].block_pos();
         let (w, h) = (self.max_width, self.max_height);
         self.candidates.clear();
-        // `BlockPos.betweenClosedStream`: x fastest, then y, then z.
+        // `BlockPos.betweenClosedStream` runs x fastest, then y, then z.
         for z in m.z - w..=m.z + w {
             for y in m.y - h..=m.y + h {
                 for x in m.x - w..=m.x + w {
@@ -362,7 +338,6 @@ impl Task for LongJumpToRandomPos {
         }
         if let Some((_, chance)) = self.preferred {
             self.not_preferred.clear();
-            // RANDOM: `body.getRandom().nextFloat() < this.preferredBlocksChance`.
             self.wanting_preferred = sim.entities[me].random.next_float() < chance;
         }
     }
@@ -387,12 +362,10 @@ impl Task for LongJumpToRandomPos {
 }
 
 impl Sim {
-    /// `LivingEntity.getJumpBoostPower`.
     pub fn jump_boost_power(&self, i: usize) -> f32 {
         self.living(i).effect("minecraft:jump_boost").map_or(0.0, |e| 0.1 * (e.amplifier as f32 + 1.0))
     }
 
-    /// `Entity.isInLava`.
     pub fn is_in_lava(&self, i: usize) -> bool {
         let e = &self.entities[i];
         e.in_lava > 0.0

@@ -1,6 +1,3 @@
-//! `ChargeAttack`: an animal rushes its attack target at a fixed velocity, hurting and knocking
-//! back the first living entity its box meets, then cools down.
-
 use crate::Sim;
 use crate::living::DamageSource;
 use crate::mob::brain::behavior::{Behavior, BehaviorControl, Task};
@@ -8,11 +5,9 @@ use crate::mob::brain::memory::{Memory, MemoryStatus, MemoryValue};
 use crate::mob::sensing::{EntityFilter, Targeting};
 use crate::mob::util::{cos, sin};
 
-/// `ChargeAttack`.
 #[derive(Clone, Debug)]
 pub struct ChargeAttack {
     pub time_between_attacks: i32,
-    /// `chargeTargeting`.
     pub targeting: Targeting,
     pub speed: f32,
     pub knockback_force: f32,
@@ -22,8 +17,7 @@ pub struct ChargeAttack {
     start_position: [f64; 3],
 }
 
-/// `new ChargeAttack(timeBetweenAttacks, chargeTargeting, speed, knockbackForce,
-/// maxChargeDistance, maxTargetDetectionDistance, chargeSound)`: the sound draws nothing.
+/// The game's charge sound is left out, as it draws nothing.
 pub fn charge_attack(
     time_between_attacks: i32,
     targeting: Targeting,
@@ -53,8 +47,7 @@ fn len_sqr(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 impl ChargeAttack {
-    /// `dealKnockBack`: the charge speed (with the mob's speed and slowness) times the force,
-    /// along the mob's yaw (`causeExtraKnockback`).
+    /// The mob's speed and slowness effects change the force.
     fn deal_knockback(&self, sim: &mut Sim, me: usize, target: usize) {
         let level = |id: &str| sim.living(me).effect(id).map_or(0, |e| e.amplifier + 1);
         let boost = 0.25f32 * (level("minecraft:speed") - level("minecraft:slowness")) as f32;
@@ -108,7 +101,7 @@ impl Task for ChargeAttack {
         let n = if len < 1.0e-5 { [0.0; 3] } else { [d[0] / len, d[1] / len, d[2] / len] };
         let s = self.speed as f64;
         self.charge_velocity = [n[0] * s, n[1] * s, n[2] * s];
-        // The charge sound, if it can still charge, draws nothing.
+        // The game plays the charge sound here if the mob can still charge.
         let _ = self.can_still_use(sim, me, time);
     }
 
@@ -116,7 +109,6 @@ impl Task for ChargeAttack {
         let Some(t) = sim.brain_entity(me, Memory::AttackTarget) else { return };
         sim.mob_turn_to(me, t, 360.0, 360.0);
         sim.entities[me].vel = self.charge_velocity;
-        // `level.getEntities(LivingEntity, getBoundingBox(), chargeTargeting.test, list, 1)`.
         let area = sim.entities[me].aabb();
         let targeting = self.targeting;
         let hit = sim
@@ -128,7 +120,6 @@ impl Task for ChargeAttack {
         if sim.entities[me].passengers.contains(&uid) {
             return;
         }
-        // `dealDamageToTarget`: `mobAttack` damage of the attack damage.
         let me_uid = sim.entities[me].uid;
         let src = DamageSource { kind: "minecraft:mob_attack", direct: Some(me_uid), causing: Some(me_uid), at: None };
         let dmg = sim.living(me).attributes.value("minecraft:attack_damage") as f32;

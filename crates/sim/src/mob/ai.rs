@@ -1,8 +1,3 @@
-//! What `Mob` adds to `LivingEntity`'s tick, as hooks `living/` calls: `Mob.tick`,
-//! `Mob.baseTick` (ambient sounds), `Mob.aiStep` (with `Monster`, `AgeableMob` and `Animal`
-//! around it), `Mob.serverAiStep`, `Mob.checkDespawn`, `tickHeadTurn`, hurting; and the helpers
-//! goals use: navigation, `doHurtTarget`, `isWithinMeleeAttackRange`, walk target values.
-
 use super::util::{cos, dist_sqr, sin};
 use crate::Sim;
 use crate::entity::{Aabb, EntityKind, intersects};
@@ -11,8 +6,7 @@ use crate::path::{Navigation, PathMob};
 use crate::random::LegacyRandom;
 use rdk_core::Pos;
 
-/// The types `EntityType.Builder.notInPeaceful` marks, which `checkDespawn` discards on
-/// peaceful (`EntityTypes`).
+/// The types with `EntityType.Builder.notInPeaceful`, which `checkDespawn` discards on peaceful.
 const NOT_IN_PEACEFUL: &[&str] = &[
     "blaze",
     "bogged",
@@ -55,13 +49,11 @@ const NOT_IN_PEACEFUL: &[&str] = &[
     "zombified_piglin",
 ];
 
-/// Whether `EntityType.Builder.notInPeaceful` marks the type.
 pub(crate) fn not_in_peaceful(id: &str) -> bool {
     NOT_IN_PEACEFUL.contains(&id.trim_start_matches("minecraft:"))
 }
 
 impl Sim {
-    /// The [`PathMob`] the path finder sees for mob `i`.
     pub fn path_mob(&self, i: usize) -> PathMob {
         let e = &self.entities[i];
         let (w, h) = e.size();
@@ -73,7 +65,7 @@ impl Sim {
         pm.max_up_step = self.max_up_step(i);
         pm.max_fall_distance = self.mob_max_fall_distance(i);
         let l = self.living(i);
-        // `LivingEntity.getSpeed`: what the move control last set, not the attribute.
+        // `LivingEntity.getSpeed` is what the move control last set, not the attribute.
         pm.speed = l.speed;
         pm.follow_range = l.attributes.value("minecraft:follow_range");
         pm.follow_range_base = l.attributes.base("minecraft:follow_range");
@@ -88,8 +80,8 @@ impl Sim {
             pm.stands_on_lava = m.kind.stands_on_lava();
             pm.water_free_while_pathing = m.kind.water_free_while_pathing(self, i);
             pm.creaking_home = m.kind.path_home(self, i);
-            // `Mob.getPathfindingMalus`: the malus of the vehicle it steers, if that one's
-            // passengers inherit it.
+            // `Mob.getPathfindingMalus` uses the malus of a steered vehicle whose passengers
+            // inherit it.
             if let Some(v) = self.mob_steered_vehicle(i)
                 && self.mob_kind(v).passengers_inherit_malus()
             {
@@ -116,8 +108,7 @@ impl Sim {
         (sacrifice as f32 + 3.0).floor() as i32
     }
 
-    /// Runs `f` with mob `i`'s navigation, its [`PathMob`] and its own generator, then puts them
-    /// back.
+    /// Takes the navigation and the generator out of mob `i` while `f` runs, then puts them back.
     pub fn with_nav<R>(
         &mut self,
         i: usize,
@@ -132,13 +123,11 @@ impl Sim {
         r
     }
 
-    /// `getNavigation().isDone()`.
     pub fn mob_nav_done(&self, i: usize) -> bool {
         let i = self.mob_steered(i);
         self.mob(i).nav.as_ref().is_none_or(|n| n.is_done())
     }
 
-    /// `getNavigation().stop()`.
     pub fn mob_nav_stop(&mut self, i: usize) {
         let i = self.mob_steered(i);
         if let Some(n) = self.mob_mut(i).nav.as_mut() {
@@ -146,26 +135,22 @@ impl Sim {
         }
     }
 
-    /// `getNavigation().moveTo(x, y, z, speed)`.
     pub fn mob_move_to(&mut self, i: usize, at: [f64; 3], speed: f64) -> bool {
         let i = self.mob_steered(i);
         self.with_nav(i, |sim, nav, pm, r| nav.move_to(sim, pm, r, at, 1, speed))
     }
 
-    /// `getNavigation().moveTo(entity, speed)`.
     pub fn mob_move_to_entity(&mut self, i: usize, j: usize, speed: f64) -> bool {
         let i = self.mob_steered(i);
         let target = self.entities[j].block_pos();
         self.with_nav(i, |sim, nav, pm, r| nav.move_to_entity(sim, pm, r, target, speed))
     }
 
-    /// `getWalkTargetValue` of mob `i`.
     pub fn walk_target_value(&self, i: usize, pos: Pos) -> f32 {
         self.mob_kind(i).walk_target_value(self, i, pos)
     }
 
-    /// `getWalkTargetValue` by class: `Animal` likes grass, `Monster` the dark, and any other
-    /// `PathfinderMob` has no preference.
+    /// `getWalkTargetValue` of `Animal`, `Monster` and any other `PathfinderMob`.
     pub fn default_walk_target_value(&self, i: usize, pos: Pos) -> f32 {
         if self.entity_is_class(i, "Animal") {
             let below = self.get(pos.below());
@@ -181,8 +166,7 @@ impl Sim {
         0.0
     }
 
-    /// `LevelReader.getLightLevelDependentMagicValue`: the curve lies between the dimension's
-    /// ambient light and 1.
+    /// `LevelReader.getLightLevelDependentMagicValue`: from the dimension's ambient light up to 1.
     pub fn light_magic_value(&self, pos: Pos) -> f32 {
         let br = if pos.x >= -30000000 && pos.z >= -30000000 && pos.x < 30000000 && pos.z < 30000000 {
             self.raw_brightness(pos, self.sky_darken())
@@ -194,12 +178,11 @@ impl Sim {
         curved + self.dimension_type().ambient_light * (1.0 - curved)
     }
 
-    /// `LevelReader.getPathfindingCostFromLightLevels`.
     pub fn pathfinding_cost_from_light(&self, pos: Pos) -> f32 {
         self.light_magic_value(pos) - 0.5
     }
 
-    /// `Entity.getLightLevelDependentMagicValue`: at the eyes.
+    /// `Entity.getLightLevelDependentMagicValue`, measured at the eyes.
     pub fn entity_light_magic_value(&self, i: usize) -> f32 {
         if self.is_mob(i)
             && let Some(v) = self.mob_kind(i).light_value()
@@ -211,19 +194,18 @@ impl Sim {
         if self.has_chunk_at(e.block_pos()) { self.light_magic_value(p) } else { 0.0 }
     }
 
-    /// `isInLiquid`.
     pub(crate) fn in_liquid(&self, i: usize) -> bool {
         self.is_in_water(i) || self.entities[i].in_lava > 0.0
     }
 
-    /// `Mob.tick` before `LivingEntity.tick`: the type's own start.
+    /// Runs before `LivingEntity.tick`.
     pub(crate) fn mob_tick_pre(&mut self, i: usize) {
         let kind = self.mob_kind(i);
         kind.tick_pre(self, i);
     }
 
-    /// `Mob.tick` after `LivingEntity.tick`: every fifth tick, the goal flags a controlling
-    /// passenger or a boat takes away (`updateControlFlags`); then the type's own.
+    /// Runs after `LivingEntity.tick`. Every fifth tick it updates the goal flags that a
+    /// controlling passenger or a boat takes away (`updateControlFlags`).
     pub(crate) fn mob_tick_post(&mut self, i: usize) {
         if self.entities[i].ticks.is_multiple_of(5) {
             let no_controller = self.mob_controller(i).is_none();
@@ -243,31 +225,31 @@ impl Sim {
         }
     }
 
-    /// `Mob.baseTick`'s ambient sound: each tick a chance growing with the time since the last.
+    /// The chance of an ambient sound grows with the time since the last one.
     pub(crate) fn mob_base_tick(&mut self, i: usize) {
         if !self.is_alive(i) {
             return;
         }
         let t = self.mob(i).ambient_sound_time;
         self.mob_mut(i).ambient_sound_time += 1;
-        // RANDOM: `this.random.nextInt(1000) < this.ambientSoundTime++`.
+        // The draw comes every tick, even when no sound can play.
         if self.entities[i].random.next_int(1000) < t {
             self.mob_reset_ambient_sound_time(i);
-            // `playAmbientSound`: `makeSound` draws the pitch only for a sound that is not null.
+            // `makeSound` draws the pitch only for a sound that is not null.
             let kind = self.mob_kind(i);
             kind.play_ambient_sound(self, i);
         }
     }
 
-    /// `resetAmbientSoundTime`, which `playHurtSound` also does.
+    /// `playHurtSound` also calls this.
     pub(crate) fn mob_reset_ambient_sound_time(&mut self, i: usize) {
         let kind = self.mob_kind(i);
         let interval = kind.ambient_sound_interval(self, i);
         self.mob_mut(i).ambient_sound_time = -interval;
     }
 
-    /// `Monster.aiStep`'s `updateNoActionTime` (a raider has its own) and the type's own start,
-    /// before `LivingEntity.aiStep`.
+    /// Runs before `LivingEntity.aiStep`. The `updateNoActionTime` of `Monster` applies here, but a
+    /// raider has its own.
     pub(crate) fn mob_ai_step_pre(&mut self, i: usize) {
         if self.entity_is_class(i, "Monster")
             && !self.entity_is_class(i, "Raider")
@@ -279,8 +261,8 @@ impl Sim {
         kind.ai_step_pre(self, i);
     }
 
-    /// `Mob.aiStep` after `LivingEntity.aiStep` (burning in daylight, picking up loot), then
-    /// `AgeableMob.aiStep` and `Animal.aiStep`, then the type's own.
+    /// Runs after `LivingEntity.aiStep`: `Mob.aiStep`, then `AgeableMob.aiStep`, `Animal.aiStep`
+    /// and the type's own.
     pub(crate) fn mob_ai_step_post(&mut self, i: usize) {
         if self.entity_type_is(i, "minecraft:burn_in_daylight") {
             self.mob_burn_undead(i);
@@ -293,13 +275,11 @@ impl Sim {
             && !self.living(i).dead
             && self.rule_on("mob_griefing", true)
         {
-            // `getPickupReach`.
             let reach = self.mob_kind(i).pickup_reach();
             let area = super::sensing::inflate(&self.entities[i].aabb(), reach[0], reach[1], reach[2]);
             let items = self.items_in(&area);
             let uids: Vec<u64> = items.iter().map(|&j| self.entities[j].uid).collect();
             for uid in uids {
-                // `!isRemoved() && !getItem().isEmpty() && !hasPickUpDelay() && wantsToPickUp(...)`.
                 let Some(j) = self.index_of(uid) else { continue };
                 let EntityKind::Item { stack, pickup_delay, .. } = &self.entities[j].kind else { continue };
                 if !self.entities[j].alive || stack.count == 0 || *pickup_delay > 0 {
@@ -324,7 +304,6 @@ impl Sim {
         }
     }
 
-    /// `Mob.burnUndead` and `isSunBurnTick`.
     fn mob_burn_undead(&mut self, i: usize) {
         if !self.is_alive(i) {
             return;
@@ -337,7 +316,6 @@ impl Sim {
         if br <= 0.5 {
             return;
         }
-        // RANDOM: `this.random.nextFloat() * 30.0F < (br - 0.4F) * 2.0F`.
         let roll = self.entities[i].random.next_float() * 30.0 < (br - 0.4) * 2.0;
         let l = self.living(i);
         let wet = self.is_in_water_or_rain(i) || l.in_powder_snow || l.was_in_powder_snow;
@@ -347,7 +325,6 @@ impl Sim {
             let slot = self.mob_kind(i).sun_protection_slot();
             if let Some(st) = self.living(i).item(slot) {
                 if crate::mob::equipment::damageable(self, st) {
-                    // RANDOM: `sunBlocker.hurtAndBreak(this.random.nextInt(2), this, slot)`.
                     let amount = self.entities[i].random.next_int(2);
                     self.mob_hurt_equipment(i, slot, amount);
                 }
@@ -358,8 +335,8 @@ impl Sim {
         }
     }
 
-    /// `Mob.serverAiStep`: sensing, the selectors (fully every other tick by id, else only the
-    /// goals that update every tick), navigation, the type's step, and the controls.
+    /// The goal selectors run fully every second tick, by entity id. In between, only the goals
+    /// that update every tick run.
     pub(crate) fn mob_server_ai_step(&mut self, i: usize) {
         self.count_entity(crate::meter::Work::MobThink, i);
         self.living_mut(i).no_action_time += 1;
@@ -396,14 +373,13 @@ impl Sim {
         self.jump_control_tick(i);
     }
 
-    /// `Mob.tickHeadTurn`: the body rotation control, if the type has one working.
+    /// `Mob.tickHeadTurn`.
     pub(crate) fn mob_tick_head_turn(&mut self, i: usize) {
         let kind = self.mob_kind(i);
         kind.body_tick(self, i);
     }
 
-    /// `Mob.checkDespawn`: gone on peaceful if the type is not allowed there; else, with a player
-    /// about, gone when far, and now and then when idle and not near.
+    /// `Mob.checkDespawn`.
     pub(crate) fn mob_check_despawn(&mut self, i: usize) {
         let kind = self.mob_kind(i);
         if kind.check_despawn(self, i) {
@@ -416,7 +392,7 @@ impl Sim {
         }
         let persistent = self.mob(i).persistent || self.mob_requires_custom_persistence(i);
         let at = self.entities[i].pos;
-        // `getNearestPlayer(this, -1.0)`: any player that is not a spectator.
+        // A distance of -1 means any player.
         let Some(p) = self.nearest_player(at, -1.0, |s, j| !s.is_spectator(j)) else { return };
         let d = dist_sqr(self.entities[p].pos, at);
         let far = crate::natural_spawner::MobCategory::of(&id).despawn_distance();
@@ -426,7 +402,7 @@ impl Sim {
         }
         let near = 32 * 32;
         let idle = !persistent && self.living(i).no_action_time > 600 && {
-            // RANDOM: `this.random.nextInt(800) == 0`.
+            // The draw comes only after 600 ticks without action.
             self.entities[i].random.next_int(800) == 0
         };
         if idle && d > near as f64 && kind.removes_when_far_away(self, i, d) {
@@ -436,26 +412,25 @@ impl Sim {
         }
     }
 
-    /// `requiresCustomPersistence`: riding something, on a leash, or by the type's own.
+    /// `requiresCustomPersistence`.
     pub(crate) fn mob_requires_custom_persistence(&self, i: usize) -> bool {
         self.entities[i].vehicle.is_some()
             || self.mob(i).leash_holder.is_some()
             || self.mob_kind(i).requires_custom_persistence(self, i)
     }
 
-    /// `hurtServer` of a mob or a player: by its type.
     pub(crate) fn mob_hurt(&mut self, i: usize, src: &DamageSource, amount: f32) -> bool {
         let kind = self.mob_kind(i);
         kind.hurt(self, i, src, amount)
     }
 
-    /// What `actuallyHurt` does first for a mob: `Animal.resetLove`, then the type's own.
+    /// Runs before `LivingEntity.actuallyHurt`.
     pub(crate) fn mob_on_actually_hurt(&mut self, i: usize, src: &DamageSource, damage: f32) {
         if self.entity_is_class(i, "Animal") {
             self.mob_mut(i).in_love = 0;
         }
-        // A brain's `HurtBySensor` reads `getLastDamageSource().getEntity()`; the living entity
-        // keeps only the last damage's type, so the brain keeps its entity.
+        // `HurtBySensor` needs the entity behind the last damage, but the living entity keeps only
+        // its type.
         if let Some(b) = self.mob_mut(i).brain.as_mut() {
             b.last_damage_entity = src.causing;
         }
@@ -463,22 +438,18 @@ impl Sim {
         kind.on_actually_hurt(self, i, src, damage);
     }
 
-    /// What `actuallyHurt` does after `LivingEntity.actuallyHurt` for a mob: the type's own.
+    /// Runs after `LivingEntity.actuallyHurt`.
     pub(crate) fn mob_after_actually_hurt(&mut self, i: usize, src: &DamageSource, damage: f32) {
         let kind = self.mob_kind(i);
         kind.after_actually_hurt(self, i, src, damage);
     }
 
-    /// `doHurtTarget`, as the mob's type overrides it.
     pub fn mob_do_hurt_target(&mut self, i: usize, j: usize) -> bool {
         let kind = self.mob_kind(i);
         kind.do_hurt_target(self, i, j)
     }
 
-    /// `Mob.doHurtTarget`: the attack damage, changed by the weapon's enchantments, as the
-    /// weapon's damage source; the extra knockback of `attack_knockback` and the weapon's
-    /// enchantments along the mob's yaw; the post-attack enchantment effects; and the main
-    /// hand's post-piercing ones whether it hit or not.
+    /// `Mob.doHurtTarget`, without the overrides of the types.
     pub fn mob_do_hurt_target_default(&mut self, i: usize, j: usize) -> bool {
         let mut dmg = self.living(i).attributes.value("minecraft:attack_damage") as f32;
         let weapon = self.living(i).item(crate::living::Slot::MainHand).cloned().filter(|s| s.count > 0);
@@ -489,7 +460,6 @@ impl Sim {
         dmg += self.attack_damage_bonus(i, j, weapon.as_ref(), &src);
         let hurt = if self.is_living(j) { self.living_hurt(j, &src, dmg) } else { self.hurt_with(j, &src, dmg) };
         if hurt {
-            // `causeExtraKnockback(target, getKnockback(target, source), ...)`.
             let base = self.living(i).attributes.value("minecraft:attack_knockback") as f32;
             let knockback = match &weapon {
                 Some(w) => self.enchant_modify_knockback(w, j, &src, base),
@@ -512,15 +482,14 @@ impl Sim {
             let kind = self.mob_kind(i);
             kind.play_attack_sound(self, i);
         }
-        // `postPiercingAttack`.
+        // `postPiercingAttack` runs whether the attack hit or not.
         if self.entities[i].alive && self.is_living(i) {
             self.ench_post_piercing_attack(i);
         }
         hurt
     }
 
-    /// `ItemStack.getDamageSource(attacker)`: the item's `damage_type`, the mace's smash when
-    /// falling, else `player_attack` for a player and `mob_attack` for the rest.
+    /// `ItemStack.getDamageSource(attacker)`.
     pub(crate) fn weapon_damage_source(&mut self, i: usize, weapon: Option<&crate::world::Stack>) -> DamageSource {
         let uid = self.entities[i].uid;
         let own = weapon.and_then(|w| w.components.as_deref()).and_then(|c| rdk_core::nbt::from_snbt(c).ok()).and_then(|c| {
@@ -539,13 +508,12 @@ impl Sim {
         DamageSource { kind, direct: Some(uid), causing: Some(uid), at: None }
     }
 
-    /// `getAttackBoundingBox(horizontalExpansion)`.
     pub fn mob_attack_box(&self, i: usize, expand: f64) -> Aabb {
         let b = self.mob_attack_box_default(i, expand);
         self.mob_kind(i).attack_bounding_box(self, i, b)
     }
 
-    /// `Mob.getAttackBoundingBox(horizontalExpansion)`.
+    /// Without the overrides of the types.
     pub fn mob_attack_box_default(&self, i: usize, expand: f64) -> Aabb {
         let own = self.entities[i].aabb();
         let b = match self.entities[i].vehicle.and_then(|v| self.index_of(v)) {
@@ -558,11 +526,10 @@ impl Sim {
         super::sensing::inflate(&b, expand, 0.0, expand)
     }
 
-    /// `Mob.isWithinMeleeAttackRange`: the reaches are those of the `ATTACK_RANGE` of the item
-    /// in use or in the main hand (a spear's), else `DEFAULT_ATTACK_REACH`.
+    /// `Mob.isWithinMeleeAttackRange`. The item's `ATTACK_RANGE` replaces `DEFAULT_ATTACK_REACH`.
     pub fn mob_within_melee_range(&self, i: usize, j: usize) -> bool {
         let (min, max) = self.active_attack_range(i).unwrap_or((0.0, self.mob_kind(i).attack_reach()));
-        // `LivingEntity.getHitbox`: one that rides is hit from its seat up.
+        // `LivingEntity.getHitbox`: a rider is hit only from its seat up.
         let mut hitbox = self.entities[j].aabb();
         if let Some(v) = self.entities[j].vehicle.and_then(|u| self.index_of(u)) {
             hitbox[1] = hitbox[1].max(self.passenger_riding_position(v, j)[1]);
@@ -571,7 +538,6 @@ impl Sim {
             && (min <= 0.0 || !intersects(&self.mob_attack_box(i, min), &hitbox))
     }
 
-    /// `PathfinderMob.isWithinHome(pos)`.
     pub fn mob_within_home(&self, i: usize, p: Pos) -> bool {
         let m = self.mob(i);
         if m.home_radius == -1 {
@@ -583,11 +549,10 @@ impl Sim {
         d * d + e * e + f * f < (m.home_radius * m.home_radius) as f64
     }
 
-    /// `Entity.getRandomX(spread)`, `getRandomY()` and `getRandomZ(spread)` in that order, from
-    /// the entity's generator, as particle positions draw them.
+    /// The draws for a particle position: `getRandomX(spread)`, `getRandomY()` and
+    /// `getRandomZ(spread)`.
     pub(crate) fn random_xyz(&mut self, i: usize, spread: f64) {
         let r = &mut self.entities[i].random;
-        // RANDOM: `getRandomX(1.0)`, `getRandomY()`, `getRandomZ(1.0)`: one `nextDouble()` each.
         let _ = spread;
         r.next_double();
         r.next_double();

@@ -1,33 +1,23 @@
-//! Behaviors of idle animals: `SetEntityLookTargetSometimes`, `AnimalMakeLove`,
-//! `FollowTemptation`, `BabyFollowAdult`, `RandomLookAround`, `RandomStroll.stroll`,
-//! `SetWalkTargetFromLookTarget`.
-
 use crate::Sim;
 use crate::mob::brain::behavior::{Behavior, BehaviorControl, OneShot, Task, Trigger};
 use crate::mob::brain::memory::{Memory, MemoryStatus, MemoryValue, PositionTracker, WalkTarget};
 use crate::mob::util::{clamp, cos, sin, wrap_degrees};
 use crate::random::LegacyRandom;
 
-/// `UniformInt.sample`: `Mth.randomBetweenInclusive`.
+/// `UniformInt.sample`: both ends are included.
 pub fn sample(r: &mut LegacyRandom, min: i32, max: i32) -> i32 {
     r.next_int(max - min + 1) + min
 }
 
-/// `SetEntityLookTargetSometimes`: now and then looks at the nearest visible entity of a type
-/// within a distance.
 #[derive(Clone, Debug)]
 pub struct SetEntityLookTargetSometimes {
-    /// The entity type, or `None` for any.
+    /// `None` matches any type.
     pub type_id: Option<&'static str>,
-    /// `maxDistSqr`, a float.
     pub max_dist_sqr: f32,
-    /// `Ticker.interval`.
     pub interval: (i32, i32),
-    /// `Ticker.ticksUntilNextStart`.
     ticks_until_next_start: i32,
 }
 
-/// `SetEntityLookTargetSometimes.create(type, maxDist, interval)`.
 pub fn set_entity_look_target_sometimes(
     type_id: Option<&'static str>,
     max_dist: f32,
@@ -43,10 +33,8 @@ pub fn set_entity_look_target_sometimes(
 }
 
 impl SetEntityLookTargetSometimes {
-    /// `Ticker.tickDownAndCheck`.
     fn tick_down_and_check(&mut self, r: &mut LegacyRandom) -> bool {
         if self.ticks_until_next_start == 0 {
-            // RANDOM: `this.interval.sample(random)` on `level.getRandom()`.
             self.ticks_until_next_start = sample(r, self.interval.0, self.interval.1) - 1;
             false
         } else {
@@ -87,8 +75,6 @@ impl Trigger for SetEntityLookTargetSometimes {
     }
 }
 
-/// `AnimalMakeLove`: in love, walks to a visible partner of a type that is too, and breeds
-/// after a drawn time.
 #[derive(Clone, Debug)]
 pub struct AnimalMakeLove {
     pub partner_type: &'static str,
@@ -97,12 +83,10 @@ pub struct AnimalMakeLove {
     spawn_child_at: i64,
 }
 
-/// `new AnimalMakeLove(partnerType, speedModifier, closeEnoughDistance)`.
 pub fn animal_make_love(partner_type: &'static str, speed: f32, close_enough: i32) -> Box<dyn BehaviorControl> {
     animal_make_love_behavior(partner_type, speed, close_enough).boxed()
 }
 
-/// [`animal_make_love`], unboxed.
 pub fn animal_make_love_behavior(
     partner_type: &'static str,
     speed: f32,
@@ -120,7 +104,6 @@ pub fn animal_make_love_behavior(
 }
 
 impl AnimalMakeLove {
-    /// `findValidBreedPartner`.
     fn find_partner(&self, sim: &mut Sim, me: usize) -> Option<usize> {
         let ty = self.partner_type;
         sim.visible_find_closest(me, |s, j| {
@@ -132,7 +115,6 @@ impl AnimalMakeLove {
         })
     }
 
-    /// `getBreedTarget`, if it is still there.
     fn breed_target(sim: &Sim, me: usize) -> Option<usize> {
         sim.brain(me).get_entity(Memory::BreedTarget).and_then(|u| sim.index_of(u))
     }
@@ -155,13 +137,11 @@ impl Task for AnimalMakeLove {
             b.set(Memory::BreedTarget, MemoryValue::Entity(mu));
         }
         sim.brain_lock_gaze_and_walk_to_each_other(me, partner, self.speed, self.close_enough);
-        // RANDOM: `60 + body.getRandom().nextInt(50)`.
         let duration = 60 + sim.entities[me].random.next_int(50);
         self.spawn_child_at = time + duration as i64;
     }
 
     fn can_still_use(&mut self, sim: &mut Sim, me: usize, time: i64) -> bool {
-        // `hasBreedTargetOfRightType`.
         let Some(partner) = AnimalMakeLove::breed_target(sim, me) else { return false };
         if sim.entity_type_id(partner) != self.partner_type {
             return false;
@@ -195,17 +175,14 @@ impl Task for AnimalMakeLove {
     }
 }
 
-/// `FollowTemptation`: follows `TEMPTING_PLAYER` until close enough, then cools down.
+/// Follows `TEMPTING_PLAYER` until close enough, then cools down.
 #[derive(Clone, Debug)]
 pub struct FollowTemptation {
-    /// `speedModifier` of the mob.
     pub speed: fn(&Sim, usize) -> f32,
-    /// `closeEnoughDistance` of the mob.
     pub close_enough: fn(&Sim, usize) -> f64,
     pub look_in_the_eyes: bool,
 }
 
-/// `new FollowTemptation(speedModifier, closeEnoughDistance)`.
 pub fn follow_temptation(
     speed: fn(&Sim, usize) -> f32,
     close_enough: fn(&Sim, usize) -> f64,
@@ -213,8 +190,7 @@ pub fn follow_temptation(
     follow_temptation_looking(speed, close_enough, false)
 }
 
-/// `new FollowTemptation(speedModifier, closeEnoughDistance, lookInTheEyes)`: with
-/// `look_in_the_eyes`, it walks to the player's eyes (a flier).
+/// With `look_in_the_eyes`, the mob goes to the player's eyes, as a flying mob does.
 pub fn follow_temptation_looking(
     speed: fn(&Sim, usize) -> f32,
     close_enough: fn(&Sim, usize) -> f64,
@@ -223,7 +199,6 @@ pub fn follow_temptation_looking(
     follow_temptation_behavior(speed, close_enough, look_in_the_eyes).boxed()
 }
 
-/// [`follow_temptation_looking`], unboxed.
 pub fn follow_temptation_behavior(
     speed: fn(&Sim, usize) -> f32,
     close_enough: fn(&Sim, usize) -> f64,
@@ -277,27 +252,23 @@ impl Task for FollowTemptation {
     }
 }
 
-/// `BabyFollowAdult`: a baby walks to the nearest visible adult when it is within the follow
-/// range but not too near.
+/// Applies to a baby within the range but not too near.
 #[derive(Clone, Debug)]
 pub struct BabyFollowAdult {
-    /// `followRange`, inclusive.
+    /// Both ends are included.
     pub range: (i32, i32),
     pub speed: f32,
-    /// The `Function<LivingEntity, Float>` form of the speed, which `speed` stands for if none.
+    /// Replaces `speed` when set.
     pub speed_fn: Option<fn(&Sim, usize) -> f32>,
-    /// `nearestVisibleType`.
     pub memory: Memory,
     pub target_eye: bool,
 }
 
-/// `BabyFollowAdult.create(followRange, speedModifier)`.
 pub fn baby_follow_adult(range: (i32, i32), speed: f32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(BabyFollowAdult { range, speed, speed_fn: None, memory: Memory::NearestVisibleAdult, target_eye: false })
 }
 
-/// `BabyFollowAdult.create(followRange, speedModifier, nearestVisibleType, targetEyeHeight)`
-/// with the speed given by a function of the mob.
+/// The speed is a function of the mob.
 pub fn baby_follow_adult_with(
     range: (i32, i32),
     speed: fn(&Sim, usize) -> f32,
@@ -349,7 +320,6 @@ impl Trigger for BabyFollowAdult {
     }
 }
 
-/// `RandomLookAround`: looks a drawn way, then waits a drawn time.
 #[derive(Clone, Debug)]
 pub struct RandomLookAround {
     pub interval: (i32, i32),
@@ -358,7 +328,6 @@ pub struct RandomLookAround {
     pub pitch_range: f32,
 }
 
-/// `new RandomLookAround(interval, maxYaw, minPitch, maxPitch)`.
 pub fn random_look_around(
     interval: (i32, i32),
     max_yaw: f32,
@@ -372,7 +341,6 @@ pub fn random_look_around(
     Behavior::with_default_duration(t, entry).boxed()
 }
 
-/// `Vec3.directionFromRotation(rotX, rotY)`.
 pub(crate) fn direction_from_rotation(rot_x: f32, rot_y: f32) -> [f64; 3] {
     let rad = std::f32::consts::PI / 180.0;
     let y_cos = cos((-rot_y * rad - std::f32::consts::PI) as f64);
@@ -390,11 +358,8 @@ impl Task for RandomLookAround {
     fn start(&mut self, sim: &mut Sim, me: usize, _time: i64) {
         let y_rot = sim.living(me).y_rot;
         let r = &mut sim.entities[me].random;
-        // RANDOM: `random.nextFloat() * this.pitchRange + this.minPitch` on `body.getRandom()`.
         let pitch = clamp(r.next_float() * self.pitch_range + self.min_pitch, -90.0, 90.0);
-        // RANDOM: `body.getYRot() + 2.0F * random.nextFloat() * this.maxYaw - this.maxYaw`.
         let rotation = wrap_degrees(y_rot + 2.0 * r.next_float() * self.max_yaw - self.max_yaw);
-        // RANDOM: `this.interval.sample(random)`.
         let cooldown = sample(r, self.interval.0, self.interval.1);
         let d = direction_from_rotation(pitch, rotation);
         let e = &sim.entities[me];
@@ -405,28 +370,24 @@ impl Task for RandomLookAround {
     }
 }
 
-/// `RandomStroll.stroll`: sets a walk target `LandRandomPos.getPos(body, 10, 7)` picks, or
-/// erases it when none is found.
+/// Erases the walk target when no position is found.
 #[derive(Clone, Debug)]
 pub struct RandomStroll {
     pub speed: f32,
     pub may_stroll_from_water: bool,
-    /// `LandRandomPos.getPos`'s horizontal and vertical distances: 10 and 7 by default.
+    /// The distances for `LandRandomPos.getPos`.
     pub max_xz: i32,
     pub max_y: i32,
 }
 
-/// `RandomStroll.stroll(speedModifier)`.
 pub fn random_stroll(speed: f32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(RandomStroll { speed, may_stroll_from_water: true, max_xz: 10, max_y: 7 })
 }
 
-/// `RandomStroll.stroll(speedModifier, mayStrollFromWater)`.
 pub fn random_stroll_from_water(speed: f32, may_stroll_from_water: bool) -> Box<dyn BehaviorControl> {
     OneShot::boxed(RandomStroll { speed, may_stroll_from_water, max_xz: 10, max_y: 7 })
 }
 
-/// `RandomStroll.stroll(speedModifier, maxHorizontalDistance, maxVerticalDistance)`.
 pub fn random_stroll_within(speed: f32, max_xz: i32, max_y: i32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(RandomStroll { speed, may_stroll_from_water: true, max_xz, max_y })
 }
@@ -447,7 +408,6 @@ impl Trigger for RandomStroll {
         if !self.may_stroll_from_water && sim.is_in_water(me) {
             return false;
         }
-        // RANDOM: `LandRandomPos.getPos(body, maxXz, maxY)`, from the mob's generator.
         let p = sim.mob_land_random_pos(me, self.max_xz, self.max_y);
         let v = p.map(|p| MemoryValue::Walk(WalkTarget::to_point(p, self.speed, 0)));
         sim.brain_mut(me).set_opt(Memory::WalkTarget, v);
@@ -455,23 +415,19 @@ impl Trigger for RandomStroll {
     }
 }
 
-/// `SetWalkTargetFromLookTarget`: walks to what it looks at.
 #[derive(Clone, Debug)]
 pub struct SetWalkTargetFromLookTarget {
     pub speed: f32,
     pub close_enough: i32,
-    /// `canSetWalkTargetPredicate` and the speed as a function of the mob, if given.
+    /// The `canSetWalkTargetPredicate`. `speed_fn` replaces `speed` when set.
     pub can_set: Option<fn(&Sim, usize) -> bool>,
     pub speed_fn: Option<fn(&Sim, usize) -> f32>,
 }
 
-/// `SetWalkTargetFromLookTarget.create(speedModifier, closeEnoughDistance)`.
 pub fn set_walk_target_from_look_target(speed: f32, close_enough: i32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(SetWalkTargetFromLookTarget { speed, close_enough, can_set: None, speed_fn: None })
 }
 
-/// `SetWalkTargetFromLookTarget.create(canSetWalkTargetPredicate, speedModifier,
-/// closeEnoughDistance)`.
 pub fn set_walk_target_from_look_target_if(
     can_set: fn(&Sim, usize) -> bool,
     speed: fn(&Sim, usize) -> f32,

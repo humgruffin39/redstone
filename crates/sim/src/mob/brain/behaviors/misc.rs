@@ -1,9 +1,3 @@
-//! General behaviors: `EraseMemoryIf`, `CopyMemoryWithExpiry`, `SetLookAndInteract`,
-//! `InteractWith`, `GoToWantedItem`, `Mount`, `DismountOrSkipMounting`, `TriggerGate`,
-//! `BecomePassiveIfMemoryPresent`, `SetEntityLookTarget`, `SetWalkTargetAwayFrom`,
-//! `StayCloseToTarget`, `GoToTargetLocation`, `BehaviorBuilder.triggerIf` and `sequence`; and
-//! `MobCategory`, which `SetEntityLookTarget` can filter by.
-
 use super::idle::sample;
 use crate::Sim;
 use crate::entity::EntityKind;
@@ -11,7 +5,6 @@ use crate::mob::brain::behavior::{BehaviorControl, OneShot, Status, Trigger};
 use crate::mob::brain::memory::{Memory, MemoryStatus, MemoryValue, PositionTracker, WalkTarget};
 use crate::random::LegacyRandom;
 
-/// `MobCategory`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MobCategory {
     Monster,
@@ -24,7 +17,7 @@ pub enum MobCategory {
     Misc,
 }
 
-/// `EntityType.getCategory()`, from `EntityTypes`' builders (every type not listed is `MISC`).
+/// Every type not listed is `MISC`, as in `EntityTypes`.
 pub fn mob_category(id: &str) -> MobCategory {
     let name = id.strip_prefix("minecraft:").unwrap_or(id);
     const CREATURE: &[&str] = &[
@@ -57,14 +50,12 @@ pub fn mob_category(id: &str) -> MobCategory {
     }
 }
 
-/// `EraseMemoryIf`: erases a memory that is present when a test of the mob passes.
 #[derive(Clone, Debug)]
 pub struct EraseMemoryIf {
     pub predicate: fn(&mut Sim, usize) -> bool,
     pub memory: Memory,
 }
 
-/// `EraseMemoryIf.create(predicate, memoryType)`.
 pub fn erase_memory_if(predicate: fn(&mut Sim, usize) -> bool, memory: Memory) -> Box<dyn BehaviorControl> {
     OneShot::boxed(EraseMemoryIf { predicate, memory })
 }
@@ -87,17 +78,15 @@ impl Trigger for EraseMemoryIf {
     }
 }
 
-/// `CopyMemoryWithExpiry`: copies a memory into an absent one for a drawn time.
 #[derive(Clone, Debug)]
 pub struct CopyMemoryWithExpiry {
     pub copy_if: fn(&mut Sim, usize) -> bool,
     pub source: Memory,
     pub target: Memory,
-    /// `durationOfCopy`, a `UniformInt` (both ends included).
+    /// Both ends are included.
     pub duration: (i32, i32),
 }
 
-/// `CopyMemoryWithExpiry.create(copyIfTrue, sourceMemory, targetMemory, durationOfCopy)`.
 pub fn copy_memory_with_expiry(
     copy_if: fn(&mut Sim, usize) -> bool,
     source: Memory,
@@ -122,22 +111,19 @@ impl Trigger for CopyMemoryWithExpiry {
             return false;
         }
         let Some(v) = sim.brain(me).get(self.source).cloned() else { return false };
-        // RANDOM: `durationOfCopy.sample(level.getRandom())`.
         let ttl = sample(&mut sim.random, self.duration.0, self.duration.1);
         sim.brain_mut(me).set_with_expiry(self.target, v, ttl as i64);
         true
     }
 }
 
-/// `SetLookAndInteract`: looks at and takes as its interaction target the nearest visible
-/// entity of a type within a range.
+/// Picks the nearest visible entity of the type within the range.
 #[derive(Clone, Debug)]
 pub struct SetLookAndInteract {
     pub type_id: &'static str,
     pub range_sqr: i32,
 }
 
-/// `SetLookAndInteract.create(type, interactionRange)`.
 pub fn set_look_and_interact(type_id: &'static str, range: i32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(SetLookAndInteract { type_id, range_sqr: range * range })
 }
@@ -173,8 +159,7 @@ impl Trigger for SetLookAndInteract {
     }
 }
 
-/// `InteractWith`: when a visible entity of a type that passes the target filter is about,
-/// walks to the nearest such within range, remembering it in a memory.
+/// Remembers the nearest visible entity of the type that passes the filter, and walks to it.
 #[derive(Clone, Debug)]
 pub struct InteractWith {
     pub type_id: &'static str,
@@ -186,8 +171,6 @@ pub struct InteractWith {
     pub stop_distance: i32,
 }
 
-/// `InteractWith.of(type, interactionRange, selfFilter, targetFilter, interactionTarget,
-/// speedModifier, stopDistance)`.
 pub fn interact_with(
     type_id: &'static str,
     range: i32,
@@ -201,7 +184,6 @@ pub fn interact_with(
     OneShot::boxed(InteractWith { type_id, range_sqr, self_filter, target_filter, memory, speed, stop_distance })
 }
 
-/// `InteractWith.of(type, interactionRange, interactionTarget, speedModifier, stopDistance)`.
 pub fn interact_with_type(
     type_id: &'static str,
     range: i32,
@@ -233,7 +215,7 @@ impl Trigger for InteractWith {
         }
         let (ty, tf) = (self.type_id, self.target_filter);
         let valid = move |s: &mut Sim, j: usize| s.entity_type_id(j) == ty && tf(s, j);
-        // `selfFilter.test(body) && entities.contains(isTargetValid)`.
+        // `entities.contains(isTargetValid)` tests all visible entities, whatever their distance.
         if !(self.self_filter)(sim, me) || sim.visible_find_closest(me, valid).is_none() {
             return false;
         }
@@ -250,7 +232,6 @@ impl Trigger for InteractWith {
     }
 }
 
-/// `GoToWantedItem`: walks to the wanted item it saw, when near enough and not cooling down.
 #[derive(Clone, Debug)]
 pub struct GoToWantedItem {
     pub predicate: fn(&mut Sim, usize) -> bool,
@@ -259,7 +240,6 @@ pub struct GoToWantedItem {
     pub max_dist: i32,
 }
 
-/// `GoToWantedItem.create(predicate, speedModifier, interruptOngoingWalk, maxDistToWalk)`.
 pub fn go_to_wanted_item(
     predicate: fn(&mut Sim, usize) -> bool,
     speed: f32,
@@ -307,13 +287,12 @@ impl Trigger for GoToWantedItem {
     }
 }
 
-/// `Mount`: walks to its ride target, and gets on within a block.
+/// Walks to the ride target and mounts it within 1 block.
 #[derive(Clone, Debug)]
 pub struct Mount {
     pub speed: f32,
 }
 
-/// `Mount.create(speedModifier)`.
 pub fn mount(speed: f32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(Mount { speed })
 }
@@ -350,16 +329,15 @@ impl Trigger for Mount {
     }
 }
 
-/// `DismountOrSkipMounting`: gets off (and forgets the ride target) when the vehicle is dead,
-/// too far, or the test says not to ride it.
+/// Dismounts, or forgets the ride target, when the vehicle is dead, too far away or refused by
+/// `dont_ride_if`.
 #[derive(Clone, Debug)]
 pub struct DismountOrSkipMounting {
     pub max_walk_dist: i32,
-    /// `dontRideIf`: given the simulator, the mob and the vehicle.
+    /// Takes the mob and the vehicle.
     pub dont_ride_if: fn(&mut Sim, usize, usize) -> bool,
 }
 
-/// `DismountOrSkipMounting.create(maxWalkDistToRideTarget, dontRideIf)`.
 pub fn dismount_or_skip_mounting(max_walk_dist: i32, dont_ride_if: fn(&mut Sim, usize, usize) -> bool) -> Box<dyn BehaviorControl> {
     OneShot::boxed(DismountOrSkipMounting { max_walk_dist, dont_ride_if })
 }
@@ -382,7 +360,7 @@ impl Trigger for DismountOrSkipMounting {
         if current.is_none() && target_uid.is_none() {
             return false;
         }
-        // A remembered vehicle that is gone is not alive, so not valid.
+        // A remembered vehicle that is gone counts as not alive.
         let vehicle = current.or_else(|| target_uid.and_then(|u| sim.index_of(u)));
         if let Some(v) = vehicle
             && sim.is_alive(v)
@@ -397,9 +375,8 @@ impl Trigger for DismountOrSkipMounting {
     }
 }
 
-/// `TriggerGate`: runs its triggers (all, or until one fires), in a weighted shuffled order or
-/// as given. Its `ShufflingList` draws from its own `RandomSource.create()`, which the game
-/// seeds uniquely; the simulator seeds it as it seeds entities.
+/// The game's `ShufflingList` has a generator of its own with a unique seed; the simulator seeds it
+/// as it seeds entities.
 #[derive(Clone, Debug)]
 pub struct TriggerGate {
     entries: Vec<(Box<dyn BehaviorControl>, i32, f64)>,
@@ -408,21 +385,19 @@ pub struct TriggerGate {
     random: LegacyRandom,
 }
 
-/// `TriggerGate.triggerGate(weightedTriggers, orderPolicy, runningPolicy)`: each trigger is a
-/// [`OneShot`] (as the other constructors here give), which is stopped again at once.
+/// Each trigger must be a [`OneShot`]; it is stopped at once after it starts.
 pub fn trigger_gate(
     sim: &mut Sim,
     triggers: Vec<(Box<dyn BehaviorControl>, i32)>,
     shuffled: bool,
     run_one: bool,
 ) -> Box<dyn BehaviorControl> {
-    // `RandomSource.create()`: see the type's documentation.
+    // Stands in for `RandomSource.create()`.
     let random = LegacyRandom::new(sim.entity_seeds.next_long());
     let entries = triggers.into_iter().map(|(b, w)| (b, w, 0.0)).collect();
     OneShot::boxed(TriggerGate { entries, shuffled, run_one, random })
 }
 
-/// `TriggerGate.triggerOneShuffled(weightedTriggers)`.
 pub fn trigger_one_shuffled(sim: &mut Sim, triggers: Vec<(Box<dyn BehaviorControl>, i32)>) -> Box<dyn BehaviorControl> {
     trigger_gate(sim, triggers, true, true)
 }
@@ -439,8 +414,7 @@ impl Trigger for TriggerGate {
     fn trigger(&mut self, sim: &mut Sim, me: usize, time: i64) -> bool {
         if self.shuffled {
             for e in &mut self.entries {
-                // RANDOM: `this.random.nextFloat()` on the list's own generator, which the game
-                // seeds uniquely: the simulator cannot know it.
+                // `ShufflingList.shuffle` draws one float for each entry.
                 let r = self.random.next_float();
                 e.2 = -(r as f64).powf((1.0f32 / e.1 as f32) as f64);
             }
@@ -461,15 +435,13 @@ impl Trigger for TriggerGate {
     }
 }
 
-/// `BecomePassiveIfMemoryPresent`: while a memory is present, forgets the attack target and
-/// stays pacified for a while.
+/// Forgets the attack target and stays pacified for `duration` ticks.
 #[derive(Clone, Debug)]
 pub struct BecomePassiveIfMemoryPresent {
     pub pacifying: Memory,
     pub duration: i32,
 }
 
-/// `BecomePassiveIfMemoryPresent.create(pacifyingMemory, pacifyDuration)`.
 pub fn become_passive_if_memory_present(pacifying: Memory, duration: i32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(BecomePassiveIfMemoryPresent { pacifying, duration })
 }
@@ -499,31 +471,25 @@ impl Trigger for BecomePassiveIfMemoryPresent {
     }
 }
 
-/// What `SetEntityLookTarget` looks for.
+/// The overloads of `SetEntityLookTarget.create`.
 #[derive(Clone, Copy, Debug)]
 pub enum LookFilter {
-    /// `create(maxDist)`.
     Any,
-    /// `create(EntityType, maxDist)`.
     Type(&'static str),
-    /// `create(MobCategory, maxDist)`.
     Category(MobCategory),
-    /// `create(Predicate, maxDist)`: a test of the other entity.
+    /// Takes the other entity.
     Pred(fn(&Sim, usize) -> bool),
-    /// `create(Predicate, maxDist)` with a predicate that knows the looker: a test of the
-    /// looker and the other entity.
+    /// Takes the looker and the other entity.
     PredOf(fn(&Sim, usize, usize) -> bool),
 }
 
-/// `SetEntityLookTarget`: looks at the nearest visible entity that passes the filter, within a
-/// distance and not riding it.
+/// Ignores the passengers of the mob.
 #[derive(Clone, Debug)]
 pub struct SetEntityLookTarget {
     pub filter: LookFilter,
     pub max_dist_sqr: f32,
 }
 
-/// `SetEntityLookTarget.create(...)`.
 pub fn set_entity_look_target(filter: LookFilter, max_dist: f32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(SetEntityLookTarget { filter, max_dist_sqr: max_dist * max_dist })
 }
@@ -564,8 +530,6 @@ impl Trigger for SetEntityLookTarget {
     }
 }
 
-/// `SetWalkTargetAwayFrom`: flees a remembered block (`pos`, from its bottom center) or entity
-/// (`entity`) that is too near, trying ten spots `LandRandomPos.getPosAway(body, 16, 7, ...)`.
 #[derive(Clone, Debug)]
 pub struct SetWalkTargetAwayFrom {
     pub memory: Memory,
@@ -574,7 +538,6 @@ pub struct SetWalkTargetAwayFrom {
     pub interrupt_current_walk: bool,
 }
 
-/// `SetWalkTargetAwayFrom.pos` or `.entity`, by what the memory holds.
 pub fn set_walk_target_away_from(
     memory: Memory,
     speed: f32,
@@ -626,8 +589,6 @@ impl Trigger for SetWalkTargetAwayFrom {
             }
         }
         for _ in 0..10 {
-            // RANDOM: `LandRandomPos.getPosAway(body, 16, 7, avoidPosition)`, from the mob's
-            // generator.
             if let Some(p) = sim.mob_land_random_pos_away(me, 16, 7, avoid) {
                 sim.brain_mut(me).set(Memory::WalkTarget, MemoryValue::Walk(WalkTarget::to_point(p, self.speed, 0)));
                 break;
@@ -637,20 +598,15 @@ impl Trigger for SetWalkTargetAwayFrom {
     }
 }
 
-/// `StayCloseToTarget`: walks back to a target that is too far.
 #[derive(Clone, Debug)]
 pub struct StayCloseToTarget {
-    /// `targetPositionGetter`.
     pub target: fn(&mut Sim, usize) -> Option<PositionTracker>,
-    /// `shouldRunPredicate`.
     pub should_run: fn(&mut Sim, usize) -> bool,
     pub close_enough: i32,
     pub too_far: i32,
     pub speed: f32,
 }
 
-/// `StayCloseToTarget.create(targetPositionGetter, shouldRunPredicate, closeEnough, tooFar,
-/// speedModifier)`.
 pub fn stay_close_to_target(
     target: fn(&mut Sim, usize) -> Option<PositionTracker>,
     should_run: fn(&mut Sim, usize) -> bool,
@@ -694,16 +650,15 @@ impl Trigger for StayCloseToTarget {
     }
 }
 
-/// `BehaviorBuilder.triggerIf(predicate)`, or `triggerIf(predicate, behavior)` (which is
-/// `sequence(triggerIf(predicate), behavior)`): fires when the test of the mob passes and, with
-/// a behavior, when that fires too. The behavior is a [`OneShot`], stopped again at once.
+/// With `then` it is `sequence(triggerIf(predicate), behavior)`, which fires only if both do.
+/// `then` must be a [`OneShot`]; it is stopped at once after it starts.
 #[derive(Clone, Debug)]
 pub struct TriggerIf {
     pub predicate: fn(&mut Sim, usize) -> bool,
     pub then: Option<Box<dyn BehaviorControl>>,
 }
 
-/// `BehaviorBuilder.triggerIf(predicate, behavior)`; `None` for `triggerIf(predicate)` alone.
+/// Without `then` it is `triggerIf(predicate)`.
 pub fn trigger_if(
     predicate: fn(&mut Sim, usize) -> bool,
     then: Option<Box<dyn BehaviorControl>>,
@@ -733,8 +688,7 @@ impl Trigger for TriggerIf {
     }
 }
 
-/// `GoToTargetLocation`: with no attack or walk target, walks near a remembered block (one
-/// beside it drawn at random) until within the distance.
+/// The walk target is the remembered block, moved by up to 1 block along x and z.
 #[derive(Clone, Debug)]
 pub struct GoToTargetLocation {
     pub memory: Memory,
@@ -742,7 +696,6 @@ pub struct GoToTargetLocation {
     pub speed: f32,
 }
 
-/// `GoToTargetLocation.create(locationMemory, closeEnoughDist, speedModifier)`.
 pub fn go_to_target_location(memory: Memory, close_enough: i32, speed: f32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(GoToTargetLocation { memory, close_enough, speed })
 }
@@ -768,16 +721,13 @@ impl Trigger for GoToTargetLocation {
         }
         let Some(at) = sim.brain(me).get_pos(self.memory) else { return false };
         let body = sim.entities[me].block_pos();
-        // `Vec3i.closerThan(other, distance)`: the squared distance between the blocks.
         let (dx, dy, dz) = ((at.x - body.x) as f64, (at.y - body.y) as f64, (at.z - body.z) as f64);
         let d = self.close_enough as f64;
         if dx * dx + dy * dy + dz * dz >= d * d {
-            // RANDOM: `getNearbyPos`: `random.nextInt(3) - 1` for x, then for z, on
-            // `level.getRandom()`.
+            // `getNearbyPos` draws x before z.
             let ox = sim.random.next_int(3) - 1;
             let oz = sim.random.next_int(3) - 1;
             let p = rdk_core::Pos::new(at.x + ox, at.y, at.z + oz);
-            // `setWalkAndLookTargetMemories(body, pos, speed, closeEnough)`.
             let t = PositionTracker::block(p);
             let b = sim.brain_mut(me);
             b.set(Memory::LookTarget, MemoryValue::Look(t.clone()));
@@ -789,7 +739,6 @@ impl Trigger for GoToTargetLocation {
 }
 
 impl Sim {
-    /// Whether entity `i` is an item entity.
     pub fn is_item_entity(&self, i: usize) -> bool {
         matches!(self.entities[i].kind, EntityKind::Item { .. })
     }

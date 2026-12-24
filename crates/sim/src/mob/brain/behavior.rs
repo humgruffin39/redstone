@@ -1,37 +1,27 @@
-//! `BehaviorControl` and its shapes: `Behavior` (entry conditions, a drawn duration, start,
-//! tick, stop), `OneShot` (a trigger the builder DSL makes), `GateBehavior` and `RunOne`
-//! (behaviors run in a drawn order), and `DoNothing`.
-
 use super::memory::{Memory, MemoryStatus};
 use crate::Sim;
 use crate::random::LegacyRandom;
 use std::fmt::Debug;
 
-/// `Behavior.Status`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Stopped,
     Running,
 }
 
-/// `BehaviorControl`. Methods get the mob as an index and the game time.
 pub trait BehaviorControl: Send + Debug + BehaviorClone {
-    /// The class name, for debugging and tests.
+    /// The Java class name, for debugging and tests.
     fn name(&self) -> &'static str;
 
-    /// `getStatus`.
     fn status(&self) -> Status;
 
-    /// `getRequiredMemories`: the memories it reads, which the brain registers.
+    /// The memories that the brain must register.
     fn required_memories(&self) -> Vec<Memory>;
 
-    /// `tryStart`.
     fn try_start(&mut self, sim: &mut Sim, me: usize, time: i64) -> bool;
 
-    /// `tickOrStop`.
     fn tick_or_stop(&mut self, sim: &mut Sim, me: usize, time: i64);
 
-    /// `doStop`.
     fn do_stop(&mut self, sim: &mut Sim, me: usize, time: i64);
 }
 
@@ -51,47 +41,38 @@ impl Clone for Box<dyn BehaviorControl> {
     }
 }
 
-/// What a `Behavior` subclass overrides; [`Behavior`] wraps it with the status, the drawn
-/// duration and the entry conditions.
+/// What a subclass of `Behavior` overrides.
 pub trait Task: Send + Debug + Clone + 'static {
-    /// The class name.
     fn name(&self) -> &'static str;
 
-    /// `checkExtraStartConditions`.
     fn check_extra_start_conditions(&mut self, _sim: &mut Sim, _me: usize) -> bool {
         true
     }
 
-    /// `canStillUse`.
     fn can_still_use(&mut self, _sim: &mut Sim, _me: usize, _time: i64) -> bool {
         false
     }
 
-    /// Whether `timedOut` is `Behavior`'s; false for a subclass that never times out.
+    /// False for a subclass whose `timedOut` is always false.
     fn times_out(&self) -> bool {
         true
     }
 
-    /// `start`.
     fn start(&mut self, _sim: &mut Sim, _me: usize, _time: i64) {}
 
-    /// `tick`.
     fn tick(&mut self, _sim: &mut Sim, _me: usize, _time: i64) {}
 
-    /// `stop`.
     fn stop(&mut self, _sim: &mut Sim, _me: usize, _time: i64) {}
 
-    /// `stop` for a subclass that asks `timedOut(time)` in it: given whether it has.
+    /// For a subclass whose `stop` asks `timedOut(time)`.
     fn stop_timed(&mut self, sim: &mut Sim, me: usize, time: i64, _timed_out: bool) {
         self.stop(sim, me, time);
     }
 }
 
-/// `Behavior`: a [`Task`] with its entry conditions and its duration range.
 #[derive(Clone, Debug)]
 pub struct Behavior<T: Task> {
     pub task: T,
-    /// `entryCondition`.
     pub entry: Vec<(Memory, MemoryStatus)>,
     pub min_duration: i32,
     pub max_duration: i32,
@@ -100,30 +81,27 @@ pub struct Behavior<T: Task> {
 }
 
 impl<T: Task> Behavior<T> {
-    /// `new Behavior(entryCondition, minDuration, maxDuration)`.
     pub fn new(task: T, entry: Vec<(Memory, MemoryStatus)>, min_duration: i32, max_duration: i32) -> Behavior<T> {
         Behavior { task, entry, min_duration, max_duration, status: Status::Stopped, end_timestamp: 0 }
     }
 
-    /// `new Behavior(entryCondition)`: `DEFAULT_DURATION`, 60 ticks.
+    /// `DEFAULT_DURATION` is 60 ticks.
     pub fn with_default_duration(task: T, entry: Vec<(Memory, MemoryStatus)>) -> Behavior<T> {
         Behavior::new(task, entry, 60, 60)
     }
 
-    /// Boxed, for a brain.
     pub fn boxed(self) -> Box<dyn BehaviorControl> {
         Box::new(self)
     }
 
-    /// The behavior as an anonymous subclass whose `start` does `before` first, then the
-    /// behavior's own (a sniffer that stops sniffing to panic).
+    /// Runs `before` ahead of the behaviour's own `start`, as an anonymous subclass does in Java.
     pub fn start_first(self, before: fn(&mut Sim, usize)) -> Box<dyn BehaviorControl> {
         let Behavior { task, entry, min_duration, max_duration, .. } = self;
         Behavior::new(StartFirst { inner: task, before }, entry, min_duration, max_duration).boxed()
     }
 }
 
-/// A [`Task`] whose `start` runs a function before the task's own.
+/// A [`Task`] with a function that runs before its `start`.
 #[derive(Clone)]
 pub struct StartFirst<T: Task> {
     pub inner: T,
@@ -189,8 +167,7 @@ impl<T: Task> BehaviorControl for Behavior<T> {
             return false;
         }
         self.status = Status::Running;
-        // RANDOM: `this.minDuration + level.getRandom().nextInt(this.maxDuration + 1 -
-        // this.minDuration)`, drawn even when the two are equal.
+        // The draw happens even when the two durations are equal.
         let duration = self.min_duration + sim.random.next_int(self.max_duration + 1 - self.min_duration);
         self.end_timestamp = time + duration as i64;
         self.task.start(sim, me, time);
@@ -208,27 +185,23 @@ impl<T: Task> BehaviorControl for Behavior<T> {
 
     fn do_stop(&mut self, sim: &mut Sim, me: usize, time: i64) {
         self.status = Status::Stopped;
-        // `timedOut(time)`: `time > this.endTimestamp`.
+        // `timedOut(time)` ignores `times_out` here.
         let timed_out = time > self.end_timestamp;
         self.task.stop_timed(sim, me, time, timed_out);
     }
 }
 
-/// A trigger the behavior builder makes (`BehaviorBuilder.create`): it checks its memory
-/// conditions (each `present`, `absent` or `registered`, failing for an unregistered memory),
-/// then runs.
+/// A trigger of `BehaviorBuilder.create`. Its conditions fail for a memory that is not registered.
 pub trait Trigger: Send + Debug + Clone + 'static {
-    /// A name, for debugging.
     fn name(&self) -> &'static str;
 
-    /// The memories its conditions name.
     fn memories(&self) -> Vec<Memory>;
 
-    /// `trigger`: the conditions, then the body; whether it fired.
+    /// Checks the conditions, then runs the body. Returns whether it fired.
     fn trigger(&mut self, sim: &mut Sim, me: usize, time: i64) -> bool;
 }
 
-/// `OneShot`: runs its trigger when started, and stops when next ticked.
+/// Stops when next ticked.
 #[derive(Clone, Debug)]
 pub struct OneShot<T: Trigger> {
     pub trigger: T,
@@ -240,7 +213,6 @@ impl<T: Trigger> OneShot<T> {
         OneShot { trigger, status: Status::Stopped }
     }
 
-    /// Boxed, for a brain.
     pub fn boxed(trigger: T) -> Box<dyn BehaviorControl> {
         Box::new(OneShot::new(trigger))
     }
@@ -277,21 +249,18 @@ impl<T: Trigger> BehaviorControl for OneShot<T> {
     }
 }
 
-/// `GateBehavior.OrderPolicy`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrderPolicy {
     Ordered,
     Shuffled,
 }
 
-/// `GateBehavior.RunningPolicy`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunningPolicy {
     RunOne,
     TryAll,
 }
 
-/// A `ShufflingList.WeightedEntry`.
 #[derive(Clone, Debug)]
 struct Weighted {
     behavior: Box<dyn BehaviorControl>,
@@ -299,11 +268,8 @@ struct Weighted {
     rand_weight: f64,
 }
 
-/// `GateBehavior`: starts its behaviors (all, or the first that will, in a weighted shuffled
-/// order or as given), runs while any of them does.
-///
-/// Its `ShufflingList` draws from its own `RandomSource.create()`, seeded uniquely in the game:
-/// the simulator seeds it as it seeds entities, so the order it draws is not the game's.
+/// The game's `ShufflingList` has a generator of its own with a unique seed. The simulator seeds it
+/// as it seeds entities, so the shuffled order is not the game's.
 #[derive(Clone, Debug)]
 pub struct GateBehavior {
     pub name: &'static str,
@@ -312,13 +278,12 @@ pub struct GateBehavior {
     pub order: OrderPolicy,
     pub running: RunningPolicy,
     entries: Vec<Weighted>,
-    /// `ShufflingList.random`.
     random: LegacyRandom,
     status: Status,
 }
 
 impl GateBehavior {
-    /// `new GateBehavior(...)`; takes the shuffling list's seed from the simulator.
+    /// Takes a seed from `sim`.
     pub fn new(
         sim: &mut Sim,
         entry: Vec<(Memory, MemoryStatus)>,
@@ -327,8 +292,7 @@ impl GateBehavior {
         running: RunningPolicy,
         behaviors: Vec<(Box<dyn BehaviorControl>, i32)>,
     ) -> GateBehavior {
-        // `RandomSource.create()`: `RandomSupport.generateUniqueSeed()`, which the game takes from
-        // the clock; the simulator takes it where it takes entities' seeds.
+        // Stands in for `RandomSupport.generateUniqueSeed()`, which depends on the clock.
         let random = LegacyRandom::new(sim.entity_seeds.next_long());
         let entries =
             behaviors.into_iter().map(|(behavior, weight)| Weighted { behavior, weight, rand_weight: 0.0 }).collect();
@@ -344,24 +308,22 @@ impl GateBehavior {
         }
     }
 
-    /// `ShufflingList.shuffle`: each entry draws `-(random ^ (1 / weight))`, then a stable
-    /// sort by it.
+    /// `ShufflingList.shuffle`; the sort must be stable.
     fn shuffle(&mut self) {
         for e in &mut self.entries {
-            // RANDOM: `this.random.nextFloat()` on the list's own generator, which the game
-            // seeds uniquely: the simulator cannot know it.
+            // The game's weight is `-(random ^ (1 / weight))`, with the exponent computed as a
+            // float.
             let r = self.random.next_float();
             e.rand_weight = -(r as f64).powf((1.0f32 / e.weight as f32) as f64);
         }
         self.entries.sort_by(|a, b| a.rand_weight.total_cmp(&b.rand_weight));
     }
 
-    /// The behaviors' names in the list's order now, for tests.
+    /// The names in the current order, for tests.
     pub fn order_now(&self) -> Vec<&'static str> {
         self.entries.iter().map(|e| e.behavior.name()).collect()
     }
 
-    /// Boxed, for a brain.
     pub fn boxed(self) -> Box<dyn BehaviorControl> {
         Box::new(self)
     }
@@ -427,8 +389,7 @@ impl BehaviorControl for GateBehavior {
     }
 }
 
-/// `new RunOne(entryCondition, weightedBehaviors)`: a shuffled gate that starts the first
-/// behavior that will.
+/// Starts the first behaviour that will, in a shuffled order.
 pub fn run_one(
     sim: &mut Sim,
     entry: Vec<(Memory, MemoryStatus)>,
@@ -439,7 +400,6 @@ pub fn run_one(
     g
 }
 
-/// `DoNothing`: runs for a drawn time.
 #[derive(Clone, Debug)]
 pub struct DoNothing {
     pub min_duration: i32,
@@ -453,7 +413,6 @@ impl DoNothing {
         DoNothing { min_duration, max_duration, status: Status::Stopped, end_timestamp: 0 }
     }
 
-    /// Boxed, for a brain.
     pub fn boxed(min_duration: i32, max_duration: i32) -> Box<dyn BehaviorControl> {
         Box::new(DoNothing::new(min_duration, max_duration))
     }
@@ -474,8 +433,6 @@ impl BehaviorControl for DoNothing {
 
     fn try_start(&mut self, sim: &mut Sim, _me: usize, time: i64) -> bool {
         self.status = Status::Running;
-        // RANDOM: `this.minDuration + level.getRandom().nextInt(this.maxDuration + 1 -
-        // this.minDuration)`.
         let duration = self.min_duration + sim.random.next_int(self.max_duration + 1 - self.min_duration);
         self.end_timestamp = time + duration as i64;
         true

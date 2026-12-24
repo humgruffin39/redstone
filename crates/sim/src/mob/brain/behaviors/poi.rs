@@ -1,10 +1,4 @@
-//! Behaviors around points of interest, homes and villages: `AcquirePoi`, `ValidateNearbyPoi`,
-//! `StrollAroundPoi`, `StrollToPoi`, `StrollToPoiList`, `InteractWithDoor`, `SleepInBed`,
-//! `WakeUp`, `SetClosestHomeAsWalkTarget`, `InsideBrownianWalk`, `GoToClosestVillage`,
-//! `VillageBoundRandomStroll`, `MoveToSkySeeingSpot`, `LocateHidingPlace`, `SetHiddenState`,
-//! `UpdateActivityFromSchedule`; and `AcquirePoi.findPathToPois`.
-//!
-//! A `GlobalPos` is a [`MemoryValue::Pos`]: a mob remembers only places in its own dimension.
+//! A `GlobalPos` is a [`MemoryValue::Pos`], as a mob remembers only places in its own dimension.
 
 use crate::Sim;
 use crate::blocks::P;
@@ -19,28 +13,22 @@ use crate::random::LegacyRandom;
 use crate::vibration::Source;
 use rdk_core::Pos;
 
-/// A test of a point of interest's type.
 pub type PoiPredicate = fn(PoiType) -> bool;
 
-/// `BlockPos.closerToCenterThan(position, distance)`.
 pub fn closer_to_center(p: Pos, at: [f64; 3], d: f64) -> bool {
     let (dx, dy, dz) = (p.x as f64 + 0.5 - at[0], p.y as f64 + 0.5 - at[1], p.z as f64 + 0.5 - at[2]);
     dx * dx + dy * dy + dz * dz < d * d
 }
 
-/// `Vec3.atBottomCenterOf(pos)`.
 pub fn bottom_center(p: Pos) -> [f64; 3] {
     [p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5]
 }
 
-/// `new WalkTarget(BlockPos, speedModifier, closeEnoughDist)`.
 pub fn walk_to_block(p: Pos, speed: f32, close_enough: i32) -> MemoryValue {
     MemoryValue::Walk(WalkTarget { target: crate::mob::brain::PositionTracker::block(p), speed, close_enough })
 }
 
-/// `AcquirePoi.findPathToPois(body, pois)`: one path to the nearest of the points (the
-/// targets in a `HashSet<BlockPos>`, given here in the order the points came), within the
-/// largest `validRange`.
+/// One path to the nearest of the points, within the largest `validRange`.
 pub fn find_path_to_pois(sim: &mut Sim, me: usize, pois: &[(PoiType, Pos)]) -> Option<Path> {
     if pois.is_empty() {
         return None;
@@ -55,7 +43,6 @@ pub fn find_path_to_pois(sim: &mut Sim, me: usize, pois: &[(PoiType, Pos)]) -> O
     sim.with_nav(me, |s, nav, pm, r| nav.create_path_to_any(s, pm, r, &targets, max_range))
 }
 
-/// `AcquirePoi.JitteredLinearRetry`.
 #[derive(Clone, Debug)]
 struct JitteredLinearRetry {
     previous_attempt: i64,
@@ -72,7 +59,6 @@ impl JitteredLinearRetry {
 
     fn mark_attempt(&mut self, r: &mut LegacyRandom, timestamp: i64) {
         self.previous_attempt = timestamp;
-        // RANDOM: `this.currentDelay + this.random.nextInt(40) + 40` on `level.getRandom()`.
         let suggested = self.current_delay + r.next_int(40) + 40;
         self.current_delay = suggested.min(400);
         self.next_scheduled_attempt = timestamp + self.current_delay as i64;
@@ -87,25 +73,22 @@ impl JitteredLinearRetry {
     }
 }
 
-/// `AcquirePoi`: every 20 to 39 ticks, looks for the five nearest free points of a type within
-/// 48 blocks (not those it failed to reach lately), paths to the nearest reachable one, and
-/// claims it.
+/// Every 20 to 39 ticks, claims the nearest reachable of the five nearest free points within 48
+/// blocks. Points that it failed to reach are tried again only after a delay.
 #[derive(Clone, Debug)]
 pub struct AcquirePoi {
     pub poi_type: PoiPredicate,
     pub memory_to_validate: Memory,
     pub memory_to_acquire: Memory,
     pub only_if_adult: bool,
-    /// The entity event broadcast on claiming, which only clients see.
+    /// The entity event sent on claiming, which only clients use.
     pub event: Option<u8>,
-    /// `validPoi`.
     pub valid_poi: fn(&Sim, Pos) -> bool,
     next_scheduled_start: i64,
     batch_cache: Vec<(Pos, JitteredLinearRetry)>,
 }
 
-/// `AcquirePoi.create(poiType, memoryToValidate, memoryToAcquire, onlyIfAdult,
-/// onPoiAcquisitionEvent, validPoi)`; pass the same memory twice for the shorter forms.
+/// The shorter forms in Java pass the same memory twice.
 pub fn acquire_poi(
     poi_type: PoiPredicate,
     memory_to_validate: Memory,
@@ -147,14 +130,12 @@ impl Trigger for AcquirePoi {
         }
         let game_time = sim.time as i64;
         if self.next_scheduled_start == 0 {
-            // RANDOM: `level.getGameTime() + random.nextInt(20)` on `level.getRandom()`.
             self.next_scheduled_start = game_time + sim.random.next_int(20) as i64;
             return false;
         }
         if game_time < self.next_scheduled_start {
             return false;
         }
-        // RANDOM: `timestamp + 20L + random.nextInt(20)`.
         self.next_scheduled_start = timestamp + 20 + sim.random.next_int(20) as i64;
         self.batch_cache.retain(|(_, r)| r.is_still_valid(timestamp));
         let center = sim.entities[me].block_pos();
@@ -176,8 +157,8 @@ impl Trigger for AcquirePoi {
             48,
             Occupancy::HasSpace,
         );
-        // `limit(5)` then `validPoi`, collected into a `HashSet` whose order (by the types'
-        // identity hashes) cannot be known; the simulator keeps the nearest first.
+        // The game collects these into a `HashSet` whose order depends on identity hashes; the
+        // simulator keeps the nearest first.
         let pois: Vec<(PoiType, Pos)> = found.into_iter().take(5).filter(|&(_, p)| (self.valid_poi)(sim, p)).collect();
         let path = find_path_to_pois(sim, me, &pois);
         if let Some(path) = path.filter(|p| p.can_reach()) {
@@ -204,16 +185,15 @@ impl Trigger for AcquirePoi {
     }
 }
 
-/// `ValidateNearbyPoi`: forgets a remembered point within 16 blocks that is gone (or no longer
-/// of the type), or a bed someone else sleeps in, which it frees unless a villager sleeps there.
+/// Forgets a point within 16 blocks that is gone, or a bed that is occupied. The bed is released
+/// unless a villager sleeps in it.
 #[derive(Clone, Debug)]
 pub struct ValidateNearbyPoi {
     pub poi_type: fn(&Sim, usize, PoiType) -> bool,
     pub memory: Memory,
 }
 
-/// `ValidateNearbyPoi.create(poiType, memoryType)`; the type test gets the simulator and the
-/// mob too, as a villager's job site depends on its profession.
+/// `poi_type` also gets the mob, as a villager's job site depends on its profession.
 pub fn validate_nearby_poi(poi_type: fn(&Sim, usize, PoiType) -> bool, memory: Memory) -> Box<dyn BehaviorControl> {
     OneShot::boxed(ValidateNearbyPoi { poi_type, memory })
 }
@@ -246,7 +226,6 @@ impl Trigger for ValidateNearbyPoi {
 }
 
 impl Sim {
-    /// `ValidateNearbyPoi.bedIsOccupied`.
     fn bed_is_occupied(&self, pos: Pos, me: usize) -> bool {
         let s = self.get(pos);
         self.p.info(s).has_tag("minecraft:villagers_can_sleep_on_bed")
@@ -254,14 +233,12 @@ impl Sim {
             && !self.is_sleeping(me)
     }
 
-    /// `ValidateNearbyPoi.bedIsOccupiedByVillager`.
     fn bed_is_occupied_by_villager(&self, pos: Pos) -> bool {
         let area = [pos.x as f64, pos.y as f64, pos.z as f64, pos.x as f64 + 1.0, pos.y as f64 + 1.0, pos.z as f64 + 1.0];
         let found = self.living_in(&area, crate::mob::sensing::EntityFilter::Type("minecraft:villager"));
         found.into_iter().any(|j| self.is_sleeping(j))
     }
 
-    /// `DoorBlock.setOpen(entity, level, state, pos, open)`.
     pub fn door_set_open(&mut self, by: usize, pos: Pos, open: bool) {
         let s = self.get(pos);
         if !self.p.info(s).is_a("DoorBlock") || self.p.flag(s, P::Open) == open {
@@ -272,15 +249,15 @@ impl Sim {
         self.open_sound(pos, open, Some(Source::Entity(uid)));
     }
 
-    /// Whether the block at `pos` is a door mobs open (`MOB_INTERACTABLE_DOORS`, a `DoorBlock`).
+    /// The tag `MOB_INTERACTABLE_DOORS` may also hold blocks that are no `DoorBlock`.
     fn mob_door(&self, pos: Pos) -> bool {
         let info = self.p.info(self.get(pos));
         info.has_tag("minecraft:mob_interactable_doors") && info.is_a("DoorBlock")
     }
 
-    /// `InteractWithDoor.closeDoorsThatIHaveOpenedOrPassedThrough`: the doors in the memory,
-    /// in its order, are closed (or dropped) unless the mob is passing through one, or one
-    /// is too far or not open, or another of its type is coming through.
+    /// `InteractWithDoor.closeDoorsThatIHaveOpenedOrPassedThrough`. It keeps the doors at `from`
+    /// and `to`, and drops those too far away, already closed or in use by another mob without
+    /// closing them.
     pub fn close_doors_passed(&mut self, me: usize, from: Option<Pos>, to: Option<Pos>) {
         let Some(doors) = self.brain(me).get_positions(Memory::DoorsToClose).cloned() else { return };
         let nearest = self.brain(me).get_entities(Memory::NearestLivingEntities).cloned();
@@ -304,7 +281,6 @@ impl Sim {
         self.brain_mut(me).set(Memory::DoorsToClose, MemoryValue::Positions(keep));
     }
 
-    /// `areOtherMobsComingThroughDoor`.
     fn other_mobs_coming_through_door(&self, me: usize, door: Pos, nearest: Option<&[u64]>) -> bool {
         let Some(list) = nearest else { return false };
         let ty = self.entity_type_id(me);
@@ -315,7 +291,7 @@ impl Sim {
         })
     }
 
-    /// `isMobComingThroughDoor`: the path in the other's `PATH` memory goes from or to the door.
+    /// Whether the path of mob `j` goes from or to the door.
     fn mob_coming_through_door(&self, j: usize, door: Pos) -> bool {
         if !self.brain_of(j).is_some_and(|b| b.has_memory(Memory::Path)) {
             return false;
@@ -330,15 +306,13 @@ impl Sim {
     }
 }
 
-/// `InteractWithDoor`: opens the doors on its path as it walks, remembers them, and closes
-/// those it has passed.
+/// Opens the doors on the path, remembers them and closes them after passing.
 #[derive(Clone, Debug, Default)]
 pub struct InteractWithDoor {
     last_checked_node: Option<Pos>,
     remaining_cooldown: i32,
 }
 
-/// `InteractWithDoor.create()`.
 pub fn interact_with_door() -> Box<dyn BehaviorControl> {
     OneShot::boxed(InteractWithDoor::default())
 }
@@ -405,14 +379,12 @@ impl Trigger for InteractWithDoor {
     }
 }
 
-/// `SleepInBed`: lies down in its home bed when close to it and it is free, and gets up when
-/// its rest ends or it is moved off the bed.
+/// Sleeps in the home bed while the activity is `REST` and the mob stays on the bed.
 #[derive(Clone, Debug, Default)]
 pub struct SleepInBed {
     next_ok_start_time: i64,
 }
 
-/// `new SleepInBed()`.
 pub fn sleep_in_bed() -> Box<dyn BehaviorControl> {
     let entry = vec![
         (Memory::Home, MemoryStatus::ValuePresent),
@@ -481,11 +453,9 @@ impl Task for SleepInBed {
     }
 }
 
-/// `WakeUp`: a sleeper whose rest is over gets up.
 #[derive(Clone, Debug)]
 pub struct WakeUp;
 
-/// `WakeUp.create()`.
 pub fn wake_up() -> Box<dyn BehaviorControl> {
     OneShot::boxed(WakeUp)
 }
@@ -509,8 +479,7 @@ impl Trigger for WakeUp {
     }
 }
 
-/// `SetClosestHomeAsWalkTarget`: with no home, walks to the nearest reachable bed, asking
-/// about at most four a time and not about one again for 40 ticks.
+/// Tries at most four new beds at a time, and none again for 40 ticks.
 #[derive(Clone, Debug)]
 pub struct SetClosestHomeAsWalkTarget {
     pub speed: f32,
@@ -518,7 +487,6 @@ pub struct SetClosestHomeAsWalkTarget {
     last_update: i64,
 }
 
-/// `SetClosestHomeAsWalkTarget.create(speedModifier)`.
 pub fn set_closest_home_as_walk_target(speed: f32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(SetClosestHomeAsWalkTarget { speed, batch_cache: Vec::new(), last_update: 0 })
 }
@@ -549,7 +517,6 @@ impl Trigger for SetClosestHomeAsWalkTarget {
             return false;
         }
         let mut tried = 0;
-        // RANDOM: `level.getGameTime() + level.getRandom().nextInt(20)`.
         self.last_update = game_time + sim.random.next_int(20) as i64;
         let mut pois = Vec::new();
         for r in sim.poi_in_range(home, center, 48, Occupancy::Any) {
@@ -577,14 +544,11 @@ impl Trigger for SetClosestHomeAsWalkTarget {
     }
 }
 
-/// `InsideBrownianWalk`: indoors, steps to a random neighbouring block it can stand on that is
-/// also indoors.
 #[derive(Clone, Debug)]
 pub struct InsideBrownianWalk {
     pub speed: f32,
 }
 
-/// `InsideBrownianWalk.create(speedModifier)`.
 pub fn inside_brownian_walk(speed: f32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(InsideBrownianWalk { speed })
 }
@@ -606,7 +570,7 @@ impl Trigger for InsideBrownianWalk {
         if sim.can_see_sky(b) {
             return false;
         }
-        // `BlockPos.betweenClosedStream`: x fastest, then y, then z.
+        // `BlockPos.betweenClosedStream` runs x fastest, then y, then z.
         let mut poses = Vec::new();
         for z in -1..=1 {
             for y in -1..=1 {
@@ -615,17 +579,17 @@ impl Trigger for InsideBrownianWalk {
                 }
             }
         }
-        // `Collections.shuffle(poses)` with the JDK's own unseeded generator: the simulator
-        // shuffles the same way from a generator seeded as entities are.
+        // The game shuffles with an unseeded generator of the JDK. The simulator seeds its own as
+        // it seeds entities.
         let mut r = LegacyRandom::new(sim.entity_seeds.next_long());
         for i in (2..=poses.len()).rev() {
-            // RANDOM: `rnd.nextInt(i)` in `Collections.shuffle`, on a generator the game seeds
-            // uniquely.
+            // `Collections.shuffle` swaps from the end.
             let j = r.next_int(i as i32) as usize;
             poses.swap(i - 1, j);
         }
         sim.note(b, "a mob indoors picks a step in an order drawn from a generator the game seeds uniquely");
-        // `level.noCollision(body)` tests the body where it is, the same for every block.
+        // `level.noCollision(body)` tests the body where it is, so the result is the same for every
+        // block.
         let ctx = sim.coll_ctx(me);
         let free = sim.colliders(&sim.entities[me].aabb(), &ctx).is_empty();
         let target = poses
@@ -638,15 +602,13 @@ impl Trigger for InsideBrownianWalk {
     }
 }
 
-/// `GoToClosestVillage`: outside a village, walks to a spot `LandRandomPos` finds that is
-/// nearer one (in sections), trying five.
+/// Outside a village, tries five positions for one in a section nearer to a village.
 #[derive(Clone, Debug)]
 pub struct GoToClosestVillage {
     pub speed: f32,
     pub close_enough: i32,
 }
 
-/// `GoToClosestVillage.create(speedModifier, closeEnoughDistance)`.
 pub fn go_to_closest_village(speed: f32, close_enough: i32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(GoToClosestVillage { speed, close_enough })
 }
@@ -671,8 +633,6 @@ impl Trigger for GoToClosestVillage {
         let here = sim.poi_sections_to_village(b);
         let mut target = None;
         for _ in 0..5 {
-            // RANDOM: `LandRandomPos.getPos(body, 15, 7, p -> -sectionsToVillage(p))`, from the
-            // mob's generator.
             let land = sim.with_nav(me, |s, nav, pm, r| {
                 crate::path::land_pos(s, pm, nav, r, 15, 7, &mut |p| -(s.poi_sections_to_village(p) as f64))
             });
@@ -695,9 +655,8 @@ impl Trigger for GoToClosestVillage {
 }
 
 impl Sim {
-    /// `BehaviorUtils.findSectionClosestToVillage(level, center, radius)`: the section in the
-    /// cube (`SectionPos.cube`: x fastest, then y, then z... as `betweenClosedStream`) nearest a
-    /// village, if nearer than the center's.
+    /// The section within `radius` nearest to a village, or `center` if none is nearer. Of equal
+    /// sections, the first in `betweenClosedStream` order (x, then y, then z) wins.
     pub fn find_section_closest_to_village(&self, center: (i32, i32, i32), radius: i32) -> (i32, i32, i32) {
         let here = self.poi_section_distance_to_village(center);
         let mut best: Option<((i32, i32, i32), i32)> = None;
@@ -715,8 +674,7 @@ impl Sim {
     }
 }
 
-/// `VillageBoundRandomStroll`: strolls anywhere in a village; outside one, toward the nearest
-/// section nearer a village.
+/// In a village, strolls anywhere; outside, towards a section nearer to a village.
 #[derive(Clone, Debug)]
 pub struct VillageBoundRandomStroll {
     pub speed: f32,
@@ -724,7 +682,7 @@ pub struct VillageBoundRandomStroll {
     pub max_y: i32,
 }
 
-/// `VillageBoundRandomStroll.create(speedModifier, maxXyDist, maxYDist)` (10 and 7 by default).
+/// The defaults in Java are 10 and 7.
 pub fn village_bound_random_stroll(speed: f32, max_xz: i32, max_y: i32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(VillageBoundRandomStroll { speed, max_xz, max_y })
 }
@@ -744,18 +702,14 @@ impl Trigger for VillageBoundRandomStroll {
         }
         let b = sim.entities[me].block_pos();
         let land = if sim.poi_is_village(b) {
-            // RANDOM: `LandRandomPos.getPos(body, maxXyDist, maxYDist)`, from the mob's generator.
             sim.mob_land_random_pos(me, self.max_xz, self.max_y)
         } else {
             let section = (b.x >> 4, b.y >> 4, b.z >> 4);
             let best = sim.find_section_closest_to_village(section, 2);
             if best != section {
                 let c = [(best.0 * 16 + 8) as f64 + 0.5, (best.1 * 16 + 8) as f64, (best.2 * 16 + 8) as f64 + 0.5];
-                // RANDOM: `DefaultRandomPos.getPosTowards(body, maxXyDist, maxYDist, center,
-                // PI / 2)`, from the mob's generator.
                 sim.mob_default_random_pos_towards(me, self.max_xz, self.max_y, c, std::f32::consts::FRAC_PI_2 as f64)
             } else {
-                // RANDOM: `LandRandomPos.getPos(body, maxXyDist, maxYDist)`.
                 sim.mob_land_random_pos(me, self.max_xz, self.max_y)
             }
         };
@@ -765,20 +719,18 @@ impl Trigger for VillageBoundRandomStroll {
     }
 }
 
-/// `MoveToSkySeeingSpot`: indoors, walks to one of ten random spots that sees the sky with
-/// nothing above it higher than the mob.
+/// Tries ten random positions for one under the open sky.
 #[derive(Clone, Debug)]
 pub struct MoveToSkySeeingSpot {
     pub speed: f32,
 }
 
-/// `MoveToSkySeeingSpot.create(speedModifier)`.
 pub fn move_to_sky_seeing_spot(speed: f32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(MoveToSkySeeingSpot { speed })
 }
 
 impl Sim {
-    /// `MoveToSkySeeingSpot.hasNoBlocksAbove`.
+    /// Nothing above `target` may be higher than the mob.
     pub fn has_no_blocks_above(&self, me: usize, target: Pos) -> bool {
         self.can_see_sky(target) && self.motion_blocking_height(target.x, target.z) as f64 <= self.entities[me].pos[1]
     }
@@ -803,8 +755,6 @@ impl Trigger for MoveToSkySeeingSpot {
         }
         for _ in 0..10 {
             let r = &mut sim.entities[me].random;
-            // RANDOM: `random.nextInt(20) - 10`, `random.nextInt(6) - 3`, `random.nextInt(20) - 10`
-            // on `body.getRandom()`.
             let (x, y, z) = (r.next_int(20) - 10, r.next_int(6) - 3, r.next_int(20) - 10);
             let p = Pos::new(b.x + x, b.y + y, b.z + z);
             if sim.has_no_blocks_above(me, p) {
@@ -816,8 +766,7 @@ impl Trigger for MoveToSkySeeingSpot {
     }
 }
 
-/// `LocateHidingPlace`: on hearing the bell, picks a bed to hide at: one within reach, else a
-/// random one within the radius, else its home; forgets what it was doing and walks there.
+/// Hides at a bed within reach, else at a random one within the radius, else at home.
 #[derive(Clone, Debug)]
 pub struct LocateHidingPlace {
     pub radius: i32,
@@ -825,7 +774,6 @@ pub struct LocateHidingPlace {
     pub close_enough: i32,
 }
 
-/// `LocateHidingPlace.create(radius, speedModifier, closeEnoughDist)`.
 pub fn locate_hiding_place(radius: i32, speed: f32, close_enough: i32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(LocateHidingPlace { radius, speed, close_enough })
 }
@@ -863,7 +811,6 @@ impl Trigger for LocateHidingPlace {
             .filter(|&p| closer_to_center(p, at, close));
         let pos = match near {
             Some(p) => Some(p),
-            // RANDOM: `Util.toShuffledList` on `body.getRandom()` in `PoiManager.getRandom`.
             None => match sim.poi_get_random(home, |_, _| true, Occupancy::Any, center, self.radius, PoiRandom::Entity(me)) {
                 Some(p) => Some(p),
                 None => sim.brain(me).get_pos(Memory::Home),
@@ -884,8 +831,7 @@ impl Trigger for LocateHidingPlace {
     }
 }
 
-/// `SetHiddenState`: counts the ticks spent at the hiding place; after the time (or 300 ticks
-/// since the bell), stops hiding and goes back to its schedule.
+/// Stops hiding after `stay_hidden_ticks` at the place, or 300 ticks after the bell.
 #[derive(Clone, Debug)]
 pub struct SetHiddenState {
     pub stay_hidden_ticks: i32,
@@ -893,7 +839,6 @@ pub struct SetHiddenState {
     ticks_hidden: i32,
 }
 
-/// `SetHiddenState.create(seconds, closeEnoughDist)`.
 pub fn set_hidden_state(seconds: i32, close_enough: i32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(SetHiddenState { stay_hidden_ticks: seconds * 20, close_enough, ticks_hidden: 0 })
 }
@@ -931,11 +876,9 @@ impl Trigger for SetHiddenState {
     }
 }
 
-/// `UpdateActivityFromSchedule`.
 #[derive(Clone, Debug)]
 pub struct UpdateActivityFromSchedule;
 
-/// `UpdateActivityFromSchedule.create()`.
 pub fn update_activity_from_schedule() -> Box<dyn BehaviorControl> {
     OneShot::boxed(UpdateActivityFromSchedule)
 }
@@ -955,7 +898,7 @@ impl Trigger for UpdateActivityFromSchedule {
     }
 }
 
-/// `StrollAroundPoi`: near a remembered point, strolls to a random spot every 180 ticks.
+/// Picks a position every 180 ticks while near the point.
 #[derive(Clone, Debug)]
 pub struct StrollAroundPoi {
     pub memory: Memory,
@@ -964,7 +907,6 @@ pub struct StrollAroundPoi {
     next_ok_start_time: i64,
 }
 
-/// `StrollAroundPoi.create(memoryType, speedModifier, maxDistanceFromPoi)`.
 pub fn stroll_around_poi(memory: Memory, speed: f32, max_distance: i32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(StrollAroundPoi { memory, speed, max_distance, next_ok_start_time: 0 })
 }
@@ -989,7 +931,6 @@ impl Trigger for StrollAroundPoi {
         if time <= self.next_ok_start_time {
             return true;
         }
-        // RANDOM: `LandRandomPos.getPos(body, 8, 6)`, from the mob's generator.
         let land = sim.mob_land_random_pos(me, 8, 6);
         let v = land.map(|p| MemoryValue::Walk(WalkTarget::to_point(p, self.speed, 1)));
         sim.brain_mut(me).set_opt(Memory::WalkTarget, v);
@@ -998,7 +939,7 @@ impl Trigger for StrollAroundPoi {
     }
 }
 
-/// `StrollToPoi`: near a remembered point, walks to it every 80 ticks.
+/// Walks to the point every 80 ticks while near it.
 #[derive(Clone, Debug)]
 pub struct StrollToPoi {
     pub memory: Memory,
@@ -1008,7 +949,6 @@ pub struct StrollToPoi {
     next_ok_start_time: i64,
 }
 
-/// `StrollToPoi.create(memoryType, speedModifier, closeEnoughDist, maxDistanceFromPoi)`.
 pub fn stroll_to_poi(memory: Memory, speed: f32, close_enough: i32, max_distance: i32) -> Box<dyn BehaviorControl> {
     OneShot::boxed(StrollToPoi { memory, speed, close_enough, max_distance, next_ok_start_time: 0 })
 }
@@ -1039,8 +979,7 @@ impl Trigger for StrollToPoi {
     }
 }
 
-/// `StrollToPoiList`: near a remembered point, walks every 100 ticks to a random one of a
-/// remembered list (a farmer's farmland).
+/// Every 100 ticks, walks to a random point of the remembered list, such as a farmer's farmland.
 #[derive(Clone, Debug)]
 pub struct StrollToPoiList {
     pub list: Memory,
@@ -1051,8 +990,6 @@ pub struct StrollToPoiList {
     next_ok_start_time: i64,
 }
 
-/// `StrollToPoiList.create(strollToMemoryType, speedModifier, closeEnoughDist,
-/// maxDistanceFromPoi, mustBeCloseToMemoryType)`.
 pub fn stroll_to_poi_list(
     list: Memory,
     speed: f32,
@@ -1083,7 +1020,6 @@ impl Trigger for StrollToPoiList {
         if list.is_empty() {
             return false;
         }
-        // RANDOM: `level.getRandom().nextInt(strollTo.size())`.
         let target = list[sim.random.next_int(list.len() as i32) as usize];
         if !closer_to_center(close_to, sim.entities[me].pos, self.max_distance as f64) {
             return false;

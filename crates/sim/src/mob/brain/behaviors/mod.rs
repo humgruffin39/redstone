@@ -1,18 +1,5 @@
-//! The common behaviors (`net.minecraft.world.entity.ai.behavior`), each a [`Task`] wrapped in a
-//! [`Behavior`](super::Behavior) or a [`Trigger`] wrapped in a [`OneShot`](super::OneShot),
-//! with a constructor function named as the Java one.
-//!
-//! - `basic.rs`: `Swim`, `AnimalPanic`, `LookAtTargetSink`, `MoveToTargetSink`,
-//!   `CountDownCooldownTicks`.
-//! - `idle.rs`: `SetEntityLookTargetSometimes`, `AnimalMakeLove`, `FollowTemptation`,
-//!   `BabyFollowAdult`, `RandomLookAround`, `RandomStroll`, `SetWalkTargetFromLookTarget`.
-//! - `stroll.rs`: `RandomStroll.fly` and `RandomStroll.swim`.
-//! - `charge.rs`: `ChargeAttack`.
-//! - `spear.rs`: `SpearApproach`, `SpearAttack` and `SpearRetreat`.
-//! - `jump.rs`: `LongJumpMidJump`, `LongJumpToRandomPos` and `LongJumpToPreferredBlock`.
-//!
-//! [`Task`]: super::Task
-//! [`Trigger`]: super::Trigger
+//! The behaviours of `net.minecraft.world.entity.ai.behavior`, each with a constructor function named after
+//! the Java one. Each is a [`super::Task`] in a [`super::Behavior`] or a [`super::Trigger`] in a [`super::OneShot`].
 
 mod basic;
 mod charge;
@@ -47,7 +34,6 @@ use super::memory::{Memory, MemoryValue, PositionTracker, WalkTarget};
 use crate::Sim;
 
 impl Sim {
-    /// `BehaviorUtils.lookAtEntity`: `looker` remembers to look at `target`'s eyes.
     pub fn brain_look_at_entity(&mut self, looker: usize, target: usize) {
         let uid = self.entities[target].uid;
         if let Some(b) = self.brain_of_mut(looker) {
@@ -55,7 +41,6 @@ impl Sim {
         }
     }
 
-    /// `BehaviorUtils.setWalkAndLookTargetMemories(walker, entity, speed, closeEnough)`.
     pub fn brain_set_walk_and_look_target(&mut self, walker: usize, target: usize, speed: f32, close_enough: i32) {
         let t = PositionTracker::entity(self.entities[target].uid, true);
         if let Some(b) = self.brain_of_mut(walker) {
@@ -64,7 +49,6 @@ impl Sim {
         }
     }
 
-    /// `BehaviorUtils.lockGazeAndWalkToEachOther`.
     pub fn brain_lock_gaze_and_walk_to_each_other(&mut self, a: usize, b: usize, speed: f32, close_enough: i32) {
         self.brain_look_at_entity(a, b);
         self.brain_look_at_entity(b, a);
@@ -72,13 +56,11 @@ impl Sim {
         self.brain_set_walk_and_look_target(b, a, speed, close_enough);
     }
 
-    /// `BehaviorUtils.entityIsVisible(brain, target)`.
     pub fn brain_entity_is_visible(&mut self, me: usize, target: usize) -> bool {
         let uid = self.entities[target].uid;
         self.visible_contains(me, uid)
     }
 
-    /// `Entity.closerThan(other, distance)`.
     pub fn closer_than(&self, i: usize, j: usize, d: f64) -> bool {
         self.dist_sqr_between(i, j) < d * d
     }
