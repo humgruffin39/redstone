@@ -1,18 +1,12 @@
 use rdk_bench::cost::{Bulk, Job, Load, Rates, Sample, Verdict, compare, count, plan, proofs, rigs, time};
-use rdk_bench::{Op, Setup, World, game_data};
-use rdk_core::data::GameData;
+use rdk_bench::{Op, Setup, World};
+use rdk_core::standard::data;
 use rdk_core::{Area, BlockState, Pos, Volume};
 use rdk_real::timing::{Spread, Timing};
 use rdk_sim::meter::{Row, Work};
 use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
 
 const PROFILE: &str = rdk_core::standard::NAME;
-
-fn data() -> Arc<GameData> {
-    static DATA: OnceLock<Arc<GameData>> = OnceLock::new();
-    DATA.get_or_init(|| game_data(PROFILE).expect("game data")).clone()
-}
 
 fn set(x: i32, y: i32, z: i32, state: &str) -> Op {
     Op::Set { at: Pos::new(x, y, z), state: state.into(), strict: false }
@@ -479,14 +473,14 @@ fn rates_order_only_what_they_can() {
 fn rates_know_where_they_hold() {
     let mut r = proven();
     assert_eq!((r.machine.as_str(), r.when.as_str()), ("a machine", "2026-12-23"));
-    let version = |m: &str| data().mods.iter().find(|(id, _)| id == m).map(|(_, v)| v.clone());
-    r.mods = ["lithium", "moonrise", "alternate-current", "c2me", "vmp", "krypton", "letmedespawn"]
-        .into_iter()
-        .filter_map(|m| Some((m.to_string(), version(m)?)))
-        .collect();
-    assert_eq!(r.unfit(&data()), Vec::<String>::new());
+    let mut modded = rdk_core::standard::fresh();
+    modded.mods.extend([("lithium", "0.27"), ("c2me", "0.4"), ("sodium", "1")].map(|(m, v)| (m.into(), v.into())));
+    r.mods = [("lithium", "0.27"), ("c2me", "0.4")].map(|(m, v)| (m.into(), v.into())).into();
+    assert_eq!(r.unfit(&modded), Vec::<String>::new());
     r.mods.insert("lithium".into(), "0.1".into());
-    assert!(r.unfit(&data())[0].starts_with("lithium: measured with 0.1, the profile is "));
+    assert_eq!(r.unfit(&modded), ["lithium: measured with 0.1, the profile is with 0.27"]);
+    r.mods.clear();
+    assert_eq!(r.unfit(&data()), Vec::<String>::new());
 
     let mut slower = r.clone();
     slower.samples.iter_mut().for_each(|s| s.ns *= 1.1);
