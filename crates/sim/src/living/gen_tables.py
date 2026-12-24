@@ -28,9 +28,6 @@ import subprocess
 import sys
 from fractions import Fraction
 
-# --------------------------------------------------------------------------
-# Numbers
-
 
 def _f32_bits(x):
     return struct.unpack("<I", struct.pack("<f", x))[0]
@@ -41,12 +38,12 @@ def _f32_from_bits(b):
 
 
 def f32_round(x):
-    """Round a double to f32 (one rounding; fine when x is exact)."""
+    """Round once from f64, which is correct only when `x` is exact."""
     return struct.unpack("<f", struct.pack("<f", x))[0]
 
 
 def f32_from_decimal(text):
-    """Nearest f32 to the decimal text, ties to even, without double rounding."""
+    """Return the nearest f32, ties to even, without rounding through f64."""
     exact = Fraction(text)
     approx = f32_round(float(text))
     if approx == 0.0 and exact == 0:
@@ -67,9 +64,7 @@ def f32_from_decimal(text):
 
 
 def parse_java_number(text):
-    """Return (value, is_float) for a Java numeric literal, value as Python float.
-
-    For float literals the value is the exact f32 value (widened to double)."""
+    """Return (value, is_float). The value of a float literal is the exact f32, widened to f64."""
     t = text.strip().replace("_", "")
     m = re.fullmatch(r"([-+]?)((?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)([fFdDlL]?)", t)
     if not m:
@@ -97,7 +92,7 @@ def rust_f64(v):
 
 
 def rust_f32(v):
-    """Shortest decimal that reads back as the same f32."""
+    """Return the shortest decimal that reads back as the same f32."""
     assert f32_round(v) == v, v
     for p in range(1, 10):
         s = "%.*g" % (p, v)
@@ -117,10 +112,6 @@ def rust_f32(v):
 
 def rust_str(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-# --------------------------------------------------------------------------
-# Java text helpers
 
 
 def strip_comments(src):
@@ -157,7 +148,7 @@ CLOSE = ")]}"
 
 
 def match_close(s, i):
-    """Index of the bracket closing the one at s[i]."""
+    """Return the index of the bracket that closes the one at `s[i]`."""
     depth = 0
     j = i
     while j < len(s):
@@ -177,7 +168,7 @@ def match_close(s, i):
 
 
 def split_top(s, sep):
-    """Split s on sep at bracket depth 0, outside strings."""
+    """Split at bracket depth 0, outside strings."""
     parts, depth, cur = [], 0, []
     i = 0
     while i < len(s):
@@ -211,10 +202,9 @@ def split_args(s):
 
 
 def chain(expr):
-    """Split `a.b(x).<T>c(y).d` into [(name, args-or-None), ...] at depth 0.
+    """Split `a.b(x).<T>c(y).d` into [(name, args or None), ...].
 
-    Segment names keep a leading `new ` if present; leading generic
-    arguments (`<T>`) are dropped."""
+    Names keep a leading `new `; leading generic arguments (`<T>`) are dropped."""
     segs = []
     for seg in split_top(expr.strip(), "."):
         seg = seg.strip()
@@ -231,7 +221,6 @@ def chain(expr):
 
 
 def calls_after(segs, start_name):
-    """Calls after the first segment named start_name."""
     for i, (n, _a) in enumerate(segs):
         if n == start_name:
             return segs[i + 1 :]
@@ -253,9 +242,7 @@ def default_namespace(expr):
 
 
 def field_initializers(src, type_pattern):
-    """Yield (name, initializer text) for `<mods> <type> NAME = <init>;` fields.
-
-    The initializer ends at the first `;` at depth 0."""
+    """Yield (name, initialiser text) for each field `<mods> <type> NAME = <init>;`."""
     pat = re.compile(r"(?m)^\s*(?:(?:public|private|protected|static|final)\s+)*" + type_pattern + r"\s+([A-Z][A-Z0-9_]*)\s*=\s*")
     for m in pat.finditer(src):
         start = m.end()
@@ -275,10 +262,6 @@ def field_initializers(src, type_pattern):
                 break
             j += 1
         yield m.group(1), src[start:j].strip()
-
-
-# --------------------------------------------------------------------------
-# Source tree
 
 
 class Source:
@@ -304,7 +287,7 @@ class Source:
         return self.read(self.path(rel))
 
     def resolve_class(self, name, from_path):
-        """Path of class `name` as seen from the file at from_path."""
+        """Return the path of class `name` as the file at `from_path` sees it."""
         src = self.read(from_path)
         m = re.search(r"(?m)^import\s+net\.minecraft\.([\w.]+)\." + re.escape(name) + r"\s*;", src)
         if m:
@@ -328,12 +311,8 @@ class Source:
         return self.resolve_class(m.group(1).split(".")[-1], path)
 
 
-# --------------------------------------------------------------------------
-# Id tables
-
-
 def ids_from(src, pattern):
-    """Map constant name -> id string, from `NAME = <pattern with one group>`."""
+    """Map each constant name to its id. The last group of `pattern` must be the id."""
     out = {}
     for m in re.finditer(r"\b([A-Z][A-Z0-9_]*)\s*=\s*" + pattern, src):
         out[m.group(1)] = "minecraft:" + m.group(2 if m.lastindex >= 2 else 1)
@@ -342,10 +321,6 @@ def ids_from(src, pattern):
 
 def simple_ids(src, func):
     return {m.group(1): "minecraft:" + m.group(2) for m in re.finditer(r"\b([A-Z][A-Z0-9_]*)\s*=\s*" + func + r'\(\s*"([a-z0-9_./]+)"\s*\)', src)}
-
-
-# --------------------------------------------------------------------------
-# Attributes
 
 
 def load_attributes(src):
@@ -364,10 +339,6 @@ def load_attributes(src):
         vals = [parse_java_number(x)[0] for x in a[1:4]]
         attrs.append((name, aid, vals[0], vals[1], vals[2]))
     return attrs
-
-
-# --------------------------------------------------------------------------
-# Entity types
 
 
 def load_entity_types(src):
@@ -457,7 +428,7 @@ def load_entity_types(src):
             else:
                 raise ValueError("unknown builder method %s in EntityTypes.%s" % (meth, name))
         if width is None:
-            # Builder default: EntityDimensions.scalable(0.6F, 1.8F)
+            # The default of `EntityType.Builder`.
             width, height = f32_from_decimal("0.6"), f32_from_decimal("1.8")
         if eye is None:
             eye = f32_round(height * f32_from_decimal("0.85"))
@@ -470,17 +441,12 @@ def load_entity_types(src):
             fire_immune=fire_immune, no_loot=no_loot, passengers=passengers, vehicle=vehicles,
             attributes=[],
         ))
-    # Every builder in EntityTypes uses sized() (EntityDimensions.scalable); check
-    # that EntityType.Builder has no way to make fixed dimensions.
+    # `fixed=False` above holds only while `EntityType.Builder` cannot make fixed dimensions.
     btext = src.text("world/entity/EntityType.java")
     bpart = btext[btext.index("public static class Builder"):]
     if "EntityDimensions.fixed" in bpart:
         raise ValueError("EntityType.Builder can now make fixed dimensions; update the script")
     return types
-
-
-# --------------------------------------------------------------------------
-# Default attributes
 
 
 class AttributeResolver:
@@ -489,7 +455,7 @@ class AttributeResolver:
         self.attr = attr_by_const  # CONST -> (id, default)
 
     def find_method(self, cls_path, method):
-        """(path, body) of a static method, searching superclasses."""
+        """Return (path, body) of a static method, searching the superclasses too."""
         p = cls_path
         while p:
             text = self.src.read(p)
@@ -502,9 +468,8 @@ class AttributeResolver:
         raise ValueError("no method %s in %s or its superclasses" % (method, cls_path))
 
     def eval_expr(self, expr, ctx_path):
-        """Evaluate a builder expression into an ordered list of [attr_const, value]."""
+        """Return [attr_const, value] pairs in the order the builder adds them."""
         segs = chain(expr)
-        # head: [Qualifier.]method()
         i = 0
         quals = []
         while segs[i][1] is None:
@@ -569,10 +534,6 @@ def load_default_attributes(src, types, attrs):
     return count
 
 
-# --------------------------------------------------------------------------
-# Tags
-
-
 def load_tags(src, provider_rel, tags_rel, tags_cls, elem_ids, elem_cls):
     tag_ids = simple_ids(src.text(tags_rel), "create")
     text = src.text(provider_rel)
@@ -624,10 +585,6 @@ def load_tags(src, provider_rel, tags_rel, tags_cls, elem_ids, elem_cls):
     return [(t, resolve(t)) for t in order]
 
 
-# --------------------------------------------------------------------------
-# Mob effects
-
-
 def load_effects(src, attr_ids):
     epath = src.path("world/effect/MobEffects.java")
     text = src.read(epath)
@@ -647,7 +604,6 @@ def load_effects(src, attr_ids):
         cm = re.fullmatch(r"new (\w+)", ctor)
         cls = cm.group(1)
         cat = re.fullmatch(r"MobEffectCategory\.([A-Z]+)", cargs[0]).group(1).lower()
-        # instantaneous: class is (or extends) InstantaneousMobEffect
         p = src.resolve_class(cls, epath)
         inst = False
         while p:
@@ -660,7 +616,7 @@ def load_effects(src, attr_ids):
             flag = cargs[2].strip()
             if flag not in ("true", "false"):
                 raise ValueError("HealOrHarmMobEffect flag: " + flag)
-            # constructor (category, color, isHarm): check the parameter name
+            # The parameter name shows that the third argument still means `isHarm`.
             hpath = src.resolve_class(cls, epath)
             htext = src.read(hpath)
             hm = re.search(r"HealOrHarmMobEffect\(\s*final MobEffectCategory \w+,\s*final int \w+,\s*final boolean (\w+)\s*\)", htext)
@@ -683,10 +639,6 @@ def load_effects(src, attr_ids):
     return effects
 
 
-# --------------------------------------------------------------------------
-# Item gear
-
-
 def load_gear(src, attr_ids):
     ipath = src.path("world/item/Items.java")
     text = src.read(ipath)
@@ -696,7 +648,7 @@ def load_gear(src, attr_ids):
     for m in re.finditer(r"\b([A-Z][A-Z0-9_]*)\s*=\s*BlockItemId\.create\(([^;]*)\);", bi_text):
         args = split_args(m.group(2))
         block_item_ids[m.group(1)] = "minecraft:" + java_string(args[-1])
-    # Colour collections: `createSimpleColored("x")` -> "<color>_x" in ColorCollection.VALUES order.
+    # `createSimpleColored("x")` makes `<colour>_x` for each colour, in the order of `ColorCollection.VALUES`.
     cc_text = src.text("world/level/block/ColorCollection.java")
     vm = re.search(r"VALUES\s*=\s*new ColorCollection<>\(([^;]*)\);", cc_text)
     dye_text = src.text("world/item/DyeColor.java")
@@ -707,7 +659,6 @@ def load_gear(src, attr_ids):
         for m in re.finditer(r'\b([A-Z][A-Z0-9_]*)\s*=\s*createSimpleColored\(\s*"([a-z_]+)"\s*\)', ftext):
             colored[fname + "." + m.group(1)] = ["minecraft:%s_%s" % (c, m.group(2)) for c in colors]
 
-    # Armor types and materials
     at_text = src.text("world/item/equipment/ArmorType.java")
     armor_types = {}
     for m in re.finditer(r'(?m)^\s*([A-Z]+)\(EquipmentSlot\.([A-Z]+),\s*\d+,\s*"([a-z]+)"\)', at_text):
@@ -733,7 +684,7 @@ def load_gear(src, attr_ids):
         tough, tough_is_f = parse_java_number(a[4])
         kb, kb_is_f = parse_java_number(a[5])
         materials[name] = dict(defense=defense, toughness=tough, kb=kb)
-    # Check ArmorMaterial.createAttributes still has the shape copied below.
+    # `armor_mods` copies `ArmorMaterial.createAttributes`, so its shape must not have changed.
     amat = src.text("world/item/equipment/ArmorMaterial.java")
     for pat in (
         r'Identifier\.withDefaultNamespace\("armor\." \+ type\.getName\(\)\)',
@@ -745,7 +696,6 @@ def load_gear(src, attr_ids):
     ):
         if not re.search(pat, amat):
             raise ValueError("ArmorMaterial.createAttributes changed: " + pat)
-    # EquipmentSlotGroup.bySlot
     esg = src.text("world/entity/EquipmentSlotGroup.java")
     by_slot = {m.group(1): m.group(2).lower() for m in re.finditer(r"case ([A-Z]+) -> ([A-Z]+);", esg)}
 
@@ -762,7 +712,6 @@ def load_gear(src, attr_ids):
             out.append((attr_ids["KNOCKBACK_RESISTANCE"], mid, m["kb"], "add_value", group))
         return slot.lower(), out
 
-    # Item.Properties helpers: check the slot / ArmorType they use
     item_text = src.text("world/item/Item.java")
     for meth, at in (("wolfArmor", "BODY"), ("horseArmor", "BODY"), ("nautilusArmor", "BODY")):
         mm = re.search(r"public Item\.Properties " + meth + r"\([^)]*\)\s*\{", item_text)
@@ -799,7 +748,7 @@ def load_gear(src, attr_ids):
         raise ValueError("cannot resolve Identifier " + name)
 
     def modifier_from(expr, ctx_path):
-        """(id, amount, op) from `new AttributeModifier(...)` or a constant naming one."""
+        """Return (id, amount, op) of `new AttributeModifier(...)` or of a constant that holds one."""
         expr = expr.strip()
         if re.fullmatch(r"[A-Z_]+", expr):
             t = src.read(ctx_path)
@@ -820,7 +769,6 @@ def load_gear(src, attr_ids):
         return mid, amount, op
 
     def item_attribute_modifiers(expr, ctx_path):
-        """Evaluate an `ItemAttributeModifiers.builder().add(...)...build()` chain."""
         segs = chain(expr)
         if [s[0] for s in segs[:2]] != ["ItemAttributeModifiers", "builder"]:
             raise ValueError("not an ItemAttributeModifiers builder: " + expr)
@@ -847,7 +795,6 @@ def load_gear(src, attr_ids):
             raise ValueError("unexpected body for %s.%s" % (cls, meth))
         return item_attribute_modifiers(stmts[0][len("return ") :], cpath)
 
-    # Waypoint.addHideAttribute(p)
     wp_path = src.path("world/waypoints/Waypoint.java")
     wp_text = src.read(wp_path)
     mm = re.search(r"static Item\.Properties addHideAttribute\([^)]*\)\s*\{", wp_text)
@@ -867,7 +814,6 @@ def load_gear(src, attr_ids):
         hits = list(call_re.finditer(init))
         if not hits:
             continue
-        # item ids
         first = chain(init)
         hname, hargs = next(s for s in first if s[1] is not None)
         key = hargs[0].strip()
@@ -931,8 +877,7 @@ def load_gear(src, attr_ids):
         if n_eq > 1 or n_attr > 1:
             raise ValueError("Items.%s sets EQUIPPABLE/ATTRIBUTE_MODIFIERS more than once" % name)
         if slot is None:
-            # Not equippable, but carries attribute modifiers (held weapons):
-            # every modifier must be for the main hand.
+            # A held weapon is not equippable, so all its modifiers must be for the main hand.
             groups = {m[4] for m in mods}
             if groups != {"mainhand"}:
                 raise ValueError("Items.%s: attributes without EQUIPPABLE in %s" % (name, groups))
@@ -942,10 +887,6 @@ def load_gear(src, attr_ids):
     return gear
 
 
-# --------------------------------------------------------------------------
-# Output
-
-
 def fmt_points(pts):
     return "&[" + ", ".join("[%s, %s, %s]" % tuple(rust_f64(c) for c in p) for p in pts) + "]"
 
@@ -953,18 +894,9 @@ def fmt_points(pts):
 def emit(types, attrs, entity_tags, damage_tags, effects, gear):
     L = []
     w = L.append
-    w("//! Game data tables, generated by `gen_tables.py` from the decompiled game source. Do not edit by hand;")
-    w("//! rerun `python -I gen_tables.py <src/net/minecraft>` instead.")
-    w("//!")
-    w("//! - `TYPES`: `EntityTypes` (with `EntityType.Builder`, `EntityDimensions`, `EntityAttachments`),")
-    w("//!   and the default attributes from `DefaultAttributes` and each class's `createAttributes`.")
-    w("//! - `ATTRIBUTES`: `Attributes`.")
-    w("//! - `ENTITY_TAGS`: `EntityTypeTagsProvider`.")
-    w("//! - `DAMAGE_TAGS`: `DamageTypeTagsProvider`.")
-    w("//! - `EFFECTS`: `MobEffects`.")
-    w("//! - `GEAR`: `ArmorMaterials`, `ArmorMaterial`, `ArmorType`, `Item.Properties` and `Items`.")
+    w("//! Generated by `gen_tables.py` from the decompiled game source. Do not edit this file; run")
+    w("//! `python -I gen_tables.py <src/net/minecraft>` again instead.")
     w("")
-    w("/// One entity type, as `EntityTypes` builds it.")
     w("#[allow(dead_code)]")
     w("pub(crate) struct TypeInfo {")
     w("    pub id: &'static str,")
@@ -974,16 +906,16 @@ def emit(types, attrs, entity_tags, damage_tags, effects, gear):
     w("    pub fixed: bool,")
     w("    pub fire_immune: bool,")
     w("    pub no_loot_table: bool,")
-    w("    /// `EntityAttachment.PASSENGER` points, or the fallback `(0, height, 0)` when none are given.")
+    w("    /// `EntityAttachment.PASSENGER` points, or `(0, height, 0)` when the type gives none.")
     w("    pub passengers: &'static [[f64; 3]],")
-    w("    /// `EntityAttachment.VEHICLE` points, or the fallback `(0, 0, 0)`.")
+    w("    /// `EntityAttachment.VEHICLE` points, or `(0, 0, 0)` when the type gives none.")
     w("    pub vehicle: &'static [[f64; 3]],")
-    w("    /// The default attributes from `DefaultAttributes.SUPPLIERS` (only for types listed there; empty otherwise),")
-    w("    /// each attribute id with its base value, in the order the builder adds them.")
+    w("    /// Attribute ids with their base values, in the order the builder adds them. Empty for a type that")
+    w("    /// `DefaultAttributes.SUPPLIERS` does not list.")
     w("    pub attributes: &'static [(&'static str, f64)],")
     w("}")
     w("")
-    w("/// Every entity type in `EntityTypes`, in source order.")
+    w("/// In the order of `EntityTypes`.")
     w("#[allow(dead_code)]")
     w("pub(crate) static TYPES: &[TypeInfo] = &[")
     for t in types:
@@ -1007,7 +939,7 @@ def emit(types, attrs, entity_tags, damage_tags, effects, gear):
         w("    },")
     w("];")
     w("")
-    w("/// An attribute of `Attributes`, in registration order.")
+    w("/// `ATTRIBUTES` holds these in registration order.")
     w("#[allow(dead_code)]")
     w("pub(crate) struct AttributeInfo {")
     w("    pub id: &'static str,")
@@ -1023,8 +955,8 @@ def emit(types, attrs, entity_tags, damage_tags, effects, gear):
     w("];")
     w("")
     for doc, name, tags in (
-        ("Entity type tags from `EntityTypeTagsProvider`, each with every type it holds, nested tags resolved.", "ENTITY_TAGS", entity_tags),
-        ("Damage type tags from `DamageTypeTagsProvider`, nested tags resolved.", "DAMAGE_TAGS", damage_tags),
+        ("Each tag has every entity type it holds, with nested tags resolved.", "ENTITY_TAGS", entity_tags),
+        ("Each tag has every damage type it holds, with nested tags resolved.", "DAMAGE_TAGS", damage_tags),
     ):
         w("/// " + doc)
         w("#[allow(dead_code)]")
@@ -1039,17 +971,17 @@ def emit(types, attrs, entity_tags, damage_tags, effects, gear):
             w("    ),")
         w("];")
         w("")
-    w("/// A mob effect of `MobEffects`, in registration order.")
+    w("/// `EFFECTS` holds these in registration order.")
     w("#[allow(dead_code)]")
     w("pub(crate) struct EffectInfo {")
     w("    pub id: &'static str,")
-    w("    /// `MobEffectCategory`: \"beneficial\", \"harmful\" or \"neutral\".")
+    w("    /// `beneficial`, `harmful` or `neutral`.")
     w("    pub category: &'static str,")
-    w("    /// Whether its class is an `InstantaneousMobEffect`.")
+    w("    /// Whether the class extends `InstantaneousMobEffect`.")
     w("    pub instantaneous: bool,")
-    w("    /// The class that makes it; for `HealOrHarmMobEffect`, \"HealOrHarmMobEffect:harm\" or \":heal\".")
+    w("    /// The Java class. `HealOrHarmMobEffect` is followed by `:harm` or `:heal`.")
     w("    pub class: &'static str,")
-    w("    /// `addAttributeModifier(attribute, id, amount, operation)`: attribute id, modifier id, amount per level, operation.")
+    w("    /// As (attribute id, modifier id, amount per level, operation).")
     w("    pub modifiers: &'static [(&'static str, &'static str, f64, &'static str)],")
     w("}")
     w("")
@@ -1071,14 +1003,13 @@ def emit(types, attrs, entity_tags, damage_tags, effects, gear):
         w("    },")
     w("];")
     w("")
-    w("/// The attribute modifiers and equipment slot an item carries by default (armor and other equippable items,")
-    w("/// plus the items in `Items` that are given attribute modifiers directly). Slot is the `EquipmentSlot` name in")
-    w("/// lowercase; items with modifiers but no `EQUIPPABLE` component (mace, trident) get \"mainhand\".")
+    w("/// The default attribute modifiers and slot of an item. An item with modifiers but no `EQUIPPABLE`")
+    w("/// component (mace, trident) has the slot `mainhand`.")
     w("#[allow(dead_code)]")
     w("pub(crate) struct ItemGear {")
     w("    pub item: &'static str,")
     w("    pub slot: &'static str,")
-    w("    /// Each modifier: attribute id, modifier id, amount, operation, and the `EquipmentSlotGroup` it applies in.")
+    w("    /// As (attribute id, modifier id, amount, operation, `EquipmentSlotGroup`).")
     w("    pub modifiers: &'static [(&'static str, &'static str, f64, &'static str, &'static str)],")
     w("}")
     w("")
@@ -1131,8 +1062,7 @@ def main(argv):
     rs = emit(types, attrs, entity_tags, damage_tags, effects, gear)
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(rs)
-    # Lay the file out like the rest of the crate (rustfmt picks up the repo's
-    # rustfmt.toml from the file's directory upwards).
+    # `rustfmt` finds the `rustfmt.toml` of the repository from the directory of the file.
     try:
         subprocess.run(["rustfmt", "--edition", "2024", out], check=True)
     except (OSError, subprocess.CalledProcessError) as e:

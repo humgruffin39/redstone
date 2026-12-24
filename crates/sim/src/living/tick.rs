@@ -1,7 +1,3 @@
-//! A living entity's tick: `LivingEntity.tick`, `baseTick` (air and drowning, suffocating in
-//! walls, the void, burning), `aiStep` (jumping, `travel`, freezing in powder snow, pushing and
-//! cramming), and turning the body toward where it walks.
-
 use super::damage::DamageSource;
 use super::{Slot, type_in_tag};
 use crate::Sim;
@@ -11,11 +7,9 @@ use crate::world::Stack;
 use rdk_core::Pos;
 use serde_json::Value;
 
-/// `LivingEntity.SPEED_MODIFIER_POWDER_SNOW_ID`.
 const POWDER_SNOW_SLOW: &str = "minecraft:powder_snow";
 
-/// Blocks `Blocks` makes with `isSuffocating(Blocks::never)` or `(Blocks::always)`; all others
-/// suffocate when in `causes_suffocation` with a full collision shape.
+/// The blocks to which `Blocks` gives an `isSuffocating` of `never` or `always`.
 fn suffocation_override(id: &str, classes_leaves: bool) -> Option<bool> {
     let id = id.trim_start_matches("minecraft:");
     if classes_leaves
@@ -32,7 +26,7 @@ fn suffocation_override(id: &str, classes_leaves: bool) -> Option<bool> {
 }
 
 impl Sim {
-    /// `LivingEntity.tick`, after `commonTick`.
+    /// Runs after `commonTick`.
     pub(crate) fn living_tick(&mut self, i: usize) {
         let mob = self.is_mob(i);
         if mob {
@@ -54,9 +48,7 @@ impl Sim {
                 return;
             }
         }
-        // `updatingUsingItem`.
         self.mob_updating_using_item(i);
-        // Arrows and bee stingers stuck in it fall out one by one.
         let l = self.living_mut(i);
         if l.arrows > 0 {
             if l.remove_arrow_time <= 0 {
@@ -77,21 +69,18 @@ impl Sim {
             }
         }
         self.detect_equipment_updates(i);
-        // A sleeper whose bed has gone gets up.
         if self.is_sleeping(i) && !self.sleeping_bed_exists(i) {
             self.stop_sleeping(i);
         }
         if self.entities[i].alive {
             self.ai_step(i);
         }
-        // The end of `aiStep`: a sleeper looks straight ahead.
         if self.is_living(i) && self.is_sleeping(i) {
             self.living_mut(i).x_rot = 0.0;
         }
         if !self.is_living(i) {
             return;
         }
-        // The body turns toward where it walked.
         let e = &self.entities[i];
         let (xd, zd) = (e.pos[0] - e.old_pos[0], e.pos[2] - e.old_pos[2]);
         let side = (xd * xd + zd * zd) as f32;
@@ -134,22 +123,18 @@ impl Sim {
         self.living_tick_hook(i);
     }
 
-    /// A subclass's own `tick`, after `LivingEntity.tick`: `Mob.tick`'s.
     pub(crate) fn living_tick_hook(&mut self, i: usize) {
         if self.is_mob(i) {
             self.mob_tick_post(i);
         }
     }
 
-    /// `LivingEntity.serverAiStep`: nothing for a plain living entity; `Mob.serverAiStep` for a
-    /// mob, which sets the input `travel` reads.
     pub(crate) fn living_server_ai_step(&mut self, i: usize) {
         if self.is_mob(i) {
             self.mob_server_ai_step(i);
         }
     }
 
-    /// `tickHeadTurn`, and `ArmorStand.tickHeadTurn`, which keeps the body on the yaw.
     fn tick_head_turn(&mut self, i: usize, target: f32) {
         if self.is_mob(i) {
             self.mob_tick_head_turn(i);
@@ -164,16 +149,12 @@ impl Sim {
         let d = wrap_degrees(target - l.y_body_rot);
         l.y_body_rot += d * 0.3;
         let head = wrap_degrees(l.y_rot - l.y_body_rot);
-        // `getMaxHeadRotationRelativeToBody`.
         let max = 50.0f32;
         if head.abs() > max {
             l.y_body_rot += head - head.signum() * max;
         }
     }
 
-    /// `detectEquipmentUpdates` (`collectEquipmentChanges`): each changed slot's old item stops
-    /// its location based enchantment effects and takes its attribute modifiers off, then each
-    /// new item puts its modifiers on and runs its `location_changed` effects.
     pub(crate) fn detect_equipment_updates(&mut self, i: usize) {
         if self.is_mob(i) {
             let l = self.living(i);
@@ -194,8 +175,6 @@ impl Sim {
         }
         for (slot, before, _) in &changed {
             if let Some(old) = before {
-                // `stopLocationBasedEffects`: the old item's modifiers come off, then its
-                // enchantments' active effects.
                 for (attr, id, _, _) in self.item_modifiers(old, *slot) {
                     self.living_mut(i).attributes.remove_modifier(&attr, &id);
                 }
@@ -207,7 +186,6 @@ impl Sim {
         }
         for (slot, _, now) in &changed {
             let Some(st) = now else { continue };
-            // `isBroken`: worn down to its most.
             if crate::mob::equipment::damageable(self, st) && self.damage_value(st) >= self.max_damage(st) {
                 continue;
             }
@@ -227,21 +205,18 @@ impl Sim {
                 return;
             }
         }
-        // `handleEquipmentChanges`: the new items are remembered.
         for (slot, _, now) in changed {
             self.living_mut(i).last_equipment[slot as usize] = now;
         }
     }
 
-    /// `LivingEntity.baseTick`, with `Entity.baseTick` inside it. Returns the index the
-    /// entity goes on with: a player that takes a portal ticks on in the level it comes to.
+    /// Returns the index the entity goes on with, as a player that takes a portal ticks on in
+    /// another level.
     fn living_base_tick(&mut self, i: usize) -> usize {
-        // `EnchantmentHelper.tickEffects`, before `Entity.baseTick`.
         self.ench_tick(i);
         if !self.entities[i].alive || !self.is_living(i) {
             return i;
         }
-        // `Entity.baseTick`: off a vehicle that is gone.
         if let Some(v) = self.entities[i].vehicle
             && self.index_of(v).is_none()
         {
@@ -254,7 +229,6 @@ impl Sim {
         if !self.entities[i].alive {
             return i;
         }
-        // `canSpawnSprintParticle`.
         let e = &self.entities[i];
         let crouches = self.player_state(i).is_some_and(|p| p.pose == crate::mob::PlayerPose::Crouching);
         let dry = e.in_water <= 0.0 && e.in_lava <= 0.0;
@@ -268,12 +242,10 @@ impl Sim {
         if self.is_mob(i) {
             self.mob_kind(i).update_swimming(self, i);
         }
-        // Burning.
         self.burn_tick(i);
         if !self.entities[i].alive {
             return i;
         }
-        // `checkBelowWorld`.
         if self.entities[i].pos[1] < (self.min_y() - 64) as f64 {
             self.living_below_world(i);
         }
@@ -282,8 +254,6 @@ impl Sim {
         if !self.entities[i].alive {
             return i;
         }
-        // `LivingEntity.baseTick`.
-        // `isAlive`: not removed, with health left.
         if self.entities[i].alive && self.living(i).health > 0.0 {
             if self.is_in_wall(i) {
                 self.living_hurt(i, &DamageSource::of("minecraft:in_wall"), 1.0);
@@ -318,8 +288,8 @@ impl Sim {
                         self.living_hurt(i, &DamageSource::of("minecraft:drown"), 2.0);
                     }
                 } else if self.living(i).air < self.max_air_supply(i) {
-                    // `MobEffectUtil.shouldEffectsRefillAirsupply`: breath of the nautilus alone
-                    // only holds it.
+                    // `shouldEffectsRefillAirsupply`: breath of the nautilus alone only holds the
+                    // air.
                     let l = self.living(i);
                     if !l.has_effect("minecraft:breath_of_the_nautilus")
                         || l.has_effect("minecraft:water_breathing")
@@ -386,7 +356,6 @@ impl Sim {
         i
     }
 
-    /// `onChangedBlock`: `EnchantmentHelper.runLocationChangedEffects`, then the type's own.
     pub(crate) fn location_changed(&mut self, i: usize) {
         let uid = self.entities[i].uid;
         self.ench_location_changed(i);
@@ -395,18 +364,15 @@ impl Sim {
         }
     }
 
-    /// `getMaxAirSupply`: 300, or the mob type's own.
     pub(crate) fn max_air_supply(&self, i: usize) -> i32 {
         if self.is_mob(i) { self.mob_kind(i).max_air_supply() } else { 300 }
     }
 
-    /// `increaseAirSupply(getAirSupply())`: four more up to the most, or the mob type's own.
     fn increase_air_supply(&self, i: usize) -> i32 {
         let air = self.living(i).air;
         if self.is_mob(i) { self.mob_kind(i).increase_air_supply(air) } else { (air + 4).min(300) }
     }
 
-    /// `decreaseAirSupply`: respiration's oxygen bonus may spare a breath.
     fn decrease_air(&mut self, i: usize) -> i32 {
         if self.is_mob(i)
             && let Some(air) = self.mob_kind(i).decrease_air_supply(self.living(i).air)
@@ -416,7 +382,6 @@ impl Sim {
         let l = self.living(i);
         let air = l.air;
         let bonus = l.attributes.value("minecraft:oxygen_bonus");
-        // `random.nextDouble() >= 1.0 / (oxygenBonus + 1.0)`, drawn only with a bonus.
         if bonus > 0.0 {
             let keep = self.entities[i].random.next_double() >= 1.0 / (bonus + 1.0);
             let p = self.entities[i].block_pos();
@@ -428,9 +393,6 @@ impl Sim {
         air - 1
     }
 
-    /// `Entity.isInWall` (`LivingEntity.isInWall` adds not sleeping): a suffocating block's
-    /// collision shape meets a thin box at the eyes.
-    /// `isInWall` of an entity by its id.
     pub fn in_wall(&self, uid: u64) -> bool {
         self.entities.iter().position(|e| e.uid == uid).is_some_and(|i| self.is_in_wall(i))
     }
@@ -473,26 +435,20 @@ impl Sim {
         false
     }
 
-    /// `BlockState.isSuffocating`: the overrides in `Blocks`, else `#minecraft:causes_suffocation`
-    /// with a full collision shape.
     pub(crate) fn suffocating(&self, s: rdk_core::data::StateId, p: Pos) -> bool {
         let info = self.p.info(s);
         if let Some(v) = suffocation_override(&info.id, info.is_a("LeavesBlock")) {
             return v;
         }
-        // `NOT_CLOSED_SHULKER`.
         if info.is_a("ShulkerBoxBlock") {
             return self.shulker_box_closed(p);
         }
-        // `NOT_EXTENDED_PISTON`.
         if info.is_a("PistonBaseBlock") {
             return self.p.data.get(s, "extended") != Some("true");
         }
         info.has_tag("minecraft:causes_suffocation") && self.p.has_flag(s, rdk_core::data::flags::FULL_COLLISION)
     }
 
-    /// `LivingEntity.aiStep`, with what `Monster`, `Mob`, `AgeableMob` and `Animal` add around
-    /// it for a mob.
     fn ai_step(&mut self, i: usize) {
         let mob = self.is_mob(i);
         if mob {
@@ -506,7 +462,6 @@ impl Sim {
             self.mob_ai_step_pre(i);
         }
         if player {
-            // `Player.aiStep`: `tickRegeneration` first.
             self.player_tick_regeneration(i);
             self.player_inventory_tick(i);
             if self.is_flying(i) && self.entities[i].vehicle.is_none() {
@@ -518,8 +473,6 @@ impl Sim {
             self.mob_ai_step_post(i);
         }
         if player && self.entities[i].alive && self.is_living(i) {
-            // The end of `Player.aiStep`: the head turns with the body's yaw, and it touches
-            // what is near it.
             let l = self.living_mut(i);
             l.y_head_rot = l.y_rot;
             self.player_touch_around(i);
@@ -527,20 +480,17 @@ impl Sim {
         }
     }
 
-    /// `LivingEntity.aiStep` itself.
     fn living_ai_step(&mut self, i: usize) {
         let l = self.living_mut(i);
         if l.no_jump_delay > 0 {
             l.no_jump_delay -= 1;
         }
-        // `equipment.tick`: `inventoryTick` of the worn items, which does nothing for what a
-        // living entity that is not a player wears.
+        // `inventoryTick` does nothing for what a living entity that is not a player wears.
         let player = self.is_player(i);
         if player {
             self.player_equipment_tick(i);
         }
         let mut v = self.entities[i].vel;
-        // `!canSimulateMovement()`: a mob a player steers.
         if !self.can_simulate_movement(i) {
             v = v.map(|c| c * 0.98);
         }
@@ -549,12 +499,10 @@ impl Sim {
         let dz = if slow || !player && v[2].abs() < 0.003 { 0.0 } else { v[2] };
         let dy = if v[1].abs() < 0.003 { 0.0 } else { v[1] };
         self.entities[i].vel = [dx, dy, dz];
-        // `applyInput`.
         let l = self.living_mut(i);
         l.xxa *= 0.98;
         l.zza *= 0.98;
         let mut immobile = l.dead_or_dying() || l.mannequin.as_ref().is_some_and(|m| m.immovable);
-        // A mob's `isImmobile`, which a horse eating or rearing overrides.
         let rider = if self.is_mob(i) {
             let kind = self.mob_kind(i);
             immobile = kind.is_immobile(self, i);
@@ -571,7 +519,6 @@ impl Sim {
         } else if effective_ai {
             self.living_server_ai_step(i);
         }
-        // `isAffectedByFluids`: not a flying player.
         if self.living(i).jumping && !self.is_flying(i) {
             self.living_jump(i);
         } else {
@@ -599,14 +546,12 @@ impl Sim {
         if !self.entities[i].alive || !self.is_living(i) {
             return;
         }
-        // Freezing.
         let can_freeze = self.can_freeze(i);
         let l = self.living_mut(i);
         let effect = l.has_effect("minecraft:freezing");
         if !can_freeze || !l.in_powder_snow && !effect {
             l.ticks_frozen = (l.ticks_frozen - 2).max(0);
         }
-        // `updateFrozenEffectMovementSpeedPenalty`.
         if l.ticks_frozen > 0 {
             let slow = -0.05f32 * (l.ticks_frozen.min(140) as f32 / 140.0);
             let m = super::Modifier {
@@ -637,7 +582,6 @@ impl Sim {
             }
         }
         self.push_living_entities(i);
-        // `isSensitiveToWater() && isInWaterOrRain()`.
         if self.entities[i].alive
             && self.is_mob(i)
             && self.mob_kind(i).sensitive_to_water()
@@ -647,17 +591,15 @@ impl Sim {
         }
     }
 
-    /// `isEffectiveAi`: an armor stand only with physics, a mannequin only when it may move.
     pub(crate) fn effective_ai(&self, i: usize) -> bool {
         let l = self.living(i);
         if l.mannequin.as_ref().is_some_and(|m| m.immovable) {
             return false;
         }
-        // `Mob.isEffectiveAi`: not `NoAI`.
         if l.mob.as_ref().is_some_and(|m| m.no_ai) {
             return false;
         }
-        // `isLocalInstanceAuthoritative`: not while a player's client steers it.
+        // `isLocalInstanceAuthoritative`: a player's client moves the mob it steers.
         if let Some(m) = l.mob.as_ref()
             && m.kind.controlling_player(self, i).is_some()
         {
@@ -666,8 +608,6 @@ impl Sim {
         l.has_physics()
     }
 
-    /// `LivingEntity.canFreeze`: not a spectator, in freeze immune gear, on fire, nor of a freeze
-    /// immune type.
     pub(crate) fn can_freeze(&self, i: usize) -> bool {
         if self.is_spectator(i) || self.on_fire(i) {
             return false;
@@ -679,7 +619,6 @@ impl Sim {
         !self.wears_freeze_immune(i) && !type_in_tag(&l.id, "minecraft:immune_to_freezing")
     }
 
-    /// `LivingEntity.isWearingFreezeImmuneWearables`.
     pub(crate) fn wears_freeze_immune(&self, i: usize) -> bool {
         [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head, Slot::Body].into_iter().any(|slot| {
             let worn = self.living(i).item(slot).and_then(|st| self.p.data.item(&st.item));
@@ -687,7 +626,6 @@ impl Sim {
         })
     }
 
-    /// `freezeForTicks(1)`.
     pub(crate) fn freeze_for_a_tick(&mut self, i: usize) {
         if self.can_freeze(i) {
             let l = self.living_mut(i);
@@ -695,7 +633,6 @@ impl Sim {
         }
     }
 
-    /// `pushEntities`, and `ArmorStand.pushEntities`, which only nudges rideable minecarts.
     fn push_living_entities(&mut self, i: usize) {
         let b = self.entities[i].aabb();
         if self.living(i).armor_stand.is_some() {
@@ -722,7 +659,6 @@ impl Sim {
         let max =
             self.game_rule("max_entity_cramming").and_then(|v| v.parse::<i32>().ok()).unwrap_or(24);
         if max > 0 && found.len() as i32 > max - 1 {
-            // `random.nextInt(4) == 0`.
             let roll = self.entities[i].random.next_int(4);
             let p = self.entities[i].block_pos();
             self.chance(p, "whether a crammed entity is hurt this tick is drawn by chance");
@@ -737,7 +673,6 @@ impl Sim {
             if !self.entities[i].alive {
                 return;
             }
-            // `doPush`: the type's own, then `entity.push(this)`.
             if self.is_mob(i) {
                 let kind = self.mob_kind(i);
                 if !kind.pushes(self, j) {
@@ -753,14 +688,12 @@ impl Sim {
         }
     }
 
-    /// Whether a box meets entity `i`'s box.
     #[allow(dead_code)]
     pub(crate) fn touches(&self, i: usize, b: &crate::entity::Aabb) -> bool {
         intersects(&self.entities[i].aabb(), b)
     }
 }
 
-/// The default attribute modifiers an item gives in a slot (`ItemStack.forEachModifier`).
 fn gear_modifiers(item: &str, slot: Slot) -> Vec<(String, String, f64, String)> {
     super::tables::GEAR
         .iter()
@@ -772,10 +705,8 @@ fn gear_modifiers(item: &str, slot: Slot) -> Vec<(String, String, f64, String)> 
 }
 
 impl Sim {
-    /// `ItemStack.forEachModifier(slot)`: the stack's `ATTRIBUTE_MODIFIERS` (its own, else its
-    /// item's from the game data) that apply in `slot`, as (attribute, modifier id, amount,
-    /// operation). Game data dumped before items carried their components falls back to the
-    /// gear table.
+    /// As (attribute, modifier id, amount, operation). Game data dumped before items carried their
+    /// components falls back to the gear table.
     pub(crate) fn item_modifiers(&self, st: &Stack, slot: Slot) -> Vec<(String, String, f64, String)> {
         let Some(v) = self.item_component(st, "minecraft:attribute_modifiers") else {
             let dumped = self.p.data.item("minecraft:shield").is_some_and(|i| !i.components.is_empty());
@@ -796,8 +727,7 @@ impl Sim {
             .collect()
     }
 
-    /// `ItemAttributeModifiers.compute(attribute, base, slot)`, as `Mob.getApproximateAttributeWith`
-    /// uses it: each of the stack's modifiers to `attr` in `slot` in turn.
+    /// `ItemAttributeModifiers.compute`.
     pub(crate) fn item_attribute_with(&self, st: &Stack, attr: &str, base: f64, slot: Slot) -> f64 {
         let mut value = base;
         for (a, _, amount, op) in self.item_modifiers(st, slot) {

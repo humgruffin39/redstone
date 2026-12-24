@@ -1,7 +1,5 @@
-//! Mob effects: `MobEffectInstance` counting down, and what each `MobEffect` class does when it
-//! ticks (`applyEffectTick`), starts, or adds attribute modifiers. The game keeps active effects in
-//! a hash map keyed by the effect's identity, so the order several tick in is not fixed; the
-//! simulator ticks them in registry order and notes it.
+//! The game keeps active effects in a hash map keyed by identity, so the order in which several
+//! tick is not fixed. The simulator ticks them in registry order and notes it.
 
 use super::damage::DamageSource;
 use super::tables::EFFECTS;
@@ -9,17 +7,16 @@ use super::{Modifier, Operation};
 use crate::Sim;
 use rdk_core::Pos;
 
-/// `MobEffectInstance`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EffectInstance {
     pub id: &'static str,
-    /// Ticks left, or -1 for ever.
+    /// Ticks left, or -1 for an infinite effect.
     pub duration: i32,
     pub amplifier: i32,
     pub ambient: bool,
     pub visible: bool,
     pub show_icon: bool,
-    /// `hiddenEffect`: a weaker, longer effect that takes over when this one ends.
+    /// A weaker, longer effect that takes over when this one ends.
     pub hidden: Option<Box<EffectInstance>>,
 }
 
@@ -52,7 +49,6 @@ impl EffectInstance {
         self.show_icon = o.show_icon;
     }
 
-    /// `MobEffectInstance.update`.
     fn update(&mut self, take: &EffectInstance) -> bool {
         let mut changed = false;
         if take.amplifier > self.amplifier {
@@ -96,7 +92,6 @@ impl EffectInstance {
         self.infinite() || self.duration > 0
     }
 
-    /// `tickDownDuration`.
     fn tick_down(&mut self) {
         if let Some(h) = &mut self.hidden {
             h.tick_down();
@@ -106,7 +101,6 @@ impl EffectInstance {
         }
     }
 
-    /// `downgradeToHiddenEffect`.
     fn downgrade(&mut self) -> bool {
         if self.duration == 0
             && let Some(h) = self.hidden.take()
@@ -119,7 +113,6 @@ impl EffectInstance {
     }
 }
 
-/// The registry index of an effect, which orders the active effects.
 pub(crate) fn rank(id: &str) -> usize {
     EFFECTS.iter().position(|e| e.id == id).unwrap_or(usize::MAX)
 }
@@ -128,7 +121,7 @@ fn class(id: &str) -> &'static str {
     EFFECTS.iter().find(|e| e.id == id).map_or("MobEffect", |e| e.class)
 }
 
-/// `MobEffect.shouldApplyEffectTickThisTick` of each class. Java's shifts take the count modulo 32.
+/// Java's shifts take the count modulo 32, hence `wrapping_shr`.
 fn should_apply(id: &str, tick: i32, amp: i32) -> bool {
     let every = |n: i32| {
         let interval = n.wrapping_shr(amp as u32);
@@ -146,7 +139,6 @@ fn should_apply(id: &str, tick: i32, amp: i32) -> bool {
 }
 
 impl Sim {
-    /// `MobEffect.addAttributeModifiers`: each template's modifier, its amount times the level.
     fn effect_add_modifiers(&mut self, i: usize, id: &str, amp: i32) {
         let Some(info) = EFFECTS.iter().find(|e| e.id == id) else { return };
         let l = self.living_mut(i);
@@ -159,7 +151,6 @@ impl Sim {
         }
     }
 
-    /// `MobEffect.removeAttributeModifiers`.
     fn effect_remove_modifiers(&mut self, i: usize, id: &str) {
         let Some(info) = EFFECTS.iter().find(|e| e.id == id) else { return };
         let l = self.living_mut(i);
@@ -168,7 +159,6 @@ impl Sim {
         }
     }
 
-    /// `LivingEntity.canBeAffected`.
     pub(crate) fn can_be_affected(&self, i: usize, id: &str) -> bool {
         if self.is_mob(i) && !self.mob_kind(i).can_be_affected(self, i, id) {
             return false;
@@ -187,9 +177,7 @@ impl Sim {
         }
     }
 
-    /// `LivingEntity.addEffect`.
     pub(crate) fn living_add_effect(&mut self, i: usize, new: EffectInstance) -> bool {
-        // `EnderDragon.addEffect` takes nothing.
         if self.is_mob(i) && !self.mob_kind(i).accepts_effects() {
             return false;
         }
@@ -203,7 +191,6 @@ impl Sim {
             None => {
                 let k = l.effects.iter().position(|e| rank(e.id) > rank(id)).unwrap_or(l.effects.len());
                 l.effects.insert(k, new);
-                // `onEffectAdded`, then `MobEffect.onEffectAdded`, whose sound draws nothing.
                 self.effect_add_modifiers(i, id, amp);
                 true
             }
@@ -217,7 +204,6 @@ impl Sim {
                 }
             }
         };
-        // `onEffectStarted`: absorption fills up.
         if class(id) == "AbsorptionMobEffect" {
             let l = self.living_mut(i);
             let v = l.absorption.max((4 * (1 + amp)) as f32);
@@ -226,14 +212,12 @@ impl Sim {
         changed
     }
 
-    /// `onEffectUpdated(effect, true, source)`: the modifiers again at the new level.
     fn effect_updated(&mut self, i: usize, id: &str, amp: i32) {
         self.effect_remove_modifiers(i, id);
         self.effect_add_modifiers(i, id, amp);
         self.refresh_dirty_attributes(i);
     }
 
-    /// `LivingEntity.removeEffect`.
     pub(crate) fn living_remove_effect(&mut self, i: usize, id: &str) -> bool {
         let l = self.living_mut(i);
         let Some(k) = l.effects.iter().position(|e| e.id == id) else { return false };
@@ -243,7 +227,6 @@ impl Sim {
         true
     }
 
-    /// `LivingEntity.removeAllEffects`.
     pub(crate) fn living_remove_all_effects(&mut self, i: usize) -> bool {
         let ids: Vec<&'static str> = self.living(i).effects.iter().map(|e| e.id).collect();
         if ids.is_empty() {
@@ -257,7 +240,6 @@ impl Sim {
         true
     }
 
-    /// `LivingEntity.tickEffects` on the server.
     pub(crate) fn tick_effects(&mut self, i: usize) {
         let ids: Vec<&'static str> = self.living(i).effects.iter().map(|e| e.id).collect();
         if ids.len() > 1 {
@@ -268,12 +250,12 @@ impl Sim {
             if !self.entities[i].alive {
                 return;
             }
-            // An effect applying itself can clear the others (a totem); the game's iterator then
-            // stops with `ConcurrentModificationException`.
+            // An effect can clear the others (a totem). The game's iterator then throws
+            // `ConcurrentModificationException`, which ends the pass.
             let Some(e) = self.living(i).effects.iter().find(|e| e.id == id).cloned() else { return };
             let keep = self.effect_tick_server(i, e);
-            // An effect that added another (a bad omen's raid omen) changed the map under the
-            // iterator, whose next step, even removing the effect, throws and ends the pass.
+            // An effect that adds another (bad omen adds raid omen) also makes the iterator throw,
+            // before the old effect is removed.
             if self.is_living(i) && self.living(i).effects.iter().any(|e| !ids.contains(&e.id)) {
                 return;
             }
@@ -282,14 +264,13 @@ impl Sim {
                 if let Some(k) = l.effects.iter().position(|x| x.id == id) {
                     l.effects.remove(k);
                 }
-                // `onEffectsRemoved`.
                 self.effect_remove_modifiers(i, id);
                 self.refresh_dirty_attributes(i);
             }
         }
     }
 
-    /// `MobEffectInstance.tickServer`: false once the effect is over.
+    /// Returns false once the effect is over.
     fn effect_tick_server(&mut self, i: usize, e: EffectInstance) -> bool {
         if !e.remaining() {
             return false;
@@ -312,7 +293,6 @@ impl Sim {
         l.effects.iter().find(|x| x.id == e.id).is_none_or(EffectInstance::remaining)
     }
 
-    /// `MobEffect.applyEffectTick` of each class.
     fn apply_effect_tick(&mut self, i: usize, id: &str, amp: i32) -> bool {
         match class(id) {
             "RegenerationMobEffect" => {
@@ -349,7 +329,6 @@ impl Sim {
             }
             "BadOmenMobEffect" => self.bad_omen_tick(i, amp),
             "RaidOmenMobEffect" => self.raid_omen_tick(i),
-            // `Player.causeFoodExhaustion` and `FoodData.eat`: for players only.
             "HungerMobEffect" => {
                 if self.is_player(i) {
                     self.player_exhaust(i, 0.005 * (amp + 1) as f32);
@@ -366,8 +345,6 @@ impl Sim {
         }
     }
 
-    /// `BadOmenMobEffect.applyEffectTick`: in a village without a raid at its highest omen level,
-    /// a player's bad omen turns into a raid omen of 30 seconds, for a raid here.
     fn bad_omen_tick(&mut self, i: usize, amp: i32) -> bool {
         let at = self.entities[i].block_pos();
         if self.is_player(i)
@@ -385,7 +362,6 @@ impl Sim {
         true
     }
 
-    /// `RaidOmenMobEffect.applyEffectTick`, on its last tick: the raid begins.
     fn raid_omen_tick(&mut self, i: usize) -> bool {
         if !self.is_player(i) || self.is_spectator(i) {
             return true;
@@ -397,10 +373,7 @@ impl Sim {
         false
     }
 
-    /// `MobEffectUtil.addEffectToPlayersAround(level, source, position, radius, effect,
-    /// displayEffectLimit)`: the survival players nearer than `radius` that lack as strong an
-    /// effect lasting past the limit get a copy. The source's allies are
-    /// spared. Returns them.
+    /// Returns the players that get the effect.
     pub(crate) fn add_effect_to_players_around(
         &mut self,
         source: Option<usize>,
@@ -421,7 +394,7 @@ impl Sim {
             }
             let ok = match self.living(j).effect(effect.id) {
                 None => true,
-                // `getAmplifier() < amplifier || endsWithin(displayEffectLimit - 1)`.
+                // `endsWithin(displayEffectLimit - 1)`.
                 Some(e) => e.amplifier < effect.amplifier || e.duration != -1 && e.duration < display_limit,
             };
             if ok {
@@ -434,7 +407,6 @@ impl Sim {
         out
     }
 
-    /// `LivingEntity.heal`.
     pub(crate) fn living_heal(&mut self, i: usize, amount: f32) {
         let l = self.living_mut(i);
         if l.health > 0.0 {
@@ -443,8 +415,6 @@ impl Sim {
         }
     }
 
-    /// `refreshDirtyAttributes` and `onAttributeUpdated`: health and absorption over a lowered
-    /// maximum come down to it.
     pub(crate) fn refresh_dirty_attributes(&mut self, i: usize) {
         let l = self.living_mut(i);
         let dirty = std::mem::take(&mut l.attributes.dirty);
@@ -466,7 +436,7 @@ impl Sim {
                 "minecraft:scale" => {
                     rescale = true;
                 }
-                // `untrackWaypoint`, whatever a command had taken in.
+                // `untrackWaypoint` also overrides tracking set by a command.
                 "minecraft:waypoint_transmit_range" => {
                     l.waypoint_tracked &= l.attributes.value(id) > 0.0;
                 }
@@ -480,16 +450,14 @@ impl Sim {
         }
     }
 
-    /// `LivingEntity.getScale`: the `scale` attribute, kept in bounds by some types
-    /// (`sanitizeScale`).
     pub(crate) fn living_scale(&self, i: usize) -> f32 {
         let scale = self.living(i).attributes.value("minecraft:scale") as f32;
         if self.is_mob(i) { self.mob_kind(i).sanitize_scale(scale) } else { scale }
     }
 }
 
-/// `HashSet<BlockPos>`'s order for a set of at most 12 (`HashMap`'s 16 buckets): by bucket
-/// (`hash ^ hash >>> 16` of `Vec3i.hashCode`), then as put in.
+/// The iteration order of a `HashSet<BlockPos>` of at most 12 elements: by its 16 buckets, then by
+/// insertion.
 fn java_hash_set_order(list: &[Pos]) -> Vec<Pos> {
     let bucket = |p: &Pos| {
         let h = (p.y.wrapping_add(p.z.wrapping_mul(31))).wrapping_mul(31).wrapping_add(p.x);
@@ -501,9 +469,6 @@ fn java_hash_set_order(list: &[Pos]) -> Vec<Pos> {
 }
 
 impl Sim {
-    /// `LivingEntity.triggerOnDeathMobEffects(level, KILLED)`: each effect's `onMobRemoved`
-    /// (wind charged bursts, weaving spins cobwebs, oozing leaves slimes), then the effects are
-    /// cleared.
     pub(crate) fn living_death_mob_effects(&mut self, i: usize) {
         let effects: Vec<&'static str> = self.living(i).effects.iter().map(|e| e.id).collect();
         let acting =
@@ -520,20 +485,16 @@ impl Sim {
                 _ => {}
             }
         }
-        // `activeEffects.clear()`, with no `onEffectsRemoved`.
+        // The game clears the map without calling `onEffectsRemoved`.
         self.living_mut(i).effects.clear();
     }
 
-    /// `InfestedMobEffect.onMobHurt`: a tenth of the hits let one or two silverfish out of the
-    /// middle of its height, flung the way it looks, turned by up to a quarter either way.
     pub(crate) fn infested_mob_hurt(&mut self, i: usize) {
         let p = self.entities[i].block_pos();
         self.chance(p, "whether a hurt infested entity lets out silverfish is drawn by chance");
-        // RANDOM: `mob.getRandom().nextFloat() <= this.chanceToSpawn`.
         if self.entities[i].random.next_float() > 0.1 {
             return;
         }
-        // RANDOM: `Mth.randomBetweenInclusive(random, 1, 2)`.
         let n = self.entities[i].random.next_int(2) + 1;
         let [x, y, z] = self.entities[i].pos;
         let at = [x, y + self.entities[i].size().1 as f64 / 2.0, z];
@@ -541,12 +502,10 @@ impl Sim {
             let opts = crate::mob::MobOptions { reason: None, ..Default::default() };
             let Some(uid) = self.summon_mob("minecraft:silverfish", at, &opts) else { continue };
             let Some(j) = self.index_of(uid) else { continue };
-            // RANDOM: `Mth.randomBetween(random, -PI / 2, PI / 2)`.
             let half = std::f32::consts::FRAC_PI_2;
             let angle = self.entities[i].random.next_float() * (half - -half) + -half;
             let v = self.look_angle(i).map(|v| v as f32 * 0.3f32);
             let v = crate::joml::rotate_axis([v[0], v[1] * 1.5f32, v[2]], angle, 0.0, 1.0, 0.0);
-            // RANDOM: `level.getRandom().nextFloat() * 360.0F`, the yaw.
             let yaw = self.random.next_float() * 360.0;
             self.entities[j].vel = v.map(|v| v as f64);
             let l = self.living_mut(j);
@@ -557,31 +516,23 @@ impl Sim {
         }
     }
 
-    /// `WindChargedMobEffect.onMobRemoved`: a burst of 3 to 5 from the middle of its height, by
-    /// the wind charge's damage calculator, with `ExplosionInteraction.TRIGGER`.
     fn wind_charged_burst(&mut self, i: usize) {
         let [x, y, z] = self.entities[i].pos;
         let h = self.entities[i].size().1;
         let at = [x, y + (h / 2.0f32) as f64, z];
-        // RANDOM: `3.0F + mob.getRandom().nextFloat() * 2.0F`.
         let gust = 3.0f32 + self.entities[i].random.next_float() * 2.0f32;
         let calc = Some(crate::explosion::Calculator::WindCharge);
         self.explode(Some(i), None, calc, at, gust, false, crate::explosion::Interaction::Trigger);
     }
 
-    /// `WeavingMobEffect.onMobRemoved`: for a player, or under `mob_griefing`, two or three
-    /// cobwebs on replaceable places over a sturdy top, from up to 15 random places in the cube
-    /// around it.
     fn weaving_cobwebs(&mut self, i: usize) {
         if !(self.living(i).player.is_some() || self.rule_on("mob_griefing", true)) {
             return;
         }
         let center = self.entities[i].block_pos();
-        // RANDOM: `Mth.randomBetweenInclusive(random, 2, 3)` on the mob's generator.
         let count = 2 + self.entities[i].random.next_int(2);
         let mut chosen: Vec<Pos> = Vec::new();
-        // `BlockPos.randomInCube(random, 15, pos, 1)`: x, y and z each `nextInt(3)`, drawn as
-        // the loop asks for the next place.
+        // `BlockPos.randomInCube` is lazy: each place is drawn only when the loop asks for it.
         for _ in 0..15 {
             let r = &mut self.entities[i].random;
             let x = center.x - 1 + r.next_int(3);
@@ -602,13 +553,10 @@ impl Sim {
         let cobweb = self.p.data.block("minecraft:cobweb").map(|b| b.default_state);
         let Some(cobweb) = cobweb else { return };
         for p in java_hash_set_order(&chosen) {
-            // `setBlockAndUpdate`; level event 3018 only shows.
             self.set_block(p, cobweb, crate::level::flag::ALL);
         }
     }
 
-    /// `OozingMobEffect.onMobRemoved`: two slimes of size 2 half a block up, fewer as nearby
-    /// slimes fill `max_entity_cramming`.
     fn oozing_slimes(&mut self, i: usize) {
         let requested = 2;
         let cramming =
@@ -616,8 +564,6 @@ impl Sim {
         let n = if cramming < 1 {
             requested
         } else {
-            // `NearbySlimes.closeTo`: slimes other than it in its box grown by 2, at most
-            // `cramming` of them.
             let b = self.entities[i].aabb();
             let area = [b[0] - 2.0, b[1] - 2.0, b[2] - 2.0, b[3] + 2.0, b[4] + 2.0, b[5] + 2.0];
             let near = (0..self.entities.len())
@@ -635,13 +581,10 @@ impl Sim {
         let [x, y, z] = self.entities[i].pos;
         let at = [x, y + 0.5, z];
         for _ in 0..n {
-            // `EntityTypes.SLIME.create(TRIGGERED)`, `setSize(2, true)`, then `snapTo` with a yaw
-            // from the level's generator.
             let opts = crate::mob::MobOptions { reason: None, ..Default::default() };
             let Some(uid) = self.summon_mob("minecraft:slime", at, &opts) else { continue };
             let Some(j) = self.index_of(uid) else { continue };
             self.cube_set_size(j, 2, true);
-            // RANDOM: `level.getRandom().nextFloat() * 360.0F`.
             let yaw = self.random.next_float() * 360.0;
             self.set_entity_pos(j, at);
             self.entities[j].old_pos = at;
