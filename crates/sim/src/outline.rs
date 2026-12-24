@@ -4,7 +4,8 @@
 use crate::Sim;
 use crate::entity::Aabb;
 use crate::living::Slot;
-use crate::projectile::{BlockHit, add, dist_sqr, scale, shape_clip};
+use crate::mob::util::dist_sqr;
+use crate::projectile::{BlockHit, add, scale, shape_clip};
 use crate::shooter::view_vector;
 use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};

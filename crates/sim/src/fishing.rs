@@ -266,7 +266,7 @@ impl Sim {
 
     fn should_stop_fishing(&mut self, i: usize, owner: usize) -> bool {
         let rod = [Slot::MainHand, Slot::OffHand].iter().any(|&h| self.living(owner).item(h).is_some_and(|s| s.item == ROD));
-        let near = crate::projectile::dist_sqr(self.entities[i].pos, self.entities[owner].pos) <= 1024.0;
+        let near = crate::mob::util::dist_sqr(self.entities[i].pos, self.entities[owner].pos) <= 1024.0;
         if self.is_alive(owner) && !self.is_spectator(owner) && rod && near {
             return false;
         }

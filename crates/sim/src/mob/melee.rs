@@ -2,7 +2,8 @@ use crate::Sim;
 use crate::entity::EntityKind;
 use crate::living::{DamageSource, Slot};
 use crate::placing::{cos, sin};
-use crate::projectile::{add, dist_sqr, normalize, scale};
+use crate::mob::util::dist_sqr;
+use crate::projectile::{add, normalize, scale};
 use crate::world::Stack;
 use serde_json::Value;
 

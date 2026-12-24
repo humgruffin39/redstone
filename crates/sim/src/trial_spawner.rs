@@ -43,11 +43,6 @@ pub(crate) fn uuid_list(n: Option<Nbt>) -> Vec<Nbt> {
     }
 }
 
-pub(crate) fn block_dist_sqr(a: Pos, b: Pos) -> f64 {
-    let (x, y, z) = ((a.x - b.x) as f64, (a.y - b.y) as f64, (a.z - b.z) as f64);
-    x * x + y * y + z * z
-}
-
 pub(crate) const NO_ENTITY: CollCtx = CollCtx::EMPTY;
 
 fn centre(pos: Pos) -> [f64; 3] {
@@ -280,7 +275,7 @@ impl Sim {
 
     fn trial_mob_untracked(&self, pos: Pos, id: &Nbt) -> bool {
         let Some(i) = self.entity_by_uuid(id).and_then(|u| self.index_of(u)) else { return true };
-        !self.is_alive(i) || block_dist_sqr(self.entities[i].block_pos(), pos) > MAX_MOB_TRACKING_DISTANCE_SQR as f64
+        !self.is_alive(i) || self.entities[i].block_pos().dist_sqr(pos) > MAX_MOB_TRACKING_DISTANCE_SQR as f64
     }
 
     fn trial_mark_updated(&mut self, pos: Pos) {
@@ -476,7 +471,7 @@ impl Sim {
         self.player_indices()
             .into_iter()
             .filter(|&j| {
-                block_dist_sqr(self.entities[j].block_pos(), pos) < (range as f64) * (range as f64)
+                self.entities[j].block_pos().dist_sqr(pos) < (range as f64) * (range as f64)
                     && !self.is_creative(j)
                     && !self.is_spectator(j)
             })

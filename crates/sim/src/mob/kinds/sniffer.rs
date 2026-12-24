@@ -14,6 +14,7 @@ use crate::mob::brain::{
     PositionTracker, Task, TemptingSensor, WalkTarget, priorities, run_one,
 };
 use crate::mob::goals::item_in_tag;
+use crate::mob::util::wrap_degrees;
 use crate::mob::{MobExt, MobKind, MobState};
 use crate::path::PathType;
 use crate::placing::{cos, sin};
@@ -638,15 +639,4 @@ impl Sim {
         l.x_rot_o = 0.0;
         self.chance(pos, "a sniffer hatches facing a way drawn by chance");
     }
-}
-
-fn wrap_degrees(a: f32) -> f32 {
-    let mut w = a % 360.0;
-    if w >= 180.0 {
-        w -= 360.0;
-    }
-    if w < -180.0 {
-        w += 360.0;
-    }
-    w
 }

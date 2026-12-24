@@ -261,11 +261,6 @@ pub(crate) fn center(p: Pos) -> [f64; 3] {
     [p.x as f64 + 0.5, p.y as f64 + 0.5, p.z as f64 + 0.5]
 }
 
-fn dist_sqr(a: Pos, b: Pos) -> f64 {
-    let (dx, dy, dz) = ((a.x - b.x) as f64, (a.y - b.y) as f64, (a.z - b.z) as f64);
-    dx * dx + dy * dy + dz * dz
-}
-
 /// The nearest event of a game time wins, and of two as near the one of higher frequency.
 fn select_candidate(l: &mut Listening, info: VibrationInfo, time: i64) {
     let replace = match &l.candidate {
@@ -344,13 +339,13 @@ impl Sim {
             }
             let kind = self.mob_kind(i);
             if let Some(radius) = kind.direct_listener_radius()
-                && dist_sqr(lp, c) <= (radius * radius) as f64
+                && lp.dist_sqr(c) <= (radius * radius) as f64
             {
                 kind.handle_game_event(self, i, event, at);
             }
             if let Some(radius) = kind.vibration_radius()
                 && self.entities[i].alive
-                && dist_sqr(lp, c) <= (radius * radius) as f64
+                && lp.dist_sqr(c) <= (radius * radius) as f64
             {
                 self.entity_handle_vibration(i, event, ctx, at);
             }
@@ -367,7 +362,7 @@ impl Sim {
             .collect();
         for p in near {
             let Some(user) = self.vibration_user(p) else { continue };
-            if dist_sqr(p, c) <= (user.radius() * user.radius()) as f64 {
+            if p.dist_sqr(c) <= (user.radius() * user.radius()) as f64 {
                 self.handle_game_event(p, user, event, ctx, at);
             }
         }
@@ -423,7 +418,7 @@ impl Sim {
         if l.travel <= 0 {
             let origin = containing(cur.pos);
             let dest = containing(self.listener_position(i));
-            let distance = dist_sqr(origin, dest).sqrt() as f32;
+            let distance = origin.dist_sqr(dest).sqrt() as f32;
             let kind = self.mob_kind(i);
             let cur = self.resolve_vibration(cur);
             kind.on_receive_vibration(self, i, origin, cur, distance);
@@ -638,7 +633,7 @@ impl Sim {
                 return;
             }
             let origin = containing(cur.pos);
-            let distance = dist_sqr(origin, pos).sqrt() as f32;
+            let distance = origin.dist_sqr(pos).sqrt() as f32;
             let cur = self.resolve_vibration(cur);
             self.receive_vibration(pos, cur, distance);
             if let Some(l) = self.listening_mut(pos) {

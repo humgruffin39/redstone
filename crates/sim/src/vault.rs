@@ -4,7 +4,7 @@ use crate::Sim;
 use crate::level::flag;
 use crate::living::Slot;
 use crate::loot::LootParams;
-use crate::trial_spawner::{block_dist_sqr, uuid_list};
+use crate::trial_spawner::uuid_list;
 use crate::world::Stack;
 use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
@@ -243,7 +243,7 @@ impl Sim {
         let now: Vec<Nbt> = self
             .player_indices()
             .into_iter()
-            .filter(|&j| block_dist_sqr(self.entities[j].block_pos(), pos) < range * range && !self.is_spectator(j))
+            .filter(|&j| self.entities[j].block_pos().dist_sqr(pos) < range * range && !self.is_spectator(j))
             .map(|j| self.saved_uuid(self.entities[j].uid))
             .filter(|u| !server.rewarded_players.contains(u))
             .collect();

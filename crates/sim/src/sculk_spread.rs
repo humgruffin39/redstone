@@ -116,13 +116,8 @@ fn manhattan(a: Pos, b: Pos) -> i32 {
     (a.x - b.x).abs() + (a.y - b.y).abs() + (a.z - b.z).abs()
 }
 
-fn dist_sqr(a: Pos, b: Pos) -> f64 {
-    let (x, y, z) = ((a.x - b.x) as f64, (a.y - b.y) as f64, (a.z - b.z) as f64);
-    x * x + y * y + z * z
-}
-
 fn decay_penalty(pos: Pos, origin: Pos, charge: i32) -> i32 {
-    let outer = dist_sqr(pos, origin).sqrt() as f32 - NO_GROWTH_RADIUS as f32;
+    let outer = pos.dist_sqr(origin).sqrt() as f32 - NO_GROWTH_RADIUS as f32;
     let max_reach_squared = (24 - NO_GROWTH_RADIUS) * (24 - NO_GROWTH_RADIUS);
     let factor = (outer * outer / max_reach_squared as f32).min(1.0);
     ((charge as f32 * factor * 0.5) as i32).max(1)
@@ -303,7 +298,7 @@ impl Sim {
         if charge == 0 || self.random.next_int(CHARGE_DECAY_RATE) != 0 {
             return charge;
         }
-        let close = dist_sqr(c.pos, origin) < (NO_GROWTH_RADIUS * NO_GROWTH_RADIUS) as f64;
+        let close = c.pos.dist_sqr(origin) < (NO_GROWTH_RADIUS * NO_GROWTH_RADIUS) as f64;
         if !close && self.can_place_growth(c.pos) {
             // `random.nextInt(xpPerGrowthSpawn)`.
             if self.random.next_int(GROWTH_SPAWN_COST) < charge {

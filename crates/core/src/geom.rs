@@ -36,6 +36,12 @@ impl Pos {
     pub fn manhattan(self, other: Pos) -> i32 {
         (self.x - other.x).abs() + (self.y - other.y).abs() + (self.z - other.z).abs()
     }
+
+    /// Between the lower corners, or between the middles alike.
+    pub fn dist_sqr(self, other: Pos) -> f64 {
+        let (x, y, z) = ((self.x - other.x) as f64, (self.y - other.y) as f64, (self.z - other.z) as f64);
+        x * x + y * y + z * z
+    }
 }
 
 impl Add for Pos {

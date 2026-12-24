@@ -1,3 +1,4 @@
+use crate::mob::util::java_string_hash;
 use crate::random::LegacyRandom;
 use serde_json::Value;
 
@@ -74,10 +75,6 @@ impl Perlin {
     }
 }
 
-fn java_hash(s: &str) -> i32 {
-    s.encode_utf16().fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32))
-}
-
 /// The noise, frequency and amplitude of each layer.
 #[derive(Clone, Debug)]
 pub(crate) struct NormalNoise(Vec<(Perlin, f64, f32)>);
@@ -128,7 +125,7 @@ impl NormalNoise {
         let (first, second) = (random.next_long(), random.next_long());
         let mut layers = Vec::new();
         for (index, frequency, amplitude) in octaves {
-            let name = java_hash(&format!("octave_{index}")) as i64;
+            let name = java_string_hash(&format!("octave_{index}")) as i64;
             let value = (factor * amplitude) as f32;
             layers.push((Perlin::new(&mut LegacyRandom::new(name ^ first)), frequency, value));
             layers.push((Perlin::new(&mut LegacyRandom::new(name ^ second)), frequency * 1.0181268882175227, value));

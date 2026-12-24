@@ -151,12 +151,6 @@ impl Sim {
         self.bes.get(pos).is_some() && self.p.info(self.get(pos)).is_a("BeehiveBlock")
     }
 
-    pub(crate) fn fire_near_beehive(&self, pos: Pos) -> bool {
-        (-1..=1).any(|dx| {
-            (-1..=1).any(|dy| (-1..=1).any(|dz| self.p.info(self.get(Pos::new(pos.x + dx, pos.y + dy, pos.z + dz))).is_a("FireBlock")))
-        })
-    }
-
     fn beehive_bees(&self, pos: Pos) -> Vec<Nbt> {
         match self.be_tag(pos, "bees") {
             Some(Nbt::List(l)) => l,

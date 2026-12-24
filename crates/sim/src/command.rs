@@ -241,7 +241,7 @@ impl Sim {
         let enabled = self.game_rule("command_blocks_work") != Some("false");
         if enabled && !command.is_empty() {
             let mut source = Source::new(self.dimension(), [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5], 2, pos);
-            source.rot = [0.0, crate::dispense_behaviors::to_y_rot(self.p.dir(self.get(pos), crate::blocks::P::Facing))];
+            source.rot = [0.0, crate::boat::to_y_rot(self.p.dir(self.get(pos), crate::blocks::P::Facing))];
             source.callbacks.push(Callback::BlockCount(self.dimension(), pos, uid));
             self.perform_prefixed_command(&command, source);
         }

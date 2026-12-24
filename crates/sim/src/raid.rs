@@ -197,11 +197,6 @@ impl Raids {
     }
 }
 
-fn dist_sqr(a: Pos, b: Pos) -> f64 {
-    let (dx, dy, dz) = ((a.x - b.x) as f64, (a.y - b.y) as f64, (a.z - b.z) as f64);
-    dx * dx + dy * dy + dz * dz
-}
-
 impl Sim {
     pub fn raid_at(&self, pos: Pos) -> Option<&Raid> {
         self.raid_key_at(pos).map(|k| &self.raids.all[k])
@@ -221,7 +216,7 @@ impl Sim {
         let mut best = VALID_RAID_RADIUS_SQR;
         for &k in &self.raids.map {
             let r = &self.raids.all[k];
-            let d = dist_sqr(r.center, pos);
+            let d = r.center.dist_sqr(pos);
             if r.active && d < best {
                 closest = Some(k);
                 best = d;
@@ -431,7 +426,7 @@ impl Sim {
                         continue;
                     }
                     let p = Pos::new(x * 16 + 8, y * 16 + 8, z * 16 + 8);
-                    let d = dist_sqr(p, c);
+                    let d = p.dist_sqr(c);
                     if best.is_none_or(|(b, _)| d < b) {
                         best = Some((d, p));
                     }
@@ -488,7 +483,7 @@ impl Sim {
                 None => true,
                 Some(i) => {
                     let at = self.entities[i].block_pos();
-                    if dist_sqr(center, at) >= RAID_REMOVAL_THRESHOLD_SQR {
+                    if center.dist_sqr(at) >= RAID_REMOVAL_THRESHOLD_SQR {
                         true
                     } else if self.entities[i].ticks > 600 {
                         let idle = !self.poi_is_village(at) && self.living(i).no_action_time > MAX_NO_ACTION_TIME;

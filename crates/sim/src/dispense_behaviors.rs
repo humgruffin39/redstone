@@ -1,4 +1,5 @@
 use crate::Sim;
+use crate::boat::to_y_rot;
 use crate::dispense::Dispensed;
 use crate::entity::{Aabb, EntityKind};
 use crate::level::flag;
@@ -15,16 +16,6 @@ use serde_json::Value;
 fn block_box(p: Pos) -> Aabb {
     let (x, y, z) = (p.x as f64, p.y as f64, p.z as f64);
     [x, y, z, x + 1.0, y + 1.0, z + 1.0]
-}
-
-/// Up and down (`data2d` -1) give 270.
-pub(crate) fn to_y_rot(d: Dir) -> f32 {
-    match d {
-        Dir::South => 0.0,
-        Dir::West => 90.0,
-        Dir::North => 180.0,
-        Dir::East | Dir::Up | Dir::Down => 270.0,
-    }
 }
 
 impl Sim {

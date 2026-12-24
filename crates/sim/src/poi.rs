@@ -205,11 +205,6 @@ fn section_of(p: Pos) -> (i32, i32, i32) {
     (p.x >> 4, p.y >> 4, p.z >> 4)
 }
 
-fn dist_sqr(a: Pos, b: Pos) -> f64 {
-    let (dx, dy, dz) = ((a.x - b.x) as f64, (a.y - b.y) as f64, (a.z - b.z) as f64);
-    dx * dx + dy * dy + dz * dz
-}
-
 impl PoiManager {
     fn section(&self, p: Pos) -> Option<&PoiSection> {
         let (x, y, z) = section_of(p);
@@ -261,7 +256,7 @@ impl PoiManager {
     pub fn in_range(&self, pred: &dyn Fn(PoiType) -> bool, center: Pos, radius: i32, o: Occupancy) -> Vec<PoiRecord> {
         let r2 = (radius * radius) as f64;
         let mut out = self.in_square(pred, center, radius, o);
-        out.retain(|r| dist_sqr(r.pos, center) <= r2);
+        out.retain(|r| r.pos.dist_sqr(center) <= r2);
         out
     }
 
@@ -396,7 +391,7 @@ impl Sim {
                 out.push((r.kind, r.pos));
             }
         }
-        out.sort_by(|a, b| dist_sqr(a.1, center).total_cmp(&dist_sqr(b.1, center)));
+        out.sort_by(|a, b| a.1.dist_sqr(center).total_cmp(&b.1.dist_sqr(center)));
         out
     }
 
@@ -425,7 +420,7 @@ impl Sim {
                 continue;
             }
             // `Stream.min` keeps the first of equals.
-            if best.is_none_or(|b| dist_sqr(r.pos, center) < dist_sqr(b, center)) {
+            if best.is_none_or(|b| r.pos.dist_sqr(center) < b.dist_sqr(center)) {
                 best = Some(r.pos);
             }
         }
@@ -441,7 +436,7 @@ impl Sim {
     ) -> Option<(PoiType, Pos)> {
         let mut best: Option<(PoiType, Pos)> = None;
         for r in self.poi.in_range(&pred, center, radius, o) {
-            if best.is_none_or(|b| dist_sqr(r.pos, center) < dist_sqr(b.1, center)) {
+            if best.is_none_or(|b| r.pos.dist_sqr(center) < b.1.dist_sqr(center)) {
                 best = Some((r.kind, r.pos));
             }
         }

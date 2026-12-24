@@ -3,6 +3,7 @@
 //! Counting never changes the world: light is computed on an engine of the meter's own.
 
 use crate::light::Light;
+use crate::mob::util::dist_sqr;
 use crate::world::{Blocks, Fx, FxMap};
 use crate::{EntityKind, Phase, Sim};
 use rdk_core::data::StateId;
@@ -398,10 +399,6 @@ fn tracks_deltas(id: &str) -> bool {
             | "wither"
             | "player"
     )
-}
-
-fn dist_sqr(a: [f64; 3], b: [f64; 3]) -> f64 {
-    (0..3).map(|k| (a[k] - b[k]) * (a[k] - b[k])).sum()
 }
 
 impl Sim {

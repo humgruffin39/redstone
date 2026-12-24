@@ -1,7 +1,6 @@
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::living::EffectInstance;
-use crate::trial_spawner::block_dist_sqr;
 use rdk_core::Pos;
 
 /// In ticks.
@@ -67,7 +66,7 @@ impl Sim {
         for j in self.entities_in(&area, |e| matches!(&e.kind, EntityKind::Living(l) if l.player.is_some())) {
             // `getEntitiesOfClass` leaves out spectators.
             if !self.is_spectator(j)
-                && block_dist_sqr(pos, self.entities[j].block_pos()) < range * range
+                && pos.dist_sqr(self.entities[j].block_pos()) < range * range
                 && self.is_in_water_or_rain(j)
             {
                 let e = EffectInstance { ambient: true, ..EffectInstance::new("minecraft:conduit_power", 260, 0) };
@@ -86,7 +85,7 @@ impl Sim {
                 self.index_of(u).is_some_and(|j| {
                     self.is_living(j)
                         && self.is_alive(j)
-                        && block_dist_sqr(pos, self.entities[j].block_pos()) < KILL_RANGE * KILL_RANGE
+                        && pos.dist_sqr(self.entities[j].block_pos()) < KILL_RANGE * KILL_RANGE
                 })
             }),
         };

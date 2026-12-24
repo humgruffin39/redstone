@@ -338,7 +338,7 @@ impl Sim {
 
     fn be_changed(&mut self, pos: Pos) {
         // `BeehiveBlockEntity.setChanged`: with fire about, the bees all come out.
-        if self.beehive_at(pos) && self.fire_near_beehive(pos) {
+        if self.beehive_at(pos) && self.beehive_fire_nearby(pos) {
             let s = self.get(pos);
             self.beehive_empty(pos, s, None, crate::mob::kinds::BeeRelease::Emergency);
         }

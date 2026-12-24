@@ -4,6 +4,7 @@
 use crate::Sim;
 use crate::burn::Effects;
 use crate::living::DamageSource;
+use crate::mob::util::dist_sqr;
 use crate::entity::{Aabb, CollCtx, EntityKind, cell, intersects, len_sqr};
 use crate::vibration::{Context, GameEvent, Source};
 use crate::world::Stack;
@@ -146,10 +147,6 @@ pub(crate) fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 
 pub(crate) fn scale(a: [f64; 3], s: f64) -> [f64; 3] {
     [a[0] * s, a[1] * s, a[2] * s]
-}
-
-pub(crate) fn dist_sqr(a: [f64; 3], b: [f64; 3]) -> f64 {
-    len_sqr(sub(a, b))
 }
 
 pub(crate) fn normalize(v: [f64; 3]) -> [f64; 3] {
