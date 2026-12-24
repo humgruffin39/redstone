@@ -1120,7 +1120,7 @@ impl Sim {
                 let off = vec3i(e.get("offset"));
                 let p = Pos::new(at.x + off.x, at.y + off.y, at.z + off.z);
                 let ok = e.get("predicate").is_none_or(|q| self.world_block_predicate(q, p));
-                if ok && let Some(s) = self.ench_provider_state(e.get("block_state"), p, Rng::Entity(target)) {
+                if ok && let Some(s) = self.ench_provider_state(e.get("block_state"), p, target) {
                     self.set_block(p, s, flag::ALL);
                     if let Some(ev) = e.get("trigger_game_event").and_then(Value::as_str) {
                         self.ench_game_event(ev, p, target);
@@ -1145,7 +1145,7 @@ impl Sim {
                             if !e.get("predicate").is_none_or(|q| self.world_block_predicate(q, p)) {
                                 continue;
                             }
-                            let Some(s) = self.ench_provider_state(e.get("block_state"), p, Rng::Entity(target)) else {
+                            let Some(s) = self.ench_provider_state(e.get("block_state"), p, target) else {
                                 continue;
                             };
                             if self.get(p) != s {
@@ -1219,10 +1219,16 @@ impl Sim {
         }
     }
 
-    fn ench_provider_state(&mut self, v: Option<&Value>, p: Pos, _r: Rng) -> Option<StateId> {
+    fn ench_provider_state(&mut self, v: Option<&Value>, p: Pos, target: usize) -> Option<StateId> {
         let v = v?;
         match self.json_provider(v) {
-            Some(prov) => Some(self.provide(&prov, p)),
+            Some(prov) => {
+                // The provider draws from the entity's generator.
+                std::mem::swap(&mut self.random, &mut self.entities[target].random);
+                let s = self.provide(&prov, p);
+                std::mem::swap(&mut self.random, &mut self.entities[target].random);
+                Some(s)
+            }
             None => {
                 self.note(p, "an enchantment places a block from a provider that is not copied");
                 None
@@ -2261,6 +2267,40 @@ mod tests {
     fn dying_zombie_in(mut sim: Sim, effect: &str) -> (Sim, usize) {
         let stone = sim.p.data.block("minecraft:stone").unwrap().default_state;
         for x in -3..=3 {
+    /// `ItemEnchantments` is a hash map of holders, whose order is not fixed.
+    #[test]
+    fn two_enchantments_that_raise_one_hit_leave_a_note() {
+        let mut sim = new_sim();
+        let opts = crate::mob::MobOptions { reason: None, ..Default::default() };
+        let a = sim.summon_mob("minecraft:zombie", [0.5, 1.0, 0.5], &opts).unwrap();
+        let v = sim.summon_mob("minecraft:zombie", [2.5, 1.0, 0.5], &opts).unwrap();
+        let vi = sim.index_of(v).unwrap();
+        let src = DamageSource { kind: "minecraft:mob_attack", direct: Some(a), causing: Some(a), at: None };
+        for (enchantments, noted) in [(r#""minecraft:sharpness":1"#, false), (r#""minecraft:sharpness":1,"minecraft:smite":1"#, true)] {
+            let sword = stack("minecraft:iron_sword", Some(&format!(r#"{{"minecraft:enchantments":{{{enchantments}}}}}"#)));
+            sim.ench_damage_value(&sword, "minecraft:damage", vi, &src, 1.0);
+            assert_eq!(sim.notes().iter().any(|n| n.what.contains("identity hash")), noted, "{enchantments}");
+        }
+    }
+
+    /// `ReplaceBlock.apply` passes `entity.getRandom()` to the provider.
+    #[test]
+    fn a_replaced_block_is_drawn_from_the_entity() {
+        let mut sim = new_sim();
+        let uid = sim.summon_mob("minecraft:zombie", [0.5, 1.0, 0.5], &Default::default()).unwrap();
+        let i = sim.index_of(uid).unwrap();
+        let provider: Value = serde_json::from_str(
+            r#"{"type":"minecraft:weighted","entries":[
+                {"weight":1,"data":{"Name":"minecraft:stone"}},{"weight":1,"data":{"Name":"minecraft:dirt"}}]}"#,
+        )
+        .unwrap();
+        let (mut own, mut level) = (sim.entities[i].random.clone(), sim.random.clone());
+        assert!(sim.ench_provider_state(Some(&provider), Pos::new(0, 1, 0), i).is_some());
+        own.next_int(2);
+        assert_eq!(sim.entities[i].random.next_long(), own.next_long());
+        assert_eq!(sim.random.next_long(), level.next_long());
+    }
+
             for z in -3..=3 {
                 sim.put(Pos::new(x, 0, z), stone);
             }
