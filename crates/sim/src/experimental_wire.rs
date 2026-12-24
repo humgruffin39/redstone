@@ -1,4 +1,3 @@
-//! Redstone wire in a world with the redstone experiment. Mirrors
 //! `ExperimentalRedstoneWireEvaluator`: one update settles the whole run of wire first, then tells
 //! what is around each wire, in the order the change spread.
 
@@ -11,19 +10,18 @@ use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 use std::collections::VecDeque;
 
-/// The evaluator's own state; the game makes one for each update.
 #[derive(Default)]
 struct Changes {
     off: VecDeque<Pos>,
     on: VecDeque<Pos>,
-    /// `updatedWires`, a linked map: the wires in the order they were first reached, each with
-    /// the orientation it was first reached with and its power.
+    /// `updatedWires` in the order they were first reached; `wires` holds the orientation each was
+    /// first reached with and its power.
     order: Vec<Pos>,
     wires: FxMap<Pos, (Orientation, i32)>,
 }
 
 impl Changes {
-    /// `setPower`.
+    /// Keeps the orientation the wire was first reached with.
     fn set_power(&mut self, pos: Pos, power: i32, orientation: Orientation) {
         if let Some(w) = self.wires.get_mut(&pos) {
             w.1 = power;
@@ -35,8 +33,7 @@ impl Changes {
 }
 
 impl Sim {
-    /// `ExperimentalRedstoneWireEvaluator.updatePowerStrength`. With `shapes`, the wire at `pos`
-    /// sends shape updates to the wires around it too.
+    /// With `shapes`, the wire at `pos` sends shape updates to the wires around it too.
     pub(crate) fn experimental_power_strength(&mut self, pos: Pos, orientation: Option<Orientation>, shapes: bool) {
         let first = self.wire_orientation(orientation);
         let c = self.wire_changes(pos, first);
@@ -71,7 +68,6 @@ impl Sim {
         }
     }
 
-    /// The updates one wire sends.
     fn wire_tells(&mut self, s: StateId, at: Pos, orientation: Orientation) {
         let wire = self.p.t.wire;
         for d in orientation.directions() {
@@ -135,7 +131,7 @@ impl Sim {
         c
     }
 
-    /// `propagateChangeToNeighbors`: the wires beside it, then those a step down, then up.
+    /// `propagateChangeToNeighbors`.
     fn wire_spread(&self, c: &mut Changes, pos: Pos, power: i32, orientation: Orientation, off: bool) {
         for d in orientation.horizontal() {
             self.wire_enqueue(c, pos.offset(d), power, orientation.with_front(d), off);
@@ -155,7 +151,6 @@ impl Sim {
         }
     }
 
-    /// `enqueueNeighborWire`.
     fn wire_enqueue(&self, c: &mut Changes, pos: Pos, from: i32, orientation: Orientation, off: bool) {
         let s = self.get(pos);
         if !self.is_wire(s) {
@@ -172,7 +167,6 @@ impl Sim {
         }
     }
 
-    /// `getWireSignal`: the power the change has given the wire so far, or its own.
     fn changed_wire_signal(&self, c: &Changes, pos: Pos, s: StateId) -> i32 {
         c.wires.get(&pos).map_or_else(|| self.wire_power(s), |w| w.1)
     }
@@ -211,7 +205,6 @@ mod tests {
         Pos::new(x, y, z)
     }
 
-    /// A stone floor at 0 with these blocks written on it and the wires joined up, unpowered.
     fn world(experiments: bool, blocks: &[(At, &str)]) -> Sim {
         let mut sim = Sim::new(data(), Rules { redstone_experiments: experiments, ..Rules::default() });
         for x in -6..7 {
@@ -222,7 +215,6 @@ mod tests {
         for &(at, b) in blocks {
             sim.put(pos(at), id(b));
         }
-        // Twice, since a wire's shape hangs on what is around it, not on other wires' shapes.
         for &(at, _) in blocks.iter().chain(blocks) {
             let s = sim.get(pos(at));
             if sim.is_wire(s) {
@@ -234,8 +226,8 @@ mod tests {
         sim
     }
 
-    /// Tells the wire at `at` of a change behind it, the update travelling `front`, and gives each
-    /// change of a wire's power in order.
+    /// Updates the wire at `at` as if from behind, heading `front`, and returns each change of a
+    /// wire's power in order.
     fn tell(sim: &mut Sim, at: At, front: Dir) -> Vec<(At, i32)> {
         sim.up.heard.clear();
         sim.take_changes();
@@ -252,8 +244,8 @@ mod tests {
     const WIRE: &str = "redstone_wire";
     const SOURCE: &str = "redstone_block";
 
-    /// Each wire changes once, from the source outward, and then each tells the two blocks it
-    /// points at and the one under it, and what is around that one: 8 updates, front to back.
+    /// Each wire sends 8 updates: to the two blocks it points at, the one under it, and what is
+    /// around that one.
     #[test]
     fn a_line_changes_once_and_tells_its_neighbours_in_order() {
         let mut sim = world(true, &[((0, 1, 0), SOURCE), ((1, 1, 0), WIRE), ((2, 1, 0), WIRE), ((3, 1, 0), WIRE)]);
@@ -354,7 +346,8 @@ mod tests {
         assert_eq!(tell(&mut sim, (1, 1, -1), Dir::East), zeroed(&on));
     }
 
-    /// A wire that the search takes to 0 and back up to where it was never changes in the world.
+    /// The search takes the other wires to 0 and back up to where they were, so they never change
+    /// in the world.
     #[test]
     fn a_line_fed_from_both_ends_changes_only_where_its_power_does() {
         let mut sim = world(
@@ -367,9 +360,8 @@ mod tests {
         assert_eq!(tell(&mut sim, (1, 1, 0), Dir::East), [((1, 1, 0), 13)]);
     }
 
-    /// Runs `act`, which sends updates of one drawn orientation, and checks all of it: what each
-    /// place hears, and that one draw went into it. `tells` lists the centres updated and the side
-    /// skipped; a centre with no side at all is told itself.
+    /// Checks what each place hears from `act`, and that it draws once. `tells` lists the centres
+    /// updated and the side skipped; a centre with `false` is told itself.
     fn sends(
         block: &str,
         (front, up): (Option<Dir>, Option<Dir>),
@@ -416,42 +408,38 @@ mod tests {
         use Dir::*;
         let same = |o: Orientation, _: At| o;
         let (here, below, up) = ((0, 0, 0), (0, -1, 0), Some(Up));
-        // `LeverBlock` and `ButtonBlock.updateNeighbours`: `up` is where it faces, on a floor or ceiling.
+        // `up` is where a lever or button faces, on a floor or ceiling.
         let notify = |sim: &mut Sim, s: StateId, p: Pos| sim.attached_notify(s, p);
         let two = |c: At| [(here, true, None), (c, true, None)];
         sends("lever[face=floor,facing=east]", (Some(Down), Some(East)), &two(below), same, notify);
         sends("lever[face=ceiling,facing=north]", (Some(Up), Some(North)), &two((0, 1, 0)), same, notify);
         sends("oak_button[face=wall,facing=east]", (Some(West), up), &two((-1, 0, 0)), same, notify);
-        // `DiodeBlock` and `ObserverBlock.updateNeighborsInFront`.
         let front = |sim: &mut Sim, s: StateId, p: Pos| sim.update_neighbors_in_front(p, s);
         let ahead = [((1, 0, 0), false, None), ((1, 0, 0), true, Some(West))];
         sends("repeater[facing=west]", (Some(East), up), &ahead, same, front);
         sends("comparator[facing=west]", (Some(East), up), &ahead, same, front);
         sends("observer[facing=west]", (Some(East), None), &ahead, same, front);
-        // `RedstoneTorchBlock.notifyNeighbors` turns the one orientation toward each side.
+        // The torch turns the one orientation toward each side.
         let sides: Vec<(At, bool, Option<Dir>)> =
             Dir::ALL.iter().map(|d| ((d.vec().x, d.vec().y, d.vec().z), true, None)).collect();
         let turned = |o: Orientation, c: At| o.with_front(*Dir::ALL.iter().find(|d| d.vec() == pos(c)).unwrap());
         let torch = |sim: &mut Sim, s: StateId, p: Pos| sim.torch_notify(s, p);
         sends("redstone_torch", (None, up), &sides, turned, torch);
         sends("redstone_wall_torch[facing=south]", (Some(North), up), &sides, turned, torch);
-        // `LecternBlock.updateBelow` and `LightningRodBlock.updateNeighbours`.
         let lectern = |sim: &mut Sim, s: StateId, p: Pos| sim.lectern_update_below(s, p);
         sends("lectern[facing=south]", (Some(North), up), &[(below, true, None)], same, lectern);
         let rod = |sim: &mut Sim, s: StateId, p: Pos| sim.rod_after_removal(s, p);
         sends("lightning_rod[facing=up,powered=true]", (Some(Down), None), &[(below, true, None)], same, rod);
-        // `TripWireHookBlock.notifyNeighbors` and `TrappedChestBlockEntity.signalOpenCount`.
         let hook = |sim: &mut Sim, s: StateId, p: Pos| sim.hook_notify(sim.block(s), p, South);
         sends("tripwire_hook[facing=south]", (Some(North), up), &two((0, 0, -1)), same, hook);
         let chest = |sim: &mut Sim, s: StateId, p: Pos| sim.chest_signal_open_count(p, s, 0, 1);
         sends("trapped_chest[facing=west]", (Some(East), up), &two(below), same, chest);
-        // `ServerLevel.updateNeighborsAt(pos, block)`, as any block set with updates sends it.
         let plain = |sim: &mut Sim, s: StateId, p: Pos| sim.update_neighbors_at(p, sim.block(s));
         sends("stone", (None, None), &[(here, true, None)], same, plain);
     }
 
-    /// `RedstoneWireBlock.updatesOnShapeChange`: after the block's own update, one orientation is
-    /// turned toward each side that joined, past a conductor and without the way back.
+    /// After the block's own update, one orientation is turned toward each side that joined, past a
+    /// conductor and without the way back.
     #[test]
     fn a_dot_made_a_cross_sends_one_orientation_toward_each_side() {
         let at = Pos::new(0, 1, 0);
@@ -478,7 +466,7 @@ mod tests {
         }
     }
 
-    /// `MultiNeighborUpdate.runNext` draws for an update that came without an orientation, once.
+    /// `MultiNeighborUpdate.runNext` draws once for an update that comes without an orientation.
     #[test]
     fn a_bare_update_draws_one_orientation_away_from_the_side_it_skips() {
         let mut sim = world(true, &[]);
@@ -492,7 +480,6 @@ mod tests {
         assert_eq!(sim.random.next_long(), twin.random.next_long());
     }
 
-    /// `PistonBaseBlock.moveBlocks`, `PistonMovingBlockEntity.tick` and `PistonHeadBlock`.
     #[test]
     fn pistons_send_the_way_they_push() {
         let piston = Pos::new(0, 1, 0);
@@ -542,7 +529,7 @@ mod tests {
         assert_eq!(heard, [(Pos::new(1, 1, 0), o.index()), (piston, o.with_front(Dir::West).index())]);
     }
 
-    /// `PistonMovingBlockEntity.finalTick`, as a piston that turns back early runs it.
+    /// A piston that turns back early runs `finalTick`.
     #[test]
     fn a_block_landed_early_hears_the_way_it_was_pushed() {
         for seed in 0..20 {
@@ -557,7 +544,7 @@ mod tests {
         }
     }
 
-    /// `RedstoneWireBlock.neighborChanged` hears nothing from wire, not even that it is wrong.
+    /// `RedstoneWireBlock.neighborChanged` ignores wire even when its own power is wrong.
     #[test]
     fn wire_ignores_what_wire_tells_it() {
         for (experiments, kept) in [(true, 5), (false, 0)] {
@@ -570,10 +557,9 @@ mod tests {
         }
     }
 
-    /// The lever's wire to the west powers the stone and so the sticky piston behind it, and its
-    /// wire to the north then has another piston push that stone away. Both block events run in
-    /// one tick, and the first piston, out for no time at all, leaves its block. The default evaluator
-    /// tells the pistons in an order that hangs on where the machine stands.
+    /// The west wire powers the stone and so the sticky piston behind it; the north wire then has
+    /// another piston push that stone away. Both block events run in one tick, so the first piston
+    /// leaves its block. The default evaluator's order depends on the position.
     #[test]
     fn a_piston_out_and_back_in_one_tick_leaves_its_block() {
         let mut sim = world(
@@ -606,7 +592,6 @@ mod tests {
         assert_eq!(sim.get(Pos::new(-4, 1, 0)), id("air"));
     }
 
-    /// Alternate Current takes the place of the wire's own evaluator, whichever that is.
     #[test]
     fn alternate_current_stays_in_place_of_the_experiment() {
         let run = |experiments: bool, wires: Wires| {
@@ -638,7 +623,6 @@ mod tests {
         assert!(drawn(&mut sim));
     }
 
-    /// The feature flag in the game data turns it on.
     #[test]
     fn the_game_data_turns_the_experiment_on() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");

@@ -1,14 +1,9 @@
-//! Mobs built from blocks: `BlockPattern.find`, `CarvedPumpkinBlock`'s snow, iron and copper
-//! golem patterns and `WitherSkullBlock`'s wither. All four are made; the copper golem's
-//! copper block becomes a copper chest beside it.
-
 use crate::Sim;
 use crate::blocks::P;
 use crate::level::flag;
 use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 
-/// What one pattern cell accepts.
 #[derive(Clone, Copy)]
 enum Cell {
     Any,
@@ -21,12 +16,12 @@ enum Cell {
     Frame(Dir),
 }
 
-/// A one-aisle `BlockPattern`: rows from the top down, cells from the left.
+/// One aisle: rows from the top down, cells from the left.
 struct Pattern {
     rows: &'static [&'static [Cell]],
 }
 
-/// `BlockPatternMatch`: where the pattern's top left front cell is and which way it faces.
+/// `origin` is the pattern's top left front cell.
 struct Match {
     origin: Pos,
     forwards: Dir,
@@ -83,8 +78,7 @@ const END_PORTAL: Pattern = Pattern {
 };
 
 impl Sim {
-    /// The front top left of a whole end portal frame around `pos`, as `EnderEyeItem.useOn`
-    /// looks for one.
+    /// The front top left of a whole end portal frame around `pos`.
     pub(crate) fn find_end_portal(&self, pos: Pos) -> Option<Pos> {
         self.find(&END_PORTAL, pos).map(|m| m.origin)
     }
@@ -108,7 +102,7 @@ impl Sim {
         }
     }
 
-    /// `BlockPattern.find`: every spot in the cube from `origin` out, every way round.
+    /// `BlockPattern.find`, whose order decides which match wins.
     fn find(&self, pat: &Pattern, origin: Pos) -> Option<Match> {
         let h = pat.rows.len() as i32;
         let w = pat.rows[0].len() as i32;
@@ -137,7 +131,6 @@ impl Sim {
         None
     }
 
-    /// `CarvedPumpkinBlock.canSpawnGolem`, which a dispenser checks before placing a pumpkin.
     pub(crate) fn can_spawn_golem(&self, top: Pos) -> bool {
         [SNOW_BASE, IRON_BASE, COPPER_BASE].iter().any(|p| self.find(p, top).is_some())
     }
@@ -146,12 +139,10 @@ impl Sim {
         self.difficulty() == "peaceful"
     }
 
-    /// `WitherSkullBlock.canSpawnMob`, which a dispenser checks before placing a wither skull.
     pub(crate) fn can_spawn_wither(&self, pos: Pos) -> bool {
         pos.y >= self.min_y() + 2 && !self.peaceful() && self.find(&WITHER_BASE, pos).is_some()
     }
 
-    /// `WitherSkullBlock.checkSpawn`: a third wither skeleton skull on soul sand makes a wither.
     pub(crate) fn try_spawn_wither(&mut self, pos: Pos) {
         if !self.cell_takes(WitherSkull, self.get(pos)) || pos.y < self.min_y() || self.peaceful() {
             return;
@@ -161,7 +152,7 @@ impl Sim {
         for &c in &cells {
             self.set_block(c, self.air(), flag::CLIENTS);
         }
-        // `witherBoss.snapTo(..)` facing along the pattern, then `makeInvulnerable`.
+        // The wither faces along the pattern.
         let yaw = if matches!(m.forwards, Dir::East | Dir::West) { 0.0 } else { 90.0 };
         self.spawn_built_wither(m.at(1, 2), yaw);
         let air = self.block(self.air());
@@ -170,7 +161,6 @@ impl Sim {
         }
     }
 
-    /// `CarvedPumpkinBlock.trySpawnGolem`, from `onPlace`.
     pub(crate) fn try_spawn_golem(&mut self, top: Pos) {
         for (pat, what) in [(SNOW_FULL, "snow golem"), (IRON_FULL, "iron golem"), (COPPER_FULL, "copper golem")] {
             let Some(m) = self.find(&pat, top) else { continue };
@@ -194,7 +184,6 @@ impl Sim {
             }
             if copper {
                 self.copper_chest_from(m.at(0, 1), copper_block, pumpkin);
-                // `copperGolem.spawn(getWeatherStateFromPattern(match))`.
                 if let Some(uid) = golem {
                     let weather = self.copper_weather_of(copper_block);
                     self.copper_golem_spawn(uid, weather);
@@ -204,7 +193,6 @@ impl Sim {
         }
     }
 
-    /// `CopperChestBlock.getFromCopperBlock`: the chest of the same weathering and wax.
     fn copper_chest_from(&mut self, at: Pos, copper: StateId, pumpkin: StateId) {
         let id = self.p.info(copper).id.clone();
         let chest = format!("{}_chest", id.trim_end_matches("_block"));

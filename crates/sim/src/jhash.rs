@@ -1,10 +1,6 @@
-//! A `java.util.HashSet<BlockPos>` that walks its positions in the order the game's would.
-//!
-//! Tree growth collects positions in hash sets and later walks them, drawing from the generator for
-//! each one, so which draw a leaf gets depends on the set's order: the order of its bins, the order
-//! within a bin, and, once a bin holds nine positions in a table of 64 or more, the red-black tree
-//! the bin becomes, whose root is kept first. This copies that behaviour: `HashMap`'s table, its
-//! doubling at three quarters full, list bins, tree bins and their splitting and untreeing.
+//! A `java.util.HashSet<BlockPos>` that lists its positions in the game's order. Tree growth draws
+//! for each position as it walks such a set, so the order decides which draw a leaf gets. Bins,
+//! their trees and their splitting follow `java.util.HashMap`.
 
 use rdk_core::Pos;
 
@@ -51,12 +47,10 @@ impl PosSet {
         Self::default()
     }
 
-    /// The positions in the order the set lists them.
     pub(crate) fn list(&self) -> Vec<Pos> {
         self.iter().collect()
     }
 
-    /// Whether any bin has grown into a tree.
     #[cfg(test)]
     pub(crate) fn treed(&self) -> bool {
         self.table.iter().flatten().any(|&n| self.nodes[n].tree)
@@ -110,7 +104,6 @@ impl PosSet {
         self.find(key).is_some()
     }
 
-    /// `add`: false when the position is already there.
     pub(crate) fn add(&mut self, key: Pos) -> bool {
         let h = hash(key);
         if self.table.is_empty() {
@@ -162,13 +155,11 @@ impl PosSet {
         true
     }
 
-    /// The position a fresh iterator gives first.
     #[cfg(test)]
     pub(crate) fn first(&self) -> Option<Pos> {
         self.table.iter().flatten().next().map(|&n| self.nodes[n].key)
     }
 
-    /// The positions in iteration order.
     pub(crate) fn iter(&self) -> impl Iterator<Item = Pos> + '_ {
         self.table.iter().flat_map(move |&head| {
             std::iter::successors(head, move |&n| self.nodes[n].next).map(move |n| self.nodes[n].key)
@@ -216,7 +207,6 @@ impl PosSet {
         }
     }
 
-    /// Chains nodes into a list in the given order; the head, if any.
     fn link(&mut self, ns: &[usize]) -> Link {
         for w in ns.windows(2) {
             self.nodes[w[0]].next = Some(w[1]);
@@ -249,8 +239,6 @@ impl PosSet {
         self.treeify(head);
     }
 
-    /// `TreeNode.treeify`: builds the tree from the bin's list, in list order, then puts the root
-    /// first.
     fn treeify(&mut self, head: usize) {
         let mut root: Link = None;
         let mut c = Some(head);
@@ -292,9 +280,7 @@ impl PosSet {
         self.move_root_to_front(root.expect("a root"));
     }
 
-    /// Which way a node of hash `h` goes from one of hash `ph`. Equal hashes of different
-    /// positions are broken in the game by identity hash codes (`tieBreakOrder`); those are
-    /// marked in `tied`.
+    /// Which way a node of hash `h` goes from one of hash `ph`.
     fn dir(&mut self, h: i32, ph: i32) -> i32 {
         if ph > h {
             -1
@@ -730,9 +716,8 @@ impl PosSet {
         }
     }
 
-    /// `TreeNode.split` on resizing: the bin's list splits in order between `index` and
-    /// `index + bit`; a half of six or fewer becomes a plain list, and a larger half is treed
-    /// again if the other half took any nodes.
+    /// `TreeNode.split`: a half too large for a list is treed again only if the other half took any
+    /// nodes.
     fn split(&mut self, head: usize, index: usize, bit: usize) {
         let (mut lo, mut hi): (Vec<usize>, Vec<usize>) = (vec![], vec![]);
         let mut c = Some(head);
@@ -771,8 +756,7 @@ impl PosSet {
 mod tests {
     use super::*;
 
-    /// Positions put into and taken from a real `HashSet`, and the orders it listed them in, from
-    /// a small Java program run on the JDK: see the head of `tests/data/jhash.txt`.
+    /// The orders come from a real `HashSet` on the JDK: see the head of `tests/data/jhash.txt`.
     #[test]
     fn adds_pops_and_lists_positions_as_java_does() {
         let text = include_str!("../tests/data/jhash.txt");

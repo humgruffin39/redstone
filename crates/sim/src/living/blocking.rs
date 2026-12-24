@@ -1,17 +1,10 @@
-//! Blocking with an item in use, as `LivingEntity.applyItemBlocking` and the
-//! `BLOCKS_ATTACKS` component do it: a shield raised for its block delay takes the damage that
-//! comes from in front, wears by what it took, pushes or throws the attacker's target as the
-//! attacker does (`blockedByItem`), and an axe's `WEAPON` component puts a player's shield down
-//! for a while (`BlocksAttacks.disable`, `ItemCooldowns`).
-
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::living::{DamageSource, Slot};
 use crate::world::Stack;
 use serde_json::{Value, json};
 
-/// `ItemCooldowns`: the groups on cooldown, each with its start and end tick, and the player's
-/// own tick count.
+/// Each cooldown is a group with its start and end tick, by the player's own `tick_count`.
 #[derive(Clone, Debug, Default)]
 pub struct ItemCooldowns {
     pub tick_count: i32,
@@ -19,19 +12,16 @@ pub struct ItemCooldowns {
 }
 
 impl ItemCooldowns {
-    /// `ItemCooldowns.tick`: the count goes up and the cooldowns that ended are dropped.
     pub fn tick(&mut self) {
         self.tick_count += 1;
         let now = self.tick_count;
         self.cooldowns.retain(|c| c.2 > now);
     }
 
-    /// `getCooldownPercent(item, 0) > 0`.
     pub fn is_on_cooldown(&self, group: &str) -> bool {
         self.cooldowns.iter().any(|c| c.0 == group && c.2 > self.tick_count)
     }
 
-    /// `addCooldown(group, time)`.
     pub fn add(&mut self, group: &str, time: i32) {
         self.cooldowns.retain(|c| c.0 != group);
         self.cooldowns.push((group.to_string(), self.tick_count, self.tick_count + time));
@@ -64,13 +54,13 @@ pub(crate) fn nbt_json(n: &rdk_core::nbt::Nbt) -> Value {
     }
 }
 
-/// Whether a stack takes away the component `key` its item has.
+/// Whether the stack takes away a component its item has.
 pub(crate) fn component_removed(st: &Stack, key: &str) -> bool {
     st.components.as_deref().is_some_and(|c| c.contains(&format!("\"!{key}\"")))
 }
 
 impl Sim {
-    /// `ItemStack.get(component)`: the stack's own, else the item's.
+    /// The stack's own, or else its item's.
     pub(crate) fn item_component(&self, st: &Stack, key: &str) -> Option<Value> {
         if let Some(c) = crate::loot::component(st, key) {
             return Some(nbt_json(&c));
@@ -81,13 +71,12 @@ impl Sim {
         self.p.data.item(&st.item).and_then(|i| i.components.get(key).cloned())
     }
 
-    /// Whether the damage type `kind` is in a damage type holder set (a tag or ids).
+    /// `set` is a tag or ids.
     pub(crate) fn damage_type_in_set(&self, set: &Value, kind: &str) -> bool {
         self.holder_list(Some(set), "minecraft:damage_type").iter().any(|id| id == kind)
     }
 
-    /// `getItemBlockingWith`: the item in use, if it blocks attacks and has been up for its
-    /// block delay (`Math.round(blockDelaySeconds * 20)`), with its `BLOCKS_ATTACKS`.
+    /// The item in use, once it has been up for its block delay, with its `BLOCKS_ATTACKS`.
     pub fn item_blocking_with(&self, i: usize) -> Option<(Stack, Slot, Value)> {
         let u = self.living(i).using.as_ref()?;
         let b = self.item_component(&u.item, "minecraft:blocks_attacks")?;
@@ -96,21 +85,16 @@ impl Sim {
         (elapsed >= delay).then(|| (u.item.clone(), u.hand, b))
     }
 
-    /// `isBlocking`.
     pub fn is_blocking(&self, i: usize) -> bool {
         self.item_blocking_with(i).is_some()
     }
 
-    /// `isBlocking` of entity `uid`.
     pub fn is_blocking_uid(&self, uid: u64) -> bool {
         self.index_of(uid).is_some_and(|i| self.is_living(i) && self.is_blocking(i))
     }
 
-    /// `LivingEntity.applyItemBlocking`: how much of `damage` the item in use takes. Damage its
-    /// `bypassed_by` names, and a piercing arrow, get through; otherwise each of its damage
-    /// reductions takes its part of what comes within its angle of where the entity's head
-    /// faces, the item wears, and a living attacker's melee hit is answered. A hit of no damage
-    /// is only blocked if its weapon would push a player all the same. `None` is no block.
+    /// Returns how much of `damage` the item takes; `None` is no block. A hit of no damage is
+    /// blocked only if its weapon would push a player all the same.
     pub(crate) fn apply_item_blocking(&mut self, i: usize, src: &DamageSource, damage: f32) -> Option<f32> {
         let (st, hand, b) = self.item_blocking_with(i)?;
         if b.get("bypassed_by").is_some_and(|set| self.damage_type_in_set(set, src.kind)) {
@@ -150,14 +134,11 @@ impl Sim {
         blocked
     }
 
-    /// Whether the weapon of `src` is in `#minecraft:knocks_back_players_even_with_zero_damage`.
     pub(crate) fn pushes_players_without_damage(&self, src: &DamageSource) -> bool {
         let weapon = self.source_weapon(src);
         self.held_tagged(weapon.as_ref(), "minecraft:knocks_back_players_even_with_zero_damage")
     }
 
-    /// `BlocksAttacks.resolveBlockedDamage`: each reduction's part
-    /// (`DamageReduction.resolve`), no more than the damage, and `None` for nothing.
     fn resolve_blocked_damage(&self, b: &Value, src: &DamageSource, dealt: f32, angle: f64) -> Option<f32> {
         let default = vec![json!({"horizontal_blocking_angle": 90.0, "base": 0.0, "factor": 1.0})];
         let reductions = b.get("damage_reductions").and_then(Value::as_array).cloned().unwrap_or(default);
@@ -175,8 +156,6 @@ impl Sim {
         (total > 0.0).then(|| total.min(dealt))
     }
 
-    /// `BlocksAttacks.hurtBlockingItem`: a player's blocking item wears by its `item_damage`
-    /// (nothing below the threshold, else `floor(base + factor * damage)`).
     fn hurt_blocking_item(&mut self, i: usize, st: &Stack, hand: Slot, b: &Value, blocked: f32) {
         if !self.is_player(i) {
             return;
@@ -194,8 +173,7 @@ impl Sim {
         }
     }
 
-    /// `blockUsingItem`: the attacker answers (`blockedByItem`); a player's block may then be
-    /// put down by the attacker's weapon (`Player.blockUsingItem`).
+    /// `LivingEntity.blockUsingItem`, then `Player.blockUsingItem`.
     fn block_using_item(&mut self, i: usize, attacker: usize, src: &DamageSource, damage: f32, fully: bool) {
         self.blocked_by_item(attacker, i, src, damage, fully);
         if !self.is_player(i) || !self.is_living(i) {
@@ -208,9 +186,7 @@ impl Sim {
         }
     }
 
-    /// `LivingEntity.blockedByItem` of attacker `a` whose hit defender `d` blocked: a ravager
-    /// stuns itself or throws hard, an adult hoglin or zoglin throws; any other pushes the
-    /// defender (`knockback(0.5)`) unless the block took it all.
+    /// `a` is the attacker and `d` the defender.
     fn blocked_by_item(&mut self, a: usize, d: usize, src: &DamageSource, damage: f32, fully: bool) {
         let (ua, ud) = (self.entities[a].uid, self.entities[d].uid);
         match self.living(a).info.id {
@@ -226,9 +202,7 @@ impl Sim {
         }
     }
 
-    /// `getSecondsToDisableBlocking`: the `WEAPON` component's `disable_blocking_for_seconds` of
-    /// what the attacker holds in its main hand, when that is its active item; a warden's is
-    /// always 5.
+    /// The weapon only counts while it is the attacker's active item.
     fn seconds_to_disable_blocking(&self, a: usize) -> f32 {
         let l = self.living(a);
         if l.info.id == "minecraft:warden" {
@@ -243,8 +217,6 @@ impl Sim {
         self.item_component(weapon, "minecraft:weapon").map_or(0.0, |w| num(&w, "disable_blocking_for_seconds", 0.0))
     }
 
-    /// `BlocksAttacks.disable`: for `round(seconds * disable_cooldown_scale * 20)` ticks the
-    /// player's item is on cooldown; it stops being used, and its disabled sound draws a pitch.
     fn disable_blocking(&mut self, i: usize, st: &Stack, b: &Value, seconds: f32) {
         let s = seconds * num(b, "disable_cooldown_scale", 1.0);
         let ticks = if s > 0.0 { java_round(s * 20.0) } else { 0 };
@@ -257,35 +229,31 @@ impl Sim {
         }
         self.mob_stop_using_item(i);
         if b.get("disabled_sound").is_some() {
-            // RANDOM: `0.8F + level.getRandom().nextFloat() * 0.4F`, the sound's pitch.
+            // RANDOM: the sound's pitch.
             self.random.next_float();
         }
     }
 
-    /// `ItemCooldowns.getCooldownGroup`: the `USE_COOLDOWN` group, else the item's id.
+    /// The `USE_COOLDOWN` group, or else the item's id.
     pub(crate) fn cooldown_group(&self, st: &Stack) -> String {
         self.item_component(st, "minecraft:use_cooldown")
             .and_then(|c| c.get("cooldown_group").and_then(Value::as_str).map(str::to_string))
             .unwrap_or_else(|| st.item.clone())
     }
 
-    /// `BlocksAttacks.onBlocked`: the block sound, whose pitch is drawn from the level.
     pub(crate) fn on_blocked(&mut self, b: &Value) {
         if b.get("block_sound").is_some() {
-            // RANDOM: `0.8F + level.getRandom().nextFloat() * 0.4F`, the sound's pitch.
+            // RANDOM: the sound's pitch.
             self.random.next_float();
         }
     }
 
-    /// `ItemCooldowns.isOnCooldown` for player `i`.
     pub fn player_on_cooldown(&self, i: usize, st: &Stack) -> bool {
         let group = self.cooldown_group(st);
         self.living(i).player.as_ref().is_some_and(|p| p.cooldowns.is_on_cooldown(&group))
     }
 
-    /// `ServerPlayerGameMode.useItem` of what player `uid` holds in `hand` for an item that
-    /// blocks attacks (`Item.use`: `startUsingItem`): nothing for a spectator, an empty hand, an
-    /// item on cooldown or one that does not block. Whether it started.
+    /// `ServerPlayerGameMode.useItem` for an item that blocks attacks. Returns whether it started.
     pub fn player_raise_item(&mut self, uid: u64, hand: Slot) -> bool {
         let Some(i) = self.index_of(uid) else { return false };
         if !self.is_player(i) || self.is_spectator(i) {

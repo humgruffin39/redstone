@@ -1,5 +1,3 @@
-//! Fishing rods and their bobbers: `FishingRodItem` and `FishingHook`.
-
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::living::Slot;
@@ -12,7 +10,6 @@ use crate::vibration::GameEvent;
 use crate::world::Stack;
 use rdk_core::Pos;
 
-/// `FishingHook.FishHookState`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum State {
     #[default]
@@ -21,7 +18,6 @@ enum State {
     Bobbing,
 }
 
-/// What a `FishingHook` keeps.
 #[derive(Clone, Debug)]
 pub struct Hook {
     state: State,
@@ -33,13 +29,13 @@ pub struct Hook {
     until_hooked: i32,
     fish_angle: f32,
     open_water: bool,
-    /// `hookedIn`, by entity id.
+    /// By entity id.
     hooked: Option<u64>,
-    /// Whether that is a dragon's part.
+    /// Whether `hooked` is a dragon's part.
     in_part: bool,
     luck: i32,
     lure_speed: i32,
-    /// `synchronizedRandom`, seeded with 0 until a fish pulls at it.
+    /// Seeded with 0 until a fish pulls at it.
     synchronized: LegacyRandom,
 }
 
@@ -63,7 +59,6 @@ impl Hook {
         }
     }
 
-    /// `isOpenWaterFishing`.
     pub fn open_water(&self) -> bool {
         self.open_water
     }
@@ -73,13 +68,12 @@ impl Hook {
         self.biting
     }
 
-    /// `getHookedIn`: the id of the entity it caught.
+    /// By entity id.
     pub fn hooked(&self) -> Option<u64> {
         self.hooked
     }
 }
 
-/// `FishingHook.OpenWaterType`.
 #[derive(Clone, Copy, PartialEq)]
 enum Water {
     Above,
@@ -89,12 +83,11 @@ enum Water {
 
 const ROD: &str = "minecraft:fishing_rod";
 
-/// `Mth.nextInt`, both ends included.
+/// Both ends included.
 fn next_int(r: &mut LegacyRandom, min: i32, max: i32) -> i32 {
     r.next_int(max - min + 1) + min
 }
 
-/// `Mth.nextFloat`.
 fn next_float(r: &mut LegacyRandom, min: f32, max: f32) -> f32 {
     r.next_float() * (max - min) + min
 }
@@ -114,7 +107,7 @@ impl Sim {
         }
     }
 
-    /// `Player.fishing`: the bobber player `i` has out.
+    /// The bobber player `i` has out.
     pub(crate) fn fishing(&self, i: usize) -> Option<usize> {
         let uid = self.entities[i].uid;
         self.entities
@@ -122,18 +115,17 @@ impl Sim {
             .position(|e| e.alive && e.owner == Some(uid) && matches!(e.kind, EntityKind::FishingBobber(_)))
     }
 
-    /// `FishingRodItem.use`: casts the bobber, or reels it in.
     pub(crate) fn use_fishing_rod(&mut self, i: usize, hand: Slot, rod: &Stack) -> UseResult {
         if let Some(hook) = self.fishing(i) {
             let damage = self.retrieve_hook(hook, i, rod);
             if !self.is_creative(i) {
                 self.mob_hurt_equipment(i, hand, damage);
             }
-            // RANDOM: 0.4F / (level.getRandom().nextFloat() * 0.4F + 0.8F), the pitch.
+            // RANDOM: the sound's pitch.
             self.random.next_float();
             self.entity_event(i, GameEvent::ItemInteractFinish, None);
         } else {
-            // RANDOM: 0.4F / (level.getRandom().nextFloat() * 0.4F + 0.8F), the pitch.
+            // RANDOM: the sound's pitch.
             self.random.next_float();
             let lure = (self.ench_fishing(rod, "minecraft:fishing_time_reduction", i).max(0.0) * 20.0) as i32;
             let luck = self.ench_fishing(rod, "minecraft:fishing_luck_bonus", i) as i32;
@@ -145,8 +137,6 @@ impl Sim {
         UseResult::Success
     }
 
-    /// `new FishingHook(player, level, luck, lureSpeed)`: 0.3 before the player's eyes, thrown
-    /// where it looks.
     fn new_fishing_hook(&mut self, i: usize, luck: i32, lure_speed: i32) -> usize {
         const RAD: f32 = std::f32::consts::PI / 180.0;
         const PI: f32 = std::f32::consts::PI;
@@ -160,7 +150,6 @@ impl Sim {
         self.set_projectile_owner(k, Some(i));
         let dist = crate::entity::len_sqr(toward).sqrt();
         let r = &mut self.entities[k].random;
-        // RANDOM: `0.6 / dist + this.random.triangle(0.5, 0.0103365)` for each axis.
         let vel = toward.map(|v| v * (0.6 / dist + r.triangle(0.5, 0.0103365)));
         self.entities[k].vel = vel;
         self.entities[k].rot = crate::projectile::movement_rotation(vel);
@@ -169,7 +158,6 @@ impl Sim {
         k
     }
 
-    /// `FishingHook.tick`.
     pub(crate) fn bobber_tick(&mut self, i: usize) {
         self.projectile_base_tick(i);
         let Some(owner) = self.projectile_owner(i).filter(|&o| self.is_player(o)) else {
@@ -205,7 +193,6 @@ impl Sim {
                     self.hook_mut(i).state = State::Bobbing;
                     return;
                 }
-                // `checkCollision`.
                 let hit = self.hit_on_move_vector(i);
                 self.hit_target_or_deflect(i, hit);
             }
@@ -246,7 +233,6 @@ impl Sim {
         e.vel = scale(e.vel, 0.92);
     }
 
-    /// `FishingHook.tick` while it bobs: it is drawn to the surface, and waits for a fish.
     fn bob(&mut self, i: usize, pos: Pos, height: f32, in_water: bool) {
         let v = self.entities[i].vel;
         let mut force = self.entities[i].pos[1] + v[1] - pos.y as f64 - height as f64;
@@ -254,7 +240,6 @@ impl Sim {
             // `Math.signum`, which is 0 for 0.
             force += if force == 0.0 { 0.0 } else { force.signum() * 0.1 };
         }
-        // RANDOM: `force * this.random.nextFloat() * 0.2`.
         let f = self.entities[i].random.next_float();
         self.entities[i].vel = [v[0] * 0.9, v[1] - force * f as f64 * 0.2, v[2] * 0.9];
         let h = self.hook(i);
@@ -271,8 +256,6 @@ impl Sim {
         }
         h.out_of_water = (h.out_of_water - 1).max(0);
         if h.biting {
-            // RANDOM: `-0.1 * synchronizedRandom.nextFloat() * synchronizedRandom.nextFloat()`,
-            // the generator seeded anew first.
             let mut r = self.synchronized_random(i);
             let (a, b) = (r.next_float() as f64, r.next_float() as f64);
             self.hook_mut(i).synchronized = r;
@@ -281,8 +264,6 @@ impl Sim {
         self.catching_fish(i, pos);
     }
 
-    /// `FishingHook.shouldStopFishing`: the bobber goes when its player holds no rod or is over
-    /// 32 blocks off.
     fn should_stop_fishing(&mut self, i: usize, owner: usize) -> bool {
         let rod = [Slot::MainHand, Slot::OffHand].iter().any(|&h| self.living(owner).item(h).is_some_and(|s| s.item == ROD));
         let near = crate::projectile::dist_sqr(self.entities[i].pos, self.entities[owner].pos) <= 1024.0;
@@ -293,8 +274,7 @@ impl Sim {
         true
     }
 
-    /// `FishingHook.catchingFish`: a wait of 5 to 30 seconds less the lure's, then 1 to 4 for the
-    /// fish to swim up, then 1 to 2 in which it bites. Rain hurries it, a roof slows it.
+    /// Rain hurries the fish, and a roof slows it.
     fn catching_fish(&mut self, i: usize, pos: Pos) {
         let mut r = self.entities[i].random.clone();
         let mut h = self.hook(i).clone();
@@ -328,18 +308,17 @@ impl Sim {
                 let a = (h.fish_angle * RAD) as f64;
                 let d = |v: f32| (v * h.until_hooked as f32 * 0.1) as f64;
                 if is_water(x + d(sin(a)), z + d(cos(a))) {
-                    // RANDOM: `this.random.nextFloat() < 0.15F` shows a bubble.
+                    // RANDOM: whether a bubble shows.
                     r.next_float();
                 }
             } else {
-                // RANDOM: `1.0F + (this.random.nextFloat() - this.random.nextFloat()) * 0.4F`,
-                // the splash's pitch.
+                // RANDOM: the splash's pitch.
                 r.next_float();
                 r.next_float();
                 h.nibble = next_int(&mut r, 20, 40);
                 if !h.biting {
                     h.biting = true;
-                    // `onSyncedDataUpdated`: the bobber is pulled under.
+                    // `onSyncedDataUpdated` pulls the bobber under.
                     bite = Some((-0.4f32 * next_float(&mut h.synchronized, 0.6, 1.0)) as f64);
                 }
             }
@@ -357,7 +336,7 @@ impl Sim {
                 let a = (next_float(&mut r, 0.0, 360.0) * RAD) as f64;
                 let dist = next_float(&mut r, 25.0, 60.0);
                 if is_water(x + (sin(a) * dist) as f64 * 0.1, z + (cos(a) * dist) as f64 * 0.1) {
-                    // RANDOM: `2 + this.random.nextInt(2)` splash particles.
+                    // RANDOM: the number of splash particles.
                     r.next_int(2);
                 }
             }
@@ -376,8 +355,8 @@ impl Sim {
         *self.hook_mut(i) = h;
     }
 
-    /// `FishingHook.calculateOpenWater`: five by five blocks of still water from one below the
-    /// bobber up, and only air and lily pads over it, to two above.
+    /// Needs layers of five by five blocks, from one below the bobber to two above it: still water,
+    /// then only air and lily pads.
     fn calculate_open_water(&self, pos: Pos) -> bool {
         let mut previous = Water::Invalid;
         for y in -1..=2 {
@@ -416,7 +395,6 @@ impl Sim {
         layer.unwrap_or(Water::Invalid)
     }
 
-    /// `FishingHook.setHookedEntity`, when it hits one.
     pub(crate) fn hook_entity(&mut self, i: usize, j: usize) {
         let part = self.struck_part(j).map(|p| p.id);
         let uid = self.entities[j].uid;
@@ -424,7 +402,6 @@ impl Sim {
         (h.hooked, h.in_part) = (Some(part.unwrap_or(uid)), part.is_some());
     }
 
-    /// `FishingHook.retrieve`: pulls what it hooked, or lands what bites, and the bobber goes.
     /// Returns the damage to the rod.
     fn retrieve_hook(&mut self, i: usize, owner: usize, rod: &Stack) -> i32 {
         if self.should_stop_fishing(i, owner) {
@@ -439,7 +416,7 @@ impl Sim {
                 if matches!(self.entities[j].kind, EntityKind::Item { .. }) {
                     damage = 3;
                 }
-                // `pullEntity`; a dragon's part does not go by its own speed.
+                // `pullEntity`: a dragon's part does not go by its own speed.
                 if self.can_simulate_movement(j) {
                     self.entities[j].vel = add(self.entities[j].vel, scale(to, 0.1));
                 }
@@ -455,7 +432,6 @@ impl Sim {
                 let k = self.spawn_item(here, stack, 0);
                 let up = crate::entity::len_sqr(to).sqrt().sqrt() * 0.08;
                 self.entities[k].vel = [to[0] * 0.1, to[1] * 0.1 + up, to[2] * 0.1];
-                // RANDOM: `this.random.nextInt(6) + 1` experience.
                 let value = self.entities[i].random.next_int(6) + 1;
                 let p = self.entities[owner].pos;
                 self.new_orb([p[0], p[1] + 0.5, p[2] + 0.5], [0.0; 3], value);
@@ -472,14 +448,12 @@ impl Sim {
         damage
     }
 
-    /// The bobber player `uid` has out, by its entity id, and what it keeps.
+    /// The bobber player `uid` has out, with the bobber's entity id.
     pub fn fishing_hook(&self, uid: u64) -> Option<(u64, &Hook)> {
         let k = self.fishing(self.index_of(uid)?)?;
         Some((self.entities[k].uid, self.hook(k)))
     }
 
-    /// `FoodOnAStickItem.use`: a carrot or a warped fungus on a stick makes the pig or strider
-    /// the player rides hurry, and wears; worn out it is a fishing rod.
     pub(crate) fn use_food_on_a_stick(&mut self, i: usize, hand: Slot, held: &Stack) -> UseResult {
         let steered = self.entities[i].vehicle.and_then(|u| self.index_of(u));
         let steered = steered.filter(|&v| self.is_mob(v) && self.mob_kind(v).controlling_player(self, v) == Some(i));
@@ -489,14 +463,14 @@ impl Sim {
             _ => (false, 0),
         };
         if !boosted {
-            // Only a use that does nothing counts.
+            // Only a use that does nothing counts in the statistics.
             self.award_used(i, &held.item);
             return UseResult::Pass;
         }
         if !self.is_creative(i) {
             self.mob_hurt_equipment(i, hand, wear);
             if self.living(i).item(hand).is_none() {
-                // `hurtAndConvertOnBreak`: a rod with the stick's components, but no wear.
+                // Worn out, it becomes a rod with the stick's components but no wear.
                 let mut rod = Stack { item: ROD.to_string(), count: 1, ..held.clone() };
                 self.set_damage_value(&mut rod, 0);
                 self.living_mut(i).equipment[hand as usize] = Some(rod);

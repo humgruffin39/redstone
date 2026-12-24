@@ -1,6 +1,3 @@
-//! The world's core mechanics: setting blocks, neighbour and shape updates, ticks and events.
-//! Mirrors `Level`, `ServerLevel`, `LevelChunk.setBlockState` and `CollectingNeighborUpdater`.
-
 use crate::blocks::Kind;
 use crate::causes::{From, UNKNOWN, Via, What};
 use crate::meter::Work;
@@ -16,7 +13,7 @@ use rdk_core::{Dir, Pos};
 pub mod flag {
     pub const NEIGHBORS: u32 = 1;
     pub const CLIENTS: u32 = 2;
-    /// `UPDATE_INVISIBLE`: only for clients.
+    /// Only for clients.
     pub const INVISIBLE: u32 = 4;
     pub const IMMEDIATE: u32 = 8;
     pub const KNOWN_SHAPE: u32 = 16;
@@ -28,7 +25,7 @@ pub mod flag {
     pub const ALL: u32 = 3;
 }
 
-/// The limit on recursive shape updates, as `Block.UPDATE_LIMIT`.
+/// The limit on recursive shape updates.
 pub const UPDATE_LIMIT: i32 = 512;
 
 /// `ExperienceOrb.getExperienceValue`.
@@ -36,16 +33,14 @@ pub(crate) fn experience_value(amount: i32) -> i32 {
     [2477, 1237, 617, 307, 149, 73, 37, 17, 7, 3].into_iter().find(|&v| amount >= v).unwrap_or(1)
 }
 
-/// The experience a block drops, as the `IntProvider` kinds it uses.
 #[derive(Clone, Copy)]
 enum Xp {
-    /// `ConstantInt`.
     Constant(i32),
-    /// `UniformInt`, its least and greatest values.
+    /// Both ends included.
     Uniform(i32, i32),
 }
 
-/// An `IntProvider` as the data gives a block's field: `ConstantInt` or `UniformInt`.
+/// `ConstantInt` or `UniformInt`, as the data gives a block's field.
 fn xp_range(v: Option<&serde_json::Value>) -> Option<Xp> {
     let v = v?;
     let int = |k: &str| v.get(k).and_then(serde_json::Value::as_i64).map(|n| n as i32);
@@ -61,7 +56,7 @@ pub const UPDATE_ORDER: [Dir; 6] = [Dir::West, Dir::East, Dir::Down, Dir::Up, Di
 /// `BlockBehaviour.UPDATE_SHAPE_ORDER`.
 pub const SHAPE_ORDER: [Dir; 6] = [Dir::West, Dir::East, Dir::North, Dir::South, Dir::Down, Dir::Up];
 
-/// A queued neighbour update, as the records in `CollectingNeighborUpdater`.
+/// The records of `CollectingNeighborUpdater`.
 #[derive(Clone, Debug)]
 pub enum Update {
     Shape { dir: Dir, state: StateId, pos: Pos, from: Pos, flags: u32, limit: i32 },
@@ -91,7 +86,7 @@ impl Sim {
         self.p.has_flag(s, flags::BLOCK_ENTITY)
     }
 
-    /// `Level.setBlock`. Returns whether the block changed.
+    /// Returns whether the block changed.
     pub(crate) fn set_block(&mut self, pos: Pos, state: StateId, fl: u32) -> bool {
         self.set_block_limit(pos, state, fl, UPDATE_LIMIT)
     }
@@ -143,7 +138,7 @@ impl Sim {
         true
     }
 
-    /// `LevelChunk.setBlockState`: stores the state and runs removal and placement side effects.
+    /// `LevelChunk.setBlockState`.
     fn chunk_set(&mut self, pos: Pos, state: StateId, fl: u32) -> Option<StateId> {
         let old = self.world.get(pos);
         if old == state {
@@ -185,8 +180,8 @@ impl Sim {
         Some(old)
     }
 
-    /// `LevelChunk.updateBlockEntityTicker` as the state changes under a block entity: one that
-    /// already ticks keeps its place, and one that starts again goes to the end of the line.
+    /// One that already ticks keeps its place, and one that starts again goes to the end of the
+    /// line.
     fn update_block_entity_ticker(&mut self, pos: Pos, state: StateId) {
         if self.bes.moving(pos).is_some() {
             return;
@@ -200,8 +195,7 @@ impl Sim {
         }
     }
 
-    /// `EntityBlock.getTicker` on the server: whether a block entity ticks while its block is in
-    /// this state. Only these four look past the block.
+    /// `EntityBlock.getTicker` on the server.
     pub(crate) fn has_ticker(&self, state: StateId) -> bool {
         let info = self.p.info(state);
         if !info.ticker {
@@ -219,7 +213,6 @@ impl Sim {
         }
     }
 
-    /// `EntityBlock.newBlockEntity` for the blocks the simulator models.
     pub(crate) fn new_block_entity(&mut self, pos: Pos, state: StateId) {
         let info = self.p.info(state);
         let data = match self.p.kind(state) {
@@ -241,8 +234,7 @@ impl Sim {
         }
     }
 
-    /// `BlockEntity.preRemoveSideEffects` and its overrides: a container's items spill out at the
-    /// block's corner (`Containers.dropContents`, which draws for every slot, empty or not).
+    /// `BlockEntity.preRemoveSideEffects` and its overrides.
     fn pre_remove_side_effects(&mut self, pos: Pos, old: StateId) {
         let p = self.p.clone();
         let info = p.info(old);
@@ -256,22 +248,19 @@ impl Sim {
         let center = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
         match data {
             Some(Data::Moving(_)) => self.final_tick(pos),
-            // `ShulkerBoxBlockEntity.preRemoveSideEffects` does nothing: the items go with the box.
+            // The items go with the box.
             Some(Data::Container(_)) if info.is_a("ShulkerBoxBlock") => {}
             Some(Data::Container(inv)) => {
                 self.drop_stacks(corner, &inv.items);
-                // `AbstractFurnaceBlockEntity.preRemoveSideEffects`.
                 if info.is_a("AbstractFurnaceBlock") {
                     self.furnace_pop_experience(pos, center, &inv.cook.used);
                 }
             }
-            // `SculkShriekerBlockEntity.preRemoveSideEffects`.
             Some(Data::Listener(_)) if self.p.data.get(old, "shrieking") == Some("true") => {
                 self.shrieker_try_respond(pos, old);
             }
             Some(Data::Other) => {
                 if info.is_a("CampfireBlock") {
-                    // `CampfireBlockEntity.preRemoveSideEffects`: its four slots.
                     let items = self.campfire_items(pos);
                     self.drop_stacks(corner, &items);
                 } else if info.is_a("ChiseledBookShelfBlock") {
@@ -286,7 +275,7 @@ impl Sim {
                 } else if info.is_a("JukeboxBlock") {
                     self.jukebox_pop_out(pos, old);
                 } else if info.is_a("LecternBlock") && self.p.data.get(old, "has_book") == Some("true") {
-                    // `LecternBlockEntity.preRemoveSideEffects`: the book a quarter block out front.
+                    // The book comes out a quarter block in front.
                     if let Some(book) = self.be_tag(pos, "Book").and_then(|t| self.stack_from_nbt(&t)) {
                         let step = Pos::new(0, 0, 0).offset(self.p.dir(old, crate::blocks::P::Facing));
                         let (xo, zo) = (0.25f32 * step.x as f32, 0.25f32 * step.z as f32);
@@ -294,7 +283,6 @@ impl Sim {
                         self.spawn_item(at, book, 10);
                     }
                 } else if info.is_a("CreakingHeartBlock") {
-                    // `CreakingHeartBlockEntity.preRemoveSideEffects`.
                     self.heart_remove_protector(pos, None);
                 }
             }
@@ -302,7 +290,7 @@ impl Sim {
         }
     }
 
-    /// A block entity's `Items` list as `ContainerHelper.loadAllItems` reads it, `size` slots.
+    /// As `ContainerHelper.loadAllItems` reads the saved `Items`.
     pub(crate) fn be_slots(&self, pos: Pos, size: usize) -> Vec<Option<crate::world::Stack>> {
         let mut out = vec![None; size];
         if let Some(rdk_core::nbt::Nbt::List(items)) = self.be_tag(pos, "Items") {
@@ -321,19 +309,16 @@ impl Sim {
         out
     }
 
-    /// `Level.removeBlock`.
     pub(crate) fn remove_block(&mut self, pos: Pos, moved: bool) -> bool {
         let fl = flag::ALL | if moved { flag::MOVE_BY_PISTON } else { 0 };
         let fluid = self.fluid_left(pos);
         self.set_block(pos, fluid, fl)
     }
 
-    /// `Level.destroyBlock` with no entity breaking the block.
     pub(crate) fn destroy_block(&mut self, pos: Pos, drop: bool, limit: i32) -> bool {
         self.destroy_block_by(pos, drop, None, limit)
     }
 
-    /// `Level.destroyBlock`, by `breaker`.
     pub(crate) fn destroy_block_by(&mut self, pos: Pos, drop: bool, breaker: Option<Source>, limit: i32) -> bool {
         let s = self.get(pos);
         if self.is_air(s) {
@@ -350,15 +335,13 @@ impl Sim {
         destroyed
     }
 
-    /// `BlockBehaviour.spawnAfterBreak` of the classes that override it, broken with no tool:
-    /// experience, whose amount is drawn from the level's generator, and silverfish.
+    /// `BlockBehaviour.spawnAfterBreak` with no tool.
     pub(crate) fn spawn_after_break(&mut self, s: StateId, pos: Pos, xp: bool) {
         self.spawn_after_break_with(s, pos, xp, None);
     }
 
-    /// [`Sim::spawn_after_break`] with the tool it was broken with: its enchantments change
-    /// the experience (`processBlockExperience`), and one in `prevents_infested_spawns` keeps
-    /// the silverfish in.
+    /// The tool's enchantments change the experience (`processBlockExperience`), and one in
+    /// `prevents_infested_spawns` keeps the silverfish in.
     pub(crate) fn spawn_after_break_with(
         &mut self,
         s: StateId,
@@ -372,8 +355,6 @@ impl Sim {
         let Some(class) = info.declarer("spawnAfterBreak") else { return };
         let range = match class {
             "InfestedBlock" => {
-                // `spawnInfestation`, unless the tool has an enchantment in
-                // `prevents_infested_spawns`.
                 let kept = tool.as_ref().is_some_and(|t| self.ench_has_tag(t, "minecraft:prevents_infested_spawns"));
                 if self.game_rule("block_drops") != Some("false") && !kept {
                     self.spawn_infestation(pos);
@@ -383,7 +364,6 @@ impl Sim {
             _ if !xp => return,
             "DropExperienceBlock" | "DropExperienceEntityBlock" => xp_range(info.fields.get("xpRange")),
             "SpawnerBlock" => {
-                // RANDOM: `15 + random.nextInt(15) + random.nextInt(15)`.
                 let mut n = 15 + self.random.next_int(15);
                 n += self.random.next_int(15);
                 self.pop_experience(pos, n);
@@ -394,7 +374,6 @@ impl Sim {
         // `tryDropExperience`: the amount, then the tool's `block_experience` effects.
         let n = match range {
             Some(Xp::Constant(n)) => n,
-            // RANDOM: `UniformInt.sample`, `Mth.randomBetweenInclusive`.
             Some(Xp::Uniform(lo, hi)) => self.random.next_int_between(lo, hi),
             None => {
                 self.note(pos, "the block drops experience by a kind of range the simulator does not copy");
@@ -413,7 +392,6 @@ impl Sim {
         }
     }
 
-    /// `Block.popExperience`: orbs from the middle of the block.
     pub(crate) fn pop_experience(&mut self, pos: Pos, n: i32) {
         if self.game_rule("block_drops") != Some("false") {
             let at = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
@@ -421,12 +399,11 @@ impl Sim {
         }
     }
 
-    /// The state a broken block leaves behind: its fluid, or air.
+    /// The fluid the block held, or air.
     pub(crate) fn fluid_left(&mut self, pos: Pos) -> StateId {
         self.legacy_block(self.fluid_at(pos))
     }
 
-    /// `Block.updateOrDestroy`.
     pub(crate) fn update_or_destroy(&mut self, old: StateId, new: StateId, pos: Pos, fl: u32, limit: i32) {
         if new != old {
             if self.is_air(new) {
@@ -437,7 +414,6 @@ impl Sim {
         }
     }
 
-    /// `Block.updateFromNeighbourShapes`.
     pub(crate) fn update_from_neighbour_shapes(&mut self, state: StateId, pos: Pos) -> StateId {
         let mut s = state;
         for d in SHAPE_ORDER {
@@ -448,14 +424,12 @@ impl Sim {
         s
     }
 
-    /// `BlockState.updateNeighbourShapes`.
     pub(crate) fn update_neighbour_shapes(&mut self, state: StateId, pos: Pos, fl: u32, limit: i32) {
         for d in SHAPE_ORDER {
             self.neighbor_shape_changed(d.opposite(), pos.offset(d), pos, state, fl, limit);
         }
     }
 
-    /// `Level.updateNeighbourForOutputSignal`.
     pub(crate) fn update_neighbour_for_output_signal(&mut self, pos: Pos, block: u32) {
         self.speaking(pos, |s| s.tell_comparators(pos, block));
     }
@@ -479,18 +453,16 @@ impl Sim {
         }
     }
 
-    /// `ServerLevel.updateNeighborsAt(pos, block)`, which draws an orientation of its own.
+    /// Draws an orientation of its own, as `ServerLevel` does.
     pub(crate) fn update_neighbors_at(&mut self, pos: Pos, block: u32) {
         let orientation = self.initial_orientation(None, None);
         self.update_neighbors_toward(pos, block, orientation);
     }
 
-    /// `Level.updateNeighborsAt(pos, block, orientation)`.
     pub(crate) fn update_neighbors_toward(&mut self, pos: Pos, block: u32, orientation: Option<Orientation>) {
         self.add_and_run(Update::Multi { source: pos, block, orientation, skip: None, idx: 0 });
     }
 
-    /// `Level.updateNeighborsAtExceptFromFacing`.
     pub(crate) fn update_neighbors_except(
         &mut self,
         pos: Pos,
@@ -517,7 +489,7 @@ impl Sim {
         self.add_and_run(Update::Full { state, pos, block, orientation, moved });
     }
 
-    /// `Level.neighborShapeChanged`: `pos` hears that `from`, toward `dir`, became `state`.
+    /// `pos` hears that `from`, which lies toward `dir`, became `state`.
     pub(crate) fn neighbor_shape_changed(
         &mut self,
         dir: Dir,
@@ -575,7 +547,7 @@ impl Sim {
         self.up.count = 0;
     }
 
-    /// Runs one step of the update on top of the stack; false when it is finished.
+    /// Returns false when the update on top of the stack is finished.
     fn run_next(&mut self) -> bool {
         let (top, (cause, _)) = self.up.stack.last_mut().expect("update to run");
         let (cause, via) = (*cause, if matches!(top, Update::Shape { .. }) { Via::Shape } else { Via::Neighbor });
@@ -656,7 +628,7 @@ impl Sim {
         self.count_heard(before);
     }
 
-    /// `Level.scheduleTick`. The sub-tick counter advances even when the tick is a duplicate.
+    /// The sub-tick counter advances even when the tick is a duplicate.
     pub(crate) fn schedule(&mut self, pos: Pos, block: u32, delay: i32, priority: i8) {
         let sub = self.next_sub();
         let trigger = (self.time as i64 + delay as i64).max(0) as u64;
@@ -668,7 +640,7 @@ impl Sim {
         self.ticks.schedule(Tick { pos, block, trigger, priority, sub, cause });
     }
 
-    /// `ServerLevel.blockEvent`: queued once per identical event.
+    /// Of identical events only one waits.
     pub(crate) fn block_event(&mut self, pos: Pos, block: u32, a: i32, b: i32) {
         let ev = BlockEvent { pos, block, a, b };
         if self.event_set.insert(ev) {
@@ -677,8 +649,7 @@ impl Sim {
         }
     }
 
-    /// Runs one game tick (`MinecraftServer.tickChildren`): the functions, the clocks, each level
-    /// of the server, then the players.
+    /// `MinecraftServer.tickChildren`.
     pub fn tick(&mut self) {
         self.end_action();
         self.idle(Via::Game);
@@ -706,8 +677,7 @@ impl Sim {
         self.idle(Via::Action);
     }
 
-    /// `ServerLevel.tick`: the border, the weather, scheduled ticks, block events, entities, then
-    /// block entities. Only the overworld of several levels advances the game time and runs
+    /// `ServerLevel.tick`. Of several levels only the overworld advances the game time and runs
     /// scheduled functions (`tickTime`).
     fn tick_level(&mut self) {
         self.phase = Phase::Tick;
@@ -775,7 +745,6 @@ impl Sim {
         self.tick_entity_manager(false);
     }
 
-    /// `Level.tickBlockEntities`.
     fn tick_block_entities(&mut self) {
         self.flush_chunks();
         let n = self.bes.begin();
@@ -861,7 +830,6 @@ pub(crate) const BE_TICKS_COPIED: &[&str] = &[
     "TrialSpawnerBlock",
 ];
 
-/// Slots of the containers comparators read, by block class.
 pub(crate) fn container_size(info: &rdk_core::data::BlockInfo) -> Option<usize> {
     const SIZES: &[(&str, usize)] = &[
         ("ChestBlock", 27),
@@ -888,10 +856,8 @@ mod tests {
         Sim::new(data.clone(), crate::Rules::detect(&data))
     }
 
-    /// The level's generator after a block breaks with experience, against the draws the game's
-    /// `spawnAfterBreak` takes: the amount, then one `nextInt(40)` for each orb (`tryMergeToExisting`;
-    /// the orbs draw from their own generators). A player's explosion and a block broken with no
-    /// tool are the ways the simulator reaches it.
+    /// After the amount the game draws `nextInt(40)` for each orb (`tryMergeToExisting`). The orbs
+    /// draw from their own generators.
     #[test]
     fn experience_draws_its_amount_then_one_number_for_each_orb() {
         let mut sim = sim();
@@ -929,9 +895,8 @@ mod tests {
         assert!(sim.entities.iter().any(|e| matches!(e.kind, crate::EntityKind::ExperienceOrb { .. })));
     }
 
-    /// A chest that goes spills every slot as `Containers.dropContents` does: three doubles for
-    /// each slot from the level's generator, empty or not, then for a stack a split size and three
-    /// triangle draws per item entity.
+    /// `Containers.dropContents` draws three doubles for each slot, empty or not, then for a stack
+    /// a split size and three triangle draws per item entity.
     #[test]
     fn a_removed_chest_spills_its_slots() {
         let mut sim = sim();
@@ -980,8 +945,8 @@ mod tests {
         assert_eq!(sim.random.next_long(), r.next_long());
     }
 
-    /// A furnace that goes gives the experience of what it cooked: `createExperience` rounds
-    /// down and draws a float for the fraction, after the three slots' spill draws.
+    /// `createExperience` rounds down and draws a float for the fraction, after the three slots'
+    /// spill draws.
     #[test]
     fn a_removed_furnace_gives_its_experience() {
         let mut sim = sim();

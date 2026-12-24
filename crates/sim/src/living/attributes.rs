@@ -1,10 +1,8 @@
-//! `AttributeMap` and `AttributeInstance`: each attribute's base value and the modifiers on it.
-//! The game keeps a value's modifiers in hash maps; here they apply in the order they were added,
+//! The game keeps a value's modifiers in hash maps. Here they apply in the order they were added,
 //! which only matters to rounding when two of the same operation sit on one attribute.
 
 use super::tables::{ATTRIBUTES, TypeInfo};
 
-/// `AttributeModifier.Operation`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operation {
     AddValue,
@@ -22,7 +20,6 @@ impl Operation {
     }
 }
 
-/// `AttributeModifier`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Modifier {
     pub id: String,
@@ -30,7 +27,6 @@ pub struct Modifier {
     pub op: Operation,
 }
 
-/// `AttributeInstance`.
 #[derive(Clone, Debug)]
 pub struct Attribute {
     pub id: &'static str,
@@ -38,7 +34,6 @@ pub struct Attribute {
     pub modifiers: Vec<Modifier>,
 }
 
-/// `AttributeMap`, with the instances the type's `AttributeSupplier` gives.
 #[derive(Clone, Debug)]
 pub struct AttributeMap {
     pub attrs: Vec<Attribute>,
@@ -46,7 +41,7 @@ pub struct AttributeMap {
     pub(crate) dirty: Vec<&'static str>,
 }
 
-/// `RangedAttribute`'s default, minimum and maximum.
+/// The default, minimum and maximum.
 fn range(id: &str) -> (f64, f64, f64) {
     ATTRIBUTES.iter().find(|a| a.id == id).map_or((0.0, f64::MIN, f64::MAX), |a| (a.default, a.min, a.max))
 }
@@ -72,12 +67,10 @@ impl AttributeMap {
         self.attrs.iter_mut().find(|a| a.id == id)
     }
 
-    /// Whether the entity has the attribute (`getInstance` is not null).
     pub fn has(&self, id: &str) -> bool {
         self.get(id).is_some()
     }
 
-    /// `AttributeMap.getValue`: `AttributeInstance.calculateValue`, sanitized into the range.
     pub fn value(&self, id: &str) -> f64 {
         let (default, min, max) = range(id);
         let Some(a) = self.get(id) else { return default };
@@ -95,12 +88,10 @@ impl AttributeMap {
         if result.is_nan() { min } else { result.clamp(min, max) }
     }
 
-    /// `getBaseValue`.
     pub fn base(&self, id: &str) -> f64 {
         self.get(id).map_or(range(id).0, |a| a.base)
     }
 
-    /// `setBaseValue`.
     pub fn set_base(&mut self, id: &str, v: f64) {
         if let Some(a) = self.get_mut(id)
             && a.base != v
@@ -117,8 +108,8 @@ impl AttributeMap {
         }
     }
 
-    /// `AttributeMap.pack`: every attribute with its base and modifiers. The simulator does not
-    /// tell the game's transient modifiers (worn equipment's, which are not saved) from the rest.
+    /// `AttributeMap.pack`. The simulator does not tell transient modifiers, such as worn
+    /// equipment's, which the game does not save, from the rest.
     pub(crate) fn saved(&self) -> rdk_core::nbt::Nbt {
         use rdk_core::nbt::Nbt;
         let one = |a: &Attribute| {
@@ -146,12 +137,11 @@ impl AttributeMap {
         Nbt::List(self.attrs.iter().map(one).collect())
     }
 
-    /// `getModifier`.
     pub fn modifier(&self, attr: &str, id: &str) -> Option<&Modifier> {
         self.get(attr)?.modifiers.iter().find(|m| m.id == id)
     }
 
-    /// `removeModifier(id)` then `addTransientModifier` or `addPermanentModifier`.
+    /// Stands for both `addTransientModifier` and `addPermanentModifier`.
     pub fn add_modifier(&mut self, attr: &str, m: Modifier) {
         self.remove_modifier(attr, &m.id);
         if let Some(a) = self.get_mut(attr) {
@@ -161,7 +151,7 @@ impl AttributeMap {
         }
     }
 
-    /// `addOrUpdateTransientModifier`: one already there keeps its place among the others.
+    /// One already there keeps its place among the others.
     pub fn add_or_update_modifier(&mut self, attr: &str, m: Modifier) {
         let Some(a) = self.get_mut(attr) else { return };
         match a.modifiers.iter_mut().find(|o| o.id == m.id) {
@@ -172,7 +162,6 @@ impl AttributeMap {
         self.mark(id);
     }
 
-    /// `removeModifier(id)`.
     pub fn remove_modifier(&mut self, attr: &str, id: &str) -> bool {
         let Some(a) = self.get_mut(attr) else { return false };
         let Some(k) = a.modifiers.iter().position(|m| m.id == id) else { return false };

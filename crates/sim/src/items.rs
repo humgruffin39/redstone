@@ -1,7 +1,3 @@
-//! Items moving between containers: hoppers pushing and pulling, droppers dropping into
-//! containers and crafters keeping their crafting state. Mirrors `HopperBlockEntity`,
-//! `DropperBlock.dispenseFrom` and the container classes' slot rules.
-
 use crate::Sim;
 use crate::blocks::P;
 use crate::kept::Kept;
@@ -13,7 +9,6 @@ use rdk_core::data::StateId;
 use rdk_core::{Dir, Pos};
 use std::borrow::Cow;
 
-/// The slot rules of a container block entity.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Rules {
     Plain,
@@ -24,22 +19,18 @@ pub(crate) enum Rules {
     Brewing,
 }
 
-/// A container as `HopperBlockEntity.getContainerAt` finds it: one block entity, or the two
-/// halves of a double chest, first then second.
+/// As `HopperBlockEntity.getContainerAt` finds it; a double chest's first half comes first.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Cont {
     One(Pos, Rules),
     Two(Pos, Pos),
-    /// `ComposterBlock.getContainer`, which has no block entity: what it takes depends on its level.
+    /// Has no block entity: what it takes depends on its level.
     Composter(Pos, Compost),
-    /// A chest or hopper minecart (`AbstractMinecartContainer`), by its index among the entities.
-    /// Its `setChanged` does nothing.
+    /// A chest or hopper minecart, by its index among the entities. Its `setChanged` does nothing.
     Cart(usize),
-    /// A bookshelf, jukebox, decorated pot or shelf.
     Kept(Pos, Kept),
 }
 
-/// The three containers a composter gives.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Compost {
     /// Below level 7: takes one compostable item from above.
@@ -50,13 +41,11 @@ pub(crate) enum Compost {
     Output,
 }
 
-/// The bone meal a full composter gives.
 fn bone_meal() -> &'static Stack {
     static B: std::sync::OnceLock<Stack> = std::sync::OnceLock::new();
     B.get_or_init(|| Stack { item: "minecraft:bone_meal".into(), count: 1, max: 64, components: None })
 }
 
-/// The cells of a three by three crafting grid.
 pub(crate) type Grid = [Option<Stack>; 9];
 
 pub(crate) fn grid_cells(items: &[Option<Stack>]) -> Grid {
@@ -74,7 +63,7 @@ const HOPPER_SIZE: usize = 5;
 const MOVE_ITEM_SPEED: i32 = 8;
 
 impl Sim {
-    /// `ItemStack.get` of any component: the stack's own value, or else all its item has of itself.
+    /// `ItemStack.get`: the stack's own value, or else its item's.
     pub(crate) fn stack_component(&self, st: &Stack, key: &str) -> Option<serde_json::Value> {
         if st.components.is_some() {
             if let Some(own) = crate::loot::component(st, key) {
@@ -101,15 +90,13 @@ impl Sim {
         }
     }
 
-    /// `HopperBlockEntity.getContainerAt(level, pos)`: the block's container, or else a container
-    /// minecart in the block.
+    /// The block's container, or else a container minecart in the block.
     pub(crate) fn container_at(&mut self, pos: Pos) -> Option<Cont> {
         let c = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
         self.container_at_point(pos, c)
     }
 
-    /// `HopperBlockEntity.getContainerAt(level, pos, state, x, y, z)`: the block's container, or
-    /// else a container minecart in the block-sized box around the point.
+    /// The block's container, or else a container minecart in the block-sized box around the point.
     pub(crate) fn container_at_point(&mut self, pos: Pos, at: [f64; 3]) -> Option<Cont> {
         let s = self.get(pos);
         let info = self.p.info(s);
@@ -171,17 +158,14 @@ impl Sim {
         }
     }
 
-    /// The position of the block entity behind a container slot.
     pub(crate) fn container_part(&self, c: Cont, slot: usize) -> Pos {
         self.locate(c, slot).0
     }
 
-    /// `CrafterBlockEntity.isSlotDisabled`.
     pub(crate) fn crafter_slot_disabled(&self, pos: Pos, slot: usize) -> bool {
         self.inv(pos).is_some_and(|inv| inv.disabled & (1 << slot) != 0)
     }
 
-    /// The block entity and slot behind a container slot.
     fn locate(&self, c: Cont, slot: usize) -> (Pos, usize) {
         match c {
             Cont::One(p, _) | Cont::Composter(p, _) | Cont::Kept(p, _) => (p, slot),
@@ -228,7 +212,7 @@ impl Sim {
         (0..self.size(c)).all(|i| self.item(c, i).is_none())
     }
 
-    /// `WorldlyContainer.getSlotsForFace`, or every slot for other containers.
+    /// `WorldlyContainer.getSlotsForFace`; every slot of a container that is not sided.
     fn slots_for(&self, c: Cont, face: Dir) -> Vec<usize> {
         if let Cont::Composter(_, m) = c {
             let open = matches!((m, face), (Compost::Input, Dir::Up) | (Compost::Output, Dir::Down));
@@ -253,8 +237,8 @@ impl Sim {
         matches!(c, Cont::Composter(..)) || matches!(slot_rules(c), Rules::Furnace | Rules::Shulker | Rules::Brewing)
     }
 
-    /// The loot tables `RandomizableContainerBlockEntity.getItem` draws as
-    /// `HopperBlockEntity.isFullContainer` reads slot after slot, up to one with room.
+    /// Draws the loot tables that `HopperBlockEntity.isFullContainer` would as it reads slot after
+    /// slot, up to one with room.
     fn unpack_until_room(&mut self, c: Cont, face: Dir) {
         let halves = match c {
             Cont::One(p, _) => vec![p],
@@ -347,7 +331,7 @@ impl Sim {
         }
     }
 
-    /// `BlockEntity.setChanged`: comparators reading the block are told.
+    /// `BlockEntity.setChanged`.
     pub fn block_entity_changed(&mut self, pos: Pos) {
         self.be_changed(pos);
     }
@@ -389,8 +373,8 @@ impl Sim {
         }
     }
 
-    /// The `setChanged` inside `Container.setItem`: hoppers skip it and furnaces only mark a new
-    /// item in their input slot.
+    /// `Container.setItem`: a hopper is not marked changed, and a furnace only for a new item in
+    /// its input slot.
     pub(crate) fn set_item(&mut self, c: Cont, slot: usize, st: Option<Stack>) {
         if let Cont::Composter(..) = c {
             return self.changed(c);
@@ -445,7 +429,7 @@ impl Sim {
         }
     }
 
-    /// `HopperBlockEntity.addItem(from, container, stack, direction)`: what is left over.
+    /// `HopperBlockEntity.addItem`. Returns what is left over.
     pub(crate) fn add_item(&mut self, from: Option<Cont>, to: Cont, mut st: Stack, face: Option<Dir>) -> Option<Stack> {
         if let Cont::Cart(i) = to {
             self.unpack_vehicle_loot(i, None);
@@ -541,13 +525,12 @@ impl Sim {
         }
     }
 
-    /// `HopperBlockEntity.tryMoveItems`, pulling from the container above.
     fn hopper_try_move(&mut self, pos: Pos) -> bool {
         self.hopper_try_move_with(pos, None)
     }
 
-    /// `HopperBlockEntity.tryMoveItems`, pulling from above or, from `entityInside`, taking the
-    /// given item entity.
+    /// `HopperBlockEntity.tryMoveItems`. From `entityInside` it takes `entity` instead of pulling
+    /// from above.
     pub(crate) fn hopper_try_move_with(&mut self, pos: Pos, entity: Option<usize>) -> bool {
         let s = self.get(pos);
         let Some(inv) = self.inv(pos) else { return false };
@@ -577,12 +560,10 @@ impl Sim {
         changed
     }
 
-    /// `HopperBlockEntity.inventoryFull`.
     fn hopper_full(&self, pos: Pos) -> bool {
         self.inv(pos).is_none_or(|i| i.items.iter().all(|x| x.as_ref().is_some_and(|st| st.count == st.max)))
     }
 
-    /// `HopperBlockEntity.ejectItems`.
     fn hopper_eject(&mut self, pos: Pos, s: StateId) -> bool {
         let facing = self.p.dir(s, P::Facing);
         let Some(to) = self.container_at(pos.offset(facing)) else { return false };
@@ -628,8 +609,7 @@ impl Sim {
         all
     }
 
-    /// `HopperBlockEntity.suckInItems`: from the container above, or else the items lying there
-    /// unless a full block covers it.
+    /// `HopperBlockEntity.suckInItems`.
     fn hopper_suck(&mut self, pos: Pos) -> bool {
         let Some(from) = self.container_at(pos.above()) else {
             let above = self.get(pos.above());
@@ -650,8 +630,8 @@ impl Sim {
         self.take_from(Cont::One(pos, Rules::Hopper), from)
     }
 
-    /// The pulling half of `HopperBlockEntity.suckInItems`: one item from the first slot of
-    /// `from` that gives one (`tryTakeInItemFromSlot`).
+    /// The pulling half of `HopperBlockEntity.suckInItems`: one item from the first slot that gives
+    /// one.
     pub(crate) fn take_from(&mut self, me: Cont, from: Cont) -> bool {
         let (first, second) = match from {
             Cont::One(p, Rules::Plain) | Cont::Kept(p, _) => (Some(p), None),
@@ -699,13 +679,12 @@ impl Sim {
         false
     }
 
-    /// `HopperBlockEntity.addItem` from the dropper at `pos`. Returns whether all of it went in.
+    /// Returns whether all of it went in.
     pub(crate) fn insert_from_dispenser(&mut self, pos: Pos, to: Cont, st: Stack, side: Dir) -> bool {
         self.add_item(Some(Cont::One(pos, Rules::Plain)), to, st, Some(side)).is_none()
     }
 
-    /// `CrafterBlock.dispenseFrom`: crafts what the grid makes, sends the result and the grid's
-    /// remainders out of the front, and uses up one of each item.
+    /// `CrafterBlock.dispenseFrom`.
     pub(crate) fn crafter_fire(&mut self, s: StateId, pos: Pos) {
         let Some(inv) = self.inv(pos) else { return };
         let grid = grid_cells(&inv.items);
@@ -747,13 +726,12 @@ impl Sim {
         self.be_changed(pos);
     }
 
-    /// `CrafterMenu.refreshRecipeResult`: what the crafter at `pos` would make now.
+    /// `CrafterMenu.refreshRecipeResult`.
     pub(crate) fn crafter_result(&self, pos: Pos) -> Option<Stack> {
         self.crafter_shows(&grid_cells(&self.inv(pos)?.items))
     }
 
-    /// `CrafterBlock.dispenseItem`: into the container in front, one at a time into a crafter, or
-    /// else thrown out.
+    /// `CrafterBlock.dispenseItem`, which fills another crafter one item at a time.
     fn crafter_dispense(&mut self, pos: Pos, front: Dir, st: Stack) {
         let me = Cont::One(pos, Rules::Crafter);
         let mut left = Some(st.clone());
@@ -803,12 +781,10 @@ impl Sim {
         }
     }
 
-    /// `ComposterBlock.addLayer`: the item's `layers` provider decides how many layers it adds.
     pub(crate) fn composter_add_layer(&mut self, pos: Pos, item: &str, by: Option<Source>) {
         let s = self.get(pos);
         let Some(provider) = self.p.data.item(item).and_then(|i| i.compost.clone()) else { return };
-        // `compostable.layers().get(lootContext, 0)` with the block state and the middle of the
-        // block, drawing from the level's generator.
+        // RANDOM: the item's `layers` provider draws from the level's generator.
         let params = crate::loot::LootParams::block(pos, s);
         let mut cx = Sim::loot_context(&params, None);
         let layers = self.context_int(&provider, &mut cx);
@@ -824,7 +800,6 @@ impl Sim {
         }
     }
 
-    /// `CrafterBlockEntity.serverTick`.
     pub(crate) fn crafter_tick(&mut self, pos: Pos, s: StateId) {
         let Some(inv) = self.inv_mut(pos) else { return };
         let left = inv.crafting_ticks - 1;
@@ -836,7 +811,7 @@ impl Sim {
         }
     }
 
-    /// A ticking block entity the simulator does not copy: noted when its ticking can matter.
+    /// Notes a ticking block entity the simulator does not copy, when its ticking can matter.
     pub(crate) fn idle_ticker(&mut self, pos: Pos, s: StateId) {
         let info = self.p.info(s);
         if ![

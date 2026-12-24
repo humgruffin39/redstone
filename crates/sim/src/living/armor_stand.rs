@@ -1,7 +1,3 @@
-//! `ArmorStand`: its own `hurtServer`, which breaks it by explosions, fire and repeated hits
-//! rather than by health; `brokenByAnything` dropping its equipment; `kill`; and what it ignores
-//! (`ignoreExplosion`, a marker's `PushReaction.IGNORE`).
-
 use super::Slot;
 use super::damage::DamageSource;
 use crate::Sim;
@@ -11,9 +7,7 @@ use crate::vibration::{Context, GameEvent};
 use crate::world::Stack;
 
 impl Sim {
-    /// `ArmorStand.interact` by player `p`: an empty hand takes what is at the `height` clicked, or
-    /// else what the hand holds; anything else goes where it is worn, or in the hands of a
-    /// stand that shows its arms.
+    /// `height` is where it was clicked, which picks what an empty hand takes.
     pub(crate) fn armor_stand_interact(&mut self, i: usize, p: usize, hand: Slot, height: f64) -> UseResult {
         let a = self.living(i).armor_stand.clone().unwrap_or_default();
         let held = self.living(p).item(hand).cloned().filter(|s| s.count > 0);
@@ -72,7 +66,6 @@ impl Sim {
         UseResult::Success
     }
 
-    /// `ArmorStand.getClickedSlot`: the slot at the `height` clicked, if it holds something.
     fn armor_stand_clicked_slot(&self, i: usize, small: bool, height: f64) -> Slot {
         let l = self.living(i);
         // `getScale() * getAgeScale()`.
@@ -94,7 +87,6 @@ impl Sim {
         }
     }
 
-    /// `ArmorStand.hurtServer`.
     pub(crate) fn armor_stand_hurt(&mut self, i: usize, src: &DamageSource, amount: f32) -> bool {
         let _ = amount;
         if !self.entities[i].alive {
@@ -142,21 +134,20 @@ impl Sim {
         if src.causing.and_then(|u| self.met(u)).is_some_and(|p| !self.may_build(p)) {
             return false;
         }
-        // `isCreativePlayer`: a creative player's hit takes it away, without its drops.
+        // A creative player's hit takes it away without its drops.
         if src.causing.and_then(|u| self.met(u)).is_some_and(|p| self.is_player(p) && self.is_creative(p)) {
             self.armor_stand_kill(i, src);
             return true;
         }
         let time = self.time as i64;
         if time - a.last_hit > 5 && !kill {
-            // Entity event 32, then `ENTITY_DAMAGE` with the attacker as the source.
             let at = self.entities[i].pos;
             self.game_event(GameEvent::EntityDamage, at, Context::of(self.source_of(src), None));
             if let Some(s) = &mut self.living_mut(i).armor_stand {
                 s.last_hit = time;
             }
         } else {
-            // `brokenByPlayer`: the armor stand item first.
+            // `brokenByPlayer`: the armour stand's own item drops first.
             let p = self.entities[i].block_pos();
             let st = self.with_entity_name(i, self.stack_of("minecraft:armor_stand"));
             self.pop_stack(p, st);
@@ -166,7 +157,6 @@ impl Sim {
         true
     }
 
-    /// The vibration source for a damage source's entity.
     fn source_of(&self, src: &DamageSource) -> Option<crate::vibration::Source> {
         src.causing.map(crate::vibration::Source::Entity)
     }
@@ -184,7 +174,7 @@ impl Sim {
         }
     }
 
-    /// `ArmorStand.brokenByAnything`: its loot table, then each piece of equipment a block up.
+    /// `ArmorStand.brokenByAnything`: the equipment drops a block up.
     fn armor_stand_broken(&mut self, i: usize, src: &DamageSource) {
         self.drop_all_death_loot(i, src);
         let p = self.entities[i].block_pos().above();
@@ -196,8 +186,8 @@ impl Sim {
         }
     }
 
-    /// `ArmorStand.kill(level, source)`: removed, then its `ENTITY_DIE`, which a shrieker and a
-    /// warden put down to the last to damage it (`getLastDamagingEntity`).
+    /// A shrieker and a warden put its `ENTITY_DIE` down to the last to damage it
+    /// (`getLastDamagingEntity`).
     fn armor_stand_kill(&mut self, i: usize, src: &DamageSource) {
         self.remove_entity(i);
         let at = self.entities[i].pos;
@@ -206,8 +196,7 @@ impl Sim {
         self.game_event(GameEvent::EntityDie, at, Context::of(Some(me), None));
     }
 
-    /// `ArmorStand.ignoreExplosion`: an invisible one when explosions affect block-like
-    /// entities, and every one otherwise.
+    /// `blocklike` is whether explosions affect block-like entities.
     pub(crate) fn ignores_explosion(&self, i: usize, blocklike: bool) -> bool {
         match &self.entities[i].kind {
             EntityKind::Living(l) => match &l.armor_stand {
@@ -218,8 +207,7 @@ impl Sim {
         }
     }
 
-    /// `LivingEntity.igniteForTicks`: scaled by the `burning_time` attribute, rounded up, and
-    /// `clearFreeze`.
+    /// `LivingEntity.igniteForTicks`, then `clearFreeze`.
     pub(crate) fn ignite_living(&mut self, i: usize, ticks: i32) {
         let scaled = (ticks as f64 * self.living(i).attributes.value("minecraft:burning_time")).ceil() as i32;
         if self.entities[i].fire < scaled {
@@ -229,13 +217,13 @@ impl Sim {
     }
 }
 
-/// `getPistonPushReaction` is `IGNORE_ENTITY` for a marker: pistons do not move it.
+/// A marker's `getPistonPushReaction` is `IGNORE_ENTITY`.
 pub(crate) fn piston_ignores(e: &Entity) -> bool {
     matches!(&e.kind, EntityKind::Living(l) if l.is_marker())
 }
 
-/// `isIgnoringBlockTriggers`: a marker sets off no pressure plate or tripwire.
+/// `isIgnoringBlockTriggers` of a marker and of a bat: neither sets off a pressure plate or
+/// tripwire.
 pub(crate) fn ignores_block_triggers(e: &Entity) -> bool {
-    // `Bat.isIgnoringBlockTriggers` too.
     matches!(&e.kind, EntityKind::Living(l) if l.is_marker() || l.mob.as_ref().is_some_and(|m| m.kind.ignores_block_triggers()))
 }

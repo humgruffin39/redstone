@@ -1,6 +1,3 @@
-//! Water and lava flowing: `FlowingFluid`, `WaterFluid`, `LavaFluid`, the `LiquidBlock` hooks and
-//! waterlogging (`SimpleWaterloggedBlock`).
-
 use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::level::{UPDATE_LIMIT, flag};
@@ -15,7 +12,6 @@ pub enum FluidKind {
 }
 
 impl FluidKind {
-    /// `Fluid.getFallDistanceMultiplier`, from `Fluids`.
     pub(crate) fn fall_distance_multiplier(self) -> f32 {
         match self {
             FluidKind::Water => 0.0,
@@ -24,7 +20,7 @@ impl FluidKind {
     }
 }
 
-/// A fluid state: its kind, whether it is a source, its amount (1-8) and whether it is falling.
+/// `amount` runs from 1 to 8.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Fluid {
     pub kind: FluidKind,
@@ -42,13 +38,13 @@ impl Fluid {
         Fluid { kind, source: false, amount, falling }
     }
 
-    /// The fluid's type as scheduled ticks key it: a source and what flows from it are one type.
+    /// A source and what flows from it are one type, as scheduled ticks key them.
     pub fn type_id(self) -> u32 {
         self.kind as u32
     }
 
-    /// Reads a state's fluid from the game data's `minecraft:water:7` form, with `:source` after it
-    /// for a source. Fluid at level 8 that is no source is falling.
+    /// Reads the game data's form, such as `minecraft:water:7`, with `:source` after it for a
+    /// source. Fluid at level 8 that is no source is falling.
     pub fn parse(text: &str) -> Option<Fluid> {
         let (text, source) = text.strip_suffix(":source").map_or((text, false), |t| (t, true));
         let (name, amount) = text.rsplit_once(':')?;
@@ -61,13 +57,13 @@ impl Fluid {
         Some(Fluid { kind, source, amount, falling: !source && amount == 8 })
     }
 
-    /// `FluidState.getOwnHeight`.
+    /// `FluidState.getOwnHeight`, which ignores fluid above.
     pub(crate) fn height(self) -> f32 {
         self.amount as f32 / 9.0
     }
 }
 
-/// The type a spreading fluid would leave: `None` for empty.
+/// The kind a spreading fluid would leave and whether it is a source; `None` for empty.
 type FluidType = Option<(FluidKind, bool)>;
 
 fn type_of(f: Option<Fluid>) -> FluidType {
@@ -114,7 +110,6 @@ impl Sim {
         }
     }
 
-    /// `FluidState.createLegacyBlock`: the water or lava block holding the fluid, or air.
     pub(crate) fn legacy_block(&self, f: Option<Fluid>) -> StateId {
         let Some(f) = f else { return self.air() };
         let block = match f.kind {
@@ -125,9 +120,7 @@ impl Sim {
         self.p.with_int(self.p.default_of(block), P::Level, level)
     }
 
-    /// `Level.scheduleTick` for a fluid.
-    /// `scheduleTick(pos, Fluids.WATER, getTickDelay)`, as a waterlogged block does when it
-    /// changes shape on its own.
+    /// As a waterlogged block does when it changes shape on its own.
     pub(crate) fn schedule_water(&mut self, pos: Pos) {
         let water = Fluid { kind: FluidKind::Water, source: true, amount: 8, falling: false };
         self.schedule_fluid(pos, water, self.tick_delay(FluidKind::Water));
@@ -143,7 +136,6 @@ impl Sim {
         self.fluid_ticks.schedule(Tick { pos, block: f.type_id(), trigger, priority: priority::NORMAL, sub, cause });
     }
 
-    /// Runs the fluid ticks due this game tick, as `ServerLevel.tickFluid`.
     pub(crate) fn run_fluid_ticks(&mut self) {
         self.fluid_ticks.collect(self.time, |c| self.chunks.runs_scheduled_ticks(c));
         while let Some(t) = self.fluid_ticks.next_due() {
@@ -164,12 +156,10 @@ impl Sim {
         self.p.info(s).is_a("LiquidBlockContainer")
     }
 
-    /// `FlowingFluid.canHoldAnyFluid`.
     fn can_hold_any(&self, s: StateId) -> bool {
         self.is_liquid_container(s) || self.p.info(s).has_tag("minecraft:washed_away_by_fluids")
     }
 
-    /// `FlowingFluid.canHoldSpecificFluid`: waterloggable blocks take only still water.
     fn can_hold_specific(&self, s: StateId, t: FluidType) -> bool {
         if !self.is_liquid_container(s) {
             return true;
@@ -177,7 +167,7 @@ impl Sim {
         self.p.info(s).is_a("SimpleWaterloggedBlock") && t == Some((FluidKind::Water, true))
     }
 
-    /// The collision face of `s` toward `d`, as 16 rows of 16 bits.
+    /// 16 rows of 16 bits.
     pub(crate) fn face(&self, s: StateId, d: Dir) -> [u16; 16] {
         match self.p.data.state(s).collision {
             Collision::Shape { faces: f, .. } => self.p.data.faces[f[d as usize] as usize],
@@ -185,7 +175,6 @@ impl Sim {
         }
     }
 
-    /// `FlowingFluid.canPassThroughWall`.
     fn can_pass_wall(&self, d: Dir, from: StateId, to: StateId) -> bool {
         let (a, b) = (self.p.data.state(from).collision, self.p.data.state(to).collision);
         match (a, b) {
@@ -202,7 +191,6 @@ impl Sim {
         f.is_some_and(|f| f.kind == kind)
     }
 
-    /// `FlowingFluid.canMaybePassThrough`.
     fn can_maybe_pass(&self, kind: FluidKind, from: StateId, d: Dir, to: StateId) -> bool {
         let tf = self.fluid(to);
         !(Self::same_kind(tf, kind) && tf.is_some_and(|f| f.source))
@@ -210,7 +198,6 @@ impl Sim {
             && self.can_pass_wall(d, from, to)
     }
 
-    /// `FlowingFluid.isWaterHole`.
     fn is_hole(&self, kind: FluidKind, top: StateId, bottom: StateId) -> bool {
         if !self.can_pass_wall(Dir::Down, top, bottom) {
             return false;
@@ -219,7 +206,6 @@ impl Sim {
             || (self.can_hold_any(bottom) && self.can_hold_specific(bottom, Some((kind, false))))
     }
 
-    /// `FluidState.canBeReplacedWith`.
     fn can_be_replaced(&self, current: Option<Fluid>, by: FluidType, d: Dir, at: Pos) -> bool {
         let by_water = matches!(by, Some((FluidKind::Water, _)));
         match current {
@@ -232,7 +218,6 @@ impl Sim {
         }
     }
 
-    /// `FlowingFluid.getNewLiquid`: what fluid `pos` would hold, fed by its neighbours.
     fn new_liquid(&self, kind: FluidKind, pos: Pos, s: StateId) -> Option<Fluid> {
         let (mut highest, mut sources) = (0u8, 0);
         for d in Dir::HORIZONTAL {
@@ -262,7 +247,6 @@ impl Sim {
         (amount > 0).then(|| Fluid::flowing(kind, amount as u8, false))
     }
 
-    /// `FlowingFluid.getSlopeDistance`.
     fn slope_distance(&self, kind: FluidKind, pos: Pos, pass: i32, from: Dir, s: StateId) -> i32 {
         let mut lowest = 1000;
         for d in Dir::HORIZONTAL {
@@ -283,7 +267,7 @@ impl Sim {
         lowest
     }
 
-    /// `FlowingFluid.getSpread`, in the direction order of the game's `EnumMap`.
+    /// In the direction order of the game's `EnumMap`.
     fn get_spread(&self, kind: FluidKind, pos: Pos, s: StateId) -> Vec<(Dir, Option<Fluid>)> {
         let mut lowest = 1000;
         let mut out: Vec<(Dir, Option<Fluid>)> = Vec::new();
@@ -323,7 +307,6 @@ impl Sim {
             .count()
     }
 
-    /// `FlowingFluid.tick`.
     fn flowing_tick(&mut self, pos: Pos) {
         let mut s = self.get(pos);
         let Some(f) = self.fluid(s) else { return };
@@ -352,7 +335,6 @@ impl Sim {
         }
     }
 
-    /// `getSpreadDelay`: rising lava waits four times as long, three times in four.
     fn spread_delay(&mut self, pos: Pos, old: Fluid, new: Option<Fluid>) -> i32 {
         let d = self.tick_delay(old.kind);
         // `FluidState.getHeight(level, pos)` is 1 for both when the same fluid is above.
@@ -372,7 +354,6 @@ impl Sim {
         d
     }
 
-    /// `FlowingFluid.spread`.
     fn spread(&mut self, pos: Pos, s: StateId, f: Fluid) {
         let kind = f.kind;
         let below = pos.below();
@@ -405,7 +386,6 @@ impl Sim {
         }
     }
 
-    /// `FlowingFluid.spreadTo`, with lava turning water below it into stone.
     fn spread_to(&mut self, kind: FluidKind, pos: Pos, s: StateId, d: Dir, target: Option<Fluid>) {
         if kind == FluidKind::Lava && d == Dir::Down && Self::same_kind(self.fluid(s), FluidKind::Water) {
             if self.p.kind(s) == Kind::Liquid {
@@ -420,16 +400,13 @@ impl Sim {
             }
             return;
         }
-        // `Level.destroyBlock`: the block drops and leaves air first. A liquid leaves itself, which
-        // changes nothing.
+        // A liquid would leave itself, which changes nothing.
         if !self.is_air(s) && self.p.kind(s) != Kind::Liquid {
             self.destroy_block(pos, true, UPDATE_LIMIT);
         }
         self.set_block(pos, self.legacy_block(target), flag::ALL);
     }
 
-    /// `LiquidBlockContainer.placeLiquid`: a source waterlogs the block, and puts out a campfire
-    /// or candle.
     pub(crate) fn place_liquid(&mut self, pos: Pos, s: StateId, f: Fluid) -> bool {
         let info = self.p.info(s);
         if !info.is_a("SimpleWaterloggedBlock")
@@ -445,11 +422,10 @@ impl Sim {
         let lit = self.p.data.get(s, "lit") == Some("true");
         let event = |sim: &mut Sim| sim.game_event_at(crate::vibration::GameEvent::BlockChange, pos, crate::vibration::Context::default());
         if lit && info.is_a("CampfireBlock") {
-            // `CampfireBlock.douse` comes before the block changes.
+            // The game event comes before the block changes.
             event(self);
             self.set_block(pos, self.p.data.with(wet, "lit", "false"), flag::ALL);
         } else if lit && info.is_a("CandleBlock") {
-            // `AbstractCandleBlock.extinguish`.
             self.extinguish(pos, wet);
             event(self);
         } else {
@@ -459,8 +435,6 @@ impl Sim {
         true
     }
 
-    /// `LiquidBlock.shouldSpreadLiquid`: lava meeting water hardens instead, and water beside blue
-    /// ice freezes to brittle ice.
     fn should_spread(&mut self, pos: Pos, s: StateId) -> bool {
         let Some(f) = self.fluid(s) else { return false };
         if f.kind == FluidKind::Water {
@@ -486,7 +460,7 @@ impl Sim {
         true
     }
 
-    /// `LiquidBlock.onPlace` and `neighborChanged`.
+    /// `LiquidBlock.onPlace` and `LiquidBlock.neighborChanged`.
     pub(crate) fn liquid_check(&mut self, s: StateId, pos: Pos) {
         if self.should_spread(pos, s)
             && let Some(f) = self.fluid(s)
@@ -497,7 +471,7 @@ impl Sim {
         self.liquid_bubbles(s, pos, below);
     }
 
-    /// `LiquidBlock.updateShape`, and the water tick every waterlogged block schedules there.
+    /// `LiquidBlock.updateShape`; a waterlogged block schedules a water tick too.
     pub(crate) fn liquid_shape(&mut self, s: StateId, pos: Pos, dir: Dir, ns: StateId) {
         let Some(f) = self.fluid(s) else { return };
         if self.p.kind(s) == Kind::Liquid {

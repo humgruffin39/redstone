@@ -1,6 +1,3 @@
-//! A lectern's book, as `LecternBlockEntity` and `LecternBlock`: putting it down, turning its
-//! pages, which gives a pulse, and taking it.
-
 use crate::Sim;
 use crate::blocks::P;
 use crate::held::stack_to_nbt;
@@ -20,12 +17,10 @@ fn field(tag: Option<&Nbt>, key: &str) -> Option<Nbt> {
 }
 
 impl Sim {
-    /// `getBook`.
     pub(crate) fn lectern_book(&self, pos: Pos) -> Option<Stack> {
         self.be_tag(pos, "Book").and_then(|t| self.stack_from_nbt(&t)).filter(|s| s.count > 0)
     }
 
-    /// `getPageCount` of the book there: a written book's pages, else a writable one's.
     pub(crate) fn lectern_page_count(&self, pos: Pos) -> i32 {
         let components = field(self.be_tag(pos, "Book").as_ref(), "components");
         let pages = |k: &str| match field(field(components.as_ref(), k).as_ref(), "pages") {
@@ -35,7 +30,6 @@ impl Sim {
         pages("minecraft:written_book_content").or_else(|| pages("minecraft:writable_book_content")).unwrap_or(0)
     }
 
-    /// The page it is open at.
     pub(crate) fn lectern_page(&self, pos: Pos) -> i32 {
         match self.be_tag(pos, "Page") {
             Some(Nbt::Int(n)) => self.lectern_page_in_range(pos, n),
@@ -43,19 +37,18 @@ impl Sim {
         }
     }
 
-    /// `getPageInRange`: the nearest page the book has, 0 without pages.
+    /// The nearest page the book has; 0 without pages.
     fn lectern_page_in_range(&self, pos: Pos, page: i32) -> i32 {
         page.clamp(0, (self.lectern_page_count(pos) - 1).max(0))
     }
 
-    /// `loadAdditional`: the saved page, as near as the book has it.
+    /// The saved page may lie past the book's last.
     pub(crate) fn lectern_loaded(&mut self, pos: Pos) {
         if self.lectern_book(pos).is_some() {
             self.set_be_tag(pos, "Page", Some(Nbt::Int(self.lectern_page(pos))));
         }
     }
 
-    /// `LecternBlock.placeBook`: `setBook`, then `resetBookState`.
     pub(crate) fn lectern_place_book(&mut self, pos: Pos, s: StateId, book: &Stack, by: Option<Source>) {
         self.set_be_tag(pos, "Book", Some(stack_to_nbt(&Stack { count: 1, ..book.clone() })));
         self.set_be_tag(pos, "Page", Some(Nbt::Int(0)));
@@ -63,7 +56,6 @@ impl Sim {
         self.lectern_reset(pos, s, true, by);
     }
 
-    /// `LecternBlock.resetBookState`.
     fn lectern_reset(&mut self, pos: Pos, s: StateId, has_book: bool, by: Option<Source>) {
         let new = self.p.with_flag(self.p.with_flag(s, P::Powered, false), P::HasBook, has_book);
         self.set_block(pos, new, flag::ALL);
@@ -71,7 +63,7 @@ impl Sim {
         self.lectern_update_below(s, pos);
     }
 
-    /// `bookAccess.removeItemNoUpdate`: takes the book, and `onBookItemRemove`.
+    /// `bookAccess.removeItemNoUpdate`, then `onBookItemRemove`.
     pub(crate) fn lectern_take_book(&mut self, pos: Pos) -> Option<Stack> {
         let book = self.lectern_book(pos);
         self.set_be_tag(pos, "Book", None);
@@ -80,7 +72,7 @@ impl Sim {
         book
     }
 
-    /// `setPage` and `LecternBlock.signalPageChange`: another page gives a pulse of two ticks.
+    /// Another page gives a pulse of two ticks (`LecternBlock.signalPageChange`).
     pub(crate) fn lectern_set_page(&mut self, pos: Pos, page: i32) {
         let page = self.lectern_page_in_range(pos, page);
         if page == self.lectern_page(pos) {

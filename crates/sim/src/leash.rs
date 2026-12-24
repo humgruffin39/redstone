@@ -1,8 +1,3 @@
-//! `Leashable`: mobs and boats on a lead, held by a player, a knot on a fence or another entity.
-//! `tickLeash` pulls what strays from its holder with springs and snaps the lead at the end, and
-//! players tie, untie and cut leads (`Entity.interact`, `LeashFenceKnotEntity.interact`,
-//! `LeadItem.bindPlayerMobs`). A saved leash finds its holder in the first ticks.
-
 use crate::Sim;
 use crate::actor::UseResult;
 use crate::attached::AttachedKind;
@@ -22,12 +17,10 @@ pub(crate) enum SavedLeash {
     Knot(Pos),
 }
 
-/// `Leashable.ENTITY_ATTACHMENT_POINT` and `LEASHER_ATTACHMENT_POINT`, in parts of the size.
+/// In parts of the entity's size.
 const LEASHED_POINT: [V; 1] = [[0.0, 0.5, 0.5]];
 const HOLDER_POINT: [V; 1] = [[0.0, 0.5, 0.0]];
-/// `SHARED_QUAD_ATTACHMENT_POINTS`.
 const QUAD_POINTS: [V; 4] = [[-0.5, 0.5, 0.5], [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5], [0.5, 0.5, 0.5]];
-/// `AXIS_SPECIFIC_ELASTICITY`.
 const ELASTICITY: V = [0.8, 0.2, 0.8];
 
 fn sub(a: V, b: V) -> V {
@@ -48,7 +41,8 @@ fn center(b: [f64; 6]) -> V {
     [(b[0] + b[3]) / 2.0, (b[1] + b[4]) / 2.0, (b[2] + b[5]) / 2.0]
 }
 
-/// `computeDampenedSpringInteraction`: the force and torque of one lead longer than `slack`.
+/// `Leashable.computeDampenedSpringInteraction`: the force and torque of one lead; `None` while it
+/// is slack.
 fn spring(pivot: V, at: V, slack: f64, motion: V, lever: V) -> Option<(V, f64)> {
     let d = sub(at, pivot);
     let distance = dot(d, d).sqrt();
@@ -64,7 +58,7 @@ fn spring(pivot: V, at: V, slack: f64, motion: V, lever: V) -> Option<(V, f64)> 
 }
 
 impl Sim {
-    /// `getLeashHolder`, by entity id.
+    /// The holder's entity id.
     pub(crate) fn leash_holder(&self, i: usize) -> Option<u64> {
         match &self.entities[i].kind {
             EntityKind::Living(l) => l.mob.as_ref().and_then(|m| m.leash_holder),
@@ -73,7 +67,7 @@ impl Sim {
         }
     }
 
-    /// `readLeashData`: the leash takes hold in `tickLeash`.
+    /// The leash takes hold only in [`Sim::tick_leash`].
     pub(crate) fn read_leash(&mut self, i: usize, tag: Option<&Nbt>) {
         self.remove_leash(i);
         self.entities[i].saved_leash = match tag {
@@ -86,7 +80,7 @@ impl Sim {
         };
     }
 
-    /// `restoreLeashFromSave`: a holder not found in 100 ticks leaves a lead.
+    /// A holder not found in 100 ticks leaves a lead.
     fn restore_leash(&mut self, i: usize) {
         let holder = match self.entities[i].saved_leash {
             None => return,
@@ -127,12 +121,11 @@ impl Sim {
         }
     }
 
-    /// Whether the entity's class is `Leashable`.
     pub(crate) fn leashable(&self, i: usize) -> bool {
         self.is_mob(i) || matches!(self.entities[i].kind, EntityKind::Boat(_))
     }
 
-    /// `Leashable.canBeLeashed`, with the types' own.
+    /// `Leashable.canBeLeashed` and its overrides.
     pub(crate) fn can_be_leashed(&self, i: usize) -> bool {
         if !self.is_mob(i) {
             return self.leashable(i);
@@ -162,7 +155,6 @@ impl Sim {
         }
     }
 
-    /// `supportQuadLeash`: four leads to a holder that takes them.
     fn supports_quad_leash(&self, i: usize) -> bool {
         match self.entities[i].kind {
             EntityKind::Boat(_) => true,
@@ -173,41 +165,38 @@ impl Sim {
         }
     }
 
-    /// `supportQuadLeashAsHolder`, which is true of the same types whose leads are longer.
+    /// `supportQuadLeashAsHolder`. The same types have longer leads.
     fn is_ghastly(&self, i: usize) -> bool {
         self.entity_is_class(i, "Ghast") || self.entity_is_class(i, "HappyGhast")
     }
 
-    /// `leashElasticDistance` and `leashSnapDistance`.
+    /// `leashElasticDistance` and `leashSnapDistance`, in blocks.
     fn leash_distances(&self, i: usize) -> (f64, f64) {
         if self.is_ghastly(i) { (10.0, 16.0) } else { (6.0, 12.0) }
     }
 
-    /// `leashDistanceTo`: between the middles of the boxes.
+    /// Between the middles of the boxes.
     fn leash_distance(&self, i: usize, j: usize) -> f64 {
         let d = sub(center(self.entities[i].aabb()), center(self.entities[j].aabb()));
         dot(d, d).sqrt()
     }
 
-    /// `canHaveALeashAttachedTo`.
     fn can_leash_to(&self, i: usize, holder: usize) -> bool {
         i != holder && self.leash_distance(i, holder) <= self.leash_distances(i).1 && self.can_be_leashed(i)
     }
 
-    /// `Leashable.leashableInArea` of those held by `holder`: within 16 blocks of `at` each way.
+    /// `Leashable.leashableInArea`, which reaches 16 blocks from `at` each way.
     fn leashed_to(&self, holder: u64, at: V) -> Vec<usize> {
         let area = [at[0] - 16.0, at[1] - 16.0, at[2] - 16.0, at[0] + 16.0, at[1] + 16.0, at[2] + 16.0];
         self.entities_in(&area, |_| true).into_iter().filter(|&k| self.leash_holder(k) == Some(holder)).collect()
     }
 
-    /// `Leashable.leashableLeashedTo`.
     fn leashed_to_entity(&self, j: usize) -> Vec<usize> {
         self.leashed_to(self.entities[j].uid, center(self.entities[j].aabb()))
     }
 
-    /// `Entity.shearOffAllLeashConnections`, whose sound is not simulated, so
-    /// `dropAllLeashConnections`: the leashes of what is leashed to entity `j` and its own are
-    /// dropped, each leaving a lead; then a `shear` game event. Returns whether any was.
+    /// Drops entity `j`'s own leash and those of what is leashed to it. The sound is not simulated.
+    /// Returns whether there was any.
     pub(crate) fn shear_off_all_leash_connections(&mut self, j: usize, player: Option<u64>) -> bool {
         let leashed = self.leashed_to_entity(j);
         let mut dropped = !leashed.is_empty();
@@ -225,17 +214,16 @@ impl Sim {
         dropped
     }
 
-    /// `Leashable.dropLeash()`: off its holder, leaving a lead where it is.
+    /// Leaves a lead where the entity is.
     pub(crate) fn drop_leash(&mut self, k: usize) {
         self.take_leash_off(k, true);
     }
 
-    /// `Leashable.removeLeash()`: off its holder, the lead gone.
+    /// Leaves no lead.
     pub(crate) fn remove_leash(&mut self, k: usize) {
         self.take_leash_off(k, false);
     }
 
-    /// `Leashable.dropLeash(entity, sendPacket, dropLead)`.
     fn take_leash_off(&mut self, k: usize, drop_lead: bool) {
         let Some(holder) = self.leash_holder(k) else { return };
         self.put_leash_holder(k, None);
@@ -252,7 +240,7 @@ impl Sim {
         self.leashee_removed(holder);
     }
 
-    /// `notifyLeasheeRemoved`: a knot holding no other leash goes.
+    /// A knot holding no other leash goes.
     fn leashee_removed(&mut self, holder: u64) {
         let Some(h) = self.index_of(holder) else { return };
         if self.is_leash_knot(h) && self.leashed_to_entity(h).is_empty() {
@@ -264,8 +252,8 @@ impl Sim {
         matches!(&self.entities[i].kind, EntityKind::Attached(a) if a.kind == AttachedKind::LeashKnot)
     }
 
-    /// Ties the mob or boat `entity` to `holder`, as `/execute ... leash` or a lead would, without
-    /// a check of the distance or the type. False when either is missing or cannot be leashed.
+    /// Ties a mob or boat without checking the distance or the type. False when either is missing
+    /// or cannot be leashed.
     pub fn set_leashed_to(&mut self, entity: u64, holder: u64) -> bool {
         let (Some(i), Some(h)) = (self.index_of(entity), self.index_of(holder)) else { return false };
         if i == h || !self.leashable(i) {
@@ -275,12 +263,12 @@ impl Sim {
         true
     }
 
-    /// The entity id of what holds the leash of `entity`.
+    /// The holder's entity id.
     pub fn leash_holder_of(&self, entity: u64) -> Option<u64> {
         self.leash_holder(self.index_of(entity)?)
     }
 
-    /// `Leashable.setLeashedTo`: the old holder is told, and the entity gets off its vehicle.
+    /// `Leashable.setLeashedTo`.
     pub(crate) fn leash_to(&mut self, i: usize, holder: usize) {
         let uid = self.entities[holder].uid;
         let old = self.leash_holder(i);
@@ -293,7 +281,7 @@ impl Sim {
         }
     }
 
-    /// `Leashable.tickLeash`, at the end of `Entity.baseTick`.
+    /// Runs at the end of `Entity.baseTick`.
     pub(crate) fn tick_leash(&mut self, i: usize) {
         self.restore_leash(i);
         let Some(holder) = self.leash_holder(i) else { return };
@@ -310,7 +298,7 @@ impl Sim {
         let distance = self.leash_distance(i, h);
         let (elastic, snap) = self.leash_distances(i);
         let pathfinder = self.entity_is_class(i, "PathfinderMob");
-        // `whenLeashedTo`: a `PathfinderMob` makes its home there; `notifyLeashHolder` only shows.
+        // `whenLeashedTo`. What `notifyLeashHolder` does only shows.
         if pathfinder {
             let home = self.entities[h].block_pos();
             self.mob_mut(i).restrict_to(home, elastic as i32 - 1);
@@ -356,7 +344,7 @@ impl Sim {
         }
     }
 
-    /// `PathfinderMob.closeRangeLeashBehaviour`: it walks up to within two blocks of the holder.
+    /// `PathfinderMob.closeRangeLeashBehaviour`.
     fn leash_follow(&mut self, i: usize, h: usize) {
         // `shouldStayCloseToLeashHolder`.
         if matches!(self.living(i).id.as_str(), "minecraft:allay" | "minecraft:happy_ghast") || self.is_panicking(i) {
@@ -372,8 +360,8 @@ impl Sim {
         self.mob_move_to(i, [at[0] + d[0], at[1] + d[1], at[2] + d[2]], speed);
     }
 
-    /// `checkElasticInteractions`: pulls entity `i` by its taut leads and gives the torque, or
-    /// `None` when all are slack.
+    /// `Leashable.checkElasticInteractions`: pulls entity `i` and returns the torque, or `None`
+    /// when every lead is slack.
     fn leash_pull(&mut self, i: usize, h: usize, slack: f64) -> Option<f64> {
         let quad = self.is_ghastly(h) && self.supports_quad_leash(i);
         let (mine, theirs): (&[V], &[V]) =
@@ -408,7 +396,7 @@ impl Sim {
         Some(torque * scale)
     }
 
-    /// `Leashable.getHolderMovement`: none for a mob without AI.
+    /// Zero for a mob without AI.
     fn holder_movement(&self, i: usize) -> V {
         if self.is_mob(i) && self.mob(i).no_ai { [0.0; 3] } else { self.known_movement(i) }
     }
@@ -424,15 +412,15 @@ impl Sim {
         }
     }
 
-    /// `Entity.canSimulateMovement` on the server: always for a player
-    /// (`AUTHORITATIVE_SIDE_AND_SERVER`), and for the rest unless a player steers it.
+    /// `Entity.canSimulateMovement` on the server, always true of a player
+    /// (`AUTHORITATIVE_SIDE_AND_SERVER`).
     pub(crate) fn can_simulate_movement(&self, i: usize) -> bool {
         self.is_player(i) || self.controlling_player(i).is_none()
     }
 
-    /// `getKnownMovement`: a player's is what its client last moved it by, or its vehicle's when
-    /// it does not steer it; a steered vehicle's is its rider's. A minecart's is no more than 0.4
-    /// either way across (`OldMinecartBehavior.getKnownMovement`), but for the experiment's.
+    /// `Entity.getKnownMovement`. A player's is what its client last moved it by, and a steered
+    /// vehicle's is its rider's. `OldMinecartBehavior` keeps a minecart's within 0.4 either way
+    /// across.
     pub(crate) fn known_movement(&self, i: usize) -> V {
         let own = |p: usize| self.player_state(p).map_or([0.0; 3], |s| s.known_movement);
         if self.is_player(i) {
@@ -451,7 +439,7 @@ impl Sim {
         }
     }
 
-    /// `getKnownSpeed`: as `getKnownMovement`, but by how far an entity went rather than its speed.
+    /// As [`Sim::known_movement`], but by how far an entity went rather than its speed.
     pub(crate) fn known_speed(&self, i: usize) -> V {
         if self.is_player(i) {
             return match self.entities[i].vehicle.and_then(|u| self.index_of(u)) {
@@ -468,11 +456,7 @@ impl Sim {
         }
     }
 
-    // Players.
-
-    /// `Entity.interact`: what a click does to any entity, before its own reaction: a sneaking
-    /// player ties what it holds to it, shears cut its leads, its holder takes the lead off, and a
-    /// lead leashes it to the player. Shears also take a mob's equipment.
+    /// `Entity.interact`, which runs before the entity's own reaction.
     pub(crate) fn leash_interact(&mut self, i: usize, p: usize, hand: Slot) -> bool {
         let player = self.entities[p].uid;
         let sneaks = self.player_state(p).is_some_and(|s| s.crouching);
@@ -519,7 +503,7 @@ impl Sim {
         false
     }
 
-    /// Ties each of `leashed` that can be to entity `h`. Returns whether any was.
+    /// Returns whether any was tied.
     fn tie_all(&mut self, leashed: &[usize], h: usize) -> bool {
         let mut any = false;
         for &k in leashed {
@@ -531,8 +515,6 @@ impl Sim {
         any
     }
 
-    /// `LeashFenceKnotEntity.interact`: the player ties what it holds to the knot, or takes over
-    /// what the knot holds.
     pub(crate) fn knot_interact(&mut self, knot: usize, p: usize, hand: Slot) -> bool {
         let shears = self.living(p).item(hand).is_some_and(|s| s.item == "minecraft:shears");
         if shears && self.leash_interact(knot, p, hand) {
@@ -553,7 +535,7 @@ impl Sim {
         true
     }
 
-    /// `LeadItem.bindPlayerMobs`: ties what player `p` holds to a knot on the fence at `pos`.
+    /// `pos` is the fence.
     pub(crate) fn bind_player_mobs(&mut self, p: usize, pos: Pos) -> bool {
         let player = self.entities[p].uid;
         let held = self.leashed_to(player, [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5]);
@@ -579,16 +561,14 @@ impl Sim {
         false
     }
 
-    /// A player uses (right-clicks) an entity with the item in `hand`, as `handleInteract` and
-    /// `Player.interactOn` do. Returns whether the click was used.
+    /// A right click. Returns whether it was used.
     pub fn player_interact(&mut self, player: u64, entity: u64, hand: Slot) -> bool {
-        // An armor stand gives up what is at the height clicked; the middle is as good as any.
+        // An armour stand gives up what is at the height clicked; the middle is as good as any.
         let height = self.index_of(entity).map_or(0.0, |i| self.entities[i].size().1 as f64 / 2.0);
         self.player_interact_at(player, entity, hand, height)
     }
 
-    /// [`Sim::player_interact`] with the click `height` above the entity's feet, which picks what
-    /// an armor stand gives up.
+    /// The click is `height` above the entity's feet, which picks what an armour stand gives up.
     pub fn player_interact_at(&mut self, player: u64, entity: u64, hand: Slot, height: f64) -> bool {
         let (Some(p), Some(i)) = (self.index_of(player), self.index_of(entity)) else { return false };
         let Some(state) = self.player_state(p) else { return false };
@@ -618,7 +598,6 @@ impl Sim {
         matches!(used, UseResult::Success | UseResult::Consume)
     }
 
-    /// `Entity.interact` of each kind of entity.
     fn interact_with(&mut self, p: usize, i: usize, hand: Slot, height: f64) -> UseResult {
         let (player, entity) = (self.entities[p].uid, self.entities[i].uid);
         let sneaks = self.player_state(p).is_some_and(|s| s.crouching);
@@ -637,14 +616,14 @@ impl Sim {
                     || chest && self.player_open_vehicle(player, entity);
                 used.into()
             }
-            // `Minecart.interact`, whose empty seat uses the click even if the player cannot sit.
+            // An empty seat uses the click even if the player cannot sit.
             EntityKind::Minecart(c) if c.kind == crate::minecart::CartKind::Minecart => {
                 if sneaks || !self.entities[i].passengers.is_empty() {
                     return UseResult::Pass;
                 }
                 if self.entity_start_riding(p, i, false) { UseResult::Success } else { UseResult::Consume }
             }
-            // `MinecartFurnace.interact`: used even when it takes no fuel.
+            // Used even when it takes no fuel.
             EntityKind::Minecart(c) if c.kind == crate::minecart::CartKind::Furnace => {
                 if let Some(st) = self.living(p).item(hand).cloned().filter(|s| s.count > 0) {
                     let from = self.entities[p].pos;
@@ -658,7 +637,6 @@ impl Sim {
             EntityKind::Attached(a) => match a.kind {
                 AttachedKind::ItemFrame { fixed: true, .. } => UseResult::Pass,
                 AttachedKind::ItemFrame { .. } => self.frame_interact(i, p, hand),
-                // `Cushion.interact`.
                 AttachedKind::Cushion { .. } => {
                     if sneaks || !self.entities[i].passengers.is_empty() {
                         UseResult::Pass

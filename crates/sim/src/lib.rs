@@ -1,8 +1,5 @@
-//! A fast copy of the game's redstone, driven by the game data a bench server dumps.
-//!
-//! The simulator mirrors the game's code paths and their order: block setting, neighbour and
-//! shape updates, scheduled ticks, block events and block entity ticks. Blocks it does not copy
-//! are reported in [`Sim::notes`] so the result can be checked on the real game.
+//! The simulator copies the game's code paths and their order. What it does not copy it reports in
+//! [`Sim::notes`], so that the result can be checked on the real game.
 
 mod ac;
 mod act;
@@ -184,7 +181,7 @@ use std::sync::Arc;
 use ticks::Ticks;
 use world::{Entities, Fx};
 
-/// Which part of a game tick a change happened in, named as the real-mode trace names it.
+/// Named as the real-mode trace names it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
@@ -213,7 +210,6 @@ impl Phase {
     }
 }
 
-/// One recorded block change.
 #[derive(Clone, Copy, Debug)]
 pub struct Change {
     pub tick: u64,
@@ -225,7 +221,6 @@ pub struct Change {
     pub cause: Option<u32>,
 }
 
-/// Something to know about a result: a chance it drew, or a part of the game it does not copy.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
 pub struct Note {
     pub pos: Pos,
@@ -240,104 +235,82 @@ pub struct Note {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NoteKind {
-    /// The game decides this by chance; the simulator drew it with the game's own odds, so the
-    /// real game may well differ here.
+    /// Drawn with the game's own odds, so the real game may well differ here.
     Random,
-    /// The simulator does not copy this; check it on the real game.
     NotCopied,
 }
 
-/// A block that broke and dropped as an item.
 #[derive(Clone, Debug, Serialize)]
 pub struct Dropped {
     pub tick: u64,
     pub pos: Pos,
     pub state: String,
-    /// The stacks its loot table gave, by item id and count.
+    /// By item id and count.
     pub items: Vec<(String, u32)>,
 }
 
-/// How redstone wire computes power.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Wires {
-    /// The game's `DefaultRedstoneWireEvaluator`.
     Vanilla,
-    /// Alternate Current with its default update order.
+    /// With its default update order.
     AlternateCurrent,
 }
 
-/// Rules that change mechanics, read from the loaded mods and the settings the server ran with.
 #[derive(Clone, Debug, Serialize)]
 pub struct Rules {
     pub wires: Wires,
-    /// The feature flag `redstone_experiments`: neighbour updates carry a direction, and wire
-    /// that is [`Wires::Vanilla`] runs the game's `ExperimentalRedstoneWireEvaluator`. A mod's own
-    /// wire stays in place of either evaluator.
+    /// The feature flag: neighbour updates carry a direction, and [`Wires::Vanilla`] runs
+    /// `ExperimentalRedstoneWireEvaluator`. A mod's own wire stays in place of either evaluator.
     pub redstone_experiments: bool,
-    /// The feature flag `minecart_improvements`: minecarts move as `NewMinecartBehavior` has them
-    /// instead of `OldMinecartBehavior`.
+    /// The feature flag: minecarts move by `NewMinecartBehavior`.
     pub minecart_improvements: bool,
-    /// The game rule `max_minecart_speed`, in blocks a second, which only counts with
+    /// In blocks a second; it only counts with
     /// [`minecart_improvements`](Rules::minecart_improvements).
     pub max_minecart_speed: i32,
     /// Josanism's door sync: using a door, trapdoor or fence gate also moves its twin.
     pub double_doors: bool,
     /// How many blocks above a piston or dispenser can power it (Carpet `quasiConnectivity`).
     pub quasi_connectivity: u32,
-    /// The most blocks a piston moves (Carpet `pushLimit`).
+    /// Carpet `pushLimit`, in blocks.
     pub push_limit: usize,
-    /// How far power runs along powered rails (Carpet `railPowerLimit`).
+    /// Carpet `railPowerLimit`, in rails.
     pub rail_power_limit: u32,
-    /// Whether placed TNT checks for power (Carpet `tntDoNotUpdate` turns it off).
+    /// Carpet `tntDoNotUpdate` turns it off.
     pub tnt_checks_power: bool,
     /// `max-chained-neighbor-updates` from `server.properties`.
     pub max_chained: u32,
-    /// The `water_source_conversion` and `lava_source_conversion` game rules.
     pub water_source_conversion: bool,
     pub lava_source_conversion: bool,
-    /// The game rule `random_tick_speed`: random ticks per section each tick.
+    /// Per section each tick.
     pub random_tick_speed: i32,
-    /// The game rule `spread_vines`.
     pub spread_vines: bool,
-    /// The dimension the world is; the overworld by default. Set it with
-    /// [`Rules::set_dimension`], which sets what follows from it too; see
+    /// Set it with [`Rules::set_dimension`], which sets what follows from it too; see
     /// [`dimension`](crate::dimension) for which setting wins.
     pub dimension: Dimension,
-    /// The biome's `increased_fire_burnout` (jungles, swamps and other wet biomes); off by
-    /// default.
+    /// True of jungles, swamps and other wet biomes.
     pub increased_fire_burnout: bool,
-    /// The environment attribute `snow_golem_melts` (deserts, savannas, badlands and the
-    /// nether); off by default.
+    /// The environment attribute, true of deserts, savannas, badlands and the Nether.
     pub snow_golem_melts: bool,
-    /// The environment attribute `piglins_zombify` (true but in the nether): whether piglins
-    /// and hoglins turn into zombified piglins and zoglins; on by default, as in the overworld.
+    /// The environment attribute, true outside the Nether: whether piglins and hoglins turn into
+    /// zombified piglins and zoglins.
     pub piglins_zombify: bool,
-    /// The game rule `advance_time`: whether the clock runs.
     pub advance_time: bool,
-    /// The game rule `advance_weather`: whether the weather changes by itself.
     pub advance_weather: bool,
-    /// The game rule `natural_health_regeneration`: whether players heal as their food lets
-    /// them.
     pub natural_health_regeneration: bool,
-    /// The game rule `max_snow_accumulation_height`: the most layers snowfall builds up.
+    /// In layers of snow.
     pub max_snow_accumulation_height: i32,
-    /// The biome's climate (`Biome.ClimateSettings`), which the simulator cannot see and takes
-    /// to hold everywhere: whether and what it rains, and what freezes; plains' by default. See
-    /// [`biome`](crate::biome).
+    /// The simulator cannot see biomes, so this climate holds everywhere.
     pub biome: Climate,
-    /// The biome's id, for what asks for it by name; it holds everywhere too.
+    /// Holds everywhere too.
     pub biome_id: String,
-    /// Whether mobs spawn by themselves, by the biome and the caps, and phantoms, patrols, cats,
-    /// sieges and wandering traders come, as the game rules that govern them allow; off by
-    /// default, since the simulator holds a build and not the land around it. See
-    /// [`natural_spawner`](crate::natural_spawner).
+    /// Phantoms, patrols, cats, sieges and wandering traders come with it, as their game rules
+    /// allow. Off by default, since the simulator holds a build and not the land around it.
     pub natural_spawning: bool,
-    /// The world's spawn point, within 24 blocks of which no mob spawns by itself; not known by
-    /// default, and then taken to be far away.
+    /// No mob spawns by itself within 24 blocks of it. While it is not known, it is taken to be far
+    /// away.
     pub respawn_point: Option<Pos>,
-    /// How chunks load and unload; `None`, the default, keeps every chunk loaded and running. See
-    /// [`ChunkRules`].
+    /// `None` keeps every chunk loaded and running.
     pub chunks: Option<ChunkRules>,
 }
 
@@ -375,7 +348,8 @@ impl Default for Rules {
     }
 }
 
-/// Settings that change machines but that the simulator does not follow, with the value that is safe.
+/// Carpet rules that change machines but that the simulator does not follow, with the value that is
+/// safe.
 const UNMODELLED: &[(&str, &str)] = &[
     ("fastRedstoneDust", "false"),
     ("movableBlockEntities", "false"),
@@ -404,7 +378,6 @@ const UNMODELLED: &[(&str, &str)] = &[
 ];
 
 impl Rules {
-    /// The rules the loaded mods and their settings imply.
     pub fn detect(data: &GameData) -> Rules {
         let s = &data.settings;
         let d = Rules::default();
@@ -448,8 +421,7 @@ impl Rules {
         }
     }
 
-    /// Settings in `data` that change machines in ways the simulator does not follow.
-    /// Results that depend on them need the real game.
+    /// Results that depend on these settings need the real game.
     pub fn unmodelled(data: &GameData) -> Vec<String> {
         let mut out: Vec<String> = UNMODELLED
             .iter()
@@ -474,13 +446,13 @@ pub(crate) struct BlockEvent {
     pub b: i32,
 }
 
-/// The neighbour update queue, as `CollectingNeighborUpdater`.
+/// As `CollectingNeighborUpdater`.
 #[derive(Clone, Default)]
 pub(crate) struct Updater {
     pub stack: Vec<(level::Update, causes::Ctx)>,
     pub added: Vec<(level::Update, causes::Ctx)>,
     pub count: u32,
-    /// Every `neighborChanged` run, for tests: where, from which block, and its orientation.
+    /// Every `neighborChanged` run: where, from which block, and its orientation.
     #[cfg(test)]
     pub heard: Vec<(Pos, u32, Option<orientation::Orientation>)>,
 }
@@ -489,9 +461,9 @@ pub(crate) struct Updater {
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Faults {
-    /// Times the speed `DefaultDispenseItemBehavior.spawnItem` throws at.
+    /// Multiplies the speed of `DefaultDispenseItemBehavior.spawnItem`.
     pub throw: f64,
-    /// Ticks more a hopper waits after it moved an item.
+    /// Extra ticks a hopper waits after it moved an item.
     pub hopper: i32,
 }
 
@@ -501,7 +473,6 @@ impl Default for Faults {
     }
 }
 
-/// One simulated world.
 #[derive(Clone)]
 pub struct Sim {
     pub(crate) p: Arc<Props>,
@@ -511,38 +482,35 @@ pub struct Sim {
     pub(crate) tick_positions: random::TickPositions,
     /// Seeds for each new entity's own generator, which the game takes from the clock.
     pub(crate) entity_seeds: random::LegacyRandom,
-    /// The game rules and the difficulty that commands changed.
+    /// What commands changed.
     pub(crate) changed: settings::Changed,
-    /// `CustomBossEvents`.
     pub(crate) boss_bars: Vec<commands::bossbar::BossBar>,
-    /// The level's chunk tickets.
     pub(crate) chunks: chunks::Chunks,
-    /// `RandomSequences.setSeedDefaults`: the salt, and whether the world's seed and the
-    /// sequence's id go in.
+    /// The salt, and whether the world's seed and the sequence's id go in.
     pub(crate) sequence_seeds: (i32, bool, bool),
-    /// The world seed, which each loot table's own generator starts from.
+    /// Each loot table's own generator starts from it.
     pub(crate) world_seed: i64,
-    /// `MinecraftServer.getRandomSequence`: each loot table's generator, made on first use.
+    /// Each loot table's generator, made on first use.
     pub(crate) loot: std::collections::HashMap<String, random::Xoroshiro>,
-    /// The generator of a loot table run with a seed of its own (`RandomSource.create(seed)`).
+    /// For a loot table run with a seed of its own.
     pub(crate) loot_seeded: random::LegacyRandom,
-    /// The state of each `CreakingHeartBlockEntity`, by block entity.
+    /// By block entity id.
     pub(crate) hearts: world::FxMap<u64, mob::kinds::Heart>,
-    /// Opener count and widest interaction range by chest, barrel or ender chest block entity id.
-    /// `BrushableBlockEntity`, by its id, while it is being brushed.
+    /// `BrushableBlockEntity` by its id, while it is being brushed.
     pub(crate) brushing: world::FxMap<u64, brush::Brushing>,
+    /// Opener count and widest interaction range, by block entity id.
     pub(crate) chest_openers: world::FxMap<u64, (i32, f64)>,
-    /// The beam of each beacon that has ticked, by block entity id.
+    /// By block entity id, once the beacon has ticked.
     pub(crate) beacons: world::FxMap<u64, beacon::Beacon>,
     pub(crate) conduits: world::FxMap<u64, conduit::Conduit>,
-    /// `SignBlockEntity.playerWhoMayEdit`: the player's entity id, by block entity id.
+    /// `SignBlockEntity.playerWhoMayEdit`, by block entity id.
     pub(crate) sign_editors: world::FxMap<u64, u64>,
-    /// The lid of each shulker box that is not at rest closed, by block entity id.
+    /// Each lid that is not at rest closed, by block entity id.
     pub(crate) shulker_lids: world::FxMap<u64, shulker_box::Lid>,
-    /// The vault block entities whose `isDirty` is set outside their tick, by id: their next
-    /// tick calls `setChanged`.
+    /// The vaults whose `isDirty` was set outside their tick, by block entity id. Their next tick
+    /// calls `setChanged`.
     pub(crate) vaults_dirty: world::FxMap<u64, ()>,
-    /// `PistonMovingBlockEntity.NOCLIP`: the direction of the push in progress, if any.
+    /// `PistonMovingBlockEntity.NOCLIP`: the direction of the push in progress.
     pub(crate) noclip: Option<rdk_core::Dir>,
     pub(crate) rules: Rules,
     pub(crate) world: world::Blocks,
@@ -572,11 +540,10 @@ pub struct Sim {
     pub(crate) made: causes::Made,
     pub(crate) tracing: bool,
     pub(crate) entities: entity_list::EntityList,
-    /// The range of the targeting conditions all of `Sensor`'s share.
+    /// The range of the targeting conditions that every `Sensor` shares.
     pub(crate) sensor_range: f64,
     pub(crate) faults: Faults,
     pub(crate) next_entity: u64,
-    /// See [`Sim::crossing_ids`].
     pub(crate) crossing_ids: std::collections::VecDeque<u64>,
     pub(crate) arrivals: u64,
     notes: Vec<Note>,
@@ -585,55 +552,41 @@ pub struct Sim {
     pub(crate) player: using::Player,
     /// The player entity whose click or break is being handled; `None` for the bench player.
     pub(crate) acting: Option<actor::Acting>,
-    /// The overworld clock and what follows it.
     pub(crate) day: time::Day,
-    /// `WeatherData` and the level's rain and thunder levels.
     pub(crate) weather: weather::Weather,
-    /// `ServerLevel.pathTypesByPosCache`, in a cell so a search can fill it while the world is
-    /// only read.
+    /// In a cell, so that a search can fill it where the world is only read.
     pub(crate) path_types: std::cell::RefCell<path::PathTypeCache>,
-    /// `ServerLevel.getPoiManager()`.
     pub(crate) poi: poi::PoiManager,
     /// `ChunkAccess.inhabitedTime`, by chunk.
     pub(crate) inhabited: HashMap<(i32, i32), i64>,
-    /// `ServerLevel.getWorldBorder()`.
     pub(crate) border: border::WorldBorder,
-    /// `ServerLevel.getRaids()`.
     pub(crate) raids: raid::Raids,
-    /// The `SpawnGroupData` passing through `finalizeSpawn`; `None` outside a natural group. See
-    /// [`mob::group`].
+    /// The `SpawnGroupData` passing through `finalizeSpawn`; `None` outside a natural group.
     pub(crate) spawn_group: Option<Option<mob::group::GroupData>>,
-    /// The structures saved and loaded (`StructureTemplateManager`).
     pub(crate) structures: structures::Structures,
-    /// The names of the players, by entity id. See [`Sim::set_player_name`].
+    /// By entity id.
     pub(crate) player_names: HashMap<u64, String>,
-    /// The functions commands may run, and when `/schedule` runs them.
     pub(crate) functions: commands::Functions,
-    /// The UUIDs from saved data, with the entity ids they stand for. See [`Sim::meet_uuids`].
+    /// UUIDs from saved data, with the entity ids they stand for.
     pub(crate) uuids: HashMap<[i32; 4], u64>,
-    /// `CommandStorage`, by id.
     pub(crate) command_storage: HashMap<String, rdk_core::nbt::Nbt>,
-    /// `MinecraftServer.getScoreboard`.
     pub(crate) scoreboard: commands::Scoreboard,
-    /// The End's `EnderDragonFight`.
     pub(crate) dragon_fight: Option<dragon_fight::DragonFight>,
     /// The entities that went to another dimension.
     pub(crate) departed: Vec<portal::Departure>,
-    /// The maps drawn (`MapItemSavedData`).
     pub(crate) maps: maps::Maps,
     pub(crate) recipe_cache: crafting::RecipeCache,
-    /// What natural spawning keeps, and the structures it asks for.
     pub(crate) natural: natural_spawner::Natural,
     pub(crate) custom_spawners: custom_spawners::CustomSpawners,
-    /// The state of each `BellBlockEntity`, by block entity.
+    /// By block entity id.
     pub(crate) bells: world::FxMap<u64, beblock::Bell>,
-    /// The server's other levels, if it has any, in no order. See [`levels`].
+    /// In no order; `level_order` has the order.
     pub(crate) others: Vec<Box<Sim>>,
-    /// The dimensions in the order they tick, when there are other levels.
+    /// In the order they tick; empty when there are no other levels.
     pub(crate) level_order: Vec<Dimension>,
     /// The yaw and pitch of the world's spawn point.
     pub(crate) spawn_rot: (f32, f32),
-    /// What [`Sim::measure`] counts, in a cell for the work done where the world is only read.
+    /// In a cell, to count the work done where the world is only read.
     pub(crate) meter: Option<Box<std::cell::RefCell<meter::Meter>>>,
 }
 
@@ -642,7 +595,6 @@ impl Sim {
         Sim::with_props(Arc::new(Props::new(data)), rules)
     }
 
-    /// An empty level over block properties already worked out.
     pub(crate) fn with_props(p: Arc<Props>, rules: Rules) -> Sim {
         let random_ticks: Arc<[bool]> =
             p.data.states.iter().map(|s| s.flags & rdk_core::data::flags::RANDOM_TICKS != 0).collect();
@@ -738,21 +690,19 @@ impl Sim {
         }
     }
 
-    /// Runs with these [`Faults`] from here on.
     #[doc(hidden)]
     pub fn break_for_tests(&mut self, faults: Faults) {
         self.faults = faults;
     }
 
-    /// Starts the simulator's randomness from `seed`; see [`random`](crate::random).
+    /// See [`random`](crate::random).
     pub fn seed(&mut self, seed: u64) {
-        // The game seeds its level's generator from the clock. Java's generator gives nearly the
-        // same first draws for seeds close together, so the seed is mixed first, and seeds 1, 2, 3
-        // start unrelated runs.
+        // Java's generator gives nearly the same first draws for seeds close together, so the seed
+        // is mixed to make seeds 1, 2, 3 start unrelated runs.
         self.seed_from(seed, random::mix(seed as i64));
     }
 
-    /// Starts the level's generators from `mixed` in the world whose seed is `seed`.
+    /// The generators start from `mixed`; `seed` is the world's.
     pub(crate) fn seed_from(&mut self, seed: u64, mixed: i64) {
         self.start_generators(mixed);
         self.world_seed = seed as i64;
@@ -763,7 +713,7 @@ impl Sim {
         self.loot.clear();
     }
 
-    /// `Level.random` and the other generators the game seeds from the clock.
+    /// The generators that the game seeds from the clock.
     pub(crate) fn start_generators(&mut self, mixed: i64) {
         self.random = random::LegacyRandom::new(mixed);
         let mut seeds = random::LegacyRandom::new(!mixed);
@@ -771,8 +721,6 @@ impl Sim {
         self.entity_seeds = random::LegacyRandom::new(seeds.next_long());
     }
 
-    /// The generator of the loot table `table` (`server.getRandomSequence`), made from the world
-    /// seed and the table's id the first time it is asked for.
     pub(crate) fn loot_random(&mut self, table: &str) -> &mut random::Xoroshiro {
         if !self.loot.contains_key(table) {
             let made = self.new_sequence(table, self.sequence_seeds);
@@ -781,15 +729,13 @@ impl Sim {
         self.loot.get_mut(table).expect("just made")
     }
 
-    /// `RandomSequences.createSequence`.
     pub(crate) fn new_sequence(&self, key: &str, seeds: (i32, bool, bool)) -> random::Xoroshiro {
         let (salt, world, id) = seeds;
         let seed = if world { self.world_seed } else { 0 } ^ salt as i64;
         random::Xoroshiro::sequence(seed, id.then_some(key))
     }
 
-    /// Runs `f` with `nextInt` on a fresh copy of the random sequence `key`, as
-    /// `getRandomSequence` makes it from the world seed (for checking draws).
+    /// Runs `f` with `nextInt` on a fresh copy of the random sequence `key`, for checking draws.
     pub fn with_random_sequence<R>(&self, key: &str, f: impl FnOnce(&mut dyn FnMut(i32) -> i32) -> R) -> R {
         let mut r = random::Xoroshiro::sequence(self.world_seed, Some(key));
         f(&mut |bound| r.next_int(bound))
@@ -803,13 +749,12 @@ impl Sim {
         &self.rules
     }
 
-    /// Game ticks run so far.
     pub fn ticks_run(&self) -> u64 {
         self.ran
     }
 
-    /// `Level.getBlockState`, which loads the chunk of `pos` when chunks are not all loaded
-    /// ([`Rules::chunks`]); [`Sim::peek`] does not.
+    /// Loads the chunk of `pos` when chunks are not all loaded ([`Rules::chunks`]); [`Sim::peek`]
+    /// does not.
     pub fn get(&self, pos: Pos) -> StateId {
         if self.chunks.on {
             self.touch_chunk(pos);
@@ -817,7 +762,7 @@ impl Sim {
         self.world.get(pos)
     }
 
-    /// Every non-air block.
+    /// Every block but air.
     pub fn blocks(&self) -> impl Iterator<Item = (Pos, StateId)> + '_ {
         self.world.iter()
     }
@@ -826,18 +771,16 @@ impl Sim {
         self.p.kind(s)
     }
 
-    /// Records every change inside these areas from now on, clearing what was recorded.
+    /// Clears what was recorded before.
     pub fn watch(&mut self, areas: Vec<Area>) {
         self.watch = areas;
         self.changes.clear();
     }
 
-    /// The changes recorded since the last call.
     pub fn take_changes(&mut self) -> Vec<Change> {
         std::mem::take(&mut self.changes)
     }
 
-    /// Everything the simulator could not copy so far.
     pub fn notes(&self) -> &[Note] {
         &self.notes
     }
@@ -851,19 +794,18 @@ impl Sim {
         std::mem::take(&mut self.dropped)
     }
 
-    /// Waiting scheduled ticks, in the order they will run.
+    /// In the order they will run.
     pub fn scheduled(&self) -> Vec<ticks::Tick> {
         self.ticks.all()
     }
 
-    /// Where a scheduled tick of a block or a fluid or a block event waits, which a copy of the
-    /// blocks would lose.
+    /// Where a scheduled tick or a block event waits, which a copy of the blocks would lose.
     pub fn unsettled(&self) -> Vec<Pos> {
         let ticks = self.ticks.all().into_iter().chain(self.fluid_ticks.all()).map(|t| t.pos);
         ticks.chain(self.events.iter().map(|(e, _)| e.pos)).collect()
     }
 
-    /// Delay of a scheduled tick from now.
+    /// In ticks from now.
     pub fn delay(&self, t: &ticks::Tick) -> i64 {
         t.trigger as i64 - self.time as i64
     }
@@ -872,12 +814,12 @@ impl Sim {
         self.bes.get(pos)
     }
 
-    /// Notes a part of the game the simulator does not copy.
+    /// For a part of the game the simulator does not copy.
     pub(crate) fn note(&mut self, pos: Pos, what: impl Into<String>) {
         self.add_note(pos, what.into(), NoteKind::NotCopied);
     }
 
-    /// Notes a result the game decides by chance.
+    /// For a result the game decides by chance.
     pub(crate) fn chance(&mut self, pos: Pos, what: impl Into<String>) {
         self.add_note(pos, what.into(), NoteKind::Random);
     }
@@ -898,12 +840,11 @@ impl Sim {
         }
     }
 
-    /// `Block.dropResources` with no tool and no entity breaking the block.
+    /// With no tool and no entity breaking the block.
     pub(crate) fn drop_at(&mut self, pos: Pos, state: StateId) {
         self.drop_resources_with(pos, state, None, false);
     }
 
-    /// Records that the block at `pos` broke and dropped `stacks`.
     pub(crate) fn record_drop(&mut self, pos: Pos, state: StateId, stacks: &[world::Stack]) {
         let tick = if self.phase == Phase::Action { self.ran } else { self.ran + 1 };
         let state = self.p.data.name(state).to_string();

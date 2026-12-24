@@ -1,8 +1,3 @@
-//! Fire, as `BaseFireBlock`, `FireBlock` and `SoulFireBlock`: the state fire takes where it is
-//! lit, whether it can stay, a nether portal lit inside an empty frame, and a dispenser's flint
-//! and steel. Fire's tick, which ages it, burns its neighbours away and spreads it, draws from the
-//! level's generator as the game does; rain puts it out and keeps it from spreading.
-
 use crate::Sim;
 use crate::dimension::Dimension;
 use crate::level::flag;
@@ -12,7 +7,6 @@ use rdk_core::data::StateId;
 use rdk_core::{Axis, Dir, Pos};
 
 impl Sim {
-    /// `FireBlock.canBurn`: waterlogged blocks never take fire.
     pub(crate) fn can_burn(&self, s: StateId) -> bool {
         self.p.data.get(s, "waterlogged") != Some("true") && self.p.info(s).ignite > 0
     }
@@ -21,7 +15,6 @@ impl Sim {
         self.p.info(s).has_tag("minecraft:soul_fire_base_blocks")
     }
 
-    /// `BaseFireBlock.getState`: soul fire on soul blocks, else fire facing what it can burn.
     pub(crate) fn fire_state(&self, pos: Pos) -> Option<StateId> {
         let below = self.get(pos.below());
         if self.soul_fire_base(below) {
@@ -32,8 +25,7 @@ impl Sim {
         Some(self.fire_block_state(self.p.default_of(b), pos))
     }
 
-    /// `FireBlock.getStateForPlacement(level, pos)`: with nothing below to burn on, it clings to
-    /// the sides it can burn.
+    /// `FireBlock.getStateForPlacement`.
     pub(crate) fn fire_block_state(&self, fire: StateId, pos: Pos) -> StateId {
         let below = self.get(pos.below());
         let mut s = fire;
@@ -46,7 +38,6 @@ impl Sim {
         s
     }
 
-    /// `FireBlock.canSurvive` and `SoulFireBlock.canSurvive`.
     pub(crate) fn fire_can_survive(&self, s: StateId, pos: Pos) -> bool {
         if self.p.info(s).id == "minecraft:soul_fire" {
             return self.soul_fire_base(self.get(pos.below()));
@@ -54,12 +45,10 @@ impl Sim {
         self.sturdy_at(pos.below(), Dir::Up) || Dir::ALL.iter().any(|&d| self.can_burn(self.get(pos.offset(d))))
     }
 
-    /// `BaseFireBlock.inPortalDimension`.
     fn in_portal_dimension(&self) -> bool {
         self.rules.dimension != Dimension::TheEnd
     }
 
-    /// `BaseFireBlock.canBePlacedAt`: open air where fire could stay or that a portal frame holds.
     /// `level_facing` is whether `forwardDirection` is horizontal.
     pub(crate) fn fire_can_be_placed(&mut self, pos: Pos, level_facing: bool) -> bool {
         if !self.is_air(self.get(pos)) {
@@ -68,20 +57,18 @@ impl Sim {
         if self.in_bounds(pos) && self.fire_state(pos).is_some_and(|s| self.fire_can_survive(s, pos)) {
             return true;
         }
-        // `isPortal`: next to a frame block, and an empty frame around.
         let framed = |d: &Dir| self.p.info(self.get(pos.offset(*d))).has_tag("minecraft:nether_portal_frame");
         if !self.in_portal_dimension() || !Dir::ALL.iter().any(framed) {
             return false;
         }
         if !level_facing {
-            // RANDOM: `Direction.Plane.HORIZONTAL.getRandomAxis`. Which way it looks first does not
-            // change whether a frame is found.
+            // RANDOM: `getRandomAxis`. Which way the game looks first does not change whether a
+            // frame is found.
             self.random.next_int(2);
         }
         self.find_empty_portal(pos, Axis::X).is_some()
     }
 
-    /// `BaseFireBlock.onPlace`, then `FireBlock.onPlace`'s tick of random delay.
     pub(crate) fn fire_on_place(&mut self, s: StateId, pos: Pos, old: StateId) {
         let fire = self.p.info(s).id == "minecraft:fire";
         if self.block(old) != self.block(s) {
@@ -98,12 +85,10 @@ impl Sim {
         }
     }
 
-    /// `FireBlock.getFireTickDelay(level.getRandom())`.
     fn fire_tick_delay(&mut self) -> i32 {
         30 + self.random.next_int(10)
     }
 
-    /// `Difficulty.getId` of the world's difficulty.
     pub(crate) fn difficulty_id(&self) -> i32 {
         match self.difficulty() {
             "easy" => 1,
@@ -113,14 +98,12 @@ impl Sim {
         }
     }
 
-    /// `ServerLevel.canSpreadFireAround`: a player within the game rule's radius, or any
-    /// distance at -1. Random and fire ticks only run near a player, so one is taken to be close.
+    /// Random and fire ticks only run near a player, so one is taken to be within any radius but 0.
     pub(crate) fn can_spread_fire_around(&self) -> bool {
         let radius = self.game_rule("fire_spread_radius_around_player").and_then(|v| v.parse::<i32>().ok());
         radius != Some(0)
     }
 
-    /// `FireBlock.getBurnOdds` and `getIgniteOdds(state)`: nothing waterlogged burns.
     fn fire_odds(&self, s: StateId, burn: bool) -> i32 {
         if self.p.data.get(s, "waterlogged") == Some("true") {
             return 0;
@@ -129,15 +112,11 @@ impl Sim {
         if burn { info.burn } else { info.ignite }
     }
 
-    /// `FireBlock.getStateWithAge`.
     fn fire_with_age(&self, pos: Pos, age: i32) -> Option<StateId> {
         let st = self.fire_state(pos)?;
         Some(if self.p.info(st).id == "minecraft:fire" { self.p.data.with(st, "age", &age.to_string()) } else { st })
     }
 
-    /// `FireBlock.tick`. Fire in or beside the rain may go out; else it ages, dies without fuel,
-    /// burns its neighbours away and spreads to the air around (not into the rain), every draw from
-    /// the level's generator.
     pub(crate) fn fire_tick(&mut self, s: StateId, pos: Pos) {
         let delay = self.fire_tick_delay();
         self.schedule(pos, self.block(s), delay, crate::ticks::priority::NORMAL);
@@ -151,7 +130,6 @@ impl Sim {
         self.chance(pos, "fire ages, burns and spreads by chance");
         let infiniburn = self.p.info(self.get(pos.below())).has_tag(self.dimension_type().infiniburn);
         let age = self.p.data.get(s, "age").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
-        // RANDOM: `random.nextFloat() < 0.2F + age * 0.03F`, only in the rain.
         if !infiniburn
             && self.is_raining()
             && self.is_near_rain(pos)
@@ -166,7 +144,6 @@ impl Sim {
             self.set_block(pos, self.p.data.with(s, "age", &new_age.to_string()), flag::INVISIBLE | flag::SKIP_BLOCK_ENTITY_SIDEEFFECTS);
         }
         if !infiniburn {
-            // `isValidFireLocation`.
             if !Dir::ALL.iter().any(|&d| self.can_burn(self.get(pos.offset(d)))) {
                 if !self.sturdy_at(pos.below(), Dir::Up) || age > 3 {
                     self.remove_block(pos, false);
@@ -178,7 +155,6 @@ impl Sim {
                 return;
             }
         }
-        // `INCREASED_FIRE_BURNOUT`, set by the biome.
         let burnout = self.rules.increased_fire_burnout;
         let extra = if burnout { -50 } else { 0 };
         for (d, chance) in [(Dir::East, 300), (Dir::West, 300), (Dir::Down, 250), (Dir::Up, 250), (Dir::North, 300), (Dir::South, 300)] {
@@ -193,7 +169,6 @@ impl Sim {
                     }
                     let rate = if yy > 1 { 100 + (yy - 1) * 100 } else { 100 };
                     let test = Pos::new(pos.x + xx, pos.y + yy, pos.z + zz);
-                    // `getIgniteOdds(level, pos)`: air beside something that catches.
                     if !self.is_air(self.get(test)) {
                         continue;
                     }
@@ -216,7 +191,6 @@ impl Sim {
         }
     }
 
-    /// `FireBlock.checkBurnOut`: the block burns away, to fire or to nothing; TNT is lit.
     fn fire_burn_out(&mut self, pos: Pos, chance: i32, age: i32) {
         let old = self.get(pos);
         let odds = self.fire_odds(old, true);
@@ -236,7 +210,6 @@ impl Sim {
         }
     }
 
-    /// `FireBlock.updateShape` and `SoulFireBlock.updateShape`.
     pub(crate) fn fire_update_shape(&self, s: StateId, pos: Pos) -> StateId {
         if !self.fire_can_survive(s, pos) {
             return self.air();
@@ -244,7 +217,6 @@ impl Sim {
         if self.p.info(s).id == "minecraft:soul_fire" {
             return self.p.default_of(self.block(s));
         }
-        // `getStateWithAge`: the state fire would take here now, keeping its age.
         match self.fire_state(pos) {
             Some(n) if self.p.info(n).id == "minecraft:fire" => {
                 self.p.data.with(n, "age", self.p.data.get(s, "age").unwrap_or("0"))
@@ -254,8 +226,7 @@ impl Sim {
         }
     }
 
-    /// `IgniteDispenseBehavior`: lights a sulfur cube with an explosive block, fire, a campfire or
-    /// candle, or TNT in front, and wears the flint and steel by one. Returns whether it did.
+    /// Returns whether it lit something, which wears the item by one.
     pub(crate) fn dispense_flint(&mut self, pos: Pos, facing: Dir, st: &mut Stack) -> bool {
         let front = pos.offset(facing);
         let s = self.get(front);

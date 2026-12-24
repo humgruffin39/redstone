@@ -1,8 +1,5 @@
-//! A record of changes and what led to them, the same for the simulator and the real game, and
-//! where two such records first part.
-//!
-//! Two steps are the same when they, and everything that led to them, are the same. So the first
-//! step of a chain that the other record lacks is where that chain left what both did.
+//! Two steps are the same only when everything that led to them is the same too. So the first step
+//! of a chain that the other record lacks is where the chain left what both did.
 
 use crate::causes::{What, describe};
 use crate::{Change, Phase, Sim, Step, Via};
@@ -11,10 +8,9 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::fmt;
 
-/// How many of the steps both sides share a report shows: a clock's reach back through every cycle.
+/// A clock's causes reach back through every cycle, so a report shows only this many shared steps.
 const SHOWN: usize = 3;
 
-/// A step and the one that led to it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Linked {
     #[serde(flatten)]
@@ -24,7 +20,6 @@ pub struct Linked {
     pub parent: Option<u32>,
 }
 
-/// A block change that was made.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Made {
     pub tick: u64,
@@ -32,12 +27,11 @@ pub struct Made {
     pub pos: Pos,
     pub from: String,
     pub to: String,
-    /// The step that made it, in [`History::steps`].
+    /// Its place in [`History::steps`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<u32>,
 }
 
-/// Block changes in the order they were made, and the steps that led to them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct History {
     pub steps: Vec<Linked>,
@@ -111,7 +105,7 @@ impl Sim {
 }
 
 impl History {
-    /// The chain of causes of step `id`, from it back to where the chain started.
+    /// From step `id` back to where the chain started.
     pub fn chain(&self, id: u32) -> Vec<Step> {
         self.links(Some(id)).map(|i| self.steps[i].step.clone()).collect()
     }
@@ -121,13 +115,13 @@ impl History {
         std::iter::successors(id.and_then(at), move |i| self.steps[*i].parent.and_then(at))
     }
 
-    /// Why the block at `pos` last changed, at or before game tick `tick` (any time if `None`).
+    /// Looks at or before game tick `tick`, or at any time if `None`.
     pub fn why_changed(&self, pos: Pos, tick: Option<u64>) -> Option<Vec<Step>> {
         let made = self.changes.iter().rev().find(|c| c.pos == pos && tick.is_none_or(|t| c.tick <= t))?;
         Some(made.step.map(|i| self.chain(i)).unwrap_or_default())
     }
 
-    /// The same record with every place moved by `-by`.
+    /// Moves every place by `-by`.
     pub fn relative_to(mut self, by: Pos) -> History {
         self.steps.iter_mut().for_each(|s| s.step.pos = s.step.pos - by);
         self.changes.iter_mut().for_each(|c| c.pos = c.pos - by);
@@ -143,7 +137,6 @@ pub struct Elsewhere {
     pub same_cause: bool,
 }
 
-/// One side of a [`Split`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Side {
     pub change: Made,
@@ -159,10 +152,9 @@ pub struct Side {
     pub nearest: Option<Elsewhere>,
 }
 
-/// Where two records first part.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Split {
-    /// The first change that is not the same on both sides, counted from 0.
+    /// Counts from 0.
     pub index: usize,
     /// Both sides make the change, but something else led to it.
     pub same_change: bool,
@@ -172,21 +164,20 @@ pub struct Split {
     pub sim: Option<Side>,
 }
 
-/// A step's identity: what it was, and the identity of what led to it.
+/// What the step was, and the identity of what led to it.
 type Key<'a> = (Option<u32>, u64, Phase, Pos, &'a str, Via, Option<Via>);
 
-/// How a step looks to the steps it led to: its identity, and how it was itself reached if it is
-/// passed over.
+/// How a step looks to the steps it led to; `passed` is how it was itself reached if it is passed
+/// over.
 #[derive(Clone, Copy)]
 struct Seen {
     id: Option<u32>,
     passed: Option<Via>,
 }
 
-/// Gives every step the same number on both sides exactly when it is the same step.
-///
-/// The two sides do not tell players, commands and the game's own work alike, so those steps are
-/// passed over: what they led to counts as led to by whatever came before them.
+/// Gives a step the same number on both sides exactly when it is the same step. The sides do not
+/// tell players, commands and the game's own work alike, so what those led to counts as led to by
+/// whatever came before them.
 fn identify<'a>(h: &'a History, ids: &mut HashMap<Key<'a>, u32>) -> Vec<Seen> {
     let mut out: Vec<Seen> = Vec::with_capacity(h.steps.len());
     for l in &h.steps {
@@ -207,7 +198,7 @@ fn identify<'a>(h: &'a History, ids: &mut HashMap<Key<'a>, u32>) -> Vec<Seen> {
                 _ => {}
             }
         }
-        // How a start is told is up to the side too.
+        // The two sides do not tell the start of a chain alike either.
         if up.id.is_none() && matches!(via, Via::Direct | Via::Game) {
             via = Via::Action;
         }
@@ -218,9 +209,8 @@ fn identify<'a>(h: &'a History, ids: &mut HashMap<Key<'a>, u32>) -> Vec<Seen> {
     out
 }
 
-/// The first place the simulator's record parts from the game's: at a change only one of them
-/// makes there, or at one both make for different reasons. Records are compared up to the tick
-/// either breaks off in.
+/// Parts at a change only one of them makes there, or at one both make for different reasons.
+/// Records are compared up to the tick either breaks off in.
 pub fn split(game: &History, sim: &History) -> Option<Split> {
     let mut ids = HashMap::new();
     let (g, s) = (identify(game, &mut ids), identify(sim, &mut ids));
@@ -248,7 +238,6 @@ pub fn split(game: &History, sim: &History) -> Option<Split> {
     })
 }
 
-/// What `index` is on one side, against the `other`.
 fn side(
     (h, seen, n): (&History, &[Seen], usize),
     (other, theirs, other_n): (&History, &[Seen], usize),
@@ -285,7 +274,8 @@ fn side(
 }
 
 impl Split {
-    /// The first step that only one side took, by when it was taken, and whether that is the game.
+    /// The first step that only one side took, by when it was taken, and whether that side is the
+    /// game.
     pub fn first(&self) -> Option<(bool, &Step)> {
         let last = |s: &'_ Option<Side>, game| Some((game, s.as_ref()?.apart.last()?.clone()));
         let (g, s) = (last(&self.game, true), last(&self.sim, false));
@@ -355,7 +345,7 @@ mod tests {
         Made { tick, phase, pos, from: "off".into(), to: "on".into(), step: Some(step) }
     }
 
-    /// A lever, a repeater it wakes, and a lamp the repeater lights `delay` ticks later.
+    /// A lever wakes a repeater, which lights a lamp `delay` ticks later.
     fn lever(delay: u64) -> History {
         let (a, t) = (Phase::Action, Phase::BlockTick);
         History {

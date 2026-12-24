@@ -1,7 +1,5 @@
-//! Features placed in a running world, as bone meal grows them on nylium, moss and grass and
-//! from mushrooms and fungi: `PlacedFeature.place` through `FeaturePlacer`, and the configured
-//! features it places, read from the game data's `worldgen/feature` registry. Trees are in
-//! [`tree`](crate::tree). Every draw is the level's generator, in the game's order.
+//! Features placed in a running world, as by bone meal; trees are in [`tree`](crate::tree). Every
+//! draw is from the level's generator, in the game's order.
 
 use crate::Sim;
 use crate::jhash::PosSet;
@@ -28,7 +26,7 @@ fn list(v: Option<&Value>) -> Vec<Value> {
 }
 
 impl Sim {
-    /// `Feature.place` of a configured feature: a name in the registry, or one written out.
+    /// `f` is a name in the registry, or a feature written out.
     pub(crate) fn place_feature(&mut self, f: &Value, pos: Pos) -> bool {
         if let Value::String(key) = f {
             let Some(v) = self.p.data.features.get(key).cloned() else {
@@ -63,7 +61,6 @@ impl Sim {
                 [] => None,
                 [Value::String(tag)] if tag.starts_with('#') => None,
                 entries => {
-                    // RANDOM: `SimpleRandomSelectorFeature.place`: `random.nextInt(features.size())`.
                     let i = self.random.next_int(entries.len() as i32) as usize;
                     Some(self.place_placed(&entries[i], pos))
                 }
@@ -82,8 +79,7 @@ impl Sim {
         })
     }
 
-    /// `PlacedFeature.place`, by `FeaturePlacer`: each modifier turns a position into some,
-    /// depth first, and the feature is placed at each position the last one gives.
+    /// Each modifier turns a position into some, depth first, as `FeaturePlacer` does.
     pub(crate) fn place_placed(&mut self, placed: &Value, origin: Pos) -> bool {
         let Value::Object(m) = placed else {
             self.note(origin, "places a named placed feature, which the game data does not have");
@@ -112,7 +108,6 @@ impl Sim {
         any
     }
 
-    /// `PlacementModifier.modify`.
     fn modify(&mut self, m: &Value, pos: Pos) -> Option<Vec<Pos>> {
         Some(match m.get("type")?.as_str()? {
             "minecraft:count" => {
@@ -143,7 +138,6 @@ impl Sim {
         })
     }
 
-    /// `EnvironmentScanPlacement.modify`.
     fn environment_scan(&self, origin: Pos, dir: Dir, target: &Pred, allowed: &Pred, max: i32) -> Vec<Pos> {
         let mut pos = origin;
         if !self.pred(allowed, pos) {
@@ -164,7 +158,6 @@ impl Sim {
         if self.pred(target, pos) { vec![pos] } else { Vec::new() }
     }
 
-    /// `SimpleBlockFeature.place`.
     fn simple_block(&mut self, f: &Value, pos: Pos) -> Option<bool> {
         let provider = self.json_provider(f.get("to_place")?)?;
         let Some(s) = self.provide_optional(&provider, pos) else { return Some(false) };
@@ -191,7 +184,6 @@ impl Sim {
         Some(true)
     }
 
-    /// `DoublePlantBlock.placeAt`: the lower half, then the upper, each taking the water there.
     pub(crate) fn double_plant_place_at(&mut self, s: StateId, pos: Pos, fl: u32) {
         let lower = self.copy_waterlogged_from(pos, self.p.data.with(s, "half", "lower"));
         self.set_block(pos, lower, fl);
@@ -199,8 +191,6 @@ impl Sim {
         self.set_block(pos.above(), upper, fl);
     }
 
-    /// `MossyCarpetBlock.placeAt`: a pale moss carpet, and the one that grows on top of it with
-    /// each side kept on a coin flip.
     fn mossy_carpet_place_at(&mut self, pos: Pos, fl: u32) {
         let Some(simple) = self.default_by_id("minecraft:pale_moss_carpet") else { return };
         let adjusted = self.mossy_carpet_state(simple, pos, true);
@@ -212,8 +202,6 @@ impl Sim {
         }
     }
 
-    /// `BlockColumnFeature.place`: the layers' heights, cut short where the column may not go,
-    /// from the tip or the base.
     fn block_column(&mut self, f: &Value, origin: Pos) -> Option<bool> {
         let dir = Dir::parse(f.get("direction")?.as_str()?)?;
         let allowed = json_pred(f.get("allowed_placement")?)?;
@@ -258,8 +246,7 @@ impl Sim {
         Some(true)
     }
 
-    /// `VegetationPatchFeature.place`: a patch of ground replaced to a depth, then plants drawn
-    /// on it, over the ground blocks in the order a `HashSet` keeps them.
+    /// Plants are drawn over the ground blocks in the order a `HashSet` keeps them.
     fn vegetation_patch(&mut self, f: &Value, origin: Pos) -> Option<bool> {
         let replaceable = Blocks::parse(f.get("replaceable")?)?;
         let ground = self.json_provider(f.get("ground_state")?)?;
@@ -314,8 +301,7 @@ impl Sim {
         Some(!surface.is_empty())
     }
 
-    /// `VegetationPatchFeature.placeGround`: a block already of the ground's kind is passed over
-    /// without moving on, as the game does.
+    /// As in the game, a block already of the ground's kind uses up depth without moving on.
     fn place_ground(&mut self, replaceable: &Blocks, ground: &crate::tree::Provider, start: Pos, inward: Dir, depth: i32) -> bool {
         let mut pos = start;
         for i in 0..depth {
@@ -332,7 +318,6 @@ impl Sim {
         true
     }
 
-    /// `AbstractHugeMushroomFeature.place`: the height, the room for it, the cap, then the stem.
     fn huge_mushroom(&mut self, f: &Value, red: bool, origin: Pos) -> Option<bool> {
         let cap = self.json_provider(f.get("cap_provider")?)?;
         let stem = self.json_provider(f.get("stem_provider")?)?;
@@ -342,8 +327,8 @@ impl Sim {
         if self.random.next_int(12) == 0 {
             height *= 2;
         }
-        // `isValidPosition`; the red cap's radius for the room it needs is worked out with a
-        // tree height of -1, as the game passes, so only its stem's column is looked at.
+        // `isValidPosition`: the game passes a tree height of -1 for the red cap's radius, so only
+        // its stem's column is checked.
         let y = origin.y;
         if y < self.min_y() + 1 || y + height + 1 > self.max_y() || !self.pred(&on, origin.below()) {
             return Some(false);
@@ -410,7 +395,6 @@ impl Sim {
         Some(true)
     }
 
-    /// `AbstractHugeMushroomFeature.placeMushroomBlock`.
     fn place_mushroom_block(&mut self, pos: Pos, s: StateId) {
         let now = self.get(pos);
         if self.is_air(now) || self.p.info(now).has_tag("minecraft:replaceable_by_mushrooms") {
@@ -418,7 +402,6 @@ impl Sim {
         }
     }
 
-    /// `HugeFungusFeature.place`.
     fn huge_fungus(&mut self, f: &Value, origin: Pos) -> Option<bool> {
         let base = self.json_state(f.get("valid_base_block")?)?;
         let stem = self.json_state(f.get("stem_state")?)?;
@@ -505,12 +488,10 @@ impl Sim {
         Some(true)
     }
 
-    /// `HugeFungusFeature.isReplaceable`.
     fn fungus_replaceable(&self, f: &Fungus, pos: Pos, plants: bool) -> bool {
         self.p.has_flag(self.get(pos), flags::REPLACEABLE) || plants && self.pred(&f.replaceable, pos)
     }
 
-    /// `HugeFungusFeature.placeHatBlock`.
     fn hat_block(&mut self, f: &Fungus, pos: Pos, decor: f32, hat: f32, vines: f32) {
         if self.random.next_float() < decor {
             self.set_block(pos, f.decor, flag::ALL);
@@ -522,7 +503,6 @@ impl Sim {
         }
     }
 
-    /// `HugeFungusFeature.placeHatDropBlock`.
     fn hat_drop_block(&mut self, f: &Fungus, pos: Pos, vines: bool) {
         if self.is(self.get(pos.below()), self.block(f.hat)) {
             self.set_block(pos, f.hat, flag::ALL);
@@ -534,7 +514,6 @@ impl Sim {
         }
     }
 
-    /// `HugeFungusFeature.tryPlaceWeepingVines` and `placeWeepingVinesColumn`.
     fn weeping_vines(&mut self, hat: Pos) {
         let mut pos = hat.below();
         if !self.is_air(self.get(pos)) {
@@ -562,7 +541,6 @@ impl Sim {
     }
 }
 
-/// A `HugeFungusFeature`'s blocks.
 struct Fungus {
     hat: StateId,
     decor: StateId,

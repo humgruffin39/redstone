@@ -1,15 +1,6 @@
-//! Enchantment effects as the game data defines them (`Enchantment.effects`, the
-//! `EnchantmentEffectComponents`), run as `EnchantmentHelper` and `Enchantment` run them: the
-//! value effects that change a number (damage, protection, durability, drop chances), the
-//! entity effects that act (lightning, fire, damage, explosions, blocks), and the location
-//! based ones that stay on while their conditions hold (attributes). Their requirements are
-//! loot conditions with the enchanted contexts (`Enchantment.damageContext` and the rest),
-//! which draw on the level's generator.
-//!
-//! An item's enchantments run in the order of its `ItemEnchantments`, an
-//! `Object2IntOpenHashMap` keyed by registry holders that hash by identity: the order is not
-//! fixed between runs. The simulator runs them in the order the item lists them, and says so
-//! when two of them act on the same thing.
+//! The game runs an item's enchantments in the order of a map keyed by identity hashes, which is
+//! not fixed between runs. The simulator sorts them by id, and says so when two act on the same
+//! thing.
 
 use crate::Sim;
 use crate::level::flag;
@@ -22,7 +13,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-/// A name kept for the life of the program, for the damage types the game data names.
+/// Leaks each name once, for the damage types the game data names.
 pub(crate) fn intern(s: &str) -> &'static str {
     static NAMES: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
     let mut names = NAMES.get_or_init(Default::default).lock().expect("names");
@@ -34,7 +25,6 @@ pub(crate) fn intern(s: &str) -> &'static str {
     n
 }
 
-/// `EquipmentSlot.getSerializedName`.
 pub(crate) fn slot_name(slot: Slot) -> &'static str {
     match slot {
         Slot::MainHand => "mainhand",
@@ -48,18 +38,15 @@ pub(crate) fn slot_name(slot: Slot) -> &'static str {
     }
 }
 
-/// `EquipmentSlotGroup.test`: whether a group named in an enchantment's `slots` holds `slot`.
 fn group_holds(group: &str, slot: Slot) -> bool {
     match group {
         "any" => true,
         "hand" => matches!(slot, Slot::MainHand | Slot::OffHand),
-        // `EquipmentSlot.isArmor`: the humanoid armor slots and the body.
         "armor" => matches!(slot, Slot::Feet | Slot::Legs | Slot::Chest | Slot::Head | Slot::Body),
         g => g == slot_name(slot),
     }
 }
 
-/// `LevelBasedValue.calculate`.
 pub(crate) fn level_value(v: &Value, level: i32) -> f32 {
     if let Some(n) = v.as_f64() {
         return n as f32;
@@ -86,7 +73,6 @@ pub(crate) fn level_value(v: &Value, level: i32) -> f32 {
     }
 }
 
-/// `MinMaxBounds.Doubles.matches` (or the ints'): an exact number, or `min` and `max`.
 pub(crate) fn in_range(want: &Value, have: f64) -> bool {
     if let Some(n) = want.as_f64() {
         return have == n;
@@ -95,7 +81,7 @@ pub(crate) fn in_range(want: &Value, have: f64) -> bool {
         && want.get("max").and_then(Value::as_f64).is_none_or(|m| have <= m)
 }
 
-/// `MinMaxBounds.Doubles.matchesSqr`: the bounds squared against a square.
+/// The bounds are squared with their sign, as `MinMaxBounds.Doubles.matchesSqr` does.
 fn in_range_sqr(want: &Value, have_sqr: f64) -> bool {
     if let Some(n) = want.as_f64() {
         return have_sqr == n * n;
@@ -105,51 +91,38 @@ fn in_range_sqr(want: &Value, have_sqr: f64) -> bool {
         && want.get("max").and_then(Value::as_f64).is_none_or(|m| have_sqr <= sq(m))
 }
 
-/// The generator an effect draws from.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Rng {
     Level,
     Entity(usize),
     /// A loot table's random sequence, by its key.
     Sequence(&'static str),
-    /// The generator a loot table made from a seed of its own draws from (`Sim::loot_seeded`).
+    /// `Sim::loot_seeded`, for a loot table with a seed of its own.
     Seeded,
 }
 
-/// The loot context of an enchanted check (`LootContextParamSets.ENCHANTED_*`).
+/// `LootContextParamSets.ENCHANTED_*`.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Cx {
-    /// `ENCHANTMENT_LEVEL`.
     pub level: i32,
-    /// `THIS_ENTITY`.
     pub this: Option<usize>,
-    /// `ATTACKING_ENTITY` and `DIRECT_ATTACKING_ENTITY`.
     pub attacker: Option<usize>,
     pub direct: Option<usize>,
-    /// `DAMAGE_SOURCE`.
     pub source: Option<DamageSource>,
-    /// `ORIGIN`.
     pub origin: [f64; 3],
-    /// `TOOL`.
     pub tool: Option<Stack>,
-    /// `ENCHANTMENT_ACTIVE`.
     pub active: Option<bool>,
-    /// `BLOCK_STATE`.
     pub block: Option<StateId>,
 }
 
-/// `EnchantedItemInUse`: the enchanted item and who holds it.
 #[derive(Clone, Debug)]
 pub(crate) struct InUse {
     pub held: Held,
-    /// `owner`, by index.
     pub owner: Option<usize>,
 }
 
-/// Where an enchanted item is, for the effects that wear it.
 #[derive(Clone, Debug)]
 pub(crate) enum Held {
-    /// In entity `i`'s slot.
     Slot(usize, Slot),
     /// A stack the caller keeps, which the effects change in place.
     Loose(Stack),
@@ -172,12 +145,11 @@ impl InUse {
     }
 }
 
-/// An item's enchantments and their levels, in the order the item lists them.
+/// `(id, level)`, sorted by id.
 pub(crate) fn item_enchantments(st: Option<&Stack>) -> Vec<(String, i32)> {
     st.filter(|s| s.count > 0).map_or_else(Vec::new, |st| enchantments_in(st, "minecraft:enchantments"))
 }
 
-/// The enchantments in the component `key` of an item, `ENCHANTMENTS` or `STORED_ENCHANTMENTS`.
 pub(crate) fn enchantments_in(st: &Stack, key: &str) -> Vec<(String, i32)> {
     let Some(c) = st.components.as_deref().and_then(|c| from_snbt(c).ok()) else { return Vec::new() };
     let Some(Nbt::Compound(m)) = rdk_core::nbt::path(&c, &[key]) else { return Vec::new() };
@@ -185,8 +157,7 @@ pub(crate) fn enchantments_in(st: &Stack, key: &str) -> Vec<(String, i32)> {
         Some(Nbt::Compound(l)) => l,
         _ => m,
     };
-    // The game's order is an identity hash's; the ids' order stands in, so that it is the same
-    // on every run.
+    // The game's order is an identity hash's; sorting makes every run the same.
     let mut v: Vec<(String, i32)> = levels
         .iter()
         .filter_map(|(id, n)| {
@@ -203,12 +174,11 @@ pub(crate) fn enchantments_in(st: &Stack, key: &str) -> Vec<(String, i32)> {
     v
 }
 
-/// The component an item keeps its enchantments in (`EnchantmentHelper.getComponentType`).
 pub(crate) fn enchantments_component(st: &Stack) -> &'static str {
     if st.item == "minecraft:enchanted_book" { "minecraft:stored_enchantments" } else { "minecraft:enchantments" }
 }
 
-/// `ItemEnchantments.Mutable.set` for each of `levels`: a level of nothing takes it off.
+/// A level of 0 or less takes the enchantment off.
 pub(crate) fn set_enchantment_levels(st: &mut Stack, levels: &[(String, i32)]) {
     let key = enchantments_component(st);
     let mut m = match st.components.as_deref().map(from_snbt) {
@@ -233,7 +203,6 @@ pub(crate) fn set_enchantment_levels(st: &mut Stack, levels: &[(String, i32)]) {
     st.components = Some(rdk_core::nbt::to_snbt(&Nbt::Compound(m)));
 }
 
-/// `stack.set(ENCHANTMENTS, ItemEnchantments.EMPTY)`.
 pub(crate) fn clear_enchantments(st: &mut Stack) {
     let mut m = match st.components.as_deref().map(from_snbt) {
         Some(Ok(Nbt::Compound(m))) => m,
@@ -243,8 +212,7 @@ pub(crate) fn clear_enchantments(st: &mut Stack) {
     st.components = Some(rdk_core::nbt::to_snbt(&Nbt::Compound(m)));
 }
 
-/// `ItemEnchantments.Mutable.upgrade` for each of `adds` on the item's enchantments: the higher
-/// level stays, at most 255; a level of nothing adds nothing.
+/// The higher level stays. A level of 0 or less adds nothing.
 pub(crate) fn upgrade_enchantments(st: &mut Stack, adds: &[(String, i32)]) {
     let key = enchantments_component(st);
     let mut m = match st.components.as_deref().map(from_snbt) {
@@ -278,7 +246,6 @@ pub(crate) fn upgrade_enchantments(st: &mut Stack, adds: &[(String, i32)]) {
 }
 
 impl Sim {
-    /// The entries of `component` in enchantment `id`'s effects.
     pub(crate) fn ench_effects(&self, id: &str, component: &str) -> Vec<Value> {
         let Some(e) = self.p.data.enchantments.get(id) else { return Vec::new() };
         match e.effects.get(component) {
@@ -288,13 +255,11 @@ impl Sim {
         }
     }
 
-    /// `Enchantment.matchingSlot`.
     pub(crate) fn ench_matches_slot(&self, id: &str, slot: Slot) -> bool {
         self.p.data.enchantments.get(id).is_some_and(|e| e.slots.iter().any(|g| group_holds(g, slot)))
     }
 
-    /// `runIterationOnEquipment`: every slot's enchantments that match the slot, as
-    /// `(slot, enchantment, level)`.
+    /// `EnchantmentHelper.runIterationOnEquipment`.
     fn ench_on_equipment(&self, i: usize) -> Vec<(Slot, String, i32)> {
         let mut out = Vec::new();
         if !self.is_living(i) {
@@ -310,15 +275,12 @@ impl Sim {
         out
     }
 
-    /// Says that the game runs two or more enchantments of one item in an order that is not fixed.
     fn ench_order_note(&mut self, at: [f64; 3], acting: usize) {
         if acting > 1 {
             let p = Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32);
             self.chance(p, "two enchantments of one item act in the order of an identity hash, which is not fixed");
         }
     }
-
-    // Values and numbers.
 
     fn rng_float(&mut self, r: Rng) -> f32 {
         match r {
@@ -338,7 +300,6 @@ impl Sim {
         }
     }
 
-    /// `nextInt(bound)` on `r`.
     pub(crate) fn rng_int_pub(&mut self, r: Rng, bound: i32) -> i32 {
         self.rng_int(r, bound)
     }
@@ -361,7 +322,6 @@ impl Sim {
         }
     }
 
-    /// `FloatProvider.sample`.
     pub(crate) fn float_provider(&mut self, v: &Value, r: Rng) -> f32 {
         if let Some(n) = v.as_f64() {
             return n as f32;
@@ -369,7 +329,6 @@ impl Sim {
         let num = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
         match v.get("type").and_then(Value::as_str).unwrap_or("") {
             "minecraft:constant" => num("value"),
-            // `Mth.randomBetween`.
             "minecraft:uniform" => {
                 self.rng_float(r) * (num("max_exclusive") - num("min_inclusive")) + num("min_inclusive")
             }
@@ -389,7 +348,6 @@ impl Sim {
         }
     }
 
-    /// `EnchantmentValueEffect.process`.
     fn ench_value(&mut self, e: &Value, level: i32, r: Rng, v: f32) -> f32 {
         let val = |k: &str| e.get(k).map_or(0.0, |x| level_value(x, level));
         match e.get("type").and_then(Value::as_str).unwrap_or("") {
@@ -414,7 +372,6 @@ impl Sim {
                 } else {
                     let mut y = 0;
                     while (y as f32) < v {
-                        // RANDOM: `random.nextFloat() < p` for each point.
                         if self.rng_float(r) < p {
                             drop += 1;
                         }
@@ -432,7 +389,6 @@ impl Sim {
         }
     }
 
-    /// `NumberProvider.getFloat` in an enchanted context.
     fn ench_number(&mut self, v: &Value, cx: &Cx) -> f32 {
         if let Some(n) = v.as_f64() {
             return n as f32;
@@ -444,7 +400,6 @@ impl Sim {
             "minecraft:uniform" => {
                 let lo = self.ench_number(&num("min"), cx);
                 let hi = self.ench_number(&num("max"), cx);
-                // `Mth.nextFloat`.
                 if lo >= hi { lo } else { self.random.next_float() * (hi - lo) + lo }
             }
             "minecraft:binomial" => {
@@ -462,10 +417,8 @@ impl Sim {
         }
     }
 
-    // Conditions.
-
-    /// Runs `f` in a loot context with what the enchantment's has, drawing from the level's
-    /// generator (`Enchantment.damageContext` and the like build one with no random sequence).
+    /// Draws from the level's generator: `Enchantment.damageContext` and the like build a context
+    /// with no random sequence.
     fn ench_loot<T>(&mut self, cx: &Cx, f: impl FnOnce(&mut Sim, &mut crate::loot::Ctx) -> T) -> T {
         let at = Self::cx_pos(cx);
         let params = crate::loot::LootParams {
@@ -491,7 +444,7 @@ impl Sim {
         Pos::new(cx.origin[0].floor() as i32, cx.origin[1].floor() as i32, cx.origin[2].floor() as i32)
     }
 
-    /// `LootItemCondition.test` with an enchanted context; a name is a registered predicate.
+    /// A string names a registered predicate.
     pub(crate) fn ench_test(&mut self, c: &Value, cx: &Cx) -> bool {
         match c {
             Value::String(id) => {
@@ -518,7 +471,6 @@ impl Sim {
             "minecraft:inverted" => c.get("term").is_some_and(|t| !self.ench_test(t, cx)),
             "minecraft:random_chance" => {
                 let p = c.get("chance").map_or(0.0, |p| self.ench_number(p, cx));
-                // RANDOM: `context.getRandom().nextFloat() < probability`, the level's generator.
                 self.random.next_float() < p
             }
             "minecraft:enchantment_active_check" => {
@@ -530,7 +482,6 @@ impl Sim {
                     && want("thundering").is_none_or(|w| w == self.is_thundering())
             }
             "minecraft:time_check" => {
-                // `TimeCheck`: the clock's total ticks, modulo the period.
                 let mut t = self.clock();
                 if let Some(period) = c.get("period").and_then(Value::as_i64).filter(|p| *p != 0) {
                     t %= period;
@@ -591,7 +542,6 @@ impl Sim {
         }
     }
 
-    /// `DamageSourcePredicate.matches`: the tags, `is_direct`, and the source and direct entities.
     pub(crate) fn damage_source_predicate(&mut self, p: &Value, src: &DamageSource, origin: [f64; 3]) -> bool {
         for t in p.get("tags").and_then(Value::as_array).into_iter().flatten() {
             let id = t.get("id").and_then(Value::as_str).unwrap_or("").trim_start_matches('#');
@@ -609,13 +559,12 @@ impl Sim {
             }
         }
         if let Some(d) = p.get("is_direct").and_then(Value::as_bool) {
-            // `DamageSource.isDirect`: the causing and direct entities are the same.
             return (src.causing == src.direct) == d;
         }
         true
     }
 
-    /// `DamageSource.is(tag)`: the game data's damage type tags, else the simulator's own.
+    /// Falls back to the simulator's own tags when the game data has none.
     pub(crate) fn damage_type_in(&self, kind: &str, tag: &str) -> bool {
         let ids = self.p.data.registry_tag("minecraft:damage_type", tag);
         if !ids.is_empty() || self.p.data.registry_tags.contains_key("minecraft:damage_type") {
@@ -625,8 +574,7 @@ impl Sim {
             || crate::living::damage_in_tag(kind, tag)
     }
 
-    /// Whether entity type `id` is in `tag`: the game data's entity type tags, else the
-    /// simulator's own.
+    /// Falls back to the simulator's own tags when the game data has none.
     pub(crate) fn entity_type_in(&self, id: &str, tag: &str) -> bool {
         if self.p.data.registry_tags.contains_key("minecraft:entity_type") {
             return self.p.data.registry_tag("minecraft:entity_type", tag).iter().any(|t| t == id);
@@ -634,7 +582,7 @@ impl Sim {
         crate::living::type_in_tag(id, tag)
     }
 
-    /// Whether entity `j`'s type is in `want` (an id, a `#tag` or a list).
+    /// `want` is an id, a `#tag` or a list of ids.
     fn entity_type_matches(&self, want: &Value, j: usize) -> bool {
         let id = self.entity_type_id(j);
         match want {
@@ -647,12 +595,12 @@ impl Sim {
         }
     }
 
-    /// `EntityPredicate.matches` on entity `j`, its parts as the game checks them.
     pub(crate) fn entity_predicate(&mut self, p: &Value, j: usize, origin: [f64; 3]) -> bool {
         let Some(m) = p.as_object() else { return true };
         let at = self.entities[j].pos;
         let living = self.is_living(j);
-        // `PREDICATE_TYPE_ORDER`: the type first, other entities late, the saved data last.
+        // `PREDICATE_TYPE_ORDER`: the order decides which draws and notes happen before a part
+        // fails.
         let order = |k: &str| match k.trim_start_matches("minecraft:") {
             "entity_type" => -1,
             "vehicle" | "passenger" | "targeted_entity" | "type_specific/lightning" | "type_specific/player" => 1,
@@ -664,7 +612,7 @@ impl Sim {
         for (k, v) in parts {
             let ok = match k.trim_start_matches("minecraft:") {
                 "entity_type" | "type" => self.entity_type_matches(v, j),
-                // `Entity.getTags`: the simulator's entities carry none.
+                // The simulator's entities carry no tags.
                 "entity_tags" => {
                     let any = v.get("any_of").and_then(Value::as_array).is_some_and(|a| !a.is_empty());
                     let all = v.get("all_of").and_then(Value::as_array).is_some_and(|a| !a.is_empty());
@@ -684,7 +632,7 @@ impl Sim {
                     self.location_predicate(v, c)
                 }
                 "movement" => {
-                    // `getKnownMovement` scaled to a second.
+                    // Blocks per second.
                     let d = self.known_movement(j).map(|c| c * 20.0);
                     let fall = self.entities[j].fall_distance;
                     let ax = |key: &str, val: f64| v.get(key).is_none_or(|w| in_range(w, val));
@@ -719,7 +667,6 @@ impl Sim {
                 "slots" => living && self.slots_predicate(v, j),
                 "type_specific/player" => self.is_player(j) && self.player_predicate(v, j),
                 "nbt" => self.entity_nbt_predicate(v, j),
-                // `EntityExactDataComponentsPredicate` and `EntityPartialComponentsPredicate`.
                 "components" | "predicates" => {
                     let mut unknown = Vec::new();
                     let want = serde_json::json!({ k.trim_start_matches("minecraft:"): v });
@@ -758,7 +705,6 @@ impl Sim {
                         return false;
                     };
                     let (fires, struck) = (*fires, struck.clone());
-                    // `getHitEntities`: those still alive.
                     v.get("blocks_set_on_fire").is_none_or(|w| in_range(w, fires as f64))
                         && v.get("entity_struck").is_none_or(|w| {
                             struck.iter().any(|&u| {
@@ -789,7 +735,6 @@ impl Sim {
         true
     }
 
-    /// `EntityFlagsPredicate.matches`.
     fn flags_predicate(&self, v: &Value, j: usize) -> bool {
         let want = |k: &str| v.get(k).and_then(Value::as_bool);
         let e = &self.entities[j];
@@ -816,7 +761,6 @@ impl Sim {
         !(living && want("is_baby").is_some_and(|w| w != self.living(j).is_baby()))
     }
 
-    /// The villager data of a villager or a zombie villager.
     pub(crate) fn entity_villager_data(&self, j: usize) -> Option<crate::mob::kinds::villager::VillagerData> {
         if let Some(e) = self.villager_ext(j) {
             return Some(e.data);
@@ -827,8 +771,7 @@ impl Sim {
         None
     }
 
-    /// `NbtPredicate` on what `saveWithoutId` would write: the simulator judges the
-    /// `VillagerData` a villager or zombie villager saves, and notes anything more.
+    /// Notes a condition on anything the simulator does not save.
     fn entity_nbt_predicate(&mut self, v: &Value, j: usize) -> bool {
         let want = match v {
             Value::String(s) => rdk_core::nbt::from_snbt(s).ok(),
@@ -851,8 +794,6 @@ impl Sim {
         crate::loot::nbt_subset(&rdk_core::nbt::Nbt::Compound(want), &rdk_core::nbt::Nbt::Compound(have))
     }
 
-    /// `LocationPredicate.matches` at `at`: position, dimension, structures (the simulator's
-    /// world has none), light, block, fluid and sky.
     pub(crate) fn location_predicate(&mut self, v: &Value, at: [f64; 3]) -> bool {
         if let Some(pos) = v.get("position") {
             let ax = |k: &str, val: f64| pos.get(k).is_none_or(|w| in_range(w, val));
@@ -864,7 +805,7 @@ impl Sim {
             return false;
         }
         let p = Pos::new(at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32);
-        // `isLoaded`: all of these fail in a chunk that is not loaded.
+        // These all fail in a chunk that is not loaded.
         let asks = ["biomes", "structures", "smokey", "light", "block", "fluid"];
         if !self.has_chunk_at(p) && asks.iter().any(|k| v.get(k).is_some()) {
             return false;
@@ -879,7 +820,6 @@ impl Sim {
                 return false;
             }
         }
-        // `structureManager().getStructureWithPieceAt(pos, structures).isValid()`.
         if let Some(set) = v.get("structures")
             && !self.in_structure_of(Some(set), p, "a condition")
         {
@@ -907,7 +847,7 @@ impl Sim {
         v.get("can_see_sky").and_then(Value::as_bool).is_none_or(|w| w == self.can_see_sky(p))
     }
 
-    /// `BlockPredicate.matches` (the advancement one): blocks, properties.
+    /// The advancement `BlockPredicate`, not the world generation one.
     pub(crate) fn block_predicate_at(&mut self, b: &Value, p: Pos) -> bool {
         if !self.has_chunk_at(p) {
             return false;
@@ -921,7 +861,7 @@ impl Sim {
         ok
     }
 
-    /// The fluid id at `p`, the same for a source and for flowing fluid.
+    /// The same for a source and for flowing fluid.
     fn fluid_id_at(&self, p: Pos) -> Option<&'static str> {
         Some(match self.fluid_at(p)?.kind {
             crate::fluids::FluidKind::Water => "minecraft:water",
@@ -929,8 +869,7 @@ impl Sim {
         })
     }
 
-    /// `FluidPredicate.matches`, and the block predicate `MatchingFluidsPredicate.test`: the fluid and
-    /// its `source` and `level` (`StatePropertiesPredicate`).
+    /// Also the block predicate `MatchingFluidsPredicate`.
     fn fluid_predicate_at(&self, f: &Value, p: Pos) -> bool {
         let Some(id) = self.fluid_id_at(p) else { return f.get("fluids").is_none() && f.get("state").is_none() };
         let kind = match f.get("fluids") {
@@ -963,8 +902,6 @@ impl Sim {
         })
     }
 
-    /// `MobEffectsPredicate.matches`: each named effect present with its amplifier and
-    /// duration in range.
     fn effects_predicate(&self, v: &Value, j: usize) -> bool {
         let Some(m) = v.as_object() else { return true };
         m.iter().all(|(id, want)| match self.living(j).effect(id) {
@@ -973,7 +910,6 @@ impl Sim {
         })
     }
 
-    /// `EntityEquipmentPredicate.matches`.
     fn equipment_predicate(&mut self, v: &Value, j: usize) -> bool {
         let Some(m) = v.as_object() else { return true };
         for (k, p) in m {
@@ -996,7 +932,7 @@ impl Sim {
         true
     }
 
-    /// `SlotsPredicate.matches`: any of the slots a name covers holds an item that matches.
+    /// Passes when any of the slots a name covers holds an item that matches.
     fn slots_predicate(&mut self, v: &Value, j: usize) -> bool {
         let Some(m) = v.as_object() else { return true };
         for (k, p) in m {
@@ -1019,8 +955,6 @@ impl Sim {
         true
     }
 
-    /// `ItemPredicate.test`: the items, the count, the components asked for exactly, and the
-    /// damage sub-predicate.
     pub(crate) fn item_predicate(&mut self, p: &Value, st: &Stack) -> bool {
         let mut unknown = Vec::new();
         let ok = self.item_check(p, Some(st), &mut unknown);
@@ -1030,7 +964,6 @@ impl Sim {
         ok
     }
 
-    /// `EntitySubPredicates` for players: the game mode, food and input the simulator keeps.
     fn player_predicate(&mut self, v: &Value, j: usize) -> bool {
         let Some(pl) = self.living(j).player.as_ref() else { return false };
         if let Some(modes) = v.get("gamemode").and_then(Value::as_array) {
@@ -1048,7 +981,6 @@ impl Sim {
         {
             return false;
         }
-        // `StatMatcher`: the type of statistic, what it is of, and the range of its value.
         for m in v.get("stats").and_then(Value::as_array).into_iter().flatten() {
             let of = |k: &str| crate::living::full_id(m.get(k).and_then(Value::as_str).unwrap_or("")).replace(':', ".");
             let name = format!("{}:{}", of("type"), of("stat"));
@@ -1069,7 +1001,6 @@ impl Sim {
         true
     }
 
-    /// `Entity.getBlockPosBelowThatAffectsMyMovement`: the supporting block half a block down.
     fn block_pos_below_that_affects_movement(&self, j: usize) -> Pos {
         let p = self.entities[j].pos;
         match self.entities[j].support.filter(|_| self.entities[j].on_ground) {
@@ -1082,9 +1013,7 @@ impl Sim {
         }
     }
 
-    // Block predicates of the world generation kind, for `replace_*`.
-
-    /// `BlockPredicate.test(level, pos)` (`net.minecraft.world.level.levelgen.blockpredicates`).
+    /// The `BlockPredicate` of `net.minecraft.world.level.levelgen.blockpredicates`.
     fn world_block_predicate(&self, v: &Value, pos: Pos) -> bool {
         let off = match v.get("offset").and_then(Value::as_array) {
             Some(a) if a.len() == 3 => Pos::new(
@@ -1112,15 +1041,12 @@ impl Sim {
             }
             "minecraft:matching_fluids" => self.fluid_id_at(at).is_some() && self.fluid_predicate_at(v, at),
             "minecraft:replaceable" => self.p.has_flag(s, rdk_core::data::flags::REPLACEABLE),
-            // `BlockState.isSolid`.
             "minecraft:solid" => self.p.has_flag(s, rdk_core::data::flags::SOLID),
             "minecraft:inside_world_bounds" => self.in_bounds(at),
             "minecraft:not" => v.get("predicate").is_some_and(|q| !self.world_block_predicate(q, pos)),
             "minecraft:all_of" => list("predicates").iter().all(|q| self.world_block_predicate(q, pos)),
             "minecraft:any_of" => list("predicates").iter().any(|q| self.world_block_predicate(q, pos)),
             "minecraft:true" => true,
-            // `UnobstructedPredicate`: `isUnobstructed(Blocks.AIR.defaultBlockState(), pos)`, no
-            // entity that blocks building in the block's cube.
             "minecraft:unobstructed" => {
                 let b =
                     [at.x as f64, at.y as f64, at.z as f64, at.x as f64 + 1.0, at.y as f64 + 1.0, at.z as f64 + 1.0];
@@ -1130,10 +1056,6 @@ impl Sim {
         }
     }
 
-    // Entity effects.
-
-    /// `EnchantmentEntityEffect.apply` of `e` on entity `target` at `pos`, the enchantment being
-    /// at `level` on `item`.
     pub(crate) fn ench_apply(&mut self, e: &Value, level: i32, item: &mut InUse, target: usize, pos: [f64; 3]) {
         let kind = e.get("type").and_then(Value::as_str).unwrap_or("");
         let at = Pos::new(pos[0].floor() as i32, pos[1].floor() as i32, pos[2].floor() as i32);
@@ -1155,10 +1077,8 @@ impl Sim {
                 if ids.is_empty() {
                     return;
                 }
-                // RANDOM: `HolderSet.getRandomElement`: `nextInt(size)`.
                 let k = self.rng_int(r, ids.len() as i32) as usize;
                 let (lo, hi) = (lv("min_duration"), lv("max_duration"));
-                // RANDOM: `Mth.randomBetween` for the duration, then the amplifier.
                 let secs = self.rng_float(r) * (hi - lo) + lo;
                 let ticks = (secs * 20.0).round() as i32;
                 let (alo, ahi) = (lv("min_amplifier"), lv("max_amplifier"));
@@ -1168,7 +1088,6 @@ impl Sim {
             "minecraft:damage_entity" => {
                 let r = Rng::Entity(target);
                 let (lo, hi) = (lv("min_damage"), lv("max_damage"));
-                // RANDOM: `Mth.randomBetween(entity.getRandom(), min, max)`.
                 let dmg = self.rng_float(r) * (hi - lo) + lo;
                 let dt = e.get("damage_type").and_then(Value::as_str).unwrap_or("minecraft:generic");
                 let owner = item.owner.map(|o| self.entities[o].uid);
@@ -1181,7 +1100,6 @@ impl Sim {
             }
             "minecraft:explode" => self.ench_explode(e, level, target, pos),
             "minecraft:ignite" => {
-                // `igniteForSeconds`: `igniteForTicks(Mth.floor(seconds * 20.0F))`.
                 let ticks = (lv("duration") * 20.0).floor() as i32;
                 self.ignite(target, ticks);
             }
@@ -1190,7 +1108,6 @@ impl Sim {
                 if !silent {
                     let r = Rng::Entity(target);
                     for k in ["volume", "pitch"] {
-                        // RANDOM: the volume, then the pitch, on the entity's generator.
                         if let Some(v) = e.get(k) {
                             self.float_provider(v, r);
                         }
@@ -1210,19 +1127,17 @@ impl Sim {
                     }
                 }
             }
-            // `ReplaceDisk.apply`: a mob needs the rule `mob_griefing`.
             "minecraft:replace_disk" if self.is_mob(target) && !self.rule_on("mob_griefing", true) => {}
             "minecraft:replace_disk" => {
                 let off = vec3i(e.get("offset"));
                 let center = Pos::new(at.x + off.x, at.y + off.y, at.z + off.z);
                 let dist = lv("radius") as i32;
                 let height = lv("height") as i32;
-                // `BlockPos.betweenClosed`: x runs first, then y.
+                // The order of `BlockPos.betweenClosed`: x runs first, then y.
                 for z in center.z - dist..=center.z + dist {
                     for y in center.y..=center.y + (height - 1).min(0) {
                         for x in center.x - dist..=center.x + dist {
                             let p = Pos::new(x, y, z);
-                            // `distToCenterSqr(position.x, pos.y + 0.5, position.z) < dist * dist`.
                             let (dx, dz) = (x as f64 + 0.5 - pos[0], z as f64 + 0.5 - pos[2]);
                             if dx * dx + dz * dz >= (dist * dist) as f64 {
                                 continue;
@@ -1265,7 +1180,6 @@ impl Sim {
                 self.note(at, format!("an enchantment runs the function {f}, which the simulator does not run"));
             }
             "minecraft:apply_exhaustion" => {
-                // `ApplyExhaustion`: `causeFoodExhaustion` of a player.
                 if self.is_player(target) {
                     self.player_exhaust(target, lv("amount"));
                 }
@@ -1293,7 +1207,7 @@ impl Sim {
         i < self.entities.len()
     }
 
-    /// The ids a `HolderSet` names: one id, a list, or a `#tag` from the game data's registry tags.
+    /// `v` is an id, a list of ids, or a `#tag`.
     pub(crate) fn holder_list(&self, v: Option<&Value>, registry: &str) -> Vec<String> {
         match v {
             Some(Value::String(s)) => match s.strip_prefix('#') {
@@ -1305,7 +1219,6 @@ impl Sim {
         }
     }
 
-    /// `BlockStateProvider.getState`, a plain state or a provider the simulator knows.
     fn ench_provider_state(&mut self, v: Option<&Value>, p: Pos, _r: Rng) -> Option<StateId> {
         let v = v?;
         match self.json_provider(v) {
@@ -1317,7 +1230,6 @@ impl Sim {
         }
     }
 
-    /// `level.gameEvent(entity, event, pos)`.
     fn ench_game_event(&mut self, ev: &str, p: Pos, by: usize) {
         if let Some(e) = crate::vibration::GameEvent::from_id(ev) {
             let uid = self.entities[by].uid;
@@ -1325,7 +1237,7 @@ impl Sim {
         }
     }
 
-    /// The yaw and pitch of entity `i`.
+    /// Yaw, then pitch.
     pub(crate) fn entity_rot(&self, i: usize) -> (f32, f32) {
         if self.is_living(i) {
             let l = self.living(i);
@@ -1337,7 +1249,6 @@ impl Sim {
         }
     }
 
-    /// `ExplodeEffect.apply`.
     fn ench_explode(&mut self, e: &Value, level: i32, target: usize, pos: [f64; 3]) {
         let off = vec3d(e.get("offset"));
         let at = [pos[0] + off[0], pos[1] + off[1], pos[2] + off[2]];
@@ -1366,12 +1277,11 @@ impl Sim {
         self.explode(attribute.then_some(target), damage, Some(calc), at, radius, fire, interaction);
     }
 
-    /// `SpawnParticlesEffect.apply`: only its draws, on the entity's generator.
+    /// Only the draws of `SpawnParticlesEffect.apply`, on the entity's generator.
     fn ench_particles(&mut self, e: &Value, target: usize, _pos: [f64; 3]) {
         let r = Rng::Entity(target);
         let in_box = |k: &str| e.get(k).and_then(|v| v.get("type")).and_then(Value::as_str) == Some("in_bounding_box");
         let (h, v) = (in_box("horizontal_position"), in_box("vertical_position"));
-        // RANDOM: x, y and z within the box when so placed.
         for b in [h, v, h] {
             if b {
                 self.rng_double(r);
@@ -1387,8 +1297,6 @@ impl Sim {
         }
     }
 
-    /// `SummonEntityEffect.apply`: one of the types, `spawn(level, pos, TRIGGERED)`, put at the
-    /// exact place; a lightning bolt is caused by a player who holds the item.
     fn ench_summon(&mut self, e: &Value, item: &InUse, target: usize, pos: [f64; 3]) {
         let p = Pos::new(pos[0].floor() as i32, pos[1].floor() as i32, pos[2].floor() as i32);
         if !crate::world::in_spawnable_bounds(p) {
@@ -1398,13 +1306,11 @@ impl Sim {
         if types.is_empty() {
             return;
         }
-        // RANDOM: `getRandomElement(serverLevel.getRandom())`.
         let k = self.random.next_int(types.len() as i32) as usize;
         let id = types[k].clone();
         if id == "minecraft:lightning_bolt" {
-            // `EntityType.create` then `snapTo(x + 0.5, y, z + 0.5, wrapDegrees(nextFloat() * 360), 0)`.
             let uid = self.summon_lightning([p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5], false);
-            // RANDOM: the yaw `snapTo` draws on the level's generator.
+            // RANDOM: the yaw `snapTo` draws.
             self.random.next_float();
             if let Some(i) = self.index_of(uid) {
                 self.set_entity_pos(i, pos);
@@ -1434,9 +1340,7 @@ impl Sim {
         }
     }
 
-    /// `ItemStack.hurtAndBreak(amount, level, player, onBreak)` of an enchanted item in use: the
-    /// change goes through `processDurabilityChange` unless it heals, and the item breaks at
-    /// its most.
+    /// `ItemStack.hurtAndBreak`. A negative `change` heals and skips `ench_durability_change`.
     fn ench_hurt_item(&mut self, item: &mut InUse, change: i32, pos: [f64; 3]) {
         let st = match &item.held {
             Held::Slot(i, s) => self.living(*i).item(*s).cloned(),
@@ -1444,7 +1348,6 @@ impl Sim {
         };
         let Some(mut st) = st.filter(|s| s.count > 0) else { return };
         let max = self.max_damage(&st);
-        // `has(MAX_DAMAGE) && has(DAMAGE)`.
         if max <= 0 || !crate::mob::equipment::damageable(self, &st) {
             return;
         }
@@ -1479,30 +1382,26 @@ impl Sim {
         }
     }
 
-    // What `EnchantmentHelper` asks.
-
-    /// `EnchantmentHelper.processDurabilityChange`: the `item_damage` effects (unbreaking), on
-    /// the level's generator.
+    /// `EnchantmentHelper.processDurabilityChange`.
     pub(crate) fn ench_durability_change(&mut self, st: &Stack, amount: i32, at: [f64; 3]) -> i32 {
         self.ench_item_value(st, "minecraft:item_damage", amount as f32, at) as i32
     }
 
-    /// `EnchantmentHelper.modifyDurabilityToRepairFromXp` (`repair_with_xp`): at least nothing.
+    /// `EnchantmentHelper.modifyDurabilityToRepairFromXp`.
     pub(crate) fn ench_repair_from_xp(&mut self, st: &Stack, amount: i32, at: [f64; 3]) -> i32 {
         (self.ench_item_value(st, "minecraft:repair_with_xp", amount as f32, at) as i32).max(0)
     }
 
-    /// `EnchantmentHelper.processAmmoUse` (`ammo_use`), with the ammo as the tool.
+    /// `EnchantmentHelper.processAmmoUse`, with the ammo as the tool.
     pub(crate) fn ench_ammo_use(&mut self, weapon: &Stack, ammo: &Stack, amount: i32, at: [f64; 3]) -> i32 {
         self.ench_item_value_with(weapon, Some(ammo.clone()), "minecraft:ammo_use", amount as f32, at) as i32
     }
 
-    /// `EnchantmentHelper.processBlockExperience` (`block_experience`).
     pub(crate) fn ench_block_experience(&mut self, tool: &Stack, amount: i32, at: [f64; 3]) -> i32 {
         self.ench_item_value(tool, "minecraft:block_experience", amount as f32, at) as i32
     }
 
-    /// `EnchantmentHelper.getPiercingCount` (`projectile_piercing`), with the ammo as the tool.
+    /// `EnchantmentHelper.getPiercingCount`, with the ammo as the tool.
     pub(crate) fn ench_piercing(&mut self, weapon: &Stack, ammo: &Stack, at: [f64; 3]) -> i32 {
         self.ench_item_value_with(weapon, Some(ammo.clone()), "minecraft:projectile_piercing", 0.0, at).max(0.0) as i32
     }
@@ -1511,8 +1410,7 @@ impl Sim {
         self.ench_item_value_with(st, Some(st.clone()), component, v, at)
     }
 
-    /// `modifyItemFilteredCount`: each enchantment of `st` with `component` changes `v` where its
-    /// requirements hold with `tool` as the tool.
+    /// `EnchantmentHelper.modifyItemFilteredCount`.
     fn ench_item_value_with(&mut self, st: &Stack, tool: Option<Stack>, component: &str, v: f32, at: [f64; 3]) -> f32 {
         let mut v = v;
         let mut acting = 0;
@@ -1533,7 +1431,7 @@ impl Sim {
         v
     }
 
-    /// `modifyEntityFilteredValue` on `entity`'s generator, for a weapon held by or shot as it.
+    /// `EnchantmentHelper.modifyEntityFilteredValue`, on `entity`'s generator.
     fn ench_entity_value(&mut self, st: &Stack, component: &str, entity: usize, v: f32) -> f32 {
         let mut v = v;
         let at = self.entities[entity].pos;
@@ -1548,27 +1446,22 @@ impl Sim {
         v
     }
 
-    /// `EnchantmentHelper.processProjectileCount` (`projectile_count`), at least 0.
     pub(crate) fn ench_projectile_count(&mut self, weapon: &Stack, shooter: usize, count: i32) -> i32 {
         (self.ench_entity_value(weapon, "minecraft:projectile_count", shooter, count as f32) as i32).max(0)
     }
 
-    /// `EnchantmentHelper.processProjectileSpread` (`projectile_spread`), at least 0.
     pub(crate) fn ench_projectile_spread(&mut self, weapon: &Stack, shooter: usize, angle: f32) -> f32 {
         self.ench_entity_value(weapon, "minecraft:projectile_spread", shooter, angle).max(0.0)
     }
 
-    /// `EnchantmentHelper.getTridentReturnToOwnerAcceleration` (`trident_return_acceleration`).
     pub(crate) fn ench_trident_return(&mut self, weapon: &Stack, trident: usize) -> i32 {
         (self.ench_entity_value(weapon, "minecraft:trident_return_acceleration", trident, 0.0) as i32).max(0)
     }
 
-    /// `EnchantmentHelper.getFishingTimeReduction` and `getFishingLuckBonus`, by the component.
     pub(crate) fn ench_fishing(&mut self, rod: &Stack, component: &str, fisher: usize) -> f32 {
         self.ench_entity_value(rod, component, fisher, 0.0)
     }
 
-    /// `EnchantmentHelper.processMobExperience` (`mob_experience`) of a living killer.
     pub(crate) fn ench_mob_experience(&mut self, killer: usize, killed: usize, amount: i32) -> i32 {
         if !self.is_living(killer) {
             return amount;
@@ -1587,8 +1480,7 @@ impl Sim {
         v as i32
     }
 
-    /// An unfiltered value effect (`crossbow_charge_time`, `trident_spin_attack_strength`) of
-    /// the highest... each enchantment of `st`, on the holder's generator.
+    /// For effects without requirements, such as `crossbow_charge_time`, on the holder's generator.
     pub(crate) fn ench_unfiltered(&mut self, st: &Stack, component: &str, holder: usize, v: f32) -> f32 {
         let mut v = v;
         for (id, level) in item_enchantments(Some(st)) {
@@ -1599,8 +1491,7 @@ impl Sim {
         v
     }
 
-    /// `modifyDamageFilteredValue` over a weapon: `damage`, `knockback`, `armor_effectiveness`
-    /// and `smash_damage_per_fallen_block`, on the victim's generator.
+    /// `EnchantmentHelper.modifyDamageFilteredValue`, on the victim's generator.
     pub(crate) fn ench_damage_value(
         &mut self,
         weapon: &Stack,
@@ -1629,7 +1520,6 @@ impl Sim {
         v
     }
 
-    /// `Enchantment.damageContext`.
     fn damage_cx(&self, level: i32, victim: usize, src: &DamageSource) -> Cx {
         Cx {
             level,
@@ -1642,7 +1532,6 @@ impl Sim {
         }
     }
 
-    /// `EnchantmentHelper.getDamageProtection`: the `damage_protection` of everything worn.
     pub(crate) fn ench_damage_protection(&mut self, victim: usize, src: &DamageSource) -> f32 {
         let mut v = 0.0;
         for (_slot, id, level) in self.ench_on_equipment(victim) {
@@ -1656,7 +1545,6 @@ impl Sim {
         v
     }
 
-    /// `EnchantmentHelper.isImmuneToDamage`: a `damage_immunity` whose requirements hold.
     pub(crate) fn ench_immune_to_damage(&mut self, victim: usize, src: &DamageSource) -> bool {
         let mut immune = false;
         for (_slot, id, level) in self.ench_on_equipment(victim) {
@@ -1674,10 +1562,8 @@ impl Sim {
         immune
     }
 
-    /// `EnchantmentHelper.processEquipmentDropChance(level, entity, killingBlow, chance)`, which
-    /// `Mob.dropCustomDeathLoot` calls with the living killer as `entity`: the killer's worn
-    /// `equipment_drops` for victim on victim, then the killer's again for attacker on victim
-    /// (looting), all in the damage context of the killer, on the killer's generator.
+    /// `EnchantmentHelper.processEquipmentDropChance`. `entity` is the living killer, as
+    /// `Mob.dropCustomDeathLoot` passes it, so the context and the generator are the killer's.
     pub(crate) fn ench_equipment_drop_chance(&mut self, entity: usize, src: &DamageSource, chance: f32) -> f32 {
         let mut v = chance;
         let run = |sim: &mut Sim, holder: usize, enchanted: &str, v: &mut f32| {
@@ -1700,8 +1586,7 @@ impl Sim {
         v
     }
 
-    /// `EnchantmentHelper.doPostAttackEffects`: with a living attacker's weapon, its main hand
-    /// (`getWeaponItem`).
+    /// `EnchantmentHelper.doPostAttackEffects`.
     pub(crate) fn ench_post_attack_effects(&mut self, victim: usize, src: &DamageSource) {
         let weapon = src
             .causing
@@ -1712,10 +1597,9 @@ impl Sim {
         self.ench_post_attack(victim, src, weapon, false);
     }
 
-    /// `EnchantmentHelper.doPostAttackEffectsWithItemSourceOnBreak`: the victim's worn
-    /// enchantments for the victim, then the weapon's for a living attacker (as in its main
-    /// hand); with no living attacker, the weapon's still act when it can break
-    /// (`attackerless`). Gives the weapon back as the effects left it, empty when broken.
+    /// `EnchantmentHelper.doPostAttackEffectsWithItemSourceOnBreak`. `attackerless` lets the
+    /// weapon's effects act with no living attacker, as when the weapon can break. Returns the
+    /// weapon as the effects left it, empty when broken.
     pub(crate) fn ench_post_attack(
         &mut self,
         victim: usize,
@@ -1754,7 +1638,6 @@ impl Sim {
         }
     }
 
-    /// `Enchantment.doPostAttack` of one enchantment for one side.
     fn ench_post_attack_one(
         &mut self,
         id: &str,
@@ -1785,7 +1668,6 @@ impl Sim {
         }
     }
 
-    /// `EnchantmentHelper.doPostPiercingAttackEffects`: the main hand's `post_piercing_attack`.
     pub(crate) fn ench_post_piercing_attack(&mut self, user: usize) {
         let Some(weapon) = self.living(user).item(Slot::MainHand).cloned() else { return };
         for (id, level) in item_enchantments(Some(&weapon)) {
@@ -1803,7 +1685,6 @@ impl Sim {
         }
     }
 
-    /// `EnchantmentHelper.tickEffects`: each worn enchantment's `tick` effects.
     pub(crate) fn ench_tick(&mut self, i: usize) {
         let uid = self.entities[i].uid;
         for (slot, id, level) in self.ench_on_equipment(i) {
@@ -1819,8 +1700,6 @@ impl Sim {
         }
     }
 
-    /// `EnchantmentHelper.onProjectileSpawned`: the weapon's `projectile_spawned` effects on the
-    /// projectile (flame).
     pub(crate) fn ench_projectile_spawned(&mut self, weapon: &Stack, projectile: usize) {
         let owner = self.entities[projectile].owner.and_then(|u| self.index_of(u)).filter(|&o| self.is_living(o));
         let mut item = InUse::loose(weapon.clone(), owner);
@@ -1835,9 +1714,7 @@ impl Sim {
         }
     }
 
-    /// `EnchantmentHelper.onHitBlock`: the weapon's `hit_block` effects where projectile `p`
-    /// hit `state` at `at` (channeling on a lightning rod in a thunderstorm). Gives the weapon
-    /// back as the effects left it, empty when broken.
+    /// Returns the weapon as the effects left it, empty when broken.
     pub(crate) fn ench_hit_block(
         &mut self,
         weapon: &Stack,
@@ -1863,9 +1740,8 @@ impl Sim {
         }
     }
 
-    /// `EnchantmentHelper.runLocationChangedEffects`: each worn enchantment's `location_changed`
-    /// effects turn on (and act, an entity effect every time) while their requirements hold,
-    /// and off when they stop holding.
+    /// Effects turn on while their requirements hold. An attribute is added once; an entity effect
+    /// acts every time.
     pub(crate) fn ench_location_changed(&mut self, i: usize) {
         let uid = self.entities[i].uid;
         for (slot, id, level) in self.ench_on_equipment(i) {
@@ -1874,7 +1750,7 @@ impl Sim {
         }
     }
 
-    /// `runLocationChangedEffects(level, stack, entity, slot)`: the item just put in `slot`.
+    /// For an item just put in `slot`.
     pub(crate) fn ench_location_changed_item(&mut self, i: usize, slot: Slot, st: &Stack) {
         let uid = self.entities[i].uid;
         for (id, level) in item_enchantments(Some(st)) {
@@ -1886,7 +1762,7 @@ impl Sim {
         }
     }
 
-    /// `Enchantment.runLocationChangedEffects`, for an enchantment that matches the slot.
+    /// The enchantment must match the slot.
     fn ench_location_changed_one(&mut self, i: usize, slot: Slot, id: &str, level: i32) {
         let effects = self.ench_effects(id, "minecraft:location_changed");
         for (k, ce) in effects.iter().enumerate() {
@@ -1910,8 +1786,7 @@ impl Sim {
         }
     }
 
-    /// `EnchantmentHelper.stopLocationBasedEffects(stack, entity, slot)`: the item that left
-    /// `slot` turns its active effects off.
+    /// For an item that has just left `slot`.
     pub(crate) fn ench_stop_item(&mut self, i: usize, slot: Slot, st: &Stack) {
         for (id, level) in item_enchantments(Some(st)) {
             if !self.ench_matches_slot(&id, slot) {
@@ -1955,7 +1830,7 @@ impl Sim {
         }
     }
 
-    /// `EnchantmentLocationBasedEffect.onDeactivated`: an attribute comes off.
+    /// `EnchantmentLocationBasedEffect.onDeactivated`.
     pub(crate) fn ench_location_off(&mut self, e: &Value, level: i32, slot: Slot, i: usize) {
         match e.get("type").and_then(Value::as_str).unwrap_or("") {
             "minecraft:attribute" => {
@@ -1971,8 +1846,7 @@ impl Sim {
         }
     }
 
-    /// `EnchantmentHelper.forEachModifier(stack, slot)`: the `attributes` of an item's
-    /// enchantments that match the slot, as `(attribute, modifier)`.
+    /// `EnchantmentHelper.forEachModifier`.
     pub(crate) fn ench_attribute_modifiers(&self, st: &Stack, slot: Slot) -> Vec<(String, Modifier)> {
         let mut out = Vec::new();
         for (id, level) in item_enchantments(Some(st)) {
@@ -1986,8 +1860,7 @@ impl Sim {
         out
     }
 
-    /// `EnchantmentHelper.getEnchantmentLevel(enchantment, entity)`: the highest level of it on
-    /// what the entity wears where it counts.
+    /// The highest level on what the entity wears in a slot the enchantment matches.
     pub(crate) fn ench_level_on(&self, i: usize, id: &str) -> i32 {
         Slot::ALL
             .iter()
@@ -1998,9 +1871,6 @@ impl Sim {
             .unwrap_or(0)
     }
 
-    // Choosing enchantments.
-
-    /// Whether `item` is in an item `HolderSet` (a `#tag` or ids).
     fn item_in_holder_set(&self, set: &rdk_core::enchant::HolderSet, item: &str) -> bool {
         match set {
             rdk_core::enchant::HolderSet::Tag(t) => {
@@ -2011,18 +1881,16 @@ impl Sim {
         }
     }
 
-    /// `Enchantment.canEnchant` (`isSupportedItem`).
+    /// `Enchantment.canEnchant`.
     pub(crate) fn ench_supported_item(&self, id: &str, item: &str) -> bool {
         self.p.data.enchantments.get(id).is_some_and(|e| self.item_in_holder_set(&e.supported_items, item))
     }
 
-    /// `Enchantment.isPrimaryItem`: supported, and among the primary items if it names them.
     fn ench_primary_item(&self, e: &rdk_core::enchant::Enchantment, item: &str) -> bool {
         self.item_in_holder_set(&e.supported_items, item)
             && e.primary_items.as_ref().is_none_or(|p| self.item_in_holder_set(p, item))
     }
 
-    /// `IntProvider.sample` for the providers an enchantment provider's data uses.
     pub(crate) fn ench_int_provider(&mut self, v: &Value, r: Rng, at: Pos) -> i32 {
         if let Some(n) = v.as_i64() {
             return n as i32;
@@ -2030,12 +1898,10 @@ impl Sim {
         let int = |k: &str| v.get(k).and_then(Value::as_i64).unwrap_or(0) as i32;
         match v.get("type").and_then(Value::as_str).unwrap_or("") {
             "minecraft:constant" => int("value"),
-            // `Mth.randomBetweenInclusive`.
             "minecraft:uniform" => {
                 self.rng_int(r, int("max_inclusive") - int("min_inclusive") + 1) + int("min_inclusive")
             }
             "minecraft:biased_to_bottom" => {
-                // `min + random.nextInt(random.nextInt(max - min + 1) + 1)`.
                 let lo = int("min_inclusive");
                 let inner = self.rng_int(r, int("max_inclusive") - lo + 1);
                 lo + self.rng_int(r, inner + 1)
@@ -2054,8 +1920,8 @@ impl Sim {
         }
     }
 
-    /// `EnchantmentHelper.getAvailableEnchantmentResults`: for each enchantment of `source` that
-    /// suits the item (any, for a book), the highest level whose cost range holds `value`.
+    /// The highest level of each suitable enchantment whose cost range holds `value`, as `(id,
+    /// level, weight)`. A book takes any enchantment.
     fn ench_available(&self, value: i32, item: &str, source: &[String]) -> Vec<(String, i32, i32)> {
         let book = item == "minecraft:book";
         let mut out = Vec::new();
@@ -2076,7 +1942,6 @@ impl Sim {
         out
     }
 
-    /// `WeightedRandom.getRandomItem` by the enchantments' weights.
     fn ench_weighted_pick(&mut self, r: Rng, list: &[(String, i32, i32)]) -> Option<(String, i32)> {
         let total: i64 = list.iter().map(|e| e.2 as i64).sum();
         if total <= 0 {
@@ -2092,9 +1957,7 @@ impl Sim {
         None
     }
 
-    /// `EnchantmentHelper.selectEnchantment`: the cost moved by the item's enchantability and a
-    /// spread, then a weighted pick, then more picks while `nextInt(50) <= cost`, each from the
-    /// ones that go with the last, the cost halving.
+    /// `EnchantmentHelper.selectEnchantment`, with its draws in the game's order.
     pub(crate) fn ench_select(&mut self, r: Rng, st: &Stack, cost: i32, source: &[String]) -> Vec<(String, i32)> {
         let mut results = Vec::new();
         let enchantable = self.p.data.item(&st.item).map_or(0, |i| i.enchantable);
@@ -2106,7 +1969,7 @@ impl Sim {
         let a = self.rng_float(r);
         let b = self.rng_float(r);
         let span = (a + b - 1.0f32) * 0.15f32;
-        // `Math.round(float)`.
+        // Rounds halves up like `Math.round(float)`, unlike `f32::round`.
         let x = cost as f32 + cost as f32 * span;
         cost = ((x + 0.5f32).floor() as i64).clamp(1, i32::MAX as i64) as i32;
         let mut list = self.ench_available(cost, &st.item, source);
@@ -2119,7 +1982,6 @@ impl Sim {
         while self.rng_int(r, 50) <= cost {
             if let Some((last, _)) = results.last() {
                 let last = last.clone();
-                // `filterCompatibleEnchantments`.
                 list.retain(|e| self.p.data.enchantments.compatible(&last, &e.0));
             }
             if list.is_empty() {
@@ -2133,8 +1995,6 @@ impl Sim {
         results
     }
 
-    /// `EnchantmentHelper.enchantItemFromProvider`: the provider of that id in the game data
-    /// (`single`, `by_cost`, `by_cost_with_difficulty`) adds its enchantments to the item.
     pub(crate) fn ench_from_provider(&mut self, st: &mut Stack, provider: &str, special: f32, r: Rng, at: Pos) {
         let Some(p) = self.p.data.enchantments.providers.get(provider).cloned() else {
             self.note(at, format!("the enchantment provider {provider} is not in the game data"));
@@ -2158,7 +2018,6 @@ impl Sim {
                 let source = self.holder_list(p.get("enchantments"), "minecraft:enchantment");
                 let lo = p.get("min_cost").and_then(Value::as_i64).unwrap_or(1) as i32;
                 let span = p.get("max_cost_span").and_then(Value::as_i64).unwrap_or(0) as i32;
-                // `Mth.randomBetweenInclusive(random, min, min + (int)(special * span))`.
                 let hi = lo + (special * span as f32) as i32;
                 let cost = self.rng_int(r, hi - lo + 1) + lo;
                 self.ench_select(r, st, cost, &source)
@@ -2171,25 +2030,20 @@ impl Sim {
         upgrade_enchantments(st, &adds);
     }
 
-    /// `EnchantmentHelper.hasTag(stack, tag)`: one of the item's enchantments is in the game
-    /// data's enchantment tag.
     pub(crate) fn ench_has_tag(&self, st: &Stack, tag: &str) -> bool {
         let ids = self.p.data.registry_tag("minecraft:enchantment", tag);
         item_enchantments(Some(st)).iter().any(|(id, _)| ids.iter().any(|t| t == id))
     }
 
-    /// `EnchantmentHelper.has(stack, component)`.
     pub(crate) fn ench_has(&self, st: &Stack, component: &str) -> bool {
         item_enchantments(Some(st)).iter().any(|(id, _)| !self.ench_effects(id, component).is_empty())
     }
 
-    /// Whether entity `j` is a lightning bolt with no cause yet, and gives it `player`.
     fn lightning_set_cause(&mut self, j: usize, player: u64) {
         self.entities[j].owner = Some(player);
     }
 }
 
-/// `EnchantmentAttributeEffect.getModifier(level, slot)`: the id with `/` and the slot's name.
 fn attribute_modifier(e: &Value, level: i32, slot: Slot) -> (String, Modifier) {
     let attr = e.get("attribute").and_then(Value::as_str).unwrap_or("").to_string();
     let id = format!("{}/{}", e.get("id").and_then(Value::as_str).unwrap_or(""), slot_name(slot));
@@ -2202,7 +2056,7 @@ fn attribute_modifier(e: &Value, level: i32, slot: Slot) -> (String, Modifier) {
     (attr, Modifier { id, amount, op })
 }
 
-/// Whether fluid `id` is in `want`: a `#tag` of the fluid tags the game has, or an id.
+/// `want` is an id or one of the two fluid tags the game has.
 fn fluid_in(want: &str, id: &str) -> bool {
     match want.strip_prefix('#') {
         Some("minecraft:water") => id.ends_with("water"),
@@ -2232,8 +2086,7 @@ fn vec3d(v: Option<&Value>) -> [f64; 3] {
     }
 }
 
-/// `Entity.getLookQuaternion().transform(v)`, as JOML turns a double vector by a float
-/// quaternion.
+/// `Entity.getLookQuaternion().transform(v)`: a float quaternion on a double vector.
 fn look_transform(x_rot: f32, y_rot: f32, v: [f64; 3]) -> [f64; 3] {
     crate::joml::transform_d(crate::joml::look_quaternion(x_rot, y_rot), v)
 }
@@ -2280,7 +2133,6 @@ mod tests {
         assert_eq!(item_enchantments(Some(&st)), vec![("minecraft:sharpness".to_string(), 3)]);
     }
 
-    /// `LocationPredicate.matches` compares `dimension` with the level's own.
     #[test]
     fn a_location_is_in_the_dimension_the_world_is() {
         let data = std::sync::Arc::new(data_with(&[]));
@@ -2295,7 +2147,6 @@ mod tests {
         }
     }
 
-    /// `selectEnchantment` on an item with no `ENCHANTABLE` returns before it draws.
     #[test]
     fn an_item_that_takes_no_enchantments_draws_nothing() {
         let mut sim = new_sim();
@@ -2305,8 +2156,6 @@ mod tests {
         assert_eq!(sim.random.next_long(), before);
     }
 
-    /// The draws of `selectEnchantment`, in the game's order: the enchantability twice, the
-    /// spread's two floats, a weighted pick, then `nextInt(50)` before each further pick.
     #[test]
     fn selection_draws_in_the_games_order_and_picks_what_goes_together() {
         for seed in 0..40i64 {
@@ -2354,7 +2203,7 @@ mod tests {
         }
     }
 
-    /// `ENDERMAN_LOOT_DROP` is one enchantment at a constant level: silk touch, no draw.
+    /// `ENDERMAN_LOOT_DROP` is silk touch at a constant level.
     #[test]
     fn a_single_provider_adds_its_enchantment_without_drawing() {
         let mut sim = new_sim();
@@ -2365,8 +2214,7 @@ mod tests {
         assert_eq!(sim.random.next_long(), before);
     }
 
-    /// `MOB_SPAWN_EQUIPMENT` at a special multiplier of nothing: a cost of exactly 5 (still one
-    /// `nextInt(1)`), then the selection.
+    /// With a special multiplier of 0 the cost is exactly 5, but still takes one `nextInt(1)`.
     #[test]
     fn spawn_equipment_draws_its_cost_then_selects() {
         let mut sim = new_sim();
@@ -2385,8 +2233,8 @@ mod tests {
         assert_eq!(sim.random.next_long(), copy.random.next_long());
     }
 
-    /// Breach lowers how much the armor counts: 10 against 8 armor is 8.8 without it, all 10
-    /// with breach IV (the fraction 0.12 less 0.6, kept at no less than nothing).
+    /// 10 damage against 8 armour is 8.8. Breach IV lowers the armour's fraction 0.12 by 0.6, to no
+    /// less than 0.
     #[test]
     fn breach_takes_the_armor_out_of_a_hit() {
         let mut sim = new_sim();
@@ -2459,7 +2307,6 @@ mod tests {
         assert!(webs.iter().all(|w| w.1 == 1), "{webs:?}");
     }
 
-    /// Without `mob_griefing` a mob spins none, and draws nothing for it.
     #[test]
     fn weaving_needs_mob_griefing_for_a_mob() {
         let (mut sim, i) = dying_zombie_in(sim_with(&[("mob_griefing", "false")]), "minecraft:weaving");
@@ -2475,7 +2322,6 @@ mod tests {
         let near = sim.summon_mob("minecraft:pig", [2.0, 1.0, 0.5], &opts).unwrap();
         let j = sim.index_of(near).unwrap();
         sim.remove_entity(i);
-        // The burst pushes the pig away along +x.
         assert!(sim.entities[j].vel[0] > 0.0, "{:?}", sim.entities[j].vel);
     }
 }

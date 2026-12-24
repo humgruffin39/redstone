@@ -1,8 +1,5 @@
-//! Which blocks a moving entity touches in a tick, and in what order, as `Entity.checkInsideBlocks`
-//! and `BlockGetter.forEachBlockIntersectedBetween` walk them: the box where the entity started,
-//! the blocks its leading corner crosses, then the box where it ended. The order matters when two
-//! touched blocks push the same speed, and whether a block counts as touched "precisely" decides
-//! if bubble columns act on it.
+//! The order in which an entity touches blocks matters when two of them push the same speed.
+//! Whether a block counts as touched "precisely" decides if bubble columns act on it.
 
 use crate::Sim;
 use crate::burn::{Act, Effect, Effects};
@@ -12,7 +9,7 @@ use rdk_core::Pos;
 use rdk_core::data::StateId;
 use std::collections::HashSet;
 
-/// `Entity.Movement`: one recorded move, with the speed asked for when it came from `move`.
+/// `asked` is the speed asked for, when the move came from `Entity.move`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Movement {
     pub(crate) from: [f64; 3],
@@ -20,7 +17,7 @@ pub(crate) struct Movement {
     pub(crate) asked: Option<[f64; 3]>,
 }
 
-/// `Direction.axisStepOrder`: y first, then the smaller of x and z.
+/// `Direction.axisStepOrder`.
 fn axis_order(v: [f64; 3]) -> [usize; 3] {
     if v[0].abs() < v[2].abs() { [1, 2, 0] } else { [1, 0, 2] }
 }
@@ -39,8 +36,7 @@ fn frac(v: f64) -> f64 {
     v - v.floor()
 }
 
-/// `BlockPos.betweenCornersInDirection`: the blocks of a box, starting from the corner the
-/// direction moves away from, sweeping the axes in `axisStepOrder`.
+/// `BlockPos.betweenCornersInDirection`: starts from the corner the direction moves away from.
 fn corners_in_direction(a: [i32; 3], b: [i32; 3], dir: [f64; 3], out: &mut Vec<Pos>) {
     let min = [a[0].min(b[0]), a[1].min(b[1]), a[2].min(b[2])];
     let max = [a[0].max(b[0]), a[1].max(b[1]), a[2].max(b[2])];
@@ -64,12 +60,11 @@ fn box_cells(b: &Aabb) -> ([i32; 3], [i32; 3]) {
     ([cell(b[0]), cell(b[1]), cell(b[2])], [cell(b[3]), cell(b[4]), cell(b[5])])
 }
 
-/// `AABB.getCenter`, by `Mth.lerp`, which may round otherwise than the mean of the two sides.
+/// `AABB.getCenter` by `Mth.lerp`, which may round differently from the mean of the two sides.
 fn centre(b: &Aabb) -> [f64; 3] {
     [0, 1, 2].map(|k| b[k] + 0.5 * (b[k + 3] - b[k]))
 }
 
-/// `AABB.clipPoint` for one face.
 #[allow(clippy::too_many_arguments)]
 fn clip_point(
     scale: &mut f64,
@@ -120,7 +115,6 @@ pub(crate) fn clip(b: &Aabb, from: [f64; 3], to: [f64; 3]) -> Option<[f64; 3]> {
     hit.then_some([fx + scale * dx, fy + scale * dy, fz + scale * dz])
 }
 
-/// `BlockGetter.getFurthestCorner`.
 fn furthest_corner(d: [f64; 3]) -> [i32; 3] {
     let (xd, yd, zd) = (d[0].abs(), d[1].abs(), d[2].abs());
     let xs = if d[0] >= 0.0 { 1 } else { -1 };
@@ -219,15 +213,12 @@ pub(crate) fn blocks_between(from: [f64; 3], to: [f64; 3], target: &Aabb) -> Vec
     out
 }
 
-/// Blocks whose `entityInside` acts only on bees and boats (handled before).
-/// `AABB.intersects(BlockPos)`.
 pub(crate) fn meets_block(b: &Aabb, p: Pos) -> bool {
     let (x, y, z) = (p.x as f64, p.y as f64, p.z as f64);
     b[0] < x + 1.0 && b[3] > x && b[1] < y + 1.0 && b[4] > y && b[2] < z + 1.0 && b[5] > z
 }
 
 impl Sim {
-    /// `Entity.addMovementThisTick`: long lists fold their first two moves together.
     pub(crate) fn record_move(&mut self, i: usize, m: Movement) {
         let moves = &mut self.entities[i].moves;
         if moves.len() >= 100 {
@@ -238,7 +229,6 @@ impl Sim {
         moves.push(m);
     }
 
-    /// `Entity.applyEffectsFromBlocks()`: this tick's moves, or the step from where the tick began.
     pub(crate) fn apply_block_effects(&mut self, i: usize) {
         let e = &mut self.entities[i];
         e.last_moves = std::mem::take(&mut e.moves);
@@ -257,22 +247,20 @@ impl Sim {
         self.effects_for(i, &moves, true);
     }
 
-    /// `Entity.applyEffectsFromBlocksForLastMovements`: an item lying still repeats the moves of
-    /// the last tick it moved, and so its landing.
+    /// An item lying still repeats the moves of the last tick it moved, and so its landing.
     pub(crate) fn apply_effects_along(&mut self, i: usize) {
         let moves = self.entities[i].last_moves.clone();
         self.effects_for(i, &moves, true);
     }
 
-    /// `Entity.applyEffectsFromBlocks(from, to)`, after a piston push.
+    /// After a piston push.
     pub(crate) fn apply_effects_between(&mut self, i: usize, from: [f64; 3], to: [f64; 3]) {
         self.effects_for(i, &[Movement { from, to, asked: None }], true);
     }
 
-    /// `Entity.applyEffectsFromBlocks(List, accumulateFallDistance)`: the block it stands on, the
-    /// blocks it went through, and then the fall, which may end on the first of them.
+    /// `Entity.applyEffectsFromBlocks(List, accumulateFallDistance)`.
     pub(crate) fn effects_for(&mut self, i: usize, moves: &[Movement], falls: bool) {
-        // `isAffectedByBlocks`: an entity being pushed out of a block touches nothing.
+        // An entity being pushed out of a block touches nothing.
         if !self.affected_by_blocks(i) {
             return;
         }
@@ -312,7 +300,6 @@ impl Sim {
             let dy = moves.iter().fold(0.0, |y, m| y + (m.to[1] - m.from[1]));
             self.update_fall(i, dy, self.entities[i].on_ground, on, under);
         }
-        // `isInRain`, `clearFire`.
         if self.is_in_rain(i) {
             self.entities[i].fire = self.entities[i].fire.min(0);
         }
@@ -326,8 +313,8 @@ impl Sim {
         }
     }
 
-    /// `Entity.onInsideBlock`, `ServerPlayer`'s and `ThrownEnderpearl`'s: what the middle of an
-    /// entity's feet goes through on the leg `from` to `to` may end its fall.
+    /// Also the overrides of `ServerPlayer` and `ThrownEnderpearl`. `leg` is the way of the middle
+    /// of the entity's feet.
     fn on_inside_block(&mut self, i: usize, s: StateId, p: Pos, leg: ([f64; 3], [f64; 3]), parts: Option<&[Aabb]>) {
         if self.stops_fall(s, p, leg, parts) || self.is_player(i) && self.portal_resets_fall(s) {
             self.entities[i].fall_distance = 0.0;
@@ -344,8 +331,7 @@ impl Sim {
         }
     }
 
-    /// Whether `s` is `#fall_damage_resetting` and its shape, `parts` or the whole block, is met on
-    /// the way.
+    /// `parts` is the block's shape in world coordinates; without it, the whole block counts.
     fn stops_fall(&self, s: StateId, p: Pos, (from, to): ([f64; 3], [f64; 3]), parts: Option<&[Aabb]>) -> bool {
         if !self.p.info(s).has_tag("minecraft:fall_damage_resetting") {
             return false;
@@ -355,7 +341,7 @@ impl Sim {
         crate::entity::shape_clip(own.as_deref().unwrap_or(&[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]), p, from, to)
     }
 
-    /// `ServerPlayer.fallDamageResettingHack`: a player's client moves it at once, so what ends its
+    /// `ServerPlayer.fallDamageResettingHack`: a client moves its player at once, so what ends the
     /// fall is looked for along the step `went`, before the step adds to the fall.
     pub(crate) fn reset_fall_on_the_way(&mut self, i: usize, went: [f64; 3]) {
         let to = self.entities[i].pos;
@@ -373,13 +359,12 @@ impl Sim {
         }
     }
 
-    /// `FluidState.getAABB` in the world.
+    /// `FluidState.getAABB`, in world coordinates.
     fn fluid_box(&self, p: Pos) -> Aabb {
         let (x, y, z) = (p.x as f64, p.y as f64, p.z as f64);
         [x, y, z, x + 1.0, y + self.fluid_height(p) as f64, z + 1.0]
     }
 
-    /// `Entity.isFreezing`.
     fn is_freezing(&self, i: usize) -> bool {
         let e = &self.entities[i];
         let ticks = match &e.kind {
@@ -389,8 +374,7 @@ impl Sim {
         ticks > 0
     }
 
-    /// `Entity.playEntityOnFireExtinguishedSound`, at most once in 20 ticks of `baseTick`; a
-    /// `Fireball`, small or large, plays none.
+    /// `Entity.playEntityOnFireExtinguishedSound`, which a `Fireball` never plays.
     pub(crate) fn extinguish_sound(&mut self, i: usize) {
         use crate::entity::EntityKind;
         let e = &mut self.entities[i];
@@ -403,18 +387,17 @@ impl Sim {
             _ => e.silent,
         };
         if !silent {
-            // RANDOM: 1.6F + (this.random.nextFloat() - this.random.nextFloat()) * 0.4F for the pitch.
+            // RANDOM: the sound's pitch.
             e.random.next_float();
             e.random.next_float();
         }
     }
 
-    /// `Entity.collidedWithShapeMovingFrom`, against any of the boxes.
     fn sweeps_into_any(&self, i: usize, from: [f64; 3], to: [f64; 3], parts: &[Aabb]) -> bool {
         parts.iter().any(|part| self.sweeps_into(i, from, to, part))
     }
 
-    /// `Entity.collidedWithShapeMovingFrom`, against one box.
+    /// `Entity.collidedWithShapeMovingFrom`.
     fn sweeps_into(&self, i: usize, from: [f64; 3], to: [f64; 3], part: &Aabb) -> bool {
         let b = self.entities[i].box_at(from);
         let c = centre(&b);
@@ -458,7 +441,6 @@ impl Sim {
             if self.p.is_air(s) {
                 continue;
             }
-            // `getEntityInsideCollisionShape`: the whole cell, but for the blocks that narrow it.
             let shape = self.inside_shape(i, s, p);
             let inside_block = shape.as_ref().is_none_or(|parts| self.sweeps_into_any(i, from, to, parts));
             let fluid = self.fluid(s).map(|f| (f, self.fluid_box(p)));
@@ -488,8 +470,8 @@ impl Sim {
 }
 
 impl Sim {
-    /// `getEntityInsideCollisionShape` where it is narrower than the cell, as boxes in the world;
-    /// `None` for `Shapes.block()`, which the game takes without sweeping.
+    /// `getEntityInsideCollisionShape` where it is narrower than the cell, in world coordinates;
+    /// `None` for the whole cell, which the game takes without sweeping.
     fn inside_shape(&mut self, i: usize, s: StateId, p: Pos) -> Option<Vec<Aabb>> {
         if self.is_tripwire(s) {
             return Some(vec![self.tripwire_box(s, p)]);
@@ -499,25 +481,20 @@ impl Sim {
             let (x, y, z) = (p.x as f64, p.y as f64, p.z as f64);
             [b[0] + x, b[1] + y, b[2] + z, b[3] + x, b[4] + y, b[5] + z]
         };
-        // `Shapes.or(AbstractCauldronBlock.SHAPE, Block.column(12.0, 4.0, top))`: the cauldron's
-        // own shape is its collision shape, which the data holds.
+        // The cauldron's own shape is its collision shape, which the data holds.
         let filled = |sim: &Self, top: f64| {
             let mut v: Vec<Aabb> = sim.p.data.boxes(s).iter().map(|&b| at(b)).collect();
             v.push(at([2.0 / 16.0, 4.0 / 16.0, 2.0 / 16.0, 14.0 / 16.0, top / 16.0, 14.0 / 16.0]));
             Some(v)
         };
         match declarer {
-            // `EndPortalBlock`: its shape, `Block.column(16.0, 6.0, 12.0)`.
             "EndPortalBlock" => Some(vec![at([0.0, 6.0 / 16.0, 0.0, 1.0, 12.0 / 16.0, 1.0])]),
-            // `LavaCauldronBlock.FILLED_SHAPE`.
             "LavaCauldronBlock" => filled(self, 15.0),
-            // `LayeredCauldronBlock.FILLED_SHAPES`: 6 pixels and 3 more for each level.
             "LayeredCauldronBlock" => {
                 let level = self.p.data.get(s, "level").and_then(|v| v.parse::<i32>().ok()).unwrap_or(1);
                 filled(self, 6.0 + level as f64 * 3.0)
             }
-            // `PowderSnowBlock`: its collision shape for the entity, or `Shapes.block()` when that
-            // is empty; a falling block gets `Shapes.block()` too.
+            // An empty collision shape stands for the whole block.
             "PowderSnowBlock" => {
                 let boxes = self.collision_boxes(s, p, &self.coll_ctx(i));
                 if boxes.is_empty() || boxes == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] {
@@ -533,8 +510,6 @@ impl Sim {
         }
     }
 
-    /// `Entity.isSteppingCarefully`: a player holding sneak (`isShiftKeyDown`), and a cat or an
-    /// ocelot creeping (their `isCrouching` override).
     pub(crate) fn is_stepping_carefully(&self, i: usize) -> bool {
         if let Some(p) = self.player_state(i) {
             return p.crouching;
@@ -543,12 +518,11 @@ impl Sim {
         (id == "minecraft:cat" || id == "minecraft:ocelot") && self.feline_crouching(i)
     }
 
-    /// `RedStoneOreBlock.interact`: it sparks on every open side, lit already or not, then lights.
+    /// It sparks on every open side, lit already or not.
     pub(crate) fn redstone_ore_interact(&mut self, s: StateId, at: Pos) {
         for d in rdk_core::Dir::ALL {
             if !self.p.has_flag(self.get(at.offset(d)), rdk_core::data::flags::SOLID_RENDER) {
-                // RANDOM: `spawnParticles`: `level.getRandom().nextFloat()` for the two axes along
-                // the side, which the server draws too.
+                // RANDOM: the particle's place along the side, which the server draws too.
                 self.random.next_float();
                 self.random.next_float();
             }
@@ -558,7 +532,6 @@ impl Sim {
         }
     }
 
-    /// `Entity.makeStuckInBlock`, which does nothing to a wither or a flying player.
     fn make_stuck(&mut self, i: usize, speed: [f64; 3]) {
         if self.entity_type_id(i) != "minecraft:wither" && !self.is_flying(i) {
             self.entities[i].fall_distance = 0.0;
@@ -569,7 +542,6 @@ impl Sim {
         }
     }
 
-    /// `Block.stepOn` for the block under an entity on the ground.
     fn step_on(&mut self, i: usize, s: StateId, at: Pos) {
         let info = self.p.info(s);
         let careful = self.is_stepping_carefully(i);
@@ -588,30 +560,25 @@ impl Sim {
         } else if info.is_a("SculkSensorBlock") {
             self.sensor_step_on(i, s, at);
         } else if info.is_a("SculkShriekerBlock") {
-            // `SculkShriekerBlock.stepOn`: a player, or what a player rides, shot or threw.
             self.shrieker_step_on(i, at);
         } else if info.is_a("MagmaBlock") {
-            // `MagmaBlock.stepOn`: hot for a living entity not stepping carefully.
             if self.is_living(i) && !careful {
                 self.hurt(i, "minecraft:hot_floor", 1.0);
             }
         } else if info.is_a("BrittleIceBlock") {
             self.brittle_ice_step_on(i, s, at);
         } else if self.p.info(s).id == "minecraft:turtle_egg" {
-            // `TurtleEggBlock.stepOn`.
             if !careful {
                 self.destroy_egg(i, s, at, 100);
             }
         }
     }
 
-    /// `BlockState.entityInside` for the blocks the simulator copies.
     pub(crate) fn entity_inside(&mut self, i: usize, s: StateId, p: Pos, precise: bool, fx: &mut Effects) {
         use crate::blocks::Kind;
         match self.p.kind(s) {
             Kind::Hopper => self.hopper_entity_inside(p, i),
             Kind::BubbleColumn => self.bubble_inside(i, s, p, precise),
-            // `DetectorRailBlock.entityInside`: any entity makes an unpowered one look for minecarts.
             Kind::DetectorRail => {
                 if !self.p.flag(s, crate::blocks::P::Powered) {
                     self.detector_check(s, p);
@@ -626,7 +593,7 @@ impl Sim {
                 }
             }
             _ if self.is_tripwire(s) => {
-                // `checkPressed(level, pos, List.of(entity))`: only this entity counts.
+                // Only this entity counts, as the game passes a list of it alone.
                 if !self.p.flag(s, crate::blocks::P::Powered) && !self.ticks.has(p, self.block(s)) {
                     let pressed = !crate::entity::ignores_block_triggers(&self.entities[i]);
                     self.tripwire_check(p, pressed);
@@ -638,10 +605,9 @@ impl Sim {
             _ => {
                 let info = self.p.info(s);
                 if info.is_a("WebBlock") {
-                    // `makeStuckInBlock`, which `Spider` (and so `CaveSpider`) skips for cobwebs.
+                    // `Spider`, and so `CaveSpider`, skips only cobwebs.
                     let spider = self.is_mob(i) && self.entity_is_class(i, "Spider");
                     if !(spider && info.id == "minecraft:cobweb") {
-                        // `WebBlock.entityInside`: weaving lets it through faster.
                         let weaving = self.is_living(i) && self.living(i).has_effect("minecraft:weaving");
                         self.make_stuck(i, if weaving { [0.5, 0.25, 0.5] } else { [0.25, 0.05f32 as f64, 0.25] });
                     }
@@ -655,8 +621,7 @@ impl Sim {
                 } else if info.is_a("HoneyBlock") {
                     self.honey_inside(i, p);
                 } else if info.is_a("PowderSnowBlock") {
-                    // A living entity is held only once its feet are in the snow
-                    // (`getInBlockState`).
+                    // A living entity is held only once its feet are in the snow.
                     let living = self.is_living(i);
                     let feet_in = self.p.info(self.get(self.entities[i].block_pos())).is_a("PowderSnowBlock");
                     if !living || feet_in {
@@ -664,9 +629,8 @@ impl Sim {
                         if self.entity_type_id(i) != "minecraft:frostbite" {
                             self.make_stuck(i, [0.9f32 as f64, 1.5, 0.9f32 as f64]);
                         }
-                        // `getKnownMovement`: moving sideways, it may throw a snowflake, drawn from
-                        // the level's generator (`random.nextBoolean()`, then two
-                        // `Mth.randomBetween` for its speed).
+                        // RANDOM: moving sideways, it may throw a snowflake, with two draws for its
+                        // speed.
                         let v = self.known_movement(i);
                         if v[0] != 0.0 || v[2] != 0.0 {
                             if self.random.next_bool() {
@@ -687,13 +651,10 @@ impl Sim {
                     fx.run_before(Effect::Extinguish, Act::Douse(p, s));
                     fx.apply(Effect::Extinguish);
                 } else if info.is_a("FrogspawnBlock") {
-                    // `FrogspawnBlock.entityInside`: a falling block breaks it, dropping nothing.
                     if matches!(self.entities[i].kind, crate::entity::EntityKind::FallingBlock { .. }) {
                         self.destroy_block(p, false, crate::level::UPDATE_LIMIT);
                     }
                 } else if info.is_a("NetherPortalBlock") || info.is_a("EndPortalBlock") {
-                    // `NetherPortalBlock.entityInside` and `EndPortalBlock.entityInside`; only a
-                    // player in the End sees the credits instead.
                     let end = info.is_a("EndPortalBlock");
                     if self.can_use_portal(i) && !(end && self.end_portal_shows_credits(i)) {
                         let portal = if end { Portal::End } else { Portal::Nether };
@@ -702,11 +663,9 @@ impl Sim {
                 } else if info.is_a("EndGatewayBlock") {
                     self.gateway_entity_inside(i, p);
                 } else if info.is_a("LilyPadBlock") && matches!(self.entities[i].kind, crate::entity::EntityKind::Boat(_)) {
-                    // `LilyPadBlock.entityInside`: a boat breaks it, dropping it.
                     let by = Some(crate::vibration::Source::Entity(self.entities[i].uid));
                     self.destroy_block_by(p, true, by, crate::level::UPDATE_LIMIT);
                 } else if info.is_a("CampfireBlock") {
-                    // `CampfireBlock.entityInside`: a lit one hurts what lives.
                     if self.p.data.get(s, "lit") == Some("true") && self.is_living(i) {
                         let damage = info.fields.get("fireDamage").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
                         self.hurt(i, "minecraft:campfire", damage);
@@ -714,7 +673,6 @@ impl Sim {
                 } else if info.is_a("SweetBerryBushBlock") {
                     self.berry_bush_inside(i, s);
                 } else if info.is_a("WitherRoseBlock") {
-                    // `WitherRoseBlock.entityInside`: withering, unless peaceful or immune.
                     if self.is_living(i)
                         && self.difficulty_id() != 0
                         && !self.living_invulnerable_to(i, &crate::living::DamageSource::of("minecraft:wither"))
@@ -722,15 +680,11 @@ impl Sim {
                         self.living_add_effect(i, crate::living::EffectInstance::new("minecraft:wither", 40, 0));
                     }
                 } else if info.is_a("CropBlock") || info.is_a("PitcherCropBlock") {
-                    // `CropBlock.entityInside` and `PitcherCropBlock.entityInside`: a ravager
-                    // tramples crops, dropping them, when mobs may grief.
                     if self.entity_type_id(i) == "minecraft:ravager" && self.rule_on("mob_griefing", true) {
                         let by = Some(crate::vibration::Source::Entity(self.entities[i].uid));
                         self.destroy_block_by(p, true, by, crate::level::UPDATE_LIMIT);
                     }
                 } else if info.is_a("EyeblossomBlock") {
-                    // `EyeblossomBlock.entityInside`: an open one bees are drawn to poisons a bee
-                    // for 25 ticks, but not on peaceful.
                     if self.entity_type_id(i) == "minecraft:bee"
                         && self.difficulty_id() != 0
                         && crate::mob::kinds::attracts_bees(self, p)
@@ -749,8 +703,6 @@ impl Sim {
 }
 
 impl Sim {
-    /// `SweetBerryBushBlock.entityInside`: it holds back what lives but foxes and bees, and
-    /// pricks it once grown when it moved this tick.
     fn berry_bush_inside(&mut self, i: usize, s: StateId) {
         let id = self.entity_type_id(i);
         if !self.is_living(i) || id == "minecraft:fox" || id == "minecraft:bee" {
@@ -758,7 +710,6 @@ impl Sim {
         }
         self.make_stuck(i, [0.8f32 as f64, 0.75, 0.8f32 as f64]);
         if self.p.data.get(s, "age") != Some("0") {
-            // `oldPosition().subtract(position())`.
             let e = &self.entities[i];
             let (xs, zs) = ((e.old_pos[0] - e.pos[0]).abs(), (e.old_pos[2] - e.pos[2]).abs());
             if xs * xs + zs * zs > 0.0 && (xs >= 0.003f32 as f64 || zs >= 0.003f32 as f64) {
@@ -767,9 +718,7 @@ impl Sim {
         }
     }
 
-    /// `LayeredCauldronBlock.handleEntityOnFireInside`: a powder snow cauldron turns to water of
-    /// its level first, then `lowerFillLevel` takes a level off, leaving an empty cauldron after
-    /// the last.
+    /// A powder snow cauldron turns to water of the same level before it loses one.
     pub(crate) fn cauldron_douse(&mut self, p: Pos, s: StateId) {
         let info = self.p.info(s);
         let snow = info.fields.get("precipitationType").and_then(|v| v.as_str()) == Some("snow");

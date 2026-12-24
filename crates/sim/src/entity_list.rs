@@ -1,9 +1,6 @@
-//! The entities of the level in the order they tick, with what every search asks first.
-//!
 //! An [`Entity`] is large, so a search that looks into each of thousands of them spends its time
-//! waiting for memory, and every mob searches several times a tick. The ids, the sections and which
-//! are players are kept here side by side as well. Changing the order or the number of entities, an
-//! id or a section goes through this type, which keeps them in step.
+//! waiting for memory. The ids, the sections and which are players are kept side by side as well;
+//! any change to them goes through this type, which keeps them in step.
 
 use crate::entity::Entity;
 use crate::{EntityKind, entity};
@@ -11,15 +8,15 @@ use std::ops::{Deref, DerefMut};
 
 pub(crate) type Section = (i32, i32, i32);
 
-/// The section of an entity whose position was changed behind the list's back.
+/// For an entity whose position may have changed without telling the list.
 const UNKNOWN: Section = (i32::MIN, i32::MIN, i32::MIN);
 
 #[derive(Clone, Default)]
 pub(crate) struct EntityList {
     list: Vec<Entity>,
     uids: Vec<u64>,
-    /// How many of `uids` from the first on ascend: nearly all, as most entities stay in the order
-    /// they were made in.
+    /// How many of `uids` from the first on ascend, for a binary search: nearly all, as most
+    /// entities stay in the order they were made in.
     sorted: usize,
     sections: Vec<Section>,
     players: Vec<bool>,
@@ -50,7 +47,6 @@ impl EntityList {
         self.list.remove(i)
     }
 
-    /// Takes out the entities from index `from` on.
     pub(crate) fn split_off(&mut self, from: usize) -> Vec<Entity> {
         self.uids.truncate(from);
         self.sorted = self.sorted.min(from);
@@ -63,7 +59,6 @@ impl EntityList {
         self.take_if(|e| !keep(e));
     }
 
-    /// Takes out the entities `gone` says, in order.
     pub(crate) fn take_if(&mut self, gone: impl Fn(&Entity) -> bool) -> Vec<Entity> {
         if !self.list.iter().any(&gone) {
             return Vec::new();
@@ -78,25 +73,23 @@ impl EntityList {
         *self = Self::default();
     }
 
-    /// Gives entity `i` the id `uid`.
     pub(crate) fn renumber(&mut self, i: usize, uid: u64) {
         self.uids[i] = uid;
         self.resort(i);
         self.list[i].uid = uid;
     }
 
-    /// Keeps the section entity `i` has moved to.
     pub(crate) fn moved(&mut self, i: usize, section: Section) {
         self.sections[i] = section;
     }
 
-    /// The entities, to move without telling: their sections are worked out at each search from now.
+    /// For moving entities without telling the list: their sections are worked out at each search
+    /// from now on.
     pub(crate) fn untracked(&mut self) -> &mut [Entity] {
         self.sections.fill(UNKNOWN);
         &mut self.list
     }
 
-    /// The index of the entity `uid` that is alive.
     pub(crate) fn alive(&self, uid: u64) -> Option<usize> {
         let (ascending, rest) = self.uids.split_at(self.sorted);
         let first = ascending.binary_search(&uid).ok();
@@ -104,7 +97,6 @@ impl EntityList {
         first.into_iter().chain(more).find(|&i| self.list[i].alive)
     }
 
-    /// Counts the ascending ids again after a change at index `i`.
     fn resort(&mut self, i: usize) {
         self.sorted = self.sorted.min(i);
         while self.sorted < self.uids.len() && (self.sorted == 0 || self.uids[self.sorted - 1] < self.uids[self.sorted]) {
@@ -112,12 +104,11 @@ impl EntityList {
         }
     }
 
-    /// The players alive, in order.
     pub(crate) fn players(&self) -> Vec<usize> {
         self.players.iter().enumerate().filter(|&(i, p)| *p && self.list[i].alive).map(|(i, _)| i).collect()
     }
 
-    /// The entities in the sections from `low` to `high`, alive or not, in order.
+    /// Alive or not.
     pub(crate) fn in_sections(&self, low: Section, high: Section) -> impl Iterator<Item = usize> + '_ {
         self.sections.iter().enumerate().filter_map(move |(i, &s)| {
             let s = if s == UNKNOWN { entity::section_of(self.list[i].pos) } else { s };
@@ -127,7 +118,6 @@ impl EntityList {
         })
     }
 
-    /// Whether what is kept beside the entities still holds for each.
     pub(crate) fn in_step(&self) -> bool {
         let kept = self.uids.iter().zip(&self.sections).zip(&self.players);
         self.uids.len() == self.list.len()

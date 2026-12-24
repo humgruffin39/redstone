@@ -1,49 +1,13 @@
-//! Block light and sky light, as the game's light engine holds them once every pending light
-//! update has run. A port of `LightEngine`, `BlockLightEngine`, `SkyLightEngine`,
-//! `LayerLightSectionStorage`, `SkyLightSectionStorage` and `ChunkSkyLightSources`, and of the
-//! readers in `LevelLightEngine` and `BlockAndLightGetter`.
+//! A port of the game's light engine. Block changes are logged, and the next question about light
+//! runs them as one batch. The first question lights the world as if each block had just been
+//! placed into an empty one.
 //!
-//! # How it runs
+//! The game runs light updates at the end of the tick, but the simulator answers as if they had
+//! already run. So a daylight detector reading light that changed earlier in the same tick may
+//! differ.
 //!
-//! Every block the world stores is logged as it changes. On the first question about light the
-//! whole world so far is lit as if each block had just been placed into an empty world; after that,
-//! each question first runs the changes logged since the last one, the way the game does at the
-//! end of a tick: each section that stops or starts holding only air changes the sections whose
-//! light is stored (`updateSectionStatus`), each block whose light properties changed
-//! (`LightEngine.hasDifferentLightProperties`) is checked (`checkBlock`), and the engines then
-//! spread decreases and increases from those blocks. The work is local to what changed; nothing is
-//! recomputed for the whole world.
-//!
-//! # Timing
-//!
-//! The game runs light updates a little after the blocks change: they are queued and run by the
-//! light engine at the end of the tick. The simulator answers as if they had already run. Daylight
-//! detectors read the sky light, so a detector reading light that changed earlier in the same tick
-//! may differ.
-//!
-//! The game runs each tick's changes as one batch; the simulator runs everything logged since the
-//! last question as one batch. For blocks that end up surrounded by stored sections the result is
-//! the same: the engine settles on the brightest path from each source. Only the engine's handling
-//! of sections it does not store (sky light copied down from the section above, and sky light
-//! spreading sideways out of such a column) can remember the order things happened in, in the game
-//! as here.
-//!
-//! # Sky light
-//!
-//! Each column's sky sources are every position at or above its lowest source, the top of the
-//! highest edge between two blocks that light cannot pass straight down
-//! (`ChunkSkyLightSources.isEdgeOccluded`: the lower block dampens light, or the two faces
-//! together close the edge). Sources hold 15 and spread down and sideways like any other light.
-//! The engine reads `propagatesSkylightDown` only through the dampening it gives a block, so
-//! [`StateInfo::skylight`](rdk_core::data::StateInfo::skylight) is not read here.
-//!
-//! # The world around the machine
-//!
-//! Every block the simulator does not store is air, and every chunk counts as loaded. So above the
-//! highest block of each column the sky is open, with sky light 15, and the open air around a
-//! machine is lit from the sky at 15 too. The real world around and above a build may differ: a
-//! roof, a tree or the terrain over it changes its sky light, and the ground under it changes what
-//! light can reach from below the simulated floor.
+//! What the simulator does not store is air in loaded chunks, so the open air around a machine has
+//! sky light 15. Terrain or a roof in the real world changes that.
 
 use crate::Sim;
 use crate::world::{Blocks, FxMap};
@@ -55,14 +19,13 @@ use std::sync::Arc;
 
 type FxSet<K> = HashSet<K, BuildHasherDefault<crate::world::Fx>>;
 
-/// A section position: block coordinates divided by 16.
+/// Block coordinates divided by 16.
 type Sec = (i32, i32, i32);
 
-/// One section's light levels, as a `DataLayer`, by `((y & 15) << 8) | ((z & 15) << 4) | (x & 15)`.
-/// Copies of the world share it until one of them writes.
+/// A section's levels by [`index`]. Copies of the world share it until one of them writes.
 type Layer = Arc<[u8; 4096]>;
 
-/// The run of changes past which a tick lights the world anyway, so the log stays small.
+/// With more changes than this a tick lights the world anyway, so that the log stays small.
 const LOG_LIMIT: usize = 1 << 16;
 
 fn sec(p: Pos) -> Sec {
@@ -77,22 +40,20 @@ fn idx(p: Pos) -> usize {
     index(p.x, p.y, p.z)
 }
 
-/// `SectionPos.sectionToBlockCoord`, wrapping as Java's int shift does.
+/// Wraps as Java's int shift does.
 fn block_of(section: i32) -> i32 {
     section.wrapping_shl(4)
 }
 
-/// What the light engine reads of one block state.
 #[derive(Clone, Copy)]
 struct Prop {
     dampening: u8,
     emission: u8,
     air: bool,
-    /// The occlusion shape's face masks, or `None` for `LightEngine.isEmptyShape`.
+    /// The occlusion shape's face masks; `None` for `LightEngine.isEmptyShape`.
     faces: Option<[u16; 6]>,
 }
 
-/// The light properties of every state of one game.
 struct Props {
     states: Vec<Prop>,
     faces: Vec<[u16; 16]>,
@@ -122,12 +83,11 @@ impl Props {
         self.get(s).emission as i32
     }
 
-    /// `LightEngine.isEmptyShape`.
     fn empty_shape(&self, s: StateId) -> bool {
         self.get(s).faces.is_none()
     }
 
-    /// `LightEngine.getOcclusionShape(state, direction)`; `None` is `Shapes.empty()`.
+    /// `LightEngine.getOcclusionShape`; `None` is `Shapes.empty()`.
     fn face(&self, s: StateId, d: Dir) -> Option<&[u16; 16]> {
         self.get(s).faces.map(|f| &self.faces[f[d as usize] as usize])
     }
@@ -140,12 +100,10 @@ impl Props {
         (0..16).all(|r| a.map_or(0, |m| m[r]) | b.map_or(0, |m| m[r]) == 0xffff)
     }
 
-    /// `LightEngine.shapeOccludes`.
     fn shape_occludes(&self, from: StateId, to: StateId, d: Dir) -> bool {
         Self::face_occludes(self.face(from, d), self.face(to, d.opposite()))
     }
 
-    /// `ChunkSkyLightSources.isEdgeOccluded`.
     fn edge_occluded(&self, top: StateId, bottom: StateId) -> bool {
         self.get(bottom).dampening != 0 || Self::face_occludes(self.face(top, Dir::Down), self.face(bottom, Dir::Up))
     }
@@ -158,7 +116,7 @@ impl Props {
     }
 }
 
-/// `LightEngine.QueueEntry`: what a queued node carries.
+/// `LightEngine.QueueEntry`.
 mod entry {
     use rdk_core::Dir;
 
@@ -215,14 +173,13 @@ mod entry {
         e & bit(d) != 0
     }
 
-    /// `LightEngine.PULL_LIGHT_IN_ENTRY`.
     pub fn pull_light_in() -> u64 {
         decrease_all_directions(1)
     }
 }
 
-/// Which sections hold light and their levels: `LayerLightSectionStorage`, with the sky's
-/// `SkyLightSectionStorage` when `sky` is set. Light is on in every column.
+/// `LayerLightSectionStorage`, or `SkyLightSectionStorage` when `sky` is set. Light is on in every
+/// column.
 #[derive(Clone)]
 struct Storage {
     sky: bool,
@@ -255,17 +212,14 @@ impl Storage {
         }
     }
 
-    /// `storingLightForSection`.
     fn storing(&self, s: Sec) -> bool {
         self.layers.contains_key(&s)
     }
 
-    /// `getStoredLevel`.
     fn get(&self, p: Pos) -> i32 {
         self.layers.get(&sec(p)).map_or(0, |l| l[idx(p)] as i32)
     }
 
-    /// `setStoredLevel`.
     fn set(&mut self, p: Pos, level: i32) {
         if let Some(l) = self.layers.get_mut(&sec(p)) {
             Arc::make_mut(l)[idx(p)] = level as u8;
@@ -281,18 +235,15 @@ impl Storage {
         self.top.get(&(x, z)).copied().unwrap_or(self.lowest)
     }
 
-    /// `hasLightDataAtOrBelow`.
     fn has_data_at_or_below(&self, sy: i32) -> bool {
         sy >= self.lowest
     }
 
-    /// `isAboveData`.
     fn is_above_data(&self, s: Sec) -> bool {
         let top = self.top_of(s.0, s.2);
         top == self.lowest || s.1 >= top
     }
 
-    /// `updateSectionStatus`.
     fn update_section_status(&mut self, s: Sec, empty: bool) {
         let state = self.states.get(&s).copied().unwrap_or(0);
         let new = if empty { state & !HAS_DATA } else { state | HAS_DATA };
@@ -315,7 +266,6 @@ impl Storage {
         }
     }
 
-    /// `putSectionState`.
     fn put_state(&mut self, s: Sec, state: u8) {
         if state != 0 {
             if self.states.insert(s, state).unwrap_or(0) == 0 {
@@ -326,7 +276,6 @@ impl Storage {
         }
     }
 
-    /// `initializeSection`.
     fn initialize(&mut self, s: Sec) {
         if !self.to_remove.remove(&s) {
             let layer = self.create_layer(s);
@@ -340,7 +289,6 @@ impl Storage {
         }
     }
 
-    /// `createDataLayer`.
     fn create_layer(&self, s: Sec) -> Layer {
         if !self.sky {
             return Arc::new([0; 4096]);
@@ -365,7 +313,6 @@ impl Storage {
         }
     }
 
-    /// `SkyLightSectionStorage.onNodeAdded`.
     fn on_added(&mut self, s: Sec) {
         let y = s.1;
         if self.lowest > y {
@@ -376,7 +323,6 @@ impl Storage {
         }
     }
 
-    /// `SkyLightSectionStorage.onNodeRemoved`.
     fn on_removed(&mut self, s: Sec) {
         let mut y = s.1;
         if self.top_of(s.0, s.2) == y + 1 {
@@ -406,7 +352,7 @@ impl Storage {
         }
     }
 
-    /// `getLightValue`: what the game reads for a position.
+    /// `getLightValue`.
     fn value(&self, p: Pos) -> i32 {
         let mut s = sec(p);
         if !self.sky {
@@ -433,21 +379,19 @@ impl Storage {
     }
 }
 
-/// What the engines read of the world.
 struct Ctx<'a> {
     p: &'a Props,
     w: &'a Blocks,
-    /// `ChunkSkyLightSources` of every column: the lowest y that is a sky source.
+    /// The lowest y of each column that is a sky source.
     sources: &'a FxMap<(i32, i32), i32>,
 }
 
 impl Ctx<'_> {
-    /// `LightEngine.getState`: the chunk's block, air outside the build height.
+    /// Air outside the build height.
     fn state(&self, p: Pos) -> StateId {
         if p.y < self.w.min_y() || p.y > self.w.max_y() { self.p.air } else { self.w.get(p) }
     }
 
-    /// `SkyLightEngine.getLowestSourceY`; every chunk is loaded.
     fn lowest_source_y(&self, x: i32, z: i32) -> i32 {
         self.sources.get(&(x, z)).copied().unwrap_or(i32::MIN)
     }
@@ -464,17 +408,14 @@ struct Engine {
     increase: VecDeque<(Pos, u64)>,
 }
 
-/// `SkyLightEngine.REMOVE_TOP_SKY_SOURCE_ENTRY`.
 fn remove_top_sky_source() -> u64 {
     entry::decrease_all_directions(15)
 }
 
-/// `SkyLightEngine.REMOVE_SKY_SOURCE_ENTRY`.
 fn remove_sky_source() -> u64 {
     entry::decrease_skip_one_direction(15, Dir::Up)
 }
 
-/// `SkyLightEngine.ADD_SKY_SOURCE_ENTRY`.
 fn add_sky_source() -> u64 {
     entry::increase_skip_one_direction(15, false, Dir::Up)
 }
@@ -490,14 +431,12 @@ impl Engine {
         }
     }
 
-    /// `checkBlock`.
     fn check_block(&mut self, p: Pos) {
         if self.checked.insert(p) {
             self.check.push(p);
         }
     }
 
-    /// `runLightUpdates`.
     fn run(&mut self, c: &Ctx) -> u64 {
         let mut steps = 0;
         let check = std::mem::take(&mut self.check);
@@ -529,7 +468,6 @@ impl Engine {
         steps
     }
 
-    /// `BlockLightEngine.getEmission`; light is on everywhere.
     fn emission(c: &Ctx, s: StateId) -> i32 {
         c.p.emission(s)
     }
@@ -575,14 +513,12 @@ impl Engine {
         }
     }
 
-    /// `SkyLightEngine.updateSourcesInColumn`.
     fn update_sources_in_column(&mut self, c: &Ctx, x: i32, z: i32, lowest: i32) {
         let bottom = block_of(self.st.lowest);
         self.remove_sources_below(x, z, lowest, bottom);
         self.add_sources_above(c, x, z, lowest, bottom);
     }
 
-    /// `SkyLightEngine.removeSourcesBelow`.
     fn remove_sources_below(&mut self, x: i32, z: i32, lowest: i32, bottom: i32) {
         if lowest <= bottom {
             return;
@@ -608,7 +544,6 @@ impl Engine {
         }
     }
 
-    /// `SkyLightEngine.addSourcesAbove`.
     fn add_sources_above(&mut self, c: &Ctx, x: i32, z: i32, lowest: i32, bottom: i32) {
         let neighbor_lowest = (c.lowest_source_y(x - 1, z).max(c.lowest_source_y(x + 1, z)))
             .max(c.lowest_source_y(x, z - 1).max(c.lowest_source_y(x, z + 1)));
@@ -632,7 +567,6 @@ impl Engine {
         }
     }
 
-    /// `propagateIncrease` of either engine.
     fn propagate_increase(&mut self, c: &Ctx, from: Pos, data: u64, level: i32) {
         let mut from_state = None;
         let empty_below = if self.st.sky { self.count_empty_sections_below_if_at_border(from) } else { 0 };
@@ -668,7 +602,6 @@ impl Engine {
         }
     }
 
-    /// `propagateDecrease` of either engine.
     fn propagate_decrease(&mut self, c: &Ctx, from: Pos, data: u64) {
         let empty_below = if self.st.sky { self.count_empty_sections_below_if_at_border(from) } else { 0 };
         let old_from = entry::level(data);
@@ -707,7 +640,6 @@ impl Engine {
         }
     }
 
-    /// `SkyLightEngine.countEmptySectionsBelowIfAtBorder`.
     fn count_empty_sections_below_if_at_border(&self, p: Pos) -> i32 {
         if p.y & 15 != 0 {
             return 0;
@@ -724,7 +656,6 @@ impl Engine {
         n
     }
 
-    /// `SkyLightEngine.propagateFromEmptySections`.
     fn propagate_from_empty_sections(&mut self, to: Pos, d: Dir, level: i32, increase: bool, empty_below: i32) {
         if empty_below == 0 {
             return;
@@ -764,7 +695,6 @@ impl Engine {
     }
 }
 
-/// The light engines of one simulated world, with the block changes they have yet to see.
 #[derive(Clone)]
 pub(crate) struct Light {
     props: Arc<Props>,
@@ -772,11 +702,11 @@ pub(crate) struct Light {
     on: bool,
     /// Non-air blocks per section, for `LevelChunkSection.hasOnlyAir`.
     counts: FxMap<Sec, u16>,
-    /// The lowest sky source of each column that has ever held a block, as `ChunkSkyLightSources`.
+    /// The lowest sky source of each column that has ever held a block.
     sources: FxMap<(i32, i32), i32>,
     block: Engine,
     sky: Engine,
-    /// `DimensionType.hasSkyLight`: without it there is no sky engine, and sky light reads 0.
+    /// Without it there is no sky engine, and sky light reads 0.
     has_skylight: bool,
 }
 
@@ -793,7 +723,6 @@ impl Light {
         }
     }
 
-    /// Runs every block change the engines have not seen yet.
     fn update(&mut self, w: &Blocks) {
         let changes = if self.on {
             w.take_log()
@@ -805,19 +734,18 @@ impl Light {
         self.apply(changes, w);
     }
 
-    /// Every block of `w` as a change from air, the way the first question lights a world.
+    /// Every block of `w` as a change from air.
     pub(crate) fn whole(w: &Blocks, air: StateId) -> Vec<(Pos, StateId, StateId)> {
         let mut all: Vec<(Pos, StateId)> = w.iter().collect();
         all.sort_by_key(|&(p, _)| (p.y, p.z, p.x));
         all.into_iter().map(|(p, s)| (p, air, s)).collect()
     }
 
-    /// Whether the light engines look again when `new` takes the place of `old`.
     pub(crate) fn differs(&self, old: StateId, new: StateId) -> bool {
         self.props.different(old, new)
     }
 
-    /// Runs `changes` of `w`, already made there; returns how many queue entries it took.
+    /// `changes` are already made in `w`. Returns how many queue entries it took.
     pub(crate) fn apply(&mut self, changes: Vec<(Pos, StateId, StateId)>, w: &Blocks) -> u64 {
         if changes.is_empty() {
             return 0;
@@ -878,10 +806,9 @@ impl Light {
     }
 }
 
-/// The lowest sky source of a column, as `ChunkSkyLightSources` keeps it: the top of the highest
-/// edge between two blocks that light cannot pass straight down, or `i32::MIN` when there is none.
-/// This is `findLowestSourceY`; `update`, for a block set in a running world, also sees the edge
-/// under the lowest layer, which changes only the light below the world.
+/// `ChunkSkyLightSources.findLowestSourceY`; `i32::MIN` when there is no source. The game's
+/// `update` also sees the edge under the lowest layer, which changes only the light below the
+/// world.
 fn lowest_source_y(p: &Props, w: &Blocks, x: i32, z: i32) -> i32 {
     let mut top = p.air;
     for y in (w.min_y()..=w.max_y()).rev() {
@@ -895,14 +822,12 @@ fn lowest_source_y(p: &Props, w: &Blocks, x: i32, z: i32) -> i32 {
 }
 
 impl Sim {
-    /// Runs the light updates the block changes so far call for, as the game does at the end of
-    /// a tick. The light readers run it themselves.
+    /// The light readers run this themselves.
     pub fn update_light(&self) {
         self.light.borrow_mut().update(&self.world);
     }
 
-    /// Runs the light updates, and gives the chunks whose light they touched
-    /// (`LightChunkGetter.onLightUpdate`).
+    /// Returns the chunks whose light the updates touched (`LightChunkGetter.onLightUpdate`).
     pub(crate) fn light_changes(&mut self) -> Vec<(i32, i32)> {
         let light = self.light.get_mut();
         for st in [&mut light.block.st, &mut light.sky.st] {
@@ -918,21 +843,17 @@ impl Sim {
         all
     }
 
-    /// Lights the changes logged so far if there are many, so the log stays small.
     pub(crate) fn bound_light_log(&self) {
         if self.world.log_len() > LOG_LIMIT {
             self.update_light();
         }
     }
 
-    /// The block light at `pos`: `getBrightness(LightLayer.BLOCK, pos)`.
     pub fn block_light(&self, pos: Pos) -> i32 {
         self.update_light();
         self.light.borrow().block.st.value(pos)
     }
 
-    /// The sky light at `pos`: `getBrightness(LightLayer.SKY, pos)`, 0 in a dimension without sky
-    /// light, whose `LevelLightEngine` has no sky engine.
     pub fn sky_light(&self, pos: Pos) -> i32 {
         if !self.dimension_type().has_skylight {
             return 0;
@@ -942,16 +863,15 @@ impl Sim {
         if light.has_skylight { light.sky.st.value(pos) } else { 0 }
     }
 
-    /// `Level.getRawBrightness`: the brighter of the block light and the sky light less
-    /// `sky_darken` (`Level.getSkyDarken`, 0 at noon and 11 at midnight in clear weather).
+    /// `sky_darken` is `Level.getSkyDarken`: 0 at noon and 11 at midnight in clear weather.
     pub fn raw_brightness(&self, pos: Pos, sky_darken: i32) -> i32 {
         let sky = self.sky_light(pos) - sky_darken;
         let block = self.block_light(pos);
         block.max(sky)
     }
 
-    /// `LightEngine.getLightDampeningInto(from, to, direction, to.getLightDampening())`: 16 when
-    /// the two shapes together close the face between them, else how much `to` dims light.
+    /// `LightEngine.getLightDampeningInto`: 16 when the two shapes together close the face between
+    /// them.
     pub(crate) fn light_dampening_into(&self, from: StateId, to: StateId, d: rdk_core::Dir) -> i32 {
         let light = self.light.borrow();
         let p = &light.props;
@@ -959,7 +879,6 @@ impl Sim {
         if p.empty_shape(from) && p.empty_shape(to) || !p.shape_occludes(from, to, d) { simple } else { 16 }
     }
 
-    /// `BlockAndLightGetter.canSeeSky`: whether the sky light at `pos` is 15.
     pub fn can_see_sky(&self, pos: Pos) -> bool {
         self.sky_light(pos) >= 15
     }

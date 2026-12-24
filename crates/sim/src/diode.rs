@@ -1,6 +1,3 @@
-//! Repeaters, comparators, redstone torches and observers. Mirrors `DiodeBlock`, `RepeaterBlock`,
-//! `ComparatorBlock`, `RedstoneTorchBlock`, `RedstoneWallTorchBlock` and `ObserverBlock`.
-
 use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::level::flag;
@@ -14,7 +11,6 @@ impl Sim {
         self.p.dir(s, P::Facing)
     }
 
-    /// `DiodeBlock.canSurviveOn`.
     pub(crate) fn diode_can_survive_on(&self, below: Pos) -> bool {
         self.sturdy_pos(below, Dir::Up, Support::Rigid)
     }
@@ -23,9 +19,7 @@ impl Sim {
         if self.p.kind(s) == Kind::Repeater { self.p.int(s, P::Delay) * 2 } else { 2 }
     }
 
-    /// `DiodeBlock.getInputSignal`, with the comparator's analog reading
-    /// (`ComparatorBlock.getInputSignal`): through a conductor, the stronger of the block behind
-    /// it and the one item frame there facing the same way.
+    /// `DiodeBlock.getInputSignal`; for a comparator, `ComparatorBlock.getInputSignal`.
     fn diode_input(&mut self, pos: Pos, s: StateId) -> i32 {
         let dir = self.facing(s);
         let t = pos.offset(dir);
@@ -59,12 +53,10 @@ impl Sim {
     }
 
     /// `AbstractContainerMenu.getRedstoneSignalFromContainer` asks for each slot, so a comparator
-    /// draws the loot table of a container that was never opened (both halves of a chest).
+    /// draws the loot table of a container that was never opened.
     fn unpack_for_analog(&mut self, pos: Pos) {
         // A detector rail reads the slots of the minecart on it.
         self.detector_unpack_loot(pos);
-        // A shelf and a chiseled bookshelf have no table, and `CrafterBlockEntity
-        // .getRedstoneSignal` reads its slots through `getItem` as the rest do.
         if self.bes.get(pos).is_none() {
             return;
         }
@@ -77,7 +69,7 @@ impl Sim {
         }
     }
 
-    /// `DiodeBlock.getAlternateSignal`: the stronger side input.
+    /// `DiodeBlock.getAlternateSignal`.
     fn diode_side(&self, pos: Pos, s: StateId) -> i32 {
         let dir = self.facing(s);
         let only_diodes = self.p.kind(s) == Kind::Repeater;
@@ -126,7 +118,7 @@ impl Sim {
         self.is_diode(os) && self.facing(os) != d
     }
 
-    /// `DiodeBlock.updateNeighborsInFront`, and `ObserverBlock`'s, which sets no `up`.
+    /// Also `ObserverBlock.updateNeighborsInFront`, which gives no `up`.
     pub(crate) fn update_neighbors_in_front(&mut self, pos: Pos, s: StateId) {
         let dir = self.facing(s);
         let front = pos.offset(dir.opposite());
@@ -202,7 +194,6 @@ impl Sim {
         }
     }
 
-    /// `ComparatorBlock.refreshOutputState`.
     pub(crate) fn comparator_refresh(&mut self, pos: Pos, s: StateId) {
         let out = self.comparator_calculate(pos, s);
         let old = self.comparator_output(pos);
@@ -231,7 +222,6 @@ impl Sim {
         }
     }
 
-    /// `RepeaterBlock.useWithoutItem` and `ComparatorBlock.useWithoutItem`.
     pub(crate) fn diode_use(&mut self, s: StateId, pos: Pos) {
         if self.p.kind(s) == Kind::Repeater {
             self.set_block(pos, self.p.cycle(s, P::Delay), flag::ALL);
@@ -251,8 +241,6 @@ impl Sim {
         }
     }
 
-    // Redstone torches.
-
     fn torch_powered(&self, s: StateId, pos: Pos) -> bool {
         if self.p.kind(s) == Kind::RedstoneWallTorch {
             let o = self.facing(s).opposite();
@@ -263,7 +251,7 @@ impl Sim {
     }
 
     pub(crate) fn torch_notify(&mut self, s: StateId, pos: Pos) {
-        // `randomOrientation`, which `RedstoneWallTorchBlock` overrides.
+        // `RedstoneWallTorchBlock.randomOrientation` gives a front; the standing torch gives none.
         let front = (self.p.kind(s) == Kind::RedstoneWallTorch).then(|| self.facing(s).opposite());
         let orientation = self.initial_orientation(front, Some(Dir::Up));
         for d in Dir::ALL {
@@ -302,8 +290,6 @@ impl Sim {
             self.schedule(pos, b, 2, priority::NORMAL);
         }
     }
-
-    // Observers.
 
     pub(crate) fn observer_tick(&mut self, s: StateId, pos: Pos) {
         if self.p.flag(s, P::Powered) {

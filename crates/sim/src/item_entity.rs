@@ -1,22 +1,16 @@
-//! Dropped items, as `ItemEntity`: how they are thrown, fall, slide, float and get pushed by
-//! water, merge with each other, and get picked up by hoppers. Throws draw from the level's
-//! randomness, as the game's do.
-
 use crate::Sim;
 use crate::entity::{Aabb, EntityKind, cell, intersects};
 use crate::world::Stack;
 use rdk_core::{Dir, Pos};
 
-/// `ItemEntity.LIFETIME`.
 const LIFETIME: i32 = 6000;
-/// `Hopper.SUCK_AABB`, relative to the hopper's block.
+/// Relative to the hopper's block.
 const SUCK: Aabb = [0.0, 0.6875, 0.0, 1.0, 2.0, 1.0];
 
 impl Sim {
-    /// `new ItemEntity(level, x, y, z, stack)`: it hops up with a little random sideways speed.
     pub(crate) fn spawn_item(&mut self, at: [f64; 3], stack: Stack, pickup_delay: i32) -> usize {
         let i = self.add_entity(EntityKind::Item { stack, age: 0, pickup_delay }, at, [0.0, 0.2, 0.0]);
-        // Its own generator: `bobOffs`, the yaw, then the sideways speed.
+        // The item's own generator draws `bobOffs` and the yaw before the sideways speed.
         let r = &mut self.entities[i].random;
         r.next_float();
         r.next_float();
@@ -27,23 +21,21 @@ impl Sim {
         i
     }
 
-    /// `new ItemEntity(level, x, y, z, stack, deltaX, deltaY, deltaZ)`: moving as given.
     pub(crate) fn spawn_item_moving(&mut self, at: [f64; 3], stack: Stack, vel: [f64; 3]) -> usize {
         let i = self.add_entity(EntityKind::Item { stack, age: 0, pickup_delay: 0 }, at, vel);
-        // Its own generator: `bobOffs` and the yaw.
+        // The item's own generator draws `bobOffs` and the yaw.
         let r = &mut self.entities[i].random;
         r.next_float();
         r.next_float();
         i
     }
 
-    /// `DefaultDispenseItemBehavior.spawnItem`: thrown from `from` toward `dir`, with `accuracy` 6
-    /// as dispensers, droppers and crafters use.
+    /// Dispensers, droppers and crafters use an accuracy of 6.
     pub(crate) fn throw_item(&mut self, from: [f64; 3], dir: Dir, stack: Stack) {
         self.throw_item_with(from, dir, stack, 6);
     }
 
-    /// `DefaultDispenseItemBehavior.spawnItem` with its `accuracy`.
+    /// `DefaultDispenseItemBehavior.spawnItem`.
     pub(crate) fn throw_item_with(&mut self, from: [f64; 3], dir: Dir, stack: Stack, accuracy: i32) {
         let mut at = from;
         at[1] -= if matches!(dir, Dir::Up | Dir::Down) { 0.125 } else { 0.15625 };
@@ -61,7 +53,6 @@ impl Sim {
         self.chance(p, "throws an item, whose speed is drawn by chance");
     }
 
-    /// `DispenserBlock.getDispensePosition`.
     pub(crate) fn dispense_position(pos: Pos, dir: Dir) -> [f64; 3] {
         let s = Pos::new(0, 0, 0).offset(dir);
         [
@@ -78,7 +69,6 @@ impl Sim {
         }
     }
 
-    /// `ItemEntity.tick`.
     pub(crate) fn item_tick(&mut self, i: usize) {
         if self.item_stack(i).is_none_or(|s| s.count == 0) {
             self.entities[i].alive = false;
@@ -88,7 +78,6 @@ impl Sim {
         self.handle_portal(i);
         self.fluid_interaction(i);
         self.burn_tick(i);
-        // `checkBelowWorld`.
         if self.entities[i].pos[1] < (self.min_y() - 64) as f64 {
             self.entities[i].alive = false;
         }
@@ -160,7 +149,6 @@ impl Sim {
         }
     }
 
-    /// `Entity.moveTowardsClosestSpace`: pushed out of a block toward the nearest open side.
     pub(crate) fn move_towards_closest_space(&mut self, i: usize, x: f64, y: f64, z: f64) {
         let pos = Pos::new(cell(x), cell(y), cell(z));
         let d = [x - pos.x as f64, y - pos.y as f64, z - pos.z as f64];
@@ -185,7 +173,6 @@ impl Sim {
                 best = dir;
             }
         }
-        // RANDOM: `float speed = this.random.nextFloat() * 0.2F + 0.1F`.
         let speed = (self.entities[i].random.next_float() * 0.2 + 0.1) as f64;
         self.chance(Pos::new(cell(x), cell(y), cell(z)), "pushes an entity out of a block at a speed drawn by chance");
         let step = Pos::new(0, 0, 0).offset(best);
@@ -201,7 +188,6 @@ impl Sim {
         self.entities[i].vel = nv;
     }
 
-    /// `ItemEntity.isMergable`.
     fn mergable(&self, i: usize) -> bool {
         let e = &self.entities[i];
         match &e.kind {
@@ -212,7 +198,6 @@ impl Sim {
         }
     }
 
-    /// `ItemEntity.mergeWithNeighbours`.
     pub(crate) fn merge_with_neighbours(&mut self, i: usize) {
         if !self.mergable(i) {
             return;
@@ -231,7 +216,6 @@ impl Sim {
         }
     }
 
-    /// `ItemEntity.tryToMerge`: the smaller stack goes into the larger.
     fn try_to_merge(&mut self, i: usize, j: usize) {
         let (Some(a), Some(b)) = (self.item_stack(i).cloned(), self.item_stack(j).cloned()) else { return };
         if self.entities[i].target != self.entities[j].target || a.count + b.count > b.max || !a.same_kind(&b) {
@@ -257,7 +241,6 @@ impl Sim {
         }
     }
 
-    /// `HopperBlockEntity.entityInside`.
     pub(crate) fn hopper_entity_inside(&mut self, pos: Pos, i: usize) {
         if self.item_stack(i).is_none_or(|s| s.count == 0) {
             return;
@@ -278,10 +261,8 @@ impl Sim {
         }
     }
 
-    /// `Containers.dropItemStack`: from a spot in the block drawn by chance, in stacks of 10 to 30
-    /// tossed up at a speed drawn by chance.
     pub(crate) fn drop_item_stack(&mut self, at: [f64; 3], stack: Stack) {
-        // `EntityTypes.ITEM.getWidth()`.
+        // The width of an item entity.
         let size = 0.25f32 as f64;
         let (range, half) = (1.0 - size, size / 2.0);
         let r = &mut self.random;
@@ -302,8 +283,7 @@ impl Sim {
         self.chance(p, "drops items at a spot and speed drawn by chance");
     }
 
-    /// Puts an item entity where `/summon` would, with the game's entity id `eid`, which decides
-    /// on which ticks an item lying still checks the blocks it is in.
+    /// `eid` decides on which ticks an item lying still checks the blocks it is in.
     pub fn summon_item(&mut self, at: [f64; 3], vel: [f64; 3], item: &str, count: u32, eid: u64) {
         let max = self.p.data.item(item).map_or(64, |i| i.max_stack);
         let stack = Stack { item: item.to_string(), count, max, components: None };
@@ -311,7 +291,7 @@ impl Sim {
         self.entities.renumber(i, eid);
     }
 
-    /// Puts an item entity holding `stack`, components and all; returns its entity id.
+    /// Returns the entity id.
     pub fn summon_stack(&mut self, at: [f64; 3], vel: [f64; 3], stack: Stack) -> u64 {
         let i = self.add_entity(EntityKind::Item { stack, age: 0, pickup_delay: 0 }, at, vel);
         self.entities[i].uid
@@ -324,7 +304,6 @@ impl Sim {
         self.items_in(&area)
     }
 
-    /// The item entity's stack, to hand to a container, and what is left of it afterwards.
     pub(crate) fn take_item_entity(&mut self, i: usize) -> Option<Stack> {
         self.item_stack(i).cloned().filter(|s| s.count > 0)
     }
@@ -346,7 +325,6 @@ impl Sim {
     }
 }
 
-/// `ItemEntity.setFluidMovement`.
 fn fluid_movement(v: &mut [f64; 3], m: f64) {
     v[0] *= m;
     v[1] += if v[1] < 0.06f32 as f64 { 5.0e-4f32 as f64 } else { 0.0 };

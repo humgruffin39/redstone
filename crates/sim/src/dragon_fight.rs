@@ -1,11 +1,6 @@
-//! `EnderDragonFight`: what the End does about its dragon: it finds or makes one while a player
-//! is near, opens the exit portal and a gateway when it dies, and brings it back when four end
-//! crystals are put around the portal (`DragonRespawnStage`). Also the features it builds with:
-//! `EndPodiumFeature`, `EndSpikeFeature` and `EndGatewayFeature`.
-//!
-//! A world of the End starts as one whose dragon is dead and gone, as in most worlds that are
-//! built in; [`Sim::begin_dragon_fight`] makes it a world nobody has been to. The boss bar
-//! is left out.
+//! `EnderDragonFight`, `DragonRespawnStage` and the features they build with, without the boss bar.
+//! A world of the End starts as one whose dragon is dead, as in most worlds that are built in;
+//! [`Sim::begin_dragon_fight`] makes it a world nobody has been to.
 
 use crate::Sim;
 use crate::entity::EntityKind;
@@ -19,10 +14,10 @@ use crate::random::LegacyRandom;
 use rdk_core::{Dir, Pos};
 use std::f64::consts::PI;
 
-/// `DRAGON_SPAWN_Y`: where a new dragon appears and the beams of a respawn point.
+/// Also where the beams of a respawn point.
 const DRAGON_SPAWN: Pos = Pos { x: 0, y: 128, z: 0 };
 
-/// `BlockPos.betweenClosed` goes through a box with x first, then y, then z.
+/// The order of `BlockPos.betweenClosed`: x first, then y, then z.
 fn between(a: Pos, b: Pos) -> impl Iterator<Item = Pos> {
     (a.z..=b.z).flat_map(move |z| (a.y..=b.y).flat_map(move |y| (a.x..=b.x).map(move |x| Pos::new(x, y, z))))
 }
@@ -31,7 +26,7 @@ fn at(p: Pos, dx: i32, dy: i32, dz: i32) -> Pos {
     Pos::new(p.x + dx, p.y + dy, p.z + dz)
 }
 
-/// `DragonRespawnStage`, but for `END`, which is no stage of its own.
+/// `DragonRespawnStage` without `END`, which only ends the sequence.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RespawnStage {
     Start,
@@ -40,16 +35,15 @@ pub enum RespawnStage {
     SummoningDragon,
 }
 
-/// The state of an `EnderDragonFight`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DragonFight {
     pub needs_state_scanning: bool,
     pub dragon_killed: bool,
     pub previously_killed: bool,
-    /// The dragon of the fight, by entity id.
+    /// By entity id.
     pub dragon: Option<u64>,
     pub exit_portal: Option<Pos>,
-    /// The gateways still to come, by their place on the ring; the last comes first.
+    /// By their place on the ring; the last comes first.
     pub gateways: Vec<i32>,
     pub respawn_stage: Option<RespawnStage>,
     pub respawn_time: i32,
@@ -63,7 +57,6 @@ pub struct DragonFight {
 }
 
 impl DragonFight {
-    /// `createDefault` and `init`, for a world of `seed`.
     fn fresh(seed: i64) -> DragonFight {
         let mut gateways: Vec<i32> = (0..20).collect();
         shuffle(&mut gateways, &mut LegacyRandom::new(seed));
@@ -85,7 +78,7 @@ impl DragonFight {
         }
     }
 
-    /// `EnderDragonFight.CODEC` leaves out the crystals counted, the timers and the boss bar.
+    /// Resets what `EnderDragonFight.CODEC` leaves out.
     pub(crate) fn reload(&mut self) {
         self.alive_crystals = 0;
         self.ticks_since_dragon_seen = 0;
@@ -105,7 +98,6 @@ impl DragonFight {
     }
 }
 
-/// `EndSpikeFeature.EndSpike`: an obsidian pillar with a crystal on top.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct EndSpike {
     pub x: i32,
@@ -117,14 +109,13 @@ pub struct EndSpike {
 }
 
 impl EndSpike {
-    /// `getTopBoundingBox`: the whole height of the world.
+    /// The whole height any world can have.
     fn area(&self) -> [f64; 6] {
         let (x, z, r) = (self.x, self.z, self.radius);
         [(x - r) as f64, -2032.0, (z - r) as f64, (x + r) as f64, 2031.0, (z + r) as f64]
     }
 }
 
-/// `EndSpikeFeature.getSpikesForLevel`: the ten pillars of a world of `seed`.
 pub fn end_spikes(seed: i64) -> Vec<EndSpike> {
     let key = LegacyRandom::new(seed).next_long() & 65535;
     let mut sizes: Vec<i32> = (0..10).collect();
@@ -142,8 +133,7 @@ pub fn end_spikes(seed: i64) -> Vec<EndSpike> {
     sizes.iter().enumerate().map(spike).collect()
 }
 
-/// The bedrock of `exitPortalPattern` as (right, down, forwards): the pillar, the rim with the
-/// pillar's foot, and what is under them.
+/// The bedrock of `exitPortalPattern` as (right, down, forwards).
 fn exit_portal_pattern() -> Vec<(i32, i32, i32)> {
     const RIM: [&str; 7] = ["  ###  ", " #   # ", "#     #", "#  #  #", "#     #", " #   # ", "  ###  "];
     const BASE: [&str; 7] = ["       ", "  ###  ", " ##### ", " ##### ", " ##### ", "  ###  ", "       "];
@@ -156,12 +146,11 @@ fn exit_portal_pattern() -> Vec<(i32, i32, i32)> {
     out
 }
 
-/// A `BlockPatternMatch` of the exit portal: its corner, forwards and up.
+/// Corner, forwards and up.
 #[derive(Clone, Copy)]
 struct PortalMatch(Pos, Dir, Dir);
 
 impl PortalMatch {
-    /// `BlockPattern.translateAndRotate`.
     fn block(&self, right: i32, down: i32, forwards: i32) -> Pos {
         let PortalMatch(origin, f, u) = *self;
         let step = |d: Dir| {
@@ -176,48 +165,44 @@ impl PortalMatch {
 }
 
 impl Sim {
-    /// `ServerLevel.getDragonFight`: the state of the End's fight, `None` in other dimensions.
+    /// `None` in other dimensions.
     pub fn dragon_fight(&self) -> Option<&DragonFight> {
         self.dragon_fight.as_ref()
     }
 
-    /// The fight, to set what a world has saved of it.
+    /// For setting what a world has saved of it.
     pub fn dragon_fight_mut(&mut self) -> Option<&mut DragonFight> {
         self.dragon_fight.as_mut()
     }
 
-    /// Makes the End one nobody has been to: when a player comes within 192 blocks of the middle,
-    /// the exit portal and the dragon appear.
+    /// Makes the End one nobody has been to: the exit portal and the dragon appear when a player
+    /// comes within 192 blocks of the middle.
     pub fn begin_dragon_fight(&mut self) {
         if self.dimension_type().has_ender_dragon_fight {
             self.dragon_fight = Some(DragonFight::fresh(self.world_seed));
         }
     }
 
-    /// The End's pillars (`EndSpikeFeature.getSpikesForLevel`) by the world's seed.
     pub fn end_spikes(&self) -> Vec<EndSpike> {
         end_spikes(self.world_seed)
     }
 
-    /// Builds the End's pillars with their crystals, as the terrain has them.
     pub fn place_end_spikes(&mut self) {
         for spike in self.end_spikes() {
             self.place_end_spike(&spike, false, None);
         }
     }
 
-    /// The fight, where there is one.
     fn fight(&mut self) -> &mut DragonFight {
         self.dragon_fight.as_mut().expect("the dragon fight")
     }
 
-    /// `EnderDragonFight.tick`.
     pub(crate) fn dragon_fight_tick(&mut self) {
         let Some(f) = self.dragon_fight.as_mut() else { return };
         f.ticks_since_player_scan += 1;
         if f.ticks_since_player_scan >= 20 {
             f.ticks_since_player_scan = 0;
-            // `validPlayer`: alive and within 192 of the dragon's spawn.
+            // `EnderDragonFight.validPlayer`.
             let near = |i: usize| {
                 let p = self.entities[i].pos;
                 self.entities[i].alive
@@ -228,7 +213,7 @@ impl Sim {
             let watched = (0..self.entities.len()).any(near);
             self.fight().watched = watched;
         }
-        // `EnderDragonFight.tick` loads the arena while a player watches, and waits for it.
+        // The game waits for the arena to load while a player watches.
         if !self.fight().watched {
             self.remove_ticket_with_radius(crate::TicketType::Dragon, (0, 0), 9);
             return;
@@ -262,7 +247,6 @@ impl Sim {
             f.ticks_since_dragon_seen >= 1200
         };
         if missing {
-            // `findOrCreateDragon`.
             match self.first_dragon() {
                 Some(uid) => self.fight().dragon = Some(uid),
                 None => {
@@ -277,7 +261,6 @@ impl Sim {
         }
     }
 
-    /// `ServerLevel.getDragons().get(0)`.
     fn first_dragon(&self) -> Option<u64> {
         let dragon = |&i: &usize| {
             self.entities[i].alive
@@ -287,9 +270,8 @@ impl Sim {
         (0..self.entities.len()).find(dragon).map(|i| self.entities[i].uid)
     }
 
-    /// `scanState`: what the blocks tell of a world without a saved fight.
+    /// `scanState`: works out the fight of a world that has none saved.
     fn dragon_fight_scan(&mut self) {
-        // `hasActiveExitPortal`.
         let active = !self.end_portal_blocks().is_empty();
         self.fight().previously_killed = active;
         if !active && self.find_exit_portal().is_none() {
@@ -311,7 +293,7 @@ impl Sim {
         }
     }
 
-    /// The end portal blocks within eight chunks of the middle, as the chunks list them.
+    /// Within eight chunks of the middle.
     fn end_portal_blocks(&self) -> Vec<Pos> {
         let mut out = Vec::new();
         for x in -8..=8 {
@@ -322,7 +304,7 @@ impl Sim {
         out
     }
 
-    /// `findExitPortal`, which also remembers where it is.
+    /// Also remembers where it is.
     fn find_exit_portal(&mut self) -> Option<PortalMatch> {
         let pattern = exit_portal_pattern();
         let mut found = self.end_portal_blocks().into_iter().find_map(|p| self.match_exit_portal(&pattern, p));
@@ -337,7 +319,7 @@ impl Sim {
         found
     }
 
-    /// `BlockPattern.find` of the exit portal from `origin` on.
+    /// `BlockPattern.find`.
     fn match_exit_portal(&self, pattern: &[(i32, i32, i32)], origin: Pos) -> Option<PortalMatch> {
         const DIRS: [Dir; 6] = [Dir::Down, Dir::Up, Dir::North, Dir::South, Dir::West, Dir::East];
         for p in between(origin, at(origin, 6, 6, 6)) {
@@ -353,7 +335,6 @@ impl Sim {
         None
     }
 
-    /// `updateCrystalCount`: the crystals on the pillars.
     fn update_crystal_count(&mut self) {
         let count: usize = self.end_spikes().iter().map(|s| self.crystals_in(&s.area()).len()).sum();
         let f = self.fight();
@@ -365,13 +346,12 @@ impl Sim {
         self.entities_in(area, |e| e.alive && matches!(e.kind, EntityKind::EndCrystal { .. }))
     }
 
-    /// `createNewDragon`: over the middle, facing a way drawn from the level.
     fn create_new_dragon(&mut self) -> Option<u64> {
         let to = [DRAGON_SPAWN.x as f64, DRAGON_SPAWN.y as f64, DRAGON_SPAWN.z as f64];
         let uid = self.summon_mob("ender_dragon", to, &MobOptions { reason: None, ..Default::default() })?;
         self.dragon_set_in_fight(uid);
         self.dragon_set_phase(uid, DragonPhase::HoldingPattern);
-        // RANDOM: `this.level.getRandom().nextFloat() * 360.0F`.
+        // RANDOM: the yaw.
         let yaw = self.random.next_float() * 360.0;
         if let Some(l) = self.living_by_id_mut(uid) {
             l.y_rot = yaw;
@@ -381,22 +361,19 @@ impl Sim {
         Some(uid)
     }
 
-    /// `updateDragon`: the fight has seen its dragon.
+    /// `EnderDragonFight.updateDragon`.
     pub(crate) fn dragon_fight_saw(&mut self, dragon: u64) {
         if let Some(f) = self.dragon_fight.as_mut().filter(|f| f.dragon == Some(dragon)) {
             f.ticks_since_dragon_seen = 0;
         }
     }
 
-    /// `setDragonKilled`: the exit portal opens, a gateway appears, and the first dragon leaves
-    /// an egg.
     pub(crate) fn dragon_fight_killed(&mut self, dragon: u64) {
         if self.dragon_fight.as_ref().is_none_or(|f| f.dragon != Some(dragon)) {
             return;
         }
         self.spawn_exit_portal(true);
         if let Some(gateway) = self.fight().gateways.pop() {
-            // `spawnNewGateway`.
             let angle = 2.0 * (-PI + PI / 20.0 * gateway as f64);
             let (x, z) = ((96.0 * angle.cos()).floor() as i32, (96.0 * angle.sin()).floor() as i32);
             self.place_end_gateway(Pos::new(x, 75, z));
@@ -410,8 +387,6 @@ impl Sim {
         f.dragon_killed = true;
     }
 
-    /// `onCrystalDestroyed`: one of the four that bring the dragon back stops that; any other
-    /// may hurt the dragon.
     pub(crate) fn dragon_fight_crystal_destroyed(&mut self, crystal: u64, pos: Pos, src: &DamageSource) {
         let Some(f) = self.dragon_fight.as_ref() else { return };
         if f.respawn_stage.is_some() && f.respawn_crystals.contains(&crystal) {
@@ -424,7 +399,6 @@ impl Sim {
         }
     }
 
-    /// `abortRespawnSequence`.
     fn abort_dragon_respawn(&mut self) {
         let f = self.fight();
         f.respawn_stage = None;
@@ -433,7 +407,6 @@ impl Sim {
         self.spawn_exit_portal(true);
     }
 
-    /// `resetSpikeCrystals`.
     fn reset_spike_crystals(&mut self) {
         for spike in self.end_spikes() {
             for i in self.crystals_in(&spike.area()) {
@@ -445,8 +418,7 @@ impl Sim {
         }
     }
 
-    /// `tryRespawn`, when a player has put an end crystal down: with one on each side of the exit
-    /// portal a dead dragon comes back.
+    /// `EnderDragonFight.tryRespawn`, after a player places an end crystal.
     pub(crate) fn dragon_fight_try_respawn(&mut self) {
         if self.dragon_fight.as_ref().is_none_or(|f| !f.dragon_killed || f.respawn_stage.is_some()) {
             return;
@@ -465,7 +437,7 @@ impl Sim {
             }
             crystals.extend(found.into_iter().map(|i| self.entities[i].uid));
         }
-        // `respawnDragon`: every exit portal turns into end stone.
+        // `respawnDragon` turns every exit portal into end stone.
         while let Some(m) = self.find_exit_portal() {
             for x in 0..7 {
                 for y in 0..7 {
@@ -486,7 +458,7 @@ impl Sim {
         self.fight().respawn_crystals = crystals;
     }
 
-    /// `DragonRespawnStage.tick`, `time` ticks into it. Its level events are only seen.
+    /// `time` is in ticks since the stage began. The level events are left out: they are only seen.
     fn dragon_respawn_tick(&mut self, stage: RespawnStage, crystals: &[u64], time: i32) {
         match stage {
             RespawnStage::Start => {
@@ -526,7 +498,6 @@ impl Sim {
                 if time < 100 {
                     return;
                 }
-                // `setRespawnStage(END)`.
                 let f = self.fight();
                 f.respawn_time = 0;
                 f.respawn_stage = None;
@@ -551,7 +522,6 @@ impl Sim {
         f.respawn_stage = Some(stage);
     }
 
-    /// `EndCrystal.setBeamTarget`.
     fn aim_crystals(&mut self, crystals: &[u64], to: Option<Pos>) {
         for &uid in crystals {
             if let Some(i) = self.index_of(uid)
@@ -562,16 +532,13 @@ impl Sim {
         }
     }
 
-    // The features.
-
-    /// `Feature.setBlock` with a block's default state.
+    /// `Feature.setBlock` with the block's default state.
     fn put_feature_block(&mut self, p: Pos, id: &str) {
         if let Some(b) = self.p.data.block_index(id) {
             self.set_block(p, self.p.default_of(b), flag::ALL);
         }
     }
 
-    /// `spawnExitPortal`: the podium, at the height of the ground the first time.
     fn spawn_exit_portal(&mut self, active: bool) {
         let origin = match self.fight().exit_portal {
             Some(p) => p,
@@ -588,17 +555,15 @@ impl Sim {
         self.place_end_podium(origin, active);
     }
 
-    /// `EndPodiumFeature.place`.
     fn place_end_podium(&mut self, origin: Pos, active: bool) {
         for p in between(at(origin, -4, -1, -4), at(origin, 4, 32, 4)) {
             let (dx, dy, dz) = (p.x - origin.x, p.y - origin.y, p.z - origin.z);
             let d = (dx * dx + dy * dy + dz * dz) as f64;
-            // `closerThan(origin, 2.5)` and `closerThan(origin, 3.5)`.
             let inside = d < 2.5 * 2.5;
             if !inside && d >= 3.5 * 3.5 {
                 continue;
             }
-            // What is there drops when the portal opens, but for where bedrock goes.
+            // What is there drops when the portal opens, except where bedrock goes.
             let (id, drops) = match dy {
                 ..0 if inside => ("minecraft:bedrock", false),
                 ..0 => ("minecraft:end_stone", active),
@@ -627,7 +592,7 @@ impl Sim {
         }
     }
 
-    /// `EndSpikeFeature.placeSpike`. The crystal's yaw, from a generator of its own, is not kept.
+    /// The crystal's yaw is not kept; it comes from a generator of its own.
     fn place_end_spike(&mut self, spike: &EndSpike, invulnerable: bool, beam_target: Option<Pos>) {
         let (r, h) = (spike.radius, spike.height);
         let foot = Pos::new(spike.x - r, self.min_y(), spike.z - r);
@@ -678,7 +643,7 @@ impl Sim {
         }
     }
 
-    /// `EndGatewayFeature.place` without an exit (`delayedExitSearch`).
+    /// Without an exit (`delayedExitSearch`).
     fn place_end_gateway(&mut self, origin: Pos) {
         for p in between(at(origin, -1, -2, -1), at(origin, 1, 2, 1)) {
             let (x, y, z) = (p.x == origin.x, p.y == origin.y, p.z == origin.z);

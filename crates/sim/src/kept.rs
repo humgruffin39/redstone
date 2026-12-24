@@ -1,5 +1,4 @@
-//! Bookshelves, jukeboxes, decorated pots and shelves as containers: blocks a hopper, dropper or
-//! crafter fills and empties whose items the simulator keeps in the block entity's saved tag.
+//! Containers whose items the simulator keeps in the block entity's saved tag.
 
 use crate::Sim;
 use crate::held::{slot_of, stack_to_nbt};
@@ -9,21 +8,15 @@ use crate::world::Stack;
 use rdk_core::Pos;
 use rdk_core::nbt::Nbt;
 
-/// Which of the four a container is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Kept {
-    /// `ChiseledBookShelfBlockEntity`.
     Books,
-    /// `JukeboxBlockEntity`.
     Record,
-    /// `DecoratedPotBlockEntity`.
     Pot,
-    /// `ShelfBlockEntity`.
     Shelf,
 }
 
 impl Kept {
-    /// The kind of container the block's class makes.
     pub(crate) fn of(info: &rdk_core::data::BlockInfo) -> Option<Kept> {
         [
             ("ChiseledBookShelfBlock", Kept::Books),
@@ -35,7 +28,6 @@ impl Kept {
         .find_map(|(class, k)| info.is_a(class).then_some(k))
     }
 
-    /// `Container.getContainerSize`.
     pub(crate) fn size(self) -> usize {
         match self {
             Kept::Books => 6,
@@ -44,7 +36,6 @@ impl Kept {
         }
     }
 
-    /// `Container.getMaxStackSize()`.
     pub(crate) fn max_stack(self) -> u32 {
         match self {
             Kept::Books | Kept::Record => 1,
@@ -54,7 +45,6 @@ impl Kept {
 }
 
 impl Sim {
-    /// `Container.getItem`.
     pub(crate) fn kept_item(&self, pos: Pos, k: Kept, slot: usize) -> Option<Stack> {
         let Some(Nbt::Compound(tag)) = self.bes.get(pos)?.nbt.as_ref() else { return None };
         let item = match k {
@@ -122,7 +112,6 @@ impl Sim {
         }
     }
 
-    /// `Container.canPlaceItem`.
     pub(crate) fn kept_can_place(&self, pos: Pos, k: Kept, slot: usize, st: &Stack) -> bool {
         let room = |max: u32| self.kept_item(pos, k, slot).is_none_or(|cur| cur.count < max.min(st.max));
         match k {
@@ -135,13 +124,11 @@ impl Sim {
         }
     }
 
-    /// `ItemTags.BOOKSHELF_BOOKS`.
     fn is_shelf_book(&self, st: &Stack) -> bool {
         self.p.data.item(&st.item).is_some_and(|i| i.has_tag("minecraft:bookshelf_books"))
     }
 
-    /// `ChiseledBookShelfBlockEntity.updateState`: the block shows which slots hold a book, and the
-    /// comparator reads the slot last touched.
+    /// `ChiseledBookShelfBlockEntity.updateState`. The comparator reads the slot last touched.
     fn bookshelf_changed(&mut self, pos: Pos, slot: usize) {
         self.set_be_tag(pos, "last_interacted_slot", Some(Nbt::Int(slot as i32)));
         let mut s = self.get(pos);
@@ -153,8 +140,7 @@ impl Sim {
         self.game_event_at(GameEvent::BlockChange, pos, Context::state(s));
     }
 
-    /// `JukeboxBlockEntity.setTheItem`: a record starts its song, and anything else stops the one
-    /// that plays.
+    /// `JukeboxBlockEntity.setTheItem`.
     pub(crate) fn jukebox_set_item(&mut self, pos: Pos, st: Option<&Stack>) {
         self.kept_put(pos, Kept::Record, 0, st);
         // `notifyItemChangedInJukebox`.
