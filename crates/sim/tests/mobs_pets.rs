@@ -628,6 +628,48 @@ fn a_fox_stays_awake_at_night() {
 fn a_fox_cub_trusts_the_player_who_bred_it() {
     let mut t = T::new();
     let pl = t.player([0.5, 1.0, 6.5], Some(("sweet_berries", 64)));
+/// `FoxAlertableEntitiesSelector` lets a sleeper be. `LivingEntity.isInWall` is false of whatever
+/// sleeps, which a fox does by its own flag.
+#[test]
+fn a_fox_sleeps_beside_a_sleeper_and_does_not_suffocate() {
+    for sleeper in [false, true] {
+        let mut t = T::new();
+        for x in -6i32..=6 {
+            for z in -6i32..=6 {
+                t.put((x, 3, z), "stone");
+                if x.abs() == 6 || z.abs() == 6 {
+                    t.put((x, 1, z), "stone");
+                    t.put((x, 2, z), "stone");
+                }
+            }
+        }
+        t.put((3, 1, 0), "red_bed[facing=east,part=foot]");
+        t.put((4, 1, 0), "red_bed[facing=east,part=head]");
+        t.sim.set_clock(6000);
+        let still = MobOptions { no_ai: true, ..Default::default() };
+        let v = t.sim.summon_mob("minecraft:villager", [2.5, 1.0, 2.5], &still).unwrap();
+        if sleeper {
+            let i = t.sim.entity_index(v).unwrap();
+            assert!(t.sim.start_sleeping(i, Pos::new(4, 1, 0)));
+        }
+        let f = t.summon("fox", [0.5, 1.0, 0.5]);
+        let sleeps = |t: &T| fox_ext(&t.sim, f).unwrap().is_sleeping();
+        let slept = (0..2000).any(|_| {
+            t.sim.run(1);
+            sleeps(&t)
+        });
+        assert_eq!(slept, sleeper);
+        if slept {
+            let at = t.pos(f).map(|v| v.floor() as i32);
+            let health = t.health(f);
+            t.put((at[0], at[1], at[2]), "stone");
+            t.sim.run(20);
+            assert!(sleeps(&t));
+            assert_eq!(t.health(f), health);
+        }
+    }
+}
+
     let a = t.summon("fox", [0.5, 1.0, 0.5]);
     let b = t.summon("fox", [1.5, 1.0, 0.5]);
     assert!(t.sim.interact_mob(a, pl, Slot::MainHand));

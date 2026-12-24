@@ -399,7 +399,7 @@ impl Sim {
 
     pub(crate) fn is_in_wall(&self, i: usize) -> bool {
         let e = &self.entities[i];
-        if e.no_physics {
+        if e.no_physics || self.is_sleeping(i) {
             return false;
         }
         let w = (e.size().0 * 0.8f32) as f64;

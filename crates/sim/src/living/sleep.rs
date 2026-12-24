@@ -1,6 +1,7 @@
 use crate::Sim;
 use crate::entity::CollCtx;
 use crate::level::flag;
+use crate::mob::kinds::FoxExt;
 use crate::mob::util::{cos, sin};
 use rdk_core::{Dir, Pos};
 
@@ -11,6 +12,12 @@ const STRAW_BED_SLEEP_HEIGHT: f64 = 0.25;
 
 impl Sim {
     pub fn is_sleeping(&self, i: usize) -> bool {
+        // A fox sleeps without a bed.
+        if self.is_mob(i)
+            && let Some(fox) = self.mob_ext::<FoxExt>(i)
+        {
+            return fox.is_sleeping();
+        }
         self.is_living(i) && self.living(i).sleeping.is_some()
     }
 

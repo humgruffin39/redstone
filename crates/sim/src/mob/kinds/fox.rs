@@ -364,8 +364,7 @@ fn alertable_selector(sim: &Sim, fox: Option<usize>, t: usize) -> bool {
     if fox.is_some_and(|f| sim.fox_trusts(f, t)) {
         return false;
     }
-    // The game also excludes whatever sleeps; here only crouching (`isDiscrete`) counts.
-    !sim.player_state(t).is_some_and(|p| p.crouching)
+    !sim.is_sleeping(t) && !sim.player_state(t).is_some_and(|p| p.crouching)
 }
 
 /// The game tests the time against `tickCount + 600`, which always passes.
