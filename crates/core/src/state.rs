@@ -3,10 +3,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
 use std::str::FromStr;
 
-/// A block state as the game writes it: `minecraft:repeater[delay=2,facing=north]`.
-///
-/// Properties are kept sorted by name, so two equal states compare equal. The `minecraft:`
-/// namespace is added when parsing and left out when printing.
+/// Properties stay sorted by name, so equal states compare equal. The `minecraft:` namespace is
+/// added when parsing and left out when printing.
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BlockState {
     pub name: String,
@@ -72,12 +70,10 @@ impl BlockState {
         matches!(self.name.as_str(), "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
     }
 
-    /// The block id without the `minecraft:` namespace.
     pub fn short_name(&self) -> &str {
         self.name.strip_prefix("minecraft:").unwrap_or(&self.name)
     }
 
-    /// The full form, `minecraft:` included, as the game parses it.
     pub fn full(&self) -> String {
         let mut s = self.name.clone();
         write_props(&mut s, &self.props);
@@ -101,7 +97,6 @@ fn write_props(s: &mut String, props: &[(String, String)]) {
     s.push(']');
 }
 
-/// Adds the `minecraft:` namespace to a bare id.
 pub fn full_name(name: &str) -> String {
     if name.contains(':') { name.to_string() } else { format!("minecraft:{name}") }
 }
@@ -139,7 +134,8 @@ impl<'de> Deserialize<'de> for BlockState {
     }
 }
 
-/// A block id with some of its properties: `repeater[powered=true]` matches every powered repeater.
+/// Matches states that have at least these properties: `repeater[powered=true]` matches every
+/// powered repeater.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct StatePattern(pub BlockState);
 
@@ -177,8 +173,7 @@ impl<'de> Deserialize<'de> for StatePattern {
     }
 }
 
-/// Properties that follow the signal rather than the build: a built machine at rest may differ in
-/// these from its schematic without anything being wrong.
+/// Properties that follow the signal, so a machine at rest may differ in them from its schematic.
 pub const SIGNAL_PROPS: &[&str] = &["power", "powered", "lit", "triggered", "enabled", "locked"];
 
 #[cfg(test)]

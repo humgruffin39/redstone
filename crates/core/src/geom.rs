@@ -2,7 +2,6 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
 use std::ops::{Add, Sub};
 
-/// A block position. Serialised as `[x, y, z]`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct Pos {
     pub x: i32,
@@ -71,7 +70,7 @@ impl Serialize for Pos {
     }
 }
 
-/// The furthest a position that is read may be from zero: `BlockPos` packs x and z into 26 bits.
+/// `BlockPos` packs x and z into 26 bits.
 const FURTHEST: i32 = 1 << 25;
 
 impl<'de> Deserialize<'de> for Pos {
@@ -84,7 +83,7 @@ impl<'de> Deserialize<'de> for Pos {
     }
 }
 
-/// A direction, in the game's own order: down, up, north, south, west, east.
+/// In the game's order.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 pub enum Dir {
     Down,
@@ -105,7 +104,7 @@ pub enum Axis {
 
 impl Dir {
     pub const ALL: [Dir; 6] = [Dir::Down, Dir::Up, Dir::North, Dir::South, Dir::West, Dir::East];
-    /// Clockwise seen from above, starting north, as `Direction.Plane.HORIZONTAL` iterates.
+    /// In the order `Direction.Plane.HORIZONTAL` iterates.
     pub const HORIZONTAL: [Dir; 4] = [Dir::North, Dir::East, Dir::South, Dir::West];
 
     pub const fn vec(self) -> Pos {
@@ -119,7 +118,7 @@ impl Dir {
         }
     }
 
-    /// The direction with the game's ordinal `i`, as `Direction.from3DDataValue`.
+    /// `Direction.from3DDataValue`.
     pub const fn from_index(i: usize) -> Dir {
         Dir::ALL[i % 6]
     }
@@ -151,7 +150,7 @@ impl Dir {
         !matches!(self, Dir::Down | Dir::Up)
     }
 
-    /// Rotates a horizontal direction clockwise seen from above; vertical ones are unchanged.
+    /// Vertical directions are unchanged.
     pub const fn clockwise(self) -> Dir {
         match self {
             Dir::North => Dir::East,
@@ -207,7 +206,7 @@ impl<'de> Deserialize<'de> for Dir {
     }
 }
 
-/// An inclusive box of block positions. Serialised as `[[x, y, z], [x, y, z]]`; either corner may come first.
+/// Both corners are inclusive.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Area {
     pub min: Pos,
@@ -256,14 +255,14 @@ impl Area {
         Area { min: self.min - Pos::new(n, n, n), max: self.max + Pos::new(n, n, n) }
     }
 
-    /// Index of `p` in x-fastest, then z, then y order: the order litematics and volumes use.
+    /// The order litematics use: x fastest, then z, then y.
     pub fn index(&self, p: Pos) -> usize {
         let s = self.size();
         let r = p - self.min;
         (r.y as usize * s.z as usize + r.z as usize) * s.x as usize + r.x as usize
     }
 
-    /// Positions in index order.
+    /// In [`Area::index`] order.
     pub fn iter(&self) -> impl Iterator<Item = Pos> + '_ {
         let (a, b) = (self.min, self.max);
         (a.y..=b.y).flat_map(move |y| (a.z..=b.z).flat_map(move |z| (a.x..=b.x).map(move |x| Pos::new(x, y, z))))

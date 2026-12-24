@@ -1,13 +1,8 @@
-//! Brewing recipes as the game's data files write them (`BrewingRecipe`), and the checks a
-//! brewing stand makes with them: which items go in its bottle slots and its ingredient slot, and
-//! what a bottle turns into.
-
 use crate::data::GameData;
 use crate::nbt::{Nbt, from_snbt, to_snbt};
 use serde_json::Value;
 
-/// `PotionIngredient`: the items it takes, each an item id or `#tag`, and when given, the
-/// potions they must hold.
+/// Each item is an item id or `#tag`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PotionIngredient {
     pub items: Vec<String>,
@@ -19,7 +14,7 @@ pub struct Brewing {
     pub id: String,
     pub input: PotionIngredient,
     pub reagent: PotionIngredient,
-    /// The bottle it gives: the item and its components as the game saves them.
+    /// The item and its components as the game saves them.
     pub output: (String, Option<String>),
 }
 
@@ -49,7 +44,6 @@ fn potion_ingredient(v: &Value) -> Option<PotionIngredient> {
 /// The only key of an object that stands for a tag JSON has no type for, written as SNBT.
 pub const TYPED: &str = "\0snbt";
 
-/// JSON as the game's codecs write it, read back as NBT: whole numbers as ints.
 pub fn json_to_nbt(v: &Value) -> Nbt {
     match v {
         Value::Object(m) if m.len() == 1 && m.contains_key(TYPED) => {
@@ -89,7 +83,6 @@ impl Brewing {
     }
 }
 
-/// The potion an item's saved components hold (`potion_contents`' `potion`), if any.
 pub fn potion_of(components: Option<&str>) -> Option<String> {
     let c = components?;
     let at = c.find("\"minecraft:potion_contents\":")?;
@@ -109,7 +102,6 @@ impl GameData {
         })
     }
 
-    /// `PotionIngredient.test`.
     fn potion_takes(&self, ing: &PotionIngredient, item: &str, components: Option<&str>) -> bool {
         if !self.takes_item(&ing.items, item) {
             return false;
@@ -122,18 +114,18 @@ impl GameData {
         }
     }
 
-    /// Whether the item goes in a brewing stand's ingredient slot (`BREWING_REAGENTS`).
+    /// `BREWING_REAGENTS`.
     pub fn brewing_reagent(&self, item: &str) -> bool {
         self.brewing.iter().any(|r| self.takes_item(&r.reagent.items, item))
     }
 
-    /// `PotionIngredient.isPotionInput`: whether the item goes in a bottle slot.
+    /// `PotionIngredient.isPotionInput`.
     pub fn brewing_input(&self, item: &str) -> bool {
         self.brewing.iter().any(|r| self.takes_item(&r.input.items, item))
             || self.item(item).is_some_and(|i| i.has_tag("minecraft:brewing_potion_inputs"))
     }
 
-    /// The first recipe that turns this bottle with this ingredient, in the game's order.
+    /// The first match in the game's order.
     pub fn brew(
         &self,
         input: (&str, Option<&str>),

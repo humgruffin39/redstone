@@ -1,12 +1,9 @@
-//! What the game says about its own blocks and items, as the bench mod dumps it.
-
 use crate::{BlockState, Dir};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
 
-/// A global block state id: an index into `GameData::states`.
 pub type StateId = u32;
 
 pub mod flags {
@@ -22,13 +19,11 @@ pub mod flags {
     pub const RANDOM_TICKS: u32 = 512;
     pub const SOLID: u32 = 1024;
     pub const EMPTY_COLLISION: u32 = 2048;
-    /// `BlockState.isSolidRender`: the occlusion shape is the full block.
     pub const SOLID_RENDER: u32 = 4096;
-    /// `BlockState.ignitedByLava`.
     pub const IGNITED_BY_LAVA: u32 = 8192;
 }
 
-/// How a block reacts to a piston, in the game's `PushReaction` order.
+/// In the game's `PushReaction` order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Push {
     PushPull,
@@ -38,7 +33,7 @@ pub enum Push {
     IgnoreEntity,
 }
 
-/// The kinds of support a face can give, as the game's `SupportType`.
+/// In the game's `SupportType` order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Support {
     Full,
@@ -57,24 +52,22 @@ pub struct BlockInfo {
     /// The block's own settings, such as `ticksToStayPressed` or `isSticky`.
     pub fields: Map<String, Value>,
     pub hardness: f32,
-    /// `Block.getExplosionResistance`; 0 in data dumped before it existed.
+    /// 0 in data dumped before it existed.
     pub resistance: f32,
-    /// `FireBlock.igniteOdds`: how readily fire takes to it, 0 for never.
+    /// `FireBlock.igniteOdds`, 0 for never.
     pub ignite: i32,
-    /// `FireBlock.burnOdds`: how readily fire burns it away, 0 for never.
+    /// `FireBlock.burnOdds`, 0 for never.
     pub burn: i32,
     pub item: String,
-    /// Block tags, such as `minecraft:walls`.
     pub tags: Vec<String>,
-    /// The note block instrument the block gives, such as `harp` or `zombie`.
+    /// The note block instrument, such as `harp` or `zombie`.
     pub instrument: String,
     /// Whether its block entity ticks on the server.
     pub ticker: bool,
-    /// `BlockBehaviour.Properties.requiresCorrectToolForDrops`.
     pub requires_tool: bool,
-    /// `Block.getLootTable`: the loot table it drops by, empty for none.
+    /// Empty for none.
     pub loot: String,
-    /// How entities move on it: friction, speed factor, jump factor and bounce restitution.
+    /// Friction, speed factor, jump factor and bounce restitution.
     pub motion: [f32; 4],
     /// The `OffsetType` its shapes move by: empty for none, `xz` or `xyz`.
     pub offset: String,
@@ -95,7 +88,6 @@ impl BlockInfo {
         self.overrides.iter().any(|m| m == method)
     }
 
-    /// The class whose version of `method` the block runs, if it overrides it.
     pub fn declarer(&self, method: &str) -> Option<&str> {
         self.declared.get(method).and_then(Value::as_str)
     }
@@ -116,7 +108,6 @@ impl BlockInfo {
         self.tags.iter().any(|t| t == tag)
     }
 
-    /// The state id for property value indices.
     pub fn state_for(&self, values: &[u8]) -> StateId {
         self.first_state + values.iter().zip(&self.strides).map(|(&v, &s)| v as u32 * s).sum::<u32>()
     }
@@ -130,34 +121,32 @@ pub struct StateInfo {
     support: u32,
     pub color: u32,
     pub light: u8,
-    /// Weak and strong signal out of each face, by direction, when the state alone decides it.
+    /// Signal out of each face, by direction, when the state alone decides it.
     pub weak: Option<[i8; 6]>,
     pub strong: Option<[i8; 6]>,
     pub analog: i8,
     /// `minecraft:water:8:source` or `minecraft:water:7` for a state holding a fluid, else empty.
     pub fluid: String,
-    /// What the bottom face of the collision shape covers, for walls below it: bit 0 the post test
-    /// shape, bits 1-4 the north, east, south and west side test shapes (`WallBlock`).
+    /// What the bottom face of the collision shape covers, for walls below it (`WallBlock`): bit 0
+    /// the post test shape, bits 1-4 the north, east, south and west side test shapes.
     pub cover: u8,
-    /// `getLightDampening`: how much light it takes away passing through, 0 to 15.
+    /// `getLightDampening`, 0 to 15.
     pub dampening: u8,
     /// `propagatesSkylightDown`.
     pub skylight: bool,
-    /// The occlusion shape's face masks by direction, as indices into [`GameData::faces`], when
-    /// the light engine looks at its shape (`canOcclude` and `useShapeForLightOcclusion`).
+    /// Face masks by direction, as indices into [`GameData::faces`], when the light engine looks at
+    /// the shape (`canOcclude` and `useShapeForLightOcclusion`).
     pub occlusion: Option<[u16; 6]>,
     pub collision: Collision,
 }
 
-/// The collision shape as fluids see it.
+/// As fluids see it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Collision {
-    /// `Shapes.empty()`.
     Empty,
-    /// `Shapes.block()`.
     Block,
-    /// Anything else: for each direction, the index in [`GameData::faces`] of the shape's layer
-    /// touching that side, and the index in [`GameData::shapes`] of its boxes.
+    /// For each direction, the index in [`GameData::faces`] of the layer touching that side, and
+    /// the index in [`GameData::shapes`] of the boxes.
     Shape { faces: [u16; 6], boxes: u16 },
 }
 
@@ -175,44 +164,35 @@ pub struct ItemInfo {
     pub id: String,
     pub max_stack: u32,
     pub block: Option<String>,
-    /// Whether the item burns in a furnace (`COOKING_FUEL`).
     pub fuel: bool,
-    /// `Item.canFitInsideContainerItems`: false for shulker boxes and bundles.
+    /// False for shulker boxes and bundles.
     pub fits_in_containers: bool,
     pub tags: Vec<String>,
-    /// How a dispenser fires it: the id in [`GameData::dispense_behaviors`] its `DISPENSE_BEHAVIOR`
-    /// component names, empty for an item without one.
+    /// An id in [`GameData::dispense_behaviors`], empty for none.
     pub dispense: String,
-    /// `Item.getCraftingRemainder`: what stays in the grid after crafting, as a bucket does.
     pub remainder: Option<String>,
     /// The `layers` of its `COMPOSTABLE` component: a number or the int provider it names.
     pub compost: Option<Value>,
-    /// The damage types its `DAMAGE_RESISTANT` component shrugs off, as netherite does fire.
+    /// Damage types of its `DAMAGE_RESISTANT` component.
     pub resists: Vec<String>,
-    /// The uses and speed multiplier its `BREWING_FUEL` gives a brewing stand, as blaze powder's 20.
+    /// Uses and speed multiplier.
     pub brewing_fuel: Option<(i32, f32)>,
-    /// `MAX_DAMAGE`: the damage it breaks at, 0 for items that take none.
+    /// 0 for items that take no damage.
     pub max_damage: i32,
-    /// The burn time and speed multiplier its `COOKING_FUEL` gives a furnace.
+    /// Burn time and speed multiplier.
     pub cooking_fuel: Option<(i32, f32)>,
-    /// Its `COOKING_FUEL` component as the codec writes it: `burn_time` and `speed_multiplier`,
-    /// numbers or the context providers they name, which depend on the furnace kind.
+    /// As the codec writes it: the numbers may be context providers, which depend on the furnace
+    /// kind.
     pub cooking_fuel_component: Option<Value>,
-    /// The item's own components the simulator reads, as the codec writes them, by id:
-    /// `minecraft:blocks_attacks`, `minecraft:weapon`, `minecraft:attribute_modifiers`,
-    /// `minecraft:repairable`, `minecraft:provides_banner_patterns`, `minecraft:dye`,
-    /// `minecraft:provides_trim_material` and `minecraft:writable_book_content`. See
-    /// [`GameData::has_component_defaults`].
+    /// The item's own components the simulator reads, as the codec writes them, by id. Older data
+    /// lacks some; see [`GameData::has_component_defaults`].
     pub components: Map<String, Value>,
-    /// All of the item's own components as the codecs write them, by id, but for those of
-    /// `DataComponents.COMMON_ITEM_COMPONENTS` with the value every item has, and an `item_model`
-    /// that is the item's id. `None` in data dumped before it was.
+    /// As the codecs write them, by id, without what every item has (`COMMON_ITEM_COMPONENTS`) and
+    /// an `item_model` that is the item's id. `None` in data dumped before it existed.
     pub own_components: Option<Map<String, Value>>,
-    /// What a plain stack of it is called (`getHoverName`), in the server's English; `None` in
-    /// data dumped before it was.
+    /// `getHoverName` of a plain stack, in the server's English; `None` in older data.
     pub name: Option<String>,
-    /// The value of its `ENCHANTABLE` component, 0 for items without one (and in data dumped
-    /// before it was).
+    /// 0 for items without the component, and in older data.
     pub enchantable: i32,
 }
 
@@ -222,10 +202,9 @@ impl ItemInfo {
     }
 }
 
-/// The settings that change how the game behaves, as the server ran with them.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Settings {
-    /// Every game rule by id, such as `tnt_explodes = "true"`.
+    /// By id, such as `tnt_explodes = "true"`.
     #[serde(default)]
     pub game_rules: BTreeMap<String, String>,
     #[serde(default = "default_chain")]
@@ -233,13 +212,12 @@ pub struct Settings {
     /// `peaceful`, `easy`, `normal` or `hard`.
     #[serde(default = "default_difficulty")]
     pub difficulty: String,
-    /// The lowest block height of the world the machines run in.
     #[serde(default = "default_min_y")]
     pub min_y: i32,
-    /// Carpet and Carpet Extra rules by name, when those mods are loaded.
+    /// Carpet and Carpet Extra rules by name.
     #[serde(default)]
     pub carpet: BTreeMap<String, String>,
-    /// Mod options by mod id, then option name.
+    /// By mod id, then option name.
     #[serde(default)]
     pub options: BTreeMap<String, BTreeMap<String, Value>>,
 }
@@ -283,98 +261,71 @@ impl Settings {
     }
 }
 
-/// Every block state and item of one game, with the mods that shaped it.
+/// Fields added later are empty or false in data dumped before they existed. Registries hold each
+/// element as its codec writes it, by id or in the registry's order.
 pub struct GameData {
     pub mods: Vec<(String, String)>,
     pub redstone_experiments: bool,
-    /// Whether the world has the `minecart_improvements` feature; false in data that does not say.
     pub minecart_improvements: bool,
     pub settings: Settings,
     pub blocks: Vec<BlockInfo>,
     pub states: Vec<StateInfo>,
-    /// Collision face masks, each 16 rows of 16 bits on the sixteenth grid; see [`Collision`].
+    /// Each 16 rows of 16 bits on the sixteenth grid; see [`Collision`].
     pub faces: Vec<[u16; 16]>,
-    /// Collision box lists for entities, each box `[min x, y, z, max x, y, z]`; see [`Collision`].
+    /// Boxes as `[min x, y, z, max x, y, z]`; see [`Collision`].
     pub shapes: Vec<Vec<[f64; 6]>>,
     pub items: Vec<ItemInfo>,
-    /// The crafting recipes, in the order the game tries them.
+    /// In the order the game tries them.
     pub recipes: Vec<crate::recipes::Recipe>,
     /// `RecipeManager.getLearnableRecipes`: every recipe but the special ones, with how many
     /// displays the recipe book shows for it.
     pub learnable: std::collections::BTreeMap<String, u32>,
-    /// The brewing recipes, in the order the game tries them.
+    /// In the order the game tries them.
     pub brewing: Vec<crate::brewing::Brewing>,
     /// Each entity type's id and its classes, from its own up to `Entity`.
     pub entities: Vec<(String, Vec<String>)>,
-    /// What each record plays in a jukebox: its item id, the song's length in ticks
-    /// (`JukeboxSong.lengthInTicks`) and its comparator output.
+    /// The record's item id, the song's length in ticks and its comparator output.
     pub jukebox_songs: Vec<(String, u32, u8)>,
-    /// The cooking recipes, by id as the game sorts them.
+    /// Sorted by id, as the game does.
     pub cooking: Vec<crate::cooking::Cooking>,
-    /// Every `TreeGrower`, by name.
     pub tree_growers: BTreeMap<String, TreeGrower>,
-    /// The `worldgen/feature` registry, each feature as its codec writes it.
     pub features: Map<String, Value>,
-    /// The `worldgen/block_state_provider` registry, each provider as its codec writes it.
     pub block_state_providers: Map<String, Value>,
-    /// Every loot table, as its codec writes it, by id.
     pub loot_tables: Map<String, Value>,
-    /// The `predicate` registry, each loot condition as its codec writes it, by id.
     pub predicates: Map<String, Value>,
-    /// The `villager_trade` registry, each trade as its codec writes it, by id.
     pub villager_trades: Map<String, Value>,
-    /// The `trade_set` registry, each set as its codec writes it, by id.
     pub trade_sets: Map<String, Value>,
-    /// The `damage_type` registry, each type as its codec writes it, by id: its
-    /// `exhaustion`, `scaling` and `effects`.
     pub damage_types: Map<String, Value>,
-    /// The `item_modifier`, `context_int_provider` and `context_float_provider` registries, each
-    /// element as its codec writes it, by id: what a loot function or number names.
     pub item_modifiers: Map<String, Value>,
     pub context_int_providers: Map<String, Value>,
     pub context_float_providers: Map<String, Value>,
-    /// The `potion` registry's ids, in its order.
+    /// In the registry's order.
     pub potions: Vec<String>,
-    /// The `painting_variant` registry in its order, each as `DIRECT_CODEC` writes it; empty in
-    /// data dumped before it was.
     pub painting_variants: Vec<(String, Value)>,
-    /// `Potion.name` by potion id, and the text of each translation key an item takes its name
-    /// from by a component (`item.minecraft.potion.effect.swiftness`); empty in data dumped before
-    /// they were.
+    /// `Potion.name` by potion id.
     pub potion_names: BTreeMap<String, String>,
     pub component_names: BTreeMap<String, String>,
-    /// The `trial_spawner` registry, each configuration as its codec writes it, by id.
     pub trial_spawners: Map<String, Value>,
-    /// The `sulfur_cube_archetype` registry in its order, each as `DIRECT_CODEC` writes it; empty
-    /// in data dumped before it was.
     pub sulfur_cube_archetypes: Vec<(String, Value)>,
-    /// The `dispense_behavior` registry by id: the list of behaviours a dispenser tries in turn, as
-    /// the codec writes them.
+    /// Each a list of behaviours a dispenser tries in turn.
     pub dispense_behaviors: Map<String, Value>,
-    /// The `block_transformer` registry by id, as the codec writes it.
     pub block_transformers: Map<String, Value>,
-    /// The `worldgen/biome` registry, by id: each biome's climate and `attributes` as its codec
-    /// writes them, and `bone_meal_features`, what `getBoneMealFeatures` gives (a feature's id, or
-    /// the feature written out); empty in data dumped before it was.
+    /// With `bone_meal_features`, what `getBoneMealFeatures` gives: a feature's id, or the feature
+    /// written out.
     pub biomes: Map<String, Value>,
-    /// The `worldgen/structure` registry in its order, each as `DIRECT_CODEC` writes it: with
-    /// `spawn_overrides`, and `terrain_adaptation` unless it is `none`; empty as above.
+    /// With `spawn_overrides`, and `terrain_adaptation` unless it is `none`.
     pub structures: Vec<(String, Value)>,
-    /// The registries of mob variants with spawn conditions (`minecraft:wolf_variant` and its
-    /// like), each in its order with every variant as its codec writes it; empty as above.
+    /// The registries of mob variants with spawn conditions, such as `minecraft:wolf_variant`.
     pub spawn_variants: BTreeMap<String, Vec<(String, Value)>>,
-    /// The `enchantment` registry, its tags and the `enchantment_provider` registry; empty in data
-    /// dumped before they were.
     pub enchantments: crate::enchant::Enchantments,
-    /// The tags of other registries the simulator reads (`minecraft:instrument`,
-    /// `minecraft:potion`), by registry, then tag id, each tag's ids in its order.
+    /// By registry, then tag id, each tag's ids in its order.
     pub registry_tags: BTreeMap<String, BTreeMap<String, Vec<String>>>,
     by_id: HashMap<String, u32>,
     item_by_id: HashMap<String, u32>,
     state_names: Vec<String>,
 }
 
-/// A `TreeGrower`: the features a sapling grows into, each with its weight, in their order.
+/// Each feature with its weight.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct TreeGrower {
     #[serde(rename = "trees")]
@@ -383,7 +334,7 @@ pub struct TreeGrower {
     pub mega_trees: Vec<(String, i32)>,
     #[serde(rename = "flowerTrees")]
     pub flower_trees: Vec<(String, i32)>,
-    /// `shortestTreeType`, empty for none.
+    /// Empty for none.
     #[serde(rename = "shortestTreeType")]
     pub shortest_tree_type: String,
 }
@@ -461,9 +412,8 @@ struct RawData {
     shapes: Vec<Vec<f64>>,
 }
 
-/// One item as dumped: `[id, max_stack, block, fuel, fits_in_containers, tags, dispense,
-/// remainder, compost, resists, brewing_fuel, max_damage, cooking_fuel, enchantable,
-/// cooking_fuel_component, components, name, own_components]`; data dumped before the later fields existed lacks them.
+/// One item as dumped, in the order [`GameData::from_json`] names the fields. Older data lacks the
+/// later ones.
 #[derive(Deserialize)]
 struct RawItem(
     String,
@@ -486,8 +436,8 @@ struct RawItem(
     #[serde(default)] Option<Map<String, Value>>,
 );
 
-/// One state as dumped: `[values, flags, push, support, colour, light, weak, strong, analog, fluid, cover,
-/// collision]`.
+/// One state as dumped: `[values, flags, push, support, colour, light, weak, strong, analog, fluid,
+/// cover, collision, lighting]`.
 type RawState = (Vec<u8>, u32, u8, u32, u32, u8, Option<[i8; 6]>, Option<[i8; 6]>, i8, String, u8, Vec<u16>, Vec<u16>);
 
 #[derive(Deserialize)]
@@ -718,13 +668,12 @@ impl GameData {
         self.block_index(id).map(|i| &self.blocks[i as usize])
     }
 
-    /// The ids of the tag `tag` (with or without `#`) of the registry `registry`, such as
-    /// `minecraft:instrument`, in the tag's order; empty when the data lacks it.
+    /// `tag` works with or without `#`; empty when the data lacks it.
     pub fn registry_tag(&self, registry: &str, tag: &str) -> &[String] {
         self.registry_tags.get(registry).and_then(|t| t.get(tag.trim_start_matches('#'))).map_or(&[], Vec::as_slice)
     }
 
-    /// Whether the items' own `key` components were dumped: no item has one in data from before.
+    /// No item has the component in data dumped before it was read.
     pub fn has_component_defaults(&self, key: &str) -> bool {
         self.items.iter().any(|i| i.components.contains_key(key))
     }
@@ -741,7 +690,6 @@ impl GameData {
         &self.blocks[self.states[id as usize].block as usize]
     }
 
-    /// The state's text form, `minecraft:` left out.
     pub fn name(&self, id: StateId) -> &str {
         &self.state_names[id as usize]
     }
@@ -750,7 +698,7 @@ impl GameData {
         BlockState::parse(self.name(id)).expect("game state names parse")
     }
 
-    /// Finds a state, taking properties the text leaves out from the block's default state.
+    /// Properties the text leaves out come from the block's default state.
     pub fn id_of(&self, state: &BlockState) -> Result<StateId> {
         let bi = self.block_index(&state.name).ok_or_else(|| anyhow!("unknown block `{}`", state.name))?;
         let b = &self.blocks[bi as usize];
@@ -775,7 +723,6 @@ impl GameData {
         }
     }
 
-    /// The value of a property of a state, if the block has it.
     pub fn get(&self, id: StateId, prop: &str) -> Option<&str> {
         let s = self.state(id);
         let b = &self.blocks[s.block as usize];
@@ -783,7 +730,7 @@ impl GameData {
         Some(&b.props[pi].1[s.values[pi] as usize])
     }
 
-    /// The same state with one property changed; the state itself if the block lacks it.
+    /// The state itself if the block lacks the property or value.
     pub fn with(&self, id: StateId, prop: &str, value: &str) -> StateId {
         let s = self.state(id);
         let b = &self.blocks[s.block as usize];
@@ -795,7 +742,7 @@ impl GameData {
 }
 
 impl GameData {
-    /// The collision boxes of a state, for entities, relative to its block.
+    /// Relative to the block.
     pub fn boxes(&self, s: StateId) -> &[[f64; 6]] {
         const FULL: [[f64; 6]; 1] = [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
         match self.states[s as usize].collision {

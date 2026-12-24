@@ -1,20 +1,16 @@
-//! Paths into NBT, as `NbtPathArgument` reads and applies them: `foo.bar[0]`, `[]`,
-//! `[{id:"a"}]`, `foo{a:1b}` and a leading `{a:1b}`.
+//! Paths into NBT as `NbtPathArgument` reads and applies them.
 
 use crate::nbt::{Nbt, byte_value, int_value, long_value, snbt_prefix, subset};
 
-/// Why a path could not be read or applied.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PathError {
-    /// `ERROR_INVALID_NODE` or bad NBT in a pattern.
+    /// `ERROR_INVALID_NODE`, or bad NBT in a pattern.
     Invalid,
     /// `ERROR_NOTHING_FOUND`.
     NotFound,
     /// `ERROR_DATA_TOO_DEEP`.
     TooDeep,
-    /// `ERROR_EXPECTED_LIST`.
     ExpectedList,
-    /// `ERROR_INVALID_INDEX`.
     InvalidIndex,
 }
 
@@ -28,24 +24,21 @@ enum Node {
     MatchRoot(Nbt),
 }
 
-/// `NbtPathArgument.NbtPath`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NbtPath {
     text: String,
     nodes: Vec<Node>,
 }
 
-/// One step from a tag to a tag it holds.
 #[derive(Clone, Debug)]
 enum Step {
     Key(String),
     At(usize),
 }
 
-/// Where a tag is under the root.
+/// The steps from the root to a tag.
 type Place = Vec<Step>;
 
-/// `CollectionTag.size`, for lists and arrays.
 pub fn collection_len(v: &Nbt) -> Option<usize> {
     match v {
         Nbt::List(l) => Some(l.len()),
@@ -56,7 +49,6 @@ pub fn collection_len(v: &Nbt) -> Option<usize> {
     }
 }
 
-/// `CollectionTag.get`.
 pub fn collection_get(v: &Nbt, i: usize) -> Option<Nbt> {
     match v {
         Nbt::List(l) => l.get(i).cloned(),
@@ -67,7 +59,6 @@ pub fn collection_get(v: &Nbt, i: usize) -> Option<Nbt> {
     }
 }
 
-/// The number an array tag takes from `v`: its `byteValue`, `intValue` or `longValue`.
 fn element_of(array: &Nbt, v: &Nbt) -> Option<i64> {
     match array {
         Nbt::ByteArray(_) => byte_value(v).map(i64::from),
@@ -76,7 +67,6 @@ fn element_of(array: &Nbt, v: &Nbt) -> Option<i64> {
     }
 }
 
-/// An array tag as a list of numbers, changed by `f` and written back.
 fn on_array(v: &mut Nbt, f: impl FnOnce(&mut Vec<i64>)) {
     let mut n: Vec<i64> = match v {
         Nbt::ByteArray(a) => a.iter().map(|x| *x as i64).collect(),
@@ -92,8 +82,8 @@ fn on_array(v: &mut Nbt, f: impl FnOnce(&mut Vec<i64>)) {
     };
 }
 
-/// `CollectionTag.addTag(index, tag)`: false when an array cannot hold the tag.
-/// `Err` is the game's `IndexOutOfBoundsException`.
+/// `CollectionTag.addTag`: false when an array cannot hold the tag, `Err` where the game throws an
+/// `IndexOutOfBoundsException`.
 fn collection_add(v: &mut Nbt, i: usize, tag: Nbt) -> Result<bool, PathError> {
     let len = collection_len(v).unwrap_or(0);
     match v {
@@ -116,7 +106,7 @@ fn collection_add(v: &mut Nbt, i: usize, tag: Nbt) -> Result<bool, PathError> {
     }
 }
 
-/// `CollectionTag.setTag(index, tag)`.
+/// `CollectionTag.setTag`: false when an array cannot hold the tag.
 fn collection_set(v: &mut Nbt, i: usize, tag: Nbt) -> bool {
     match v {
         Nbt::List(l) => {
@@ -145,7 +135,6 @@ fn collection_clear(v: &mut Nbt) {
     }
 }
 
-/// `CompoundTag.merge`.
 pub fn merge(into: &mut std::collections::HashMap<String, Nbt>, other: &std::collections::HashMap<String, Nbt>) {
     for (k, v) in other {
         match (into.get_mut(k), v) {
@@ -155,7 +144,6 @@ pub fn merge(into: &mut std::collections::HashMap<String, Nbt>, other: &std::col
     }
 }
 
-/// `NbtPath.isTooDeep`.
 fn too_deep(v: &Nbt, depth: usize) -> bool {
     depth >= 512
         || match v {
@@ -174,13 +162,13 @@ impl Node {
         }
     }
 
-    /// The index `i` names in a collection of `len`, counting from the end when negative.
+    /// Negative indices count from the end.
     fn index(i: i32, len: usize) -> Option<usize> {
         let at = if i < 0 { len as i64 + i as i64 } else { i as i64 };
         (0..len as i64).contains(&at).then_some(at as usize)
     }
 
-    /// `getTag`: the steps to each tag the node picks out of `v`.
+    /// `getTag`.
     fn pick(&self, v: &Nbt) -> Vec<Vec<Step>> {
         match self {
             Node::All => (0..collection_len(v).unwrap_or(0)).map(|i| vec![Step::At(i)]).collect(),
@@ -208,7 +196,7 @@ impl Node {
         }
     }
 
-    /// `getOrCreateTag`: as `pick`, adding `child` (or the node's own pattern) where nothing is.
+    /// `getOrCreateTag`: adds `child`, or the node's own pattern, where nothing is.
     fn pick_or_create(&self, v: &mut Nbt, child: &Nbt) -> Vec<Vec<Step>> {
         match self {
             Node::All if collection_len(v) == Some(0) => match collection_add(v, 0, child.clone()) {
@@ -304,7 +292,7 @@ impl Node {
         }
     }
 
-    /// `removeTag`: how many tags went.
+    /// `removeTag`: how many tags were removed.
     fn remove(&self, v: &mut Nbt) -> i32 {
         match self {
             Node::All => {
@@ -342,7 +330,7 @@ impl Node {
     }
 }
 
-/// The tag at `place`; array elements have no tag of their own to change.
+/// `None` for array elements, which have no tag of their own to change.
 fn at_mut<'a>(root: &'a mut Nbt, place: &[Step]) -> Option<&'a mut Nbt> {
     place.iter().try_fold(root, |v, s| match (v, s) {
         (Nbt::Compound(m), Step::Key(k)) => m.get_mut(k),
@@ -364,8 +352,7 @@ fn at(root: &Nbt, place: &[Step]) -> Option<Nbt> {
 }
 
 impl NbtPath {
-    /// The keys of the root the path needs: the one it starts with, or those its pattern asks
-    /// for. `None` when it takes the whole root.
+    /// The root keys the path needs, or `None` when it takes the whole root.
     pub fn root_keys(&self) -> Option<Vec<&str>> {
         match self.nodes.first()? {
             Node::Child(k) | Node::MatchObject(k, _) => Some(vec![k]),
@@ -381,13 +368,12 @@ impl NbtPath {
         }
     }
 
-    /// `NbtPathArgument.parse` of a whole string.
     pub fn parse(text: &str) -> Result<NbtPath, PathError> {
         let (path, used) = NbtPath::parse_prefix(text)?;
         if used == text.len() { Ok(path) } else { Err(PathError::Invalid) }
     }
 
-    /// `NbtPathArgument.parse`: a path up to a space or the end, and how many bytes it took.
+    /// Reads up to a space or the end, and gives how many bytes it took.
     pub fn parse_prefix(text: &str) -> Result<(NbtPath, usize), PathError> {
         let b = text.as_bytes();
         let mut i = 0;
@@ -457,7 +443,6 @@ impl NbtPath {
         Ok((NbtPath { text: text[..i].to_string(), nodes }, i))
     }
 
-    /// `asString`.
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -475,13 +460,12 @@ impl NbtPath {
         found
     }
 
-    /// `get`: the tags the path names; at least one.
+    /// At least one tag, or `NotFound`.
     pub fn get(&self, root: &Nbt) -> Result<Vec<Nbt>, PathError> {
         let found: Vec<Nbt> = NbtPath::places(root, &self.nodes).iter().filter_map(|p| at(root, p)).collect();
         if found.is_empty() { Err(PathError::NotFound) } else { Ok(found) }
     }
 
-    /// `countMatching`.
     pub fn count(&self, root: &Nbt) -> usize {
         NbtPath::places(root, &self.nodes).len()
     }
@@ -509,7 +493,6 @@ impl NbtPath {
         NbtPath::create(root, &self.nodes[..self.nodes.len() - 1], &child)
     }
 
-    /// `getOrCreate`, with `f` run on each tag.
     pub fn for_each_or_create(&self, root: &mut Nbt, new: &Nbt, mut f: impl FnMut(&mut Nbt)) -> Result<(), PathError> {
         let last = &self.nodes[self.nodes.len() - 1];
         for p in self.parents(root)? {
@@ -523,7 +506,7 @@ impl NbtPath {
         Ok(())
     }
 
-    /// `set`: how many tags changed.
+    /// How many tags changed.
     pub fn set(&self, root: &mut Nbt, tag: &Nbt) -> Result<i32, PathError> {
         if too_deep(tag, self.nodes.len()) {
             return Err(PathError::TooDeep);
@@ -533,7 +516,7 @@ impl NbtPath {
         Ok(places.iter().map(|p| at_mut(root, p).map_or(0, |v| last.set(v, tag))).sum())
     }
 
-    /// `insert`: how many lists changed.
+    /// How many lists changed.
     pub fn insert(&self, index: i32, root: &mut Nbt, tags: &[Nbt]) -> Result<i32, PathError> {
         if tags.iter().any(|t| too_deep(t, self.nodes.len())) {
             return Err(PathError::TooDeep);
@@ -568,11 +551,11 @@ impl NbtPath {
         failed.map_or(Ok(changed), Err)
     }
 
-    /// `remove`: how many tags went.
+    /// How many tags were removed.
     pub fn remove(&self, root: &mut Nbt) -> i32 {
         let last = self.nodes.len() - 1;
         let places = NbtPath::places(root, &self.nodes[..last]);
-        // From the last on, so that the places before stay where they are.
+        // In reverse, so that removals do not shift the earlier places.
         places.iter().rev().map(|p| at_mut(root, p).map_or(0, |v| self.nodes[last].remove(v))).sum()
     }
 }
@@ -624,11 +607,9 @@ mod tests {
         assert_eq!(path("a.b[{id:\"x\"}].n").set(&mut v, &Nbt::Int(3)), Ok(1));
         assert_eq!(v, tag("{a:{b:[{id:\"x\",n:3}]}}"));
         assert_eq!(path("a.b[{id:\"x\"}].n").set(&mut v, &Nbt::Int(3)), Ok(0));
-        // `[]` on a list replaces every element that differs.
         let mut v = tag("{l:[1,2,1]}");
         assert_eq!(path("l[]").set(&mut v, &Nbt::Int(1)), Ok(1));
         assert_eq!(v, tag("{l:[1,1,1]}"));
-        // An index that is not there makes nothing.
         assert_eq!(path("l[7].x").set(&mut v, &Nbt::Int(1)), Err(PathError::NotFound));
     }
 

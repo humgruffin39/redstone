@@ -1,23 +1,18 @@
-//! Cooking recipes as the game's data files write them (`AbstractCookingRecipe`): smelting,
-//! blasting, smoking and campfire cooking, each one ingredient that turns into a result after
-//! its cooking time.
-
 use crate::data::GameData;
 use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cooking {
     pub id: String,
-    /// The recipe type without its namespace: `smelting`, `blasting`, `smoking` or
-    /// `campfire_cooking`.
+    /// One of [`KINDS`].
     pub kind: String,
-    /// The items it takes, each an item id or `#tag`.
+    /// Each an item id or `#tag`.
     pub ingredient: Vec<String>,
-    /// The item it gives, how many, and its components as the game saves them.
+    /// The item, how many, and its components as the game saves them.
     pub result: (String, u32, Option<String>),
-    /// `cookingtime`, in ticks at speed 1.
+    /// In ticks at speed 1.
     pub time: i32,
-    /// `experience`, per item cooked.
+    /// Per item cooked.
     pub experience: f32,
 }
 
@@ -54,8 +49,8 @@ impl Cooking {
 }
 
 impl GameData {
-    /// `RecipeManager.getRecipeFor` of a cooking kind: the first recipe by id whose ingredient
-    /// takes the item. Ingredients look at the item alone, not its components.
+    /// `RecipeManager.getRecipeFor`: the first match by recipe id. Ingredients do not look at
+    /// components.
     pub fn cook(&self, kind: &str, item: &str) -> Option<&Cooking> {
         self.cooking.iter().find(|c| {
             c.kind == kind

@@ -3,25 +3,22 @@ use crate::{Area, BlockState, Pos};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
-/// An entity as stored in a schematic or read from the game.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entity {
-    /// The entity type, `minecraft:` left out.
+    /// Without `minecraft:`.
     pub id: String,
     pub pos: [f64; 3],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uuid: Option<String>,
-    /// Every saved field, as the game writes it.
     #[serde(default, skip_serializing_if = "Option::is_none", skip_deserializing)]
     pub nbt: Option<Nbt>,
 }
 
-/// The blocks, block entities and entities of a box, at absolute positions.
 #[derive(Clone, Debug)]
 pub struct Volume {
     pub area: Area,
     pub palette: Vec<BlockState>,
-    /// Palette indices in `Area::index` order.
+    /// Palette indices in [`Area::index`] order.
     pub blocks: Vec<u32>,
     pub block_entities: BTreeMap<Pos, Nbt>,
     pub entities: Vec<Entity>,
@@ -29,7 +26,6 @@ pub struct Volume {
 }
 
 impl Volume {
-    /// A volume of air.
     pub fn new(area: Area) -> Self {
         let air = BlockState::air();
         Volume {
@@ -72,7 +68,7 @@ impl Volume {
         id
     }
 
-    /// Every position that is not air, in index order.
+    /// In index order.
     pub fn solid(&self) -> impl Iterator<Item = (Pos, &BlockState)> {
         self.area.iter().zip(&self.blocks).map(|(p, &i)| (p, &self.palette[i as usize])).filter(|(_, s)| !s.is_air())
     }
@@ -81,7 +77,6 @@ impl Volume {
         self.solid().count()
     }
 
-    /// The same contents moved so that the box starts at `origin`.
     pub fn moved_to(&self, origin: Pos) -> Volume {
         let d = origin - self.area.min;
         let mut v = self.clone();
@@ -93,7 +88,7 @@ impl Volume {
         v
     }
 
-    /// The part of the volume inside `area` (clipped to the volume's own box).
+    /// Clipped to the volume's own box.
     pub fn crop(&self, area: Area) -> Volume {
         let min =
             Pos::new(area.min.x.max(self.area.min.x), area.min.y.max(self.area.min.y), area.min.z.max(self.area.min.z));
@@ -117,7 +112,7 @@ impl Volume {
         v
     }
 
-    /// Copies every block, block entity and entity of `other` that lies in this volume's box.
+    /// Blocks and block entities outside this volume's box are left out.
     pub fn paste(&mut self, other: &Volume) {
         let mine = self.area;
         for p in other.area.iter().filter(|p| mine.contains(*p)) {
@@ -132,12 +127,11 @@ impl Volume {
         self.entities.extend(other.entities.iter().cloned());
     }
 
-    /// The smallest box holding every non-air block, or `None` when there is none.
     pub fn bounds(&self) -> Option<Area> {
         self.solid().map(|(p, _)| Area::point(p)).reduce(|a, b| a.union(&b))
     }
 
-    /// How many of each block state there are, air left out, most common first.
+    /// Without air, most common first.
     pub fn counts(&self) -> Vec<(BlockState, usize)> {
         let mut n = vec![0usize; self.palette.len()];
         for &i in &self.blocks {
@@ -149,7 +143,6 @@ impl Volume {
     }
 }
 
-/// One position where two volumes differ.
 #[derive(Clone, Debug, Serialize)]
 pub struct Difference {
     pub pos: Pos,
@@ -157,7 +150,7 @@ pub struct Difference {
     pub actual: BlockState,
 }
 
-/// Compares `actual` against `expected` over the box of `expected`, ignoring the named properties.
+/// Only looks inside the box of `expected`.
 pub fn diff(expected: &Volume, actual: &Volume, ignore: &[&str]) -> Vec<Difference> {
     let mut out = Vec::new();
     for p in expected.area.iter() {

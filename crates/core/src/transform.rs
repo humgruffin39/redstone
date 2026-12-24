@@ -1,8 +1,3 @@
-//! Turning and mirroring block states and volumes.
-//!
-//! The game's own `rotate` and `mirror`, which structures are placed with, are not quite a turn
-//! and a mirror: a mirrored double chest comes apart, for one. [`Style`] says which is wanted.
-
 use crate::data::{GameData, StateId};
 use crate::nbt::{IntArray, Nbt};
 use crate::{Area, BlockState, Dir, Pos, Volume};
@@ -10,7 +5,7 @@ use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// A turn seen from above.
+/// Seen from above.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Rotation {
@@ -21,7 +16,7 @@ pub enum Rotation {
     Ccw90,
 }
 
-/// A mirror. `X` flips east and west; `Z` flips north and south.
+/// `X` flips east and west; `Z` flips north and south.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mirror {
@@ -55,7 +50,7 @@ impl Rotation {
         (0..self.quarter_turns()).fold(d, |d, _| d.clockwise())
     }
 
-    /// Turns a position about the origin.
+    /// About the origin.
     pub fn pos(self, p: Pos) -> Pos {
         match self {
             Rotation::None => p,
@@ -92,20 +87,19 @@ impl Mirror {
     }
 }
 
-/// Whether to do as the game does or as geometry has it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Style {
-    /// `StructureTemplate.placeInWorld`: what a structure block places. A mirrored anvil, double
-    /// chest or stair corner is not a mirror image, an entity keeps the direction it moves in,
-    /// and what rides another entity is left behind.
+    /// `StructureTemplate.placeInWorld`. A mirrored anvil, double chest or stair corner is not a
+    /// mirror image, an entity keeps the direction it moves in, and what rides another entity is
+    /// left behind.
     #[default]
     Game,
-    /// The build as it would be had it been built facing the other way.
+    /// The build as if it had been built facing the other way.
     Exact,
 }
 
-/// A mirror, then a turn: the order the game places structures in.
+/// The mirror comes first, as when the game places structures.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
 pub struct Turn {
     pub mirror: Mirror,
@@ -119,7 +113,7 @@ impl Turn {
         Turn { mirror, rotation }
     }
 
-    /// Every pair of a mirror and a turn, the four plain turns first.
+    /// The four plain turns come first.
     pub fn all() -> impl Iterator<Item = Turn> {
         let turns = [Rotation::None, Rotation::Cw90, Rotation::Cw180, Rotation::Ccw90];
         [Mirror::None, Mirror::X, Mirror::Z].into_iter().flat_map(move |m| turns.map(|r| Turn::new(m, r)))
@@ -129,12 +123,12 @@ impl Turn {
         self.rotation.dir(self.mirror.dir(d))
     }
 
-    /// Moves a block position about the origin.
+    /// About the origin.
     pub fn pos(self, p: Pos) -> Pos {
         self.rotation.pos(self.mirror.pos(p))
     }
 
-    /// Takes a position [`pos`](Self::pos) gave back to where it was.
+    /// Undoes [`pos`](Self::pos).
     pub fn undo(self, p: Pos) -> Pos {
         let back = match self.rotation {
             Rotation::Cw90 => Rotation::Ccw90,
@@ -144,8 +138,8 @@ impl Turn {
         self.mirror.pos(back.pos(p))
     }
 
-    /// Moves a point with the block at the origin. A negated axis also moves by one: that block
-    /// spans 0 to 1 and lands on -1 to 0.
+    /// About the block at the origin. A negated axis also moves by one: that block spans 0 to 1 and
+    /// lands on -1 to 0.
     pub fn point(self, [x, y, z]: [f64; 3]) -> [f64; 3] {
         let (x, z) = match self.mirror {
             Mirror::X => (1.0 - x, z),
@@ -160,14 +154,14 @@ impl Turn {
         }
     }
 
-    /// Turns a vector, such as a motion.
+    /// For a vector, such as a motion.
     pub fn vector(self, v: [f64; 3]) -> [f64; 3] {
         let (p, o) = (self.point(v), self.point([0.0; 3]));
         // Adding zero makes a negative zero positive.
         [p[0] - o[0] + 0.0, v[1], p[2] - o[2] + 0.0]
     }
 
-    /// Turns a yaw: `Entity.rotate` and `Entity.mirror`, as `placeEntities` adds them up.
+    /// `Entity.rotate` and `Entity.mirror`, as `placeEntities` adds them up.
     pub fn yaw(self, y: f32) -> f32 {
         let wrapped = (y + 180.0).rem_euclid(360.0) - 180.0;
         let mirrored = match self.mirror {
@@ -178,29 +172,27 @@ impl Turn {
         mirrored + 90.0 * self.rotation.quarter_turns() as f32
     }
 
-    /// Turns one block state exactly.
+    /// As [`Style::Exact`] does.
     pub fn state(self, s: &BlockState) -> BlockState {
         rotate_state(&mirror_state(s, self.mirror), self.rotation)
     }
 }
 
-/// A box moved to another place, turned: where each of its blocks lands, and the way back.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Placement {
     pub turn: Turn,
     from: Area,
-    /// What to add to a position turned about the origin.
+    /// Added to a position turned about the origin.
     shift: Pos,
 }
 
 impl Placement {
-    /// Puts the lowest corner of the box `from`, once turned, at `at`.
+    /// Puts the lowest corner of the turned box at `at`.
     pub fn new(from: Area, turn: Turn, at: Pos) -> Placement {
         let low = Area::new(turn.pos(from.min), turn.pos(from.max)).min;
         Placement { turn, from, shift: at - low }
     }
 
-    /// The box where it lands.
     pub fn area(&self) -> Area {
         self.area_of(self.from)
     }
@@ -213,7 +205,6 @@ impl Placement {
         self.turn.pos(p) + self.shift
     }
 
-    /// Where the block now at `p` came from.
     pub fn back(&self, p: Pos) -> Pos {
         self.turn.undo(p - self.shift)
     }
@@ -223,13 +214,12 @@ impl Placement {
         [q[0] + self.shift.x as f64, q[1] + self.shift.y as f64, q[2] + self.shift.z as f64]
     }
 
-    /// The volume at its new place. Fails on a block `data` does not have.
+    /// Fails on a block `data` does not have.
     pub fn volume(&self, data: &GameData, v: &Volume, style: Style) -> Result<Volume> {
         let turned = |s| Ok(data.to_state(data.turned(data.id_of(s)?, self.turn, style)));
         Ok(self.moved(v, v.palette.iter().map(turned).collect::<Result<_>>()?, style))
     }
 
-    /// `v` with its states turned to `palette`.
     fn moved(&self, v: &Volume, palette: Vec<BlockState>, style: Style) -> Volume {
         let mut out = Volume::new(self.area_of(v.area));
         for p in v.area.iter() {
@@ -244,7 +234,7 @@ impl Placement {
         out
     }
 
-    /// A block entity's tag, turned exactly: of those that name a direction, a moving block's.
+    /// Of the block entities, only a moving block's tag names a direction.
     fn block_entity(&self, tag: &Nbt) -> Nbt {
         let mut tag = tag.clone();
         move_places(&mut tag, &|p| if self.from.contains(p) { self.pos(p) } else { p });
@@ -258,7 +248,7 @@ impl Placement {
         tag
     }
 
-    /// Turns a direction in the form `Direction.LEGACY_ID_CODEC` writes it, a byte, or as an int.
+    /// A byte, as `Direction.LEGACY_ID_CODEC` writes it, or an int.
     fn saved_direction(&self, m: &mut HashMap<String, Nbt>, key: &str) {
         let turned = |d: usize| self.turn.dir(Dir::from_index(d)).index();
         match m.get_mut(key) {
@@ -268,7 +258,7 @@ impl Placement {
         }
     }
 
-    /// Turns a state in the form `BlockState.CODEC` writes it.
+    /// The state is in the form `BlockState.CODEC` writes.
     fn saved_state(&self, s: &mut HashMap<String, Nbt>) {
         let Some(Nbt::Compound(props)) = s.get_mut("properties") else { return };
         let pairs =
@@ -278,7 +268,7 @@ impl Placement {
         *props = turned.props.iter().map(|(k, v)| (k.clone(), Nbt::String(v.clone()))).collect();
     }
 
-    /// An entity at its new place: `StructureTemplate.placeEntities`.
+    /// `StructureTemplate.placeEntities`.
     pub fn entity(&self, e: &crate::volume::Entity, style: Style) -> crate::volume::Entity {
         let mut e = e.clone();
         let cell = Pos::new(e.pos[0].floor() as i32, e.pos[1].floor() as i32, e.pos[2].floor() as i32);
@@ -305,7 +295,7 @@ impl Placement {
             let block = read_pos(v).filter(near).unwrap_or(cell);
             m.insert("block_pos".into(), pos_tag(self.pos(block)));
         }
-        // `HangingEntity.rotate`, then `mirror`: the other way round from the blocks.
+        // `HangingEntity.rotate`, then `mirror`: the opposite order from the blocks.
         let turn = |d: Dir| match style {
             Style::Game => self.turn.mirror.dir(self.turn.rotation.dir(d)),
             Style::Exact => self.turn.dir(d),
@@ -369,8 +359,8 @@ impl Placement {
     }
 }
 
-/// The keys under which entities and block entities save a place in the world, but for `block_pos`,
-/// which goes with the entity.
+/// The keys under which entities and block entities save a place in the world. `block_pos` is
+/// missing because it goes with the entity.
 const PLACES: [&str; 10] = [
     "sleeping_pos",
     "home_pos",
@@ -384,8 +374,6 @@ const PLACES: [&str; 10] = [
     "wander_target",
 ];
 
-/// Changes every place in the world a saved entity or block entity names, those of its brain and
-/// of what rides it too.
 pub fn move_places(tag: &mut Nbt, to: &impl Fn(Pos) -> Pos) {
     match tag {
         Nbt::Compound(m) => {
@@ -428,7 +416,6 @@ fn read_point(v: &Nbt) -> Option<[f64; 3]> {
 
 const SIDES: [&str; 4] = ["north", "east", "south", "west"];
 
-/// Turns one block state.
 pub fn rotate_state(state: &BlockState, rot: Rotation) -> BlockState {
     if rot == Rotation::None {
         return state.clone();
@@ -436,7 +423,7 @@ pub fn rotate_state(state: &BlockState, rot: Rotation) -> BlockState {
     map_state(state, |d| rot.dir(d), |r| (r + 4 * rot.quarter_turns() as i32) % 16, false)
 }
 
-/// Mirrors one block state exactly: what pairs up to the left does so to the right.
+/// Also swaps left and right, unlike [`mirror_directions`].
 pub fn mirror_state(state: &BlockState, mirror: Mirror) -> BlockState {
     if mirror == Mirror::None {
         return state.clone();
@@ -462,7 +449,7 @@ fn other_side(v: &str) -> &str {
     }
 }
 
-/// Mirrors the directions a state names, and leaves its left and right.
+/// Leaves left and right as they are.
 fn mirror_directions(state: &BlockState, mirror: Mirror) -> BlockState {
     let turn = |r| match mirror {
         Mirror::X => (16 - r) % 16,
@@ -473,7 +460,6 @@ fn mirror_directions(state: &BlockState, mirror: Mirror) -> BlockState {
 }
 
 impl GameData {
-    /// `BlockState.rotate`, by the block's own class.
     pub fn rotated(&self, s: StateId, rot: Rotation) -> StateId {
         let b = self.block_of(s);
         // `BlockBehaviour.rotate`: neither class turns its sides.
@@ -483,7 +469,6 @@ impl GameData {
         self.id_of(&rotate_state(&self.to_state(s), rot)).unwrap_or(s)
     }
 
-    /// `BlockState.mirror`, by the block's own class.
     pub fn mirrored(&self, s: StateId, mirror: Mirror) -> StateId {
         let b = self.block_of(s);
         // `BlockBehaviour.mirror`: these classes keep their state.
@@ -495,8 +480,8 @@ impl GameData {
         if b.is_a("DoorBlock") {
             return self.with(out, "hinge", other_side(self.get(s, "hinge").unwrap_or_default()));
         }
-        // `StairBlock.mirror`: a corner changes sides only when the stairs face along the
-        // mirrored axis, and from front to back an inner one not even then.
+        // `StairBlock.mirror`: a corner changes sides only when the stairs face along the mirrored
+        // axis, and with `Mirror::X` only an outer one.
         if b.is_a("StairBlock")
             && self.get(out, "facing") != self.get(s, "facing")
             && let Some(shape) = self.get(s, "shape")
@@ -507,7 +492,6 @@ impl GameData {
         out
     }
 
-    /// The state mirrored, then turned.
     pub fn turned(&self, s: StateId, turn: Turn, style: Style) -> StateId {
         match style {
             Style::Game => self.rotated(self.mirrored(s, turn.mirror), turn.rotation),

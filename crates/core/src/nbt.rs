@@ -5,7 +5,7 @@ use std::io::Read;
 pub use fastnbt::IntArray;
 pub use fastnbt::Value as Nbt;
 
-/// Reads NBT that may or may not be gzipped, as schematic files and the game write it.
+/// Gzipped or not.
 pub fn read(bytes: &[u8]) -> Result<Nbt> {
     let mut raw = Vec::new();
     let bytes = if bytes.starts_with(&[0x1f, 0x8b]) {
@@ -19,12 +19,12 @@ pub fn read(bytes: &[u8]) -> Result<Nbt> {
     Ok(value)
 }
 
-/// Whether this compound stands for the element of a list it holds under an empty name.
+/// Whether this compound stands for the list element it holds under an empty name.
 fn is_wrapper(v: &Nbt) -> bool {
     matches!(v, Nbt::Compound(m) if m.len() == 1 && m.contains_key(""))
 }
 
-/// Mirrors `ListTag.addAndUnwrap`, throughout.
+/// `ListTag.addAndUnwrap`, throughout.
 fn unwrap(v: &mut Nbt) {
     match v {
         Nbt::Compound(m) => m.values_mut().for_each(unwrap),
@@ -43,8 +43,8 @@ fn unwrap(v: &mut Nbt) {
     }
 }
 
-/// Mirrors `ListTag.write`, throughout: a list in a file has elements of one type, so one of several
-/// types is written as compounds that hold them.
+/// `ListTag.write`, throughout: a list in a file has elements of one type, so one of several types
+/// is written as compounds that hold them.
 fn wrap(v: &mut Nbt) {
     match v {
         Nbt::Compound(m) => m.values_mut().for_each(wrap),
@@ -63,14 +63,12 @@ fn wrap(v: &mut Nbt) {
     }
 }
 
-/// Writes NBT as it is, for `read` or the game.
 pub fn write(value: &Nbt) -> Result<Vec<u8>> {
     let mut value = value.clone();
     wrap(&mut value);
     Ok(fastnbt::to_bytes(&value)?)
 }
 
-/// Writes gzipped NBT.
 pub fn write_gzip(value: &Nbt) -> Result<Vec<u8>> {
     use std::io::Write;
     let raw = write(value)?;
@@ -79,7 +77,7 @@ pub fn write_gzip(value: &Nbt) -> Result<Vec<u8>> {
     Ok(gz.finish()?)
 }
 
-/// Prints NBT in the game's text form, keys sorted.
+/// Keys are sorted.
 pub fn to_snbt(value: &Nbt) -> String {
     let mut s = String::new();
     snbt(&mut s, value);
@@ -148,17 +146,16 @@ fn array(s: &mut String, tag: &str, items: impl Iterator<Item = String>) {
     s.push(']');
 }
 
-/// A float as `FloatTag.valueOf` makes it: negative zero comes out as zero.
+/// `FloatTag.valueOf`: negative zero becomes zero.
 pub fn float(v: f32) -> Nbt {
     Nbt::Float(if v == 0.0 { 0.0 } else { v })
 }
 
-/// A double as `DoubleTag.valueOf` makes it: negative zero comes out as zero.
+/// `DoubleTag.valueOf`: negative zero becomes zero.
 pub fn double(v: f64) -> Nbt {
     Nbt::Double(if v == 0.0 { 0.0 } else { v })
 }
 
-/// Looks up a path of compound keys.
 pub fn path<'a>(v: &'a Nbt, keys: &[&str]) -> Option<&'a Nbt> {
     keys.iter().try_fold(v, |v, k| match v {
         Nbt::Compound(m) => m.get(*k),
@@ -166,7 +163,6 @@ pub fn path<'a>(v: &'a Nbt, keys: &[&str]) -> Option<&'a Nbt> {
     })
 }
 
-/// Reads NBT in the game's text form, as [`to_snbt`] writes it and as commands take it.
 pub fn from_snbt(text: &str) -> Result<Nbt> {
     let mut p = Snbt { s: text.as_bytes(), i: 0 };
     let v = p.value()?;
@@ -175,16 +171,15 @@ pub fn from_snbt(text: &str) -> Result<Nbt> {
     Ok(v)
 }
 
-/// Reads one value at the start of `text`, as `TagParser` reads a command's argument, and how
-/// many bytes it took.
+/// Reads the value `text` starts with, as `TagParser` does, and gives how many bytes it took.
 pub fn snbt_prefix(text: &str) -> Result<(Nbt, usize)> {
     let mut p = Snbt { s: text.as_bytes(), i: 0 };
     let v = p.value()?;
     Ok((v, p.i))
 }
 
-/// `NbtUtils.compareNbt(want, have, true)`: every tag of `want` is in `have`; a list has
-/// no more items than `have`'s, and each matches one of them.
+/// `NbtUtils.compareNbt(want, have, true)`: a list has no more items than `have`'s, and each
+/// matches one of them.
 pub fn subset(want: &Nbt, have: &Nbt) -> bool {
     match (want, have) {
         (Nbt::Compound(w), Nbt::Compound(h)) => w.iter().all(|(k, v)| h.get(k).is_some_and(|hv| subset(v, hv))),
@@ -322,7 +317,6 @@ impl Snbt<'_> {
     }
 }
 
-/// An unquoted value: a number with its type suffix, a boolean, or else a string.
 fn bare_value(t: &str) -> Nbt {
     match t {
         "true" => return Nbt::Byte(1),
@@ -357,7 +351,7 @@ pub fn long_value(v: &Nbt) -> Option<i64> {
     })
 }
 
-/// `NumericTag.intValue`: a long is cut to its low bits, a floored fraction held to the range.
+/// `NumericTag.intValue`: a long is cut to its low bits, a floored fraction clamped to the range.
 pub fn int_value(v: &Nbt) -> Option<i32> {
     match v {
         Nbt::Float(n) => Some(n.floor() as i32),
@@ -366,7 +360,7 @@ pub fn int_value(v: &Nbt) -> Option<i32> {
     }
 }
 
-/// `NumericTag.shortValue`, as [`int_value`].
+/// Cut or clamped as in [`int_value`].
 pub fn short_value(v: &Nbt) -> Option<i16> {
     match v {
         Nbt::Float(n) => Some(n.floor() as i16),
@@ -375,7 +369,7 @@ pub fn short_value(v: &Nbt) -> Option<i16> {
     }
 }
 
-/// `NumericTag.byteValue`, as [`int_value`].
+/// Cut or clamped as in [`int_value`].
 pub fn byte_value(v: &Nbt) -> Option<i8> {
     match v {
         Nbt::Float(n) => Some(n.floor() as i8),
@@ -397,7 +391,6 @@ mod snbt_tests {
         assert_eq!(path(&v, &["d"]), Some(&Nbt::String("x\"y".into())));
     }
 
-    /// `NbtUtils.compareNbt`: a longer list is never part of a shorter one.
     #[test]
     fn a_list_is_no_part_of_a_shorter_one() {
         let part = |want: &str, have: &str| subset(&from_snbt(want).unwrap(), &from_snbt(have).unwrap());
@@ -406,7 +399,6 @@ mod snbt_tests {
         assert!(!part("{a:[{b:1},{b:1}]}", "{a:[{b:1,c:2}]}"));
     }
 
-    /// `FloatTag.valueOf` and `DoubleTag.valueOf` give one zero for both.
     #[test]
     fn a_tag_holds_no_negative_zero() {
         for tag in [float(-0.0), double(-0.0), from_snbt("-0.0f").unwrap(), from_snbt("-0.0d").unwrap()] {
@@ -438,7 +430,7 @@ mod snbt_tests {
         assert_eq!((long_value(&Nbt::Float(-0.5)), byte_value(&Nbt::String("1".into()))), (Some(-1), None));
     }
 
-    /// The expectation follows `ListTag.write`: `wrapElement` puts an element under an empty name.
+    /// Follows `ListTag.write`.
     #[test]
     fn a_list_of_several_types_is_written_in_compounds() {
         let texts = from_snbt("{a:[\"null\",{text:\"2\"},{\"\":1}],b:[1,2],c:[[1],[\"x\",2b]]}").unwrap();

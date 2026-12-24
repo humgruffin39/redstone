@@ -1,9 +1,5 @@
-//! What each property of a block state says about a build: which way a part was put, how it was
-//! set, what its neighbours make of it, or only what it happens to be doing.
-
 use crate::BlockState;
 
-/// What a property stands for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Role {
     /// It follows the signal or the clock, and a machine at rest gets it back by itself: `powered`.
@@ -16,7 +12,6 @@ pub enum Role {
     Set,
 }
 
-/// The role of property `key` of `state`.
 pub fn role(state: &BlockState, key: &str) -> Role {
     let id = state.short_name();
     let ends = |tails: &[&str]| tails.iter().any(|t| id.ends_with(t));
@@ -49,24 +44,21 @@ pub fn role(state: &BlockState, key: &str) -> Role {
     }
 }
 
-/// The state with only what a builder decides: the properties that are [`Role::Turned`] or
-/// [`Role::Set`].
 pub fn built(state: &BlockState) -> BlockState {
     let mut s = state.clone();
     s.props.retain(|(k, _)| matches!(role(state, k), Role::Turned | Role::Set));
     s
 }
 
-/// Whether nothing was built here: air, the head or the moving part of a piston, or water and lava
-/// that flowed in from elsewhere.
+/// Piston heads and flowing fluids come from other blocks.
 pub fn is_unbuilt(state: &BlockState) -> bool {
     state.is_air()
         || matches!(state.short_name(), "piston_head" | "moving_piston")
         || matches!(state.short_name(), "water" | "lava") && state.get("level").is_some_and(|l| l != "0")
 }
 
-/// How redstone dust with nothing to connect to was left: `Some(true)` for the cross it is placed
-/// as, `Some(false)` for the dot a click makes of it, `None` when it runs somewhere.
+/// Redstone dust with nothing to connect to: `Some(true)` for the cross it is placed as,
+/// `Some(false)` for the dot a click makes of it, `None` when it runs somewhere.
 pub fn wire_cross(state: &BlockState) -> Option<bool> {
     if !state.is("redstone_wire") {
         return None;

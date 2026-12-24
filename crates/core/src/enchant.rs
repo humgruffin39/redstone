@@ -1,10 +1,6 @@
-//! Enchantments as the game's registries hold them: the `enchantment` registry in its own order,
-//! its tags, and the `enchantment_provider` registry, as the bench mod dumps them.
-
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
 
-/// `Enchantment.Cost`: `base + per_level_above_first * (level - 1)`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cost {
     pub base: i32,
@@ -12,7 +8,6 @@ pub struct Cost {
 }
 
 impl Cost {
-    /// `Cost.calculate`.
     pub fn calculate(self, level: i32) -> i32 {
         self.base + self.per_level_above_first * (level - 1)
     }
@@ -23,8 +18,7 @@ impl Cost {
     }
 }
 
-/// A `HolderSet` as `RegistryCodecs.holderSet` writes it: a `#tag`, or ids (one id alone is
-/// written as a plain string).
+/// As `RegistryCodecs.holderSet` writes it: a `#tag`, or ids (one id alone is a plain string).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HolderSet {
     Tag(String),
@@ -43,7 +37,6 @@ impl HolderSet {
         }
     }
 
-    /// The ids in the set, in its order, with `tags` giving each tag's contents.
     pub fn ids<'a>(&'a self, tags: &'a BTreeMap<String, Vec<String>>) -> &'a [String] {
         match self {
             HolderSet::Tag(t) => tags.get(t).map_or(&[], Vec::as_slice),
@@ -52,31 +45,26 @@ impl HolderSet {
     }
 }
 
-/// One `Enchantment` with its `EnchantmentDefinition`.
 #[derive(Clone, Debug)]
 pub struct Enchantment {
     pub id: String,
-    /// `description`, as a text component.
     pub description: Value,
-    /// `supported_items`: the items it may go on (an item set).
     pub supported_items: HolderSet,
-    /// `primary_items`: the items an enchanting table offers it for, if narrower.
+    /// What an enchanting table offers it for, if narrower.
     pub primary_items: Option<HolderSet>,
     pub weight: i32,
     pub max_level: i32,
     pub min_cost: Cost,
     pub max_cost: Cost,
     pub anvil_cost: i32,
-    /// `slots`: the equipment slot groups it works in, such as `mainhand` or `armor`.
+    /// Slot groups, such as `mainhand` or `armor`.
     pub slots: Vec<String>,
-    /// `exclusive_set`: the enchantments it does not go with.
     pub exclusive_set: Option<HolderSet>,
-    /// `effects`, as the codec writes them.
     pub effects: Value,
 }
 
 impl Enchantment {
-    /// Reads one enchantment as `Enchantment.DIRECT_CODEC` writes it.
+    /// `Enchantment.DIRECT_CODEC`.
     pub fn from_json(id: &str, v: &Value) -> Option<Enchantment> {
         let int = |k: &str| v.get(k).and_then(Value::as_i64).map(|n| n as i32);
         Some(Enchantment {
@@ -95,46 +83,40 @@ impl Enchantment {
         })
     }
 
-    /// `getMinLevel`.
     pub fn min_level(&self) -> i32 {
         1
     }
 
-    /// `getMinCost`.
     pub fn min_cost(&self, level: i32) -> i32 {
         self.min_cost.calculate(level)
     }
 
-    /// `getMaxCost`.
     pub fn max_cost(&self, level: i32) -> i32 {
         self.max_cost.calculate(level)
     }
 }
 
-/// The enchantment registry, its tags and the enchantment providers.
 #[derive(Clone, Debug, Default)]
 pub struct Enchantments {
-    /// Every enchantment, in the registry's order (`listElements`).
+    /// In the registry's order.
     pub list: Vec<Enchantment>,
-    /// Every enchantment tag by id (`minecraft:on_random_loot`, no `#`), its ids in its order.
+    /// By id without `#`, each tag's ids in its order.
     pub tags: BTreeMap<String, Vec<String>>,
-    /// The `enchantment_provider` registry, each provider as its codec writes it, by id.
+    /// As the codec writes them, by id.
     pub providers: Map<String, Value>,
     by_id: HashMap<String, usize>,
 }
 
 impl Enchantments {
-    /// Reads the dumped `enchantments` (`[[id, definition], ...]`), the enchantment tags and
-    /// the providers. Entries the simulator cannot read are left out.
+    /// Entries the simulator cannot read are left out.
     pub fn new(list: &[(String, Value)], tags: BTreeMap<String, Vec<String>>, providers: Map<String, Value>) -> Enchantments {
         let list: Vec<Enchantment> = list.iter().filter_map(|(id, v)| Enchantment::from_json(id, v)).collect();
         let by_id = list.iter().enumerate().map(|(i, e)| (e.id.clone(), i)).collect();
         Enchantments { list, tags, providers, by_id }
     }
 
-    /// Reads them from JSON written as the bench mod writes them: `{"enchantments": [...],
-    /// "registry_tags": {"minecraft:enchantment": {...}}, "enchantment_providers": {...}}`; the
-    /// keys may be missing.
+    /// Reads what the bench mod writes: `{"enchantments": [[id, definition], ...], "registry_tags":
+    /// {"minecraft:enchantment": {...}}, "enchantment_providers": {...}}`. The keys may be missing.
     pub fn from_json(v: &Value) -> Enchantments {
         let list: Vec<(String, Value)> = v
             .get("enchantments")
@@ -156,18 +138,17 @@ impl Enchantments {
         self.by_id.get(&full(id)).map(|&i| &self.list[i])
     }
 
-    /// The ids of a tag (`minecraft:tradeable`, with or without `#`), in its order.
+    /// `tag` works with or without `#`.
     pub fn tag(&self, tag: &str) -> &[String] {
         self.tags.get(&full(tag.trim_start_matches('#'))).map_or(&[], Vec::as_slice)
     }
 
-    /// Whether the enchantment `id` is in `set`.
     pub fn set_contains(&self, set: &HolderSet, id: &str) -> bool {
         let id = full(id);
         set.ids(&self.tags).iter().any(|x| full(x) == id)
     }
 
-    /// `Enchantment.areCompatible`: different, and neither in the other's exclusive set.
+    /// `Enchantment.areCompatible`.
     pub fn compatible(&self, a: &str, b: &str) -> bool {
         if full(a) == full(b) {
             return false;
@@ -177,7 +158,6 @@ impl Enchantments {
     }
 }
 
-/// Reads registry tags written as `{tag: [ids]}`.
 pub fn read_tags(v: &Value) -> BTreeMap<String, Vec<String>> {
     v.as_object()
         .into_iter()
@@ -186,7 +166,6 @@ pub fn read_tags(v: &Value) -> BTreeMap<String, Vec<String>> {
         .collect()
 }
 
-/// An id with its namespace, `minecraft:` when it has none.
 fn full(id: &str) -> String {
     if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") }
 }
@@ -195,7 +174,7 @@ fn full(id: &str) -> String {
 mod tests {
     use super::*;
 
-    /// A few enchantments as the game's codec writes them (values from `Enchantments.bootstrap`).
+    /// Values from `Enchantments.bootstrap`.
     const FIXTURE: &str = r##"{
         "enchantments": [
             ["minecraft:protection", {"anvil_cost": 1, "description": {"translate": "enchantment.minecraft.protection"},

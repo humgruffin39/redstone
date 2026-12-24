@@ -1,12 +1,10 @@
-//! Crafting recipes as the game's data files write them, and the matching of those that look at
-//! items alone: shaped (also mirrored) and shapeless ones. The others look at the components of
-//! the items too, which the simulator does (`rdk_sim::crafting`); recipes with code of their own
-//! (dyeing, fireworks, copies of books and the like) are kept with their fields.
+//! Only shaped and shapeless recipes are matched here. The others look at the components of the
+//! items too, which `rdk_sim::crafting` does.
 
 use crate::data::GameData;
 use serde_json::Value;
 
-/// One ingredient: the items it takes, each an item id or `#tag`.
+/// Each an item id or `#tag`.
 pub type Ingredient = Vec<String>;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -17,8 +15,8 @@ pub enum RecipeKind {
         cells: Vec<Option<Ingredient>>,
     },
     Shapeless(Vec<Ingredient>),
-    /// `TransmuteRecipe`: one `input` item plus `min..=max` of `material`; the result keeps the
-    /// input's components and, with no result item, the input item itself.
+    /// One `input` item plus `min..=max` of `material`. The result keeps the input's components
+    /// and, with no result item, the input item itself.
     Transmute {
         input: Ingredient,
         material: Ingredient,
@@ -26,7 +24,7 @@ pub enum RecipeKind {
         max: usize,
         add_count: bool,
     },
-    /// A recipe with code of its own, by its type, with its data file's fields.
+    /// A recipe with code of its own: its type and its data file's fields.
     Special(String, Value),
 }
 
@@ -34,10 +32,10 @@ pub enum RecipeKind {
 pub struct Recipe {
     pub id: String,
     pub kind: RecipeKind,
-    /// The result item, or none for a transmute that keeps the input item.
+    /// None for a transmute that keeps the input item.
     pub result: Option<String>,
     pub count: u32,
-    /// The components the result has beside its item's own, as the data file writes them.
+    /// Those the result has beside its item's own, as the data file writes them.
     pub components: Option<Value>,
 }
 
@@ -45,11 +43,10 @@ pub struct Recipe {
 #[derive(Clone, Copy, Debug)]
 pub struct Input<'a> {
     pub width: usize,
-    /// The items, row by row.
+    /// Row by row.
     pub items: &'a [Option<&'a str>],
 }
 
-/// Reads an ingredient of a recipe's data.
 pub fn ingredient(v: &Value) -> Option<Ingredient> {
     match v {
         Value::String(s) => Some(vec![s.clone()]),
@@ -70,8 +67,8 @@ fn result_of(v: Option<&Value>) -> (Option<String>, u32, Option<Value>) {
     }
 }
 
-/// The id of a recipe a player can learn, one that is not `Recipe.isSpecial`, and how many
-/// `Recipe.display` gives: one, or one for each number of materials a transmute takes.
+/// The id of a recipe that is not `Recipe.isSpecial`, and how many displays `Recipe.display` gives:
+/// a transmute has one for each number of materials it takes.
 pub fn learnable(v: &Value) -> Option<(String, u32)> {
     let ty = v.get("type")?.as_str()?.trim_start_matches("minecraft:");
     if ty.starts_with("crafting_special_") || matches!(ty, "crafting_decorated_pot" | "brewing") {
@@ -88,7 +85,7 @@ pub fn learnable(v: &Value) -> Option<(String, u32)> {
 }
 
 impl Recipe {
-    /// Reads one recipe as the bench mod dumps it: the data file's JSON plus `id`.
+    /// Reads the data file's JSON plus `id`, as the bench mod dumps it.
     pub fn from_json(v: &Value) -> Option<Recipe> {
         let id = v.get("id")?.as_str()?.to_string();
         let ty = v.get("type")?.as_str()?.trim_start_matches("minecraft:").to_string();
@@ -134,7 +131,6 @@ impl Recipe {
 }
 
 impl GameData {
-    /// `Ingredient.acceptsItem`.
     pub fn takes(&self, ing: &Ingredient, item: &str) -> bool {
         ing.iter().any(|w| match w.strip_prefix('#') {
             Some(tag) => self.item(item).is_some_and(|i| i.has_tag(tag)),
@@ -158,13 +154,13 @@ impl GameData {
             })
     }
 
-    /// `ShapelessRecipe.matches`: every item goes with an ingredient of its own.
+    /// `ShapelessRecipe.matches`.
     pub fn fits_shapeless(&self, ings: &[Ingredient], input: Input) -> bool {
         let items: Vec<&str> = input.items.iter().flatten().copied().collect();
         ings.len() == items.len() && self.assign(ings, &items, 0, &mut vec![false; items.len()])
     }
 
-    /// Whether every ingredient gets its own item: `StackedContents.canCraft`.
+    /// `StackedContents.canCraft`: whether every ingredient gets an item of its own.
     fn assign(&self, ings: &[Ingredient], items: &[&str], k: usize, taken: &mut Vec<bool>) -> bool {
         if k == ings.len() {
             return true;
