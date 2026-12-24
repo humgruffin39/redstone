@@ -265,8 +265,16 @@ fn game_version(dir: &Path) -> Result<String> {
         .filter(|e| e.path().is_dir())
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
-    versions.sort();
+    versions.sort_by_cached_key(|v| version_key(v));
     versions.pop().ok_or_else(|| anyhow!("the server folder has no game version"))
+}
+
+/// Sorts `26.10` after `26.4.1`, and a release after its snapshots, pre-releases and candidates.
+fn version_key(version: &str) -> (Vec<u32>, usize, Vec<u32>) {
+    let numbers = |s: &str| s.split(['.', '-']).filter_map(|n| n.parse().ok()).collect();
+    let (release, early) = version.split_once('-').unwrap_or((version, ""));
+    let stage = ["snapshot", "pre", "rc", ""].iter().position(|s| early.starts_with(s)).unwrap_or(0);
+    (numbers(release), stage, numbers(early))
 }
 
 struct ModJar {
@@ -369,30 +377,36 @@ fn select_mods(profile: &Profile, dir: &Path, log: &mut dyn FnMut(&str)) -> Resu
     let mut out = BTreeMap::new();
     for (m, k) in all.iter().zip(&keep) {
         if *k {
-            let name = m.path.file_name().unwrap();
-            std::fs::copy(&m.path, mods_dir.join(name))?;
-            out.insert(m.id.clone(), name.to_string_lossy().into_owned());
+            let mut name = m.path.file_name().unwrap().to_string_lossy().into_owned();
+            if mods_dir.join(&name).exists() {
+                name = format!("{}-{name}", m.id);
+            }
+            std::fs::copy(&m.path, mods_dir.join(&name))?;
+            out.insert(m.id.clone(), name);
         }
     }
     Ok(out)
 }
 
 fn fetch(url: &str, sha1: Option<&str>, cache: &Path, log: &mut dyn FnMut(&str)) -> Result<PathBuf> {
-    std::fs::create_dir_all(cache)?;
-    let name = url.rsplit('/').next().unwrap_or("mod.jar");
-    let path = cache.join(name);
-    if !path.exists() {
+    let digest = |bytes: &[u8]| sha1_smol::Sha1::from(bytes).digest().to_string();
+    let wrong = |bytes: &[u8]| sha1.is_some_and(|want| digest(bytes) != want.to_lowercase());
+    let path = cached(url, cache);
+    if !std::fs::read(&path).is_ok_and(|b| !wrong(&b)) {
         log(&format!("downloading {url}"));
         let bytes = crate::web().get(url).call()?.body_mut().with_config().limit(256 << 20).read_to_vec()?;
-        if let Some(want) = sha1 {
-            let got = sha1_smol::Sha1::from(&bytes).digest().to_string();
-            if got != want.to_lowercase() {
-                bail!("{url} has sha1 {got}, not {want}");
-            }
+        if wrong(&bytes) {
+            bail!("{url} has sha1 {}, not {}", digest(&bytes), sha1.unwrap_or_default());
         }
+        std::fs::create_dir_all(path.parent().unwrap())?;
         std::fs::write(&path, bytes)?;
     }
     Ok(path)
+}
+
+/// Two addresses may end in the same file name.
+fn cached(url: &str, cache: &Path) -> PathBuf {
+    cache.join(sha1_smol::Sha1::from(url).digest().to_string()).join(url.rsplit('/').next().unwrap_or("mod.jar"))
 }
 
 #[cfg(test)]
@@ -402,6 +416,30 @@ mod tests {
     fn profile(name: &str, mirror: &Path) -> Profile {
         let text = format!("mirror = {:?}", mirror.to_str().unwrap());
         Profile { name: name.into(), ..toml::from_str(&text).unwrap() }
+    }
+
+    #[test]
+    fn versions_sort_by_number() {
+        let mut v = ["26.4.1", "26.10", "1.21.4", "26.4", "26.4-rc-1", "26.4-snapshot-12", "26.4-snapshot-3", "26.4-pre-2"];
+        v.sort_by_cached_key(|v| version_key(v));
+        let want = ["1.21.4", "26.4-snapshot-3", "26.4-snapshot-12", "26.4-pre-2", "26.4-rc-1", "26.4", "26.4.1", "26.10"];
+        assert_eq!(v, want);
+    }
+
+    #[test]
+    fn a_cached_mod_is_used_only_with_the_right_sha1() {
+        let cache = std::env::temp_dir().join(format!("rdk-fetch-{}", std::process::id()));
+        // Nothing listens on port 9.
+        let (url, other) = ("http://127.0.0.1:9/a/mod.jar", "http://127.0.0.1:9/b/mod.jar");
+        let path = cached(url, &cache);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "abc").unwrap();
+        let get = |url: &str, sha1: Option<&str>| fetch(url, sha1, &cache, &mut |_| {}).ok();
+        assert_eq!(get(url, None), Some(path.clone()));
+        assert_eq!(get(url, Some("A9993E364706816ABA3E25717850C26C9CD0D89D")), Some(path));
+        assert_eq!(get(url, Some("da39a3ee5e6b4b0d3255bfef95601890afd80709")), None);
+        assert_eq!(get(other, None), None);
+        std::fs::remove_dir_all(&cache).unwrap();
     }
 
     #[test]
