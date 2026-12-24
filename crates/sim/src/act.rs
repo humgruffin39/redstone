@@ -1,6 +1,4 @@
-//! What a player or a command does to the world: placing, breaking and using blocks, and loading
-//! blocks without side effects. Mirrors `BlockItem.place`, `ServerPlayerGameMode.destroyBlock` and
-//! each block's `useWithoutItem`.
+//! What a player or a command does to the world.
 
 use crate::Sim;
 use crate::actor::UseResult;
@@ -16,7 +14,6 @@ use rdk_core::nbt::Nbt;
 use rdk_core::nbt::to_snbt;
 use rdk_core::{Dir, Pos, StatePattern, Volume};
 
-/// Takes the UUIDs out of an entity's tag and those of its passengers.
 fn forget_uuids(tag: &mut Map) {
     tag.remove("UUID");
     if let Some(Nbt::List(riders)) = tag.get_mut("Passengers") {
@@ -29,11 +26,9 @@ fn forget_uuids(tag: &mut Map) {
 }
 
 impl Sim {
-    /// Puts a build, such as a schematic read from a file, into this level with its lowest corner at
-    /// `origin`: its blocks but for air as [`put`](Self::put) writes them, each with its saved block
-    /// entity, then its entities with what they saved but for their UUIDs, which are new as in
-    /// `StructureTemplate.placeEntities`. Gives the ids of the entities. Nothing is placed if the
-    /// game data lacks one of the blocks.
+    /// Places a build with its lowest corner at `origin`, as [`put`](Self::put) writes blocks. Air
+    /// is left out, and entities get new UUIDs as in `StructureTemplate.placeEntities`. Gives their
+    /// ids. Nothing is placed if the game data lacks one of the blocks.
     pub fn place_volume(&mut self, build: &Volume, origin: Pos) -> anyhow::Result<Vec<u64>> {
         let palette = build.palette.iter().map(|s| self.p.data.id_of(s)).collect::<anyhow::Result<Vec<_>>>()?;
         let offset = origin - build.area.min;
@@ -80,8 +75,8 @@ impl Sim {
         Ok(ids)
     }
 
-    /// Writes a block with no updates or reactions, as loading a saved world does. Block entities
-    /// the block needs are created empty.
+    /// Writes a block with no updates or reactions, as loading a saved world does. A block entity
+    /// it needs is created empty.
     pub fn put(&mut self, pos: Pos, state: StateId) {
         if !self.in_bounds(pos) {
             return;
@@ -93,7 +88,7 @@ impl Sim {
         self.mark_unsaved(pos);
         self.count_change(pos, old, state, false);
         self.path_types.get_mut().invalidate(pos);
-        // `PoiManager.checkConsistencyWithBlocks` as the chunk loads: its points follow its blocks.
+        // `PoiManager.checkConsistencyWithBlocks`.
         self.update_poi_on_block_state_change(pos, old, state);
         if self.has_be(old) {
             self.bes.remove(pos);
@@ -103,9 +98,7 @@ impl Sim {
         }
     }
 
-    /// Loads a block entity's saved tag into the block at `pos`, as loading a world does: container
-    /// items (`Items`, with `Slot`, `id` and `count`) and a comparator's `OutputSignal` are read; the
-    /// tag is kept as it is for reading back.
+    /// Loads a block entity's saved tag, as loading a world does. The tag is kept for reading back.
     pub fn load_block_entity(&mut self, pos: Pos, mut tag: Nbt) {
         if self.p.info(self.get(pos)).is_a("StructureBlock") {
             crate::structures::clamp_area(&mut tag);
@@ -190,10 +183,8 @@ impl Sim {
         }
     }
 
-    /// An item stack as the game saves it: `{id, count, components}`, the older `Count` being
-    /// unread. As what `ItemStack.CODEC` gives even where it reports an error, which `ValueInput`
-    /// takes: a count beyond 1 to 99 reads as 1, like one that is left out, and only without a
-    /// known item, or with air, is there no stack.
+    /// `ItemStack.CODEC` as `ValueInput` takes it, errors included: a count outside 1 to 99 reads
+    /// as 1. The older `Count` is not read.
     pub(crate) fn stack_from_nbt(&self, tag: &Nbt) -> Option<Stack> {
         let Nbt::Compound(m) = tag else { return None };
         let Some(Nbt::String(id)) = m.get("id") else { return None };
@@ -208,14 +199,14 @@ impl Sim {
         Some(self.settle_stack(Stack { item, count, max, components }))
     }
 
-    /// Sets a block with neighbour updates, as `Level.setBlockAndUpdate` and `/setblock` do.
+    /// As `Level.setBlockAndUpdate` and `/setblock` do.
     pub fn set(&mut self, pos: Pos, state: StateId) -> bool {
         self.set_block(pos, state, flag::ALL)
     }
 
-    /// The state a player's placement gives here when aiming for `want`: what the block decides on
-    /// its own, such as lamp light or wire connections, replaces the parts of `want` it controls;
-    /// settings that need clicks after placing, such as repeater delay, start at their defaults.
+    /// The state a player's placement gives when aiming for `want`. What the block decides itself,
+    /// such as wire connections, is worked out; what needs clicks afterwards, such as repeater
+    /// delay, starts at its default.
     pub fn placement_state(&self, want: StateId, pos: Pos) -> StateId {
         let p = &self.p;
         let base = p.default_of(self.block(want));
@@ -261,8 +252,8 @@ impl Sim {
         }
     }
 
-    /// A player places a block: `want` adjusted by [`Sim::placement_state`], then the block's
-    /// `setPlacedBy`. Returns the state placed, or `None` when it cannot stand here.
+    /// A player places `want`, adjusted by [`Sim::placement_state`]. `None` when it cannot stand
+    /// here.
     pub fn place(&mut self, pos: Pos, want: StateId) -> Option<StateId> {
         let s = self.placement_state(want, pos);
         let s = self.placement_draws(s, pos);
@@ -276,20 +267,19 @@ impl Sim {
         self.place_state(item_block, pos, s, None)
     }
 
-    /// Puts a block a player's click chose, as `BlockItem.place` does after choosing: what the
-    /// item does first, set with updates, then the block's `setPlacedBy`.
+    /// `BlockItem.place` from the point where the state `s` is chosen.
     pub(crate) fn place_state(&mut self, item_block: u32, pos: Pos, s: StateId, held: Option<&Stack>) -> Option<StateId> {
         self.place_state_by(item_block, pos, s, held, Some(self.actor_source()))
     }
 
-    /// The same for the player `by`, or for none.
+    /// `by` is `None` when no player places it.
     pub(crate) fn place_state_by(&mut self, item_block: u32, pos: Pos, s: StateId, held: Option<&Stack>, by: Option<Source>) -> Option<StateId> {
         let item_base = self.p.default_of(item_block);
         // `PathBlock.getStateForPlacement` lifts entities out of the way when it turns to dirt.
         if self.p.info(item_base).declarer("getStateForPlacement") == Some("PathBlock") && self.block(s) != item_block {
             self.push_entities_up(item_base, s, pos);
         }
-        // `DoubleHighBlockItem.placeBlock`: the place above is cleared to air or water first.
+        // `DoubleHighBlockItem.placeBlock`.
         if self.double_high_item(item_block) {
             let above = pos.above();
             let clear = if self.fluid_at(above).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water) {
@@ -327,8 +317,7 @@ impl Sim {
         Some(self.get(pos))
     }
 
-    /// Whether the item for `block` is a `DoubleHighBlockItem`: doors, small dripleaf and the
-    /// tall flowers and grasses.
+    /// The blocks whose item is a `DoubleHighBlockItem`.
     fn double_high_item(&self, block: u32) -> bool {
         let s = self.p.default_of(block);
         self.p.kind(s) == Kind::Door
@@ -344,9 +333,8 @@ impl Sim {
             )
     }
 
-    /// Places a block as the bench player does: tries every click (see [`Sim::best_click`]), places
-    /// with the one closest to `want`, then right-clicks its top up to 16 times until it matches, as
-    /// for a repeater's delay. Returns the state it ends in, or `None` when no click places it.
+    /// Places a block as the bench player does: with the click whose result is closest to `want`
+    /// (see [`Sim::best_click`]), then up to 16 clicks on its top, as for a repeater's delay.
     pub fn place_like_player(&mut self, pos: Pos, want: &StatePattern) -> Option<StateId> {
         let id = self.p.data.id_of(&want.0).ok()?;
         let (_, s) = self.best_click(pos, want)?;
@@ -370,27 +358,24 @@ impl Sim {
         Some(self.get(pos))
     }
 
-    /// A player uses a block with an empty hand, clicking the middle of its top while looking
-    /// toward `facing`, as the bench player does. Returns whether it reacted.
+    /// The bench player clicks the middle of the block's top with an empty hand. Returns whether it
+    /// reacted.
     pub fn use_block(&mut self, pos: Pos, facing: Dir) -> bool {
         let hit = [pos.x as f64 + 0.5, pos.y as f64 + 1.0, pos.z as f64 + 0.5];
         self.use_block_on(pos, Dir::Up, hit, facing)
     }
 
-    /// A player uses a block with an empty hand, clicking its face `face` at the point `hit`
-    /// while looking toward `facing`. Returns whether the click was used.
+    /// With an empty hand. `hit` is in world coordinates. Returns whether the click was used.
     pub fn use_block_on(&mut self, pos: Pos, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
         self.use_on(pos, None, face, hit, facing)
     }
 
-    /// A player uses the stack `held` on a block, clicking its face `face` at the point `hit`
-    /// while looking toward `facing`, as the bench player does. Returns whether the click was used.
+    /// As the bench player. `hit` is in world coordinates. Returns whether the click was used.
     pub fn use_item_on(&mut self, pos: Pos, held: &Stack, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
         self.use_on(pos, Some(held), face, hit, facing)
     }
 
-    /// `ServerPlayerGameMode.useItemOn` for the bench player: the block's reaction, then the
-    /// item's own `useOn`.
+    /// `ServerPlayerGameMode.useItemOn` for the bench player.
     fn use_on(&mut self, pos: Pos, held: Option<&Stack>, face: Dir, hit: [f64; 3], facing: Dir) -> bool {
         // `Level.mayInteract`.
         if !self.border.contains_block(pos) {
@@ -406,8 +391,8 @@ impl Sim {
         used.consumes_action()
     }
 
-    /// The block's `useItemOn`, then its `useWithoutItem` when that passes the click on, which it
-    /// does only for the main hand.
+    /// `useItemOn`, then `useWithoutItem` when that passes the click on, which it does only for the
+    /// main hand.
     pub(crate) fn block_use(
         &mut self,
         pos: Pos,
@@ -437,7 +422,7 @@ impl Sim {
         }
     }
 
-    /// `useWithoutItem`: the blocks with a kind of their own, then the rest by class.
+    /// `useWithoutItem`; `use_without_item` has the blocks without a kind of their own.
     fn use_without(&mut self, pos: Pos, s: StateId, face: Dir, hit: [f64; 3], facing: Dir) -> UseResult {
         let p = self.p.clone();
         let by_hand = || {
@@ -514,7 +499,6 @@ impl Sim {
                 }
                 UseResult::Success
             }
-            // `DaylightDetectorBlock.useWithoutItem`.
             Kind::DaylightDetector => {
                 let n = p.cycle(s, P::Inverted);
                 self.set_block(pos, n, flag::CLIENTS);
@@ -589,14 +573,12 @@ impl Sim {
         }
     }
 
-    /// Schedules a tick for the block at `pos`, `delay` ticks from now, as a saved world's pending
-    /// block ticks load.
+    /// As a saved world's pending block ticks load.
     pub fn schedule_tick(&mut self, pos: Pos, delay: i32) {
         let b = self.block(self.get(pos));
         self.schedule(pos, b, delay, priority::NORMAL);
     }
 
-    /// Runs `n` game ticks.
     pub fn run(&mut self, n: u64) {
         for _ in 0..n {
             self.tick();

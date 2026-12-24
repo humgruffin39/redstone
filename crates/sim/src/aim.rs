@@ -1,5 +1,5 @@
-//! What a person building by hand has to know of a world: where there is room to stand, what the
-//! eyes meet along a line, and where on a block a click can land.
+//! What building by hand needs to know: where there is room to stand, what the eyes meet and where
+//! a click can land.
 
 use crate::Sim;
 use crate::entity::Aabb;
@@ -10,7 +10,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// What a line from the eyes meets: a block, its face and the point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sight {
     pub pos: Pos,
@@ -21,8 +20,7 @@ pub struct Sight {
 /// The outline of a block and its interaction shape, as `Sim::clip_shape` takes them.
 type Shapes = (Vec<Aabb>, Vec<Aabb>);
 
-/// The eyes of a player holding something, for many looks at a world that stands still: each
-/// block's shapes are worked out once.
+/// The eyes of a player holding `held`. Shapes are cached, so the world has to stand still.
 pub struct Eyes<'a> {
     sim: &'a Sim,
     held: Option<&'a str>,
@@ -43,7 +41,6 @@ impl<'a> Eyes<'a> {
         self.known.borrow_mut().entry(p).or_insert_with(look).clone()
     }
 
-    /// [`Sim::sight`].
     pub fn sight(&self, from: [f64; 3], to: [f64; 3]) -> Option<Sight> {
         let h = self.sim.clip_with(from, to, |p| {
             let shapes = self.shapes(p)?;
@@ -52,26 +49,25 @@ impl<'a> Eyes<'a> {
         (!h.miss).then_some(Sight { pos: h.pos, face: h.dir, at: h.loc })
     }
 
-    /// Whether the block at `p` fills its whole cube for the eyes, so nothing shows through it.
+    /// Whether nothing shows through the block at `p`.
     pub fn fills(&self, p: Pos) -> bool {
         self.shapes(p).is_some_and(|s| s.0 == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]])
     }
 }
 
 impl Sim {
-    /// The first block whose outline the line from `from` to `to` meets, as the crosshair of a
-    /// player holding `held` picks it: `Level.clip` with `ClipContext.Block.OUTLINE` and no fluid.
+    /// What the crosshair of a player holding `held` picks: `Level.clip` with
+    /// `ClipContext.Block.OUTLINE` and no fluid.
     pub fn sight(&self, from: [f64; 3], to: [f64; 3], held: Option<&str>) -> Option<Sight> {
         Eyes::new(self, held).sight(from, to)
     }
 
-    /// The boxes of the outline of the block at `pos`, in the block's own unit cube.
+    /// In the block's own unit cube.
     pub fn outline(&self, pos: Pos, held: Option<&str>) -> Vec<[f64; 6]> {
         self.outline_boxes(self.get(pos), pos, held)
     }
 
-    /// Whether a player standing upright, or sneaking, has room with its feet at `at`: no block's
-    /// collision shape is in its way.
+    /// `at` is the position of the feet.
     pub fn room_for_player(&self, at: [f64; 3], sneaking: bool) -> bool {
         // `Player.POSES`: 0.6 wide, 1.8 high standing and 1.5 crouching.
         let (r, h) = (0.3, if sneaking { 1.5 } else { 1.8 });
@@ -81,8 +77,7 @@ impl Sim {
         self.block_solids(&b, &empty_ctx()).is_empty()
     }
 
-    /// Tells the block at `pos` that its neighbours changed, though none did: the shape and
-    /// neighbour updates a block put beside it sends.
+    /// Sends the block the updates that a block put beside it would send.
     pub fn nudge(&mut self, pos: Pos) {
         for d in Dir::ALL {
             let n = pos.offset(d);
@@ -93,13 +88,12 @@ impl Sim {
         self.neighbor_changed(pos, block, None);
     }
 
-    /// Whether right-clicking the block at `pos` does something of its own, so that a person
-    /// sneaks to place a block against it.
+    /// Whether a right-click does something of its own, so that a person sneaks to place against
+    /// it.
     pub fn answers_clicks(&self, pos: Pos) -> bool {
         self.state_answers_clicks(self.get(pos))
     }
 
-    /// [`Sim::answers_clicks`] of a block in the state `s`.
     pub fn state_answers_clicks(&self, s: StateId) -> bool {
         self.reacts_to_clicks(s)
     }

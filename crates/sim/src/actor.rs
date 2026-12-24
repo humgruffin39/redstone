@@ -1,7 +1,6 @@
-//! What a player entity does with its hands: `ServerGamePacketListenerImpl.handleUseItemOn` and
-//! `ServerPlayerGameMode.useItemOn`, and the player the block and item code acts for meanwhile.
-//! That code also serves the bench player, which is no entity and keeps no inventory, so what it
-//! uses up or is given goes nowhere.
+//! What a player entity does with its hands, and the player that block and item code acts for. That
+//! code also serves the bench player, which is no entity and has no inventory, so what it uses up
+//! or is given goes nowhere.
 
 use crate::Sim;
 use crate::living::Slot;
@@ -9,7 +8,6 @@ use crate::vibration::Source;
 use crate::world::Stack;
 use rdk_core::{Dir, Pos};
 
-/// The player entity whose click or break is being handled, and the hand it uses.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Acting {
     pub(crate) uid: u64,
@@ -23,14 +21,11 @@ pub enum UseResult {
     Success,
     /// `CONSUME`: used, without a swing.
     Consume,
-    /// `FAIL`.
     Fail,
-    /// `PASS`.
     Pass,
 }
 
 impl UseResult {
-    /// `InteractionResult.consumesAction`.
     pub fn consumes_action(self) -> bool {
         matches!(self, UseResult::Success | UseResult::Consume)
     }
@@ -44,7 +39,6 @@ impl From<bool> for UseResult {
 }
 
 impl Sim {
-    /// Runs `f` as the player entity `uid` using `hand`.
     pub(crate) fn acting_as<T>(&mut self, uid: u64, hand: Slot, f: impl FnOnce(&mut Sim) -> T) -> T {
         let before = self.acting.replace(Acting { uid, hand });
         let out = f(self);
@@ -52,17 +46,16 @@ impl Sim {
         out
     }
 
-    /// The index of the player entity that acts; `None` for the bench player.
+    /// `None` for the bench player.
     pub(crate) fn actor(&self) -> Option<usize> {
         self.acting.and_then(|a| self.index_of(a.uid)).filter(|&i| self.is_player(i))
     }
 
-    /// The acting player as a game event's source.
     pub(crate) fn actor_source(&self) -> Source {
         self.acting.map_or(Source::Player, |a| Source::Entity(a.uid))
     }
 
-    /// `Player.hasInfiniteMaterials` and `preventsBlockDrops` of the acting player.
+    /// `Player.hasInfiniteMaterials` and `preventsBlockDrops`.
     pub(crate) fn actor_creative(&self) -> bool {
         match self.acting {
             None => self.player.creative,
@@ -70,12 +63,12 @@ impl Sim {
         }
     }
 
-    /// `Player.mayBuild` of the acting player; the bench player always may.
+    /// The bench player always may.
     pub(crate) fn actor_may_build(&self) -> bool {
         self.actor().is_none_or(|i| self.may_build(i))
     }
 
-    /// `Player.canUseGameMasterBlocks` of the acting player.
+    /// `Player.canUseGameMasterBlocks`.
     pub(crate) fn actor_game_master(&self) -> bool {
         match self.acting {
             None => self.player.game_master,
@@ -83,7 +76,7 @@ impl Sim {
         }
     }
 
-    /// `PlayerList.isOp` of the acting player, false with none.
+    /// `PlayerList.isOp`, false with no player acting.
     pub(crate) fn actor_operator(&self) -> bool {
         match self.acting {
             None => self.phase == crate::Phase::Action && self.player.game_master,
@@ -91,7 +84,7 @@ impl Sim {
         }
     }
 
-    /// `Player.canEat(false)` of the acting player.
+    /// `Player.canEat(false)`.
     pub(crate) fn actor_hungry(&self) -> bool {
         match self.acting {
             None => self.player.hungry,
@@ -101,23 +94,20 @@ impl Sim {
         }
     }
 
-    /// `isSecondaryUseActive` of the acting player.
+    /// `isSecondaryUseActive`.
     pub(crate) fn actor_sneaks(&self) -> bool {
         self.actor().and_then(|i| self.player_state(i)).is_some_and(|p| p.crouching)
     }
 
-    /// Whether the acting player uses its off hand.
     pub(crate) fn actor_off_hand(&self) -> bool {
         self.acting.is_some_and(|a| a.hand == Slot::OffHand)
     }
 
-    /// What the acting player holds in its off hand.
     pub(crate) fn actor_off_hand_item(&self) -> Option<&Stack> {
         self.actor().and_then(|i| self.living(i).item(Slot::OffHand)).filter(|s| s.count > 0)
     }
 
-    /// `PiglinAi.angerNearbyPiglins(player, onlyIfTheySeeThePlayer)` for the acting player; the
-    /// bench player stands nowhere, so it is only noted.
+    /// The bench player stands nowhere, so its part is only noted.
     pub(crate) fn actor_angers_piglins(&mut self, pos: Pos, only_if_they_see: bool) {
         match self.acting {
             Some(a) => self.piglins_anger_nearby(a.uid, only_if_they_see),
@@ -125,19 +115,19 @@ impl Sim {
         }
     }
 
-    /// The acting player's yaw and pitch.
+    /// Yaw and pitch.
     pub(crate) fn actor_rotation(&self) -> Option<(f32, f32)> {
         self.actor().map(|i| (self.living(i).y_rot, self.living(i).x_rot))
     }
 
-    /// `ItemStack.consume(count, player)` of the stack in use: a creative player keeps it.
+    /// `ItemStack.consume`: a creative player keeps the stack.
     pub(crate) fn hand_consume(&mut self, count: u32) {
         if let (Some(a), Some(i)) = (self.acting, self.actor()) {
             self.player_consume(i, a.hand, count);
         }
     }
 
-    /// `ItemStack.hurtAndBreak(amount, player, hand)` of the stack in use.
+    /// `ItemStack.hurtAndBreak`.
     pub(crate) fn hand_hurt(&mut self, amount: i32) {
         if self.actor_creative() {
             return;
@@ -147,35 +137,33 @@ impl Sim {
         }
     }
 
-    /// `Player.setItemInHand` for the hand in use.
     pub(crate) fn hand_set(&mut self, st: Option<Stack>) {
         if let (Some(a), Some(i)) = (self.acting, self.actor()) {
             self.living_mut(i).equipment[a.hand as usize] = st.filter(|s| s.count > 0);
         }
     }
 
-    /// The stack in the hand in use.
     pub(crate) fn hand_get(&self) -> Option<Stack> {
         let (a, i) = (self.acting?, self.actor()?);
         self.living(i).item(a.hand).cloned().filter(|s| s.count > 0)
     }
 
-    /// `if (!player.addItem(stack)) player.drop(stack, false)` for the acting player.
+    /// `Player.addItem`, or `drop` when it does not fit.
     pub(crate) fn actor_give(&mut self, st: Stack) {
         if let Some(i) = self.actor() {
             self.player_add_or_drop(i, st);
         }
     }
 
-    /// `ItemUtils.createFilledResult` put back in the hand in use.
+    /// `ItemUtils.createFilledResult`.
     pub(crate) fn hand_fill(&mut self, filled: Stack, limit_creative: bool) {
         if let (Some(a), Some(i)) = (self.acting, self.actor()) {
             self.player_filled_result(i, a.hand, filled, limit_creative);
         }
     }
 
-    /// `LivingEntity.swing` with the default six tick animation: whether it starts one, which a
-    /// swing in its first half does not let it.
+    /// `LivingEntity.swing` with the default six ticks. Whether one starts, which a swing in its
+    /// first half prevents.
     pub(crate) fn player_swing(&mut self, i: usize) -> bool {
         // `getModifiedSwingDuration`.
         let l = self.living(i);
@@ -206,10 +194,8 @@ impl Sim {
         }
     }
 
-    /// A player entity right-clicks the block at `pos`, on its face `face` at the point `hit`,
-    /// with the item in `hand`, as `ServerGamePacketListenerImpl.handleUseItemOn` runs it: within
-    /// a block more than its reach, and with a point near the block. The client asks for the off
-    /// hand only when the main hand gave neither a use nor a failure, so the caller does too.
+    /// `ServerGamePacketListenerImpl.handleUseItemOn`. The client asks for the off hand only when
+    /// the main hand gave neither a use nor a failure, so the caller has to do the same.
     pub fn player_use_item_on(&mut self, player: u64, hand: Slot, pos: Pos, face: Dir, hit: [f64; 3]) -> UseResult {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i) && self.is_alive(i)) else {
             return UseResult::Pass;
@@ -232,7 +218,6 @@ impl Sim {
         result
     }
 
-    /// `ServerPlayerGameMode.useItemOn` for the acting player `i`.
     fn game_mode_use_item_on(&mut self, i: usize, pos: Pos, face: Dir, hit: [f64; 3]) -> UseResult {
         let s = self.get(pos);
         if self.is_spectator(i) {
@@ -280,7 +265,7 @@ impl Sim {
         used
     }
 
-    /// `Entity.getDirection` of the acting player.
+    /// `Entity.getDirection`.
     pub(crate) fn actor_facing(&self) -> Dir {
         let yaw = self.actor_rotation().map_or(0.0, |r| r.0);
         [Dir::South, Dir::West, Dir::North, Dir::East][((yaw as f64 / 90.0 + 0.5).floor() as i64 & 3) as usize]

@@ -1,13 +1,5 @@
-//! Entities held in place by a block, as `BlockAttachedEntity`: item frames and glow item frames
-//! (`ItemFrame`, `GlowItemFrame`) and paintings (`Painting`), which hang on a wall as
-//! `HangingEntity`, leash knots on fences (`LeashFenceKnotEntity`), and cushions (`Cushion`), seats
-//! that rest on top of a block. None of them moves: every hundred ticks each checks it still
-//! `survives` and breaks with its drops when it does not; being moved or pushed at all breaks it;
-//! explosions and projectiles break it. A comparator reads an item frame through a block, a
-//! player puts items in frames and turns them, and the items place them (`HangingEntityItem`,
-//! `CushionItem`).
-//!
-//! The bench player does not sit on a cushion; a player entity does (`Sim::player_interact`).
+//! `BlockAttachedEntity`: item frames, paintings, leash knots and cushions. The bench player does
+//! not sit on a cushion; a player entity does (`Sim::player_interact`).
 
 use crate::Sim;
 use crate::actor::UseResult;
@@ -22,11 +14,10 @@ use rdk_core::data::flags;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Axis, Dir, Pos};
 
-/// `BlockAttachedEntity.CHECK_INTERVAL`.
 const CHECK_INTERVAL: i32 = 100;
 
-/// `PaintingVariants.bootstrap`: each variant's width and height in blocks, for
-/// game data dumped without the `painting_variant` registry.
+/// `PaintingVariants.bootstrap`, width and height in blocks, for game data dumped without the
+/// `painting_variant` registry.
 pub const PAINTING_VARIANTS: &[(&str, i32, i32)] = &[
     ("kebab", 1, 1),
     ("aztec", 1, 1),
@@ -81,8 +72,8 @@ pub const PAINTING_VARIANTS: &[(&str, i32, i32)] = &[
     ("dennis", 3, 3),
 ];
 
-/// `PaintingVariantTagsProvider`: `#minecraft:placeable` in the order the tag lists it, which is
-/// the order `Painting.create` picks from, for game data without the tag.
+/// `PaintingVariantTagsProvider`, for game data without the tag. `Painting.create` picks by this
+/// order.
 const PLACEABLE: &[&str] = &[
     "kebab",
     "aztec",
@@ -136,49 +127,41 @@ const PLACEABLE: &[&str] = &[
 /// `VariantUtils.getAny`: the game's registry's first variant, which loads sorted by id.
 const DEFAULT_VARIANT: &str = "alban";
 
-/// The width and height of one of the game's own painting variants, by its id with or without the
-/// namespace.
+/// Width and height in blocks. The id may lack the namespace.
 pub fn painting_size(variant: &str) -> Option<(i32, i32)> {
     let v = variant.trim_start_matches("minecraft:");
     PAINTING_VARIANTS.iter().find(|p| p.0 == v).map(|p| (p.1, p.2))
 }
 
-/// What kind of attached entity, with what only that kind keeps.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AttachedKind {
-    /// `ItemFrame`, or with `glow` a `GlowItemFrame`: its item, `ItemRotation`, `ItemDropChance`,
-    /// `Fixed` and `Invisible`.
+    /// With `glow`, a `GlowItemFrame`.
     ItemFrame { glow: bool, item: Option<Stack>, rotation: i32, drop_chance: f32, fixed: bool, invisible: bool },
-    /// `Painting` and its variant, without the namespace if it is the game's, with the variant's
-    /// width and height.
+    /// `variant` lacks the namespace if it is the game's. `size` is width and height in blocks.
     Painting { variant: String, size: (i32, i32) },
     /// `LeashFenceKnotEntity`.
     LeashKnot,
-    /// `Cushion` and its dye colour.
+    /// `color` is a dye's name.
     Cushion { color: String },
 }
 
-/// An attached entity's own state beside what every entity has.
 #[derive(Clone, Debug)]
 pub struct Attached {
     pub kind: AttachedKind,
-    /// `BlockAttachedEntity.pos`: the block it hangs in, the fence a knot is tied to, or the
-    /// block a cushion's position is in.
+    /// `BlockAttachedEntity.pos`: the block it hangs in, its fence, or the one a cushion's position
+    /// is in.
     pub pos: Pos,
-    /// `HangingEntity.getDirection`: the way a frame or painting faces, away from its wall.
-    /// Knots and cushions keep south.
+    /// `HangingEntity.getDirection`, away from the wall. South for knots and cushions.
     pub facing: Dir,
-    /// A cushion's `yRot`.
+    /// Only a cushion's.
     pub y_rot: f32,
-    /// `getXRot`, which only saved data sets; see [`Attached::rot`].
+    /// Only saved data sets it; see [`Attached::rot`].
     pub x_rot: f32,
-    /// `Entity.invulnerable`.
     pub invulnerable: bool,
     /// `ticksSinceLastCheck`.
     pub checks: i32,
     /// `ServerEntity.tickCount`, for the map a frame holds.
     pub(crate) tracked: i32,
-    /// The bounding box, which `recalculateBoundingBox` sets.
     pub(crate) bb: Aabb,
 }
 
@@ -187,24 +170,20 @@ fn center_relative(pos: Pos, d: Dir, distance: f64) -> [f64; 3] {
     relative([pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5], d, distance)
 }
 
-/// `Vec3.relative`.
 fn relative(v: [f64; 3], d: Dir, distance: f64) -> [f64; 3] {
     let n = d.vec();
     [v[0] + distance * n.x as f64, v[1] + distance * n.y as f64, v[2] + distance * n.z as f64]
 }
 
-/// `AABB.ofSize`.
 fn of_size(c: [f64; 3], sx: f64, sy: f64, sz: f64) -> Aabb {
     [c[0] - sx / 2.0, c[1] - sy / 2.0, c[2] - sz / 2.0, c[0] + sx / 2.0, c[1] + sy / 2.0, c[2] + sz / 2.0]
 }
 
-/// `AABB.getCenter`.
 fn center(b: &Aabb) -> [f64; 3] {
     let lerp = |a: f64, b: f64| a + 0.5 * (b - a);
     [lerp(b[0], b[3]), lerp(b[1], b[4]), lerp(b[2], b[5])]
 }
 
-/// `AABB.nextDeflated`.
 fn next_deflated(b: &Aabb) -> Aabb {
     [b[0].next_up(), b[1].next_up(), b[2].next_up(), b[3].next_down(), b[4].next_down(), b[5].next_down()]
 }
@@ -215,8 +194,7 @@ fn cells(b: &Aabb) -> impl Iterator<Item = Pos> {
     (x0..=x1).flat_map(move |x| (y0..=y1).flat_map(move |y| (z0..=z1).map(move |z| Pos::new(x, y, z))))
 }
 
-/// `ItemFrame.createBoundingBox`: a 3/4-block square, or a whole block holding a map, one pixel
-/// deep against the wall behind.
+/// `ItemFrame.createBoundingBox`: a frame with a map is a whole block wide.
 fn frame_box(pos: Pos, d: Dir, map: bool) -> Aabb {
     let position = center_relative(pos, d, -0.46875);
     let width = if map { 1.0f32 } else { 0.75f32 } as f64;
@@ -237,12 +215,11 @@ fn painting_box(pos: Pos, d: Dir, w: i32, h: i32) -> Aabb {
     of_size(position, x, h as f64, z)
 }
 
-/// Whether the held stack's components hold `key`.
 fn has_component(st: &Stack, key: &str) -> bool {
     st.components.as_deref().is_some_and(|c| c.contains(key))
 }
 
-/// The damage types in `#minecraft:is_explosion`.
+/// `#minecraft:is_explosion`.
 fn is_explosion(source: &str) -> bool {
     matches!(
         source,
@@ -254,8 +231,7 @@ fn is_explosion(source: &str) -> bool {
 const FACINGS_2D: [Dir; 4] = [Dir::South, Dir::West, Dir::North, Dir::East];
 
 impl Attached {
-    /// `getYRot` and `getXRot`: `setDirection` sets both of an item frame and the first of a
-    /// painting, whatever was saved.
+    /// `setDirection` sets both of an item frame and the yaw of a painting, whatever was saved.
     pub(crate) fn rot(&self) -> (f32, f32) {
         let y = FACINGS_2D.iter().position(|d| *d == self.facing).unwrap_or(0) as f32 * 90.0;
         match self.kind {
@@ -273,7 +249,6 @@ impl Attached {
         Attached { kind, pos, facing, y_rot: 0.0, x_rot: 0.0, invulnerable: false, checks: 0, tracked: 0, bb: [0.0; 6] }
     }
 
-    /// The entity type's id.
     pub fn type_id(&self) -> &'static str {
         match self.kind {
             AttachedKind::ItemFrame { glow: false, .. } => "minecraft:item_frame",
@@ -289,7 +264,6 @@ impl Attached {
         matches!(self.kind, AttachedKind::ItemFrame { .. } | AttachedKind::Painting { .. })
     }
 
-    /// `ItemFrame.hasFramedMap`.
     fn framed_map(&self) -> bool {
         matches!(&self.kind, AttachedKind::ItemFrame { item: Some(st), .. } if has_component(st, "minecraft:map_id"))
     }
@@ -298,7 +272,7 @@ impl Attached {
         matches!(self.kind, AttachedKind::ItemFrame { fixed: true, .. })
     }
 
-    /// `HangingEntity.calculateBoundingBox` of a frame or painting where it is now.
+    /// `HangingEntity.calculateBoundingBox`.
     fn hanging_box(&self) -> Aabb {
         match &self.kind {
             AttachedKind::Painting { size: (w, h), .. } => {
@@ -317,8 +291,8 @@ impl Attached {
         }
     }
 
-    /// `recalculateBoundingBox` for every kind but the cushion, whose box follows the position it
-    /// is given: a hanging entity sits at its box's centre, a knot over its fence.
+    /// `recalculateBoundingBox`, except for a cushion, whose box follows its position. Gives the
+    /// new position.
     fn recalc(&mut self) -> [f64; 3] {
         if self.hanging() {
             self.bb = self.hanging_box();
@@ -333,14 +307,13 @@ impl Attached {
         at
     }
 
-    /// `Cushion.recalculateBoundingBox`: `makeBoundingBox` around its position.
+    /// `Cushion.recalculateBoundingBox`.
     fn cushion_box(at: [f64; 3]) -> Aabb {
         let w = (1.0f32 / 2.0f32) as f64;
         let h = 0.25f32 as f64;
         [at[0] - w, at[1], at[2] - w, at[0] + w, at[1] + h, at[2] + w]
     }
 
-    /// `ItemFrame.getAnalogOutput`.
     pub fn analog_output(&self) -> i32 {
         match &self.kind {
             AttachedKind::ItemFrame { item: Some(_), rotation, .. } => rotation % 8 + 1,
@@ -364,7 +337,6 @@ impl Sim {
         }
     }
 
-    /// An attached entity's state, by its id.
     pub fn attached_by_id(&self, uid: u64) -> Option<&Attached> {
         self.entities.iter().find(|e| e.uid == uid && e.alive).and_then(|e| match &e.kind {
             EntityKind::Attached(a) => Some(&**a),
@@ -372,7 +344,7 @@ impl Sim {
         })
     }
 
-    /// `recalculateBoundingBox`, which moves a hanging entity or knot to where its box says.
+    /// Also moves a hanging entity or knot to where its box says.
     fn attached_recalc(&mut self, i: usize) {
         if let AttachedKind::Cushion { .. } = self.attached(i).kind {
             let at = self.entities[i].pos;
@@ -383,8 +355,8 @@ impl Sim {
         self.set_entity_pos(i, at);
     }
 
-    /// `BlockAttachedEntity.setPos`: the block is the one the point is in, and the box follows;
-    /// a cushion keeps the point itself (`Cushion.setPos`).
+    /// `BlockAttachedEntity.setPos` keeps only the block the point is in; `Cushion.setPos` keeps
+    /// the point too.
     pub(crate) fn attached_set_pos(&mut self, i: usize, at: [f64; 3]) {
         if let AttachedKind::Cushion { .. } = self.attached(i).kind {
             self.set_entity_pos(i, at);
@@ -393,25 +365,22 @@ impl Sim {
         self.attached_recalc(i);
     }
 
-    /// Adds an attached entity made earlier, with the id and generator it took then.
+    /// `uid` and `random` are those it took when it was made.
     fn add_attached(&mut self, uid: u64, random: LegacyRandom, a: Attached, at: [f64; 3]) -> usize {
         let i = self.add_made_entity(uid, random, EntityKind::Attached(Box::new(a)), at, [0.0; 3]);
         self.attached_recalc(i);
         i
     }
 
-    /// A frame or painting not yet in the world, with its box worked out.
+    /// Not yet in the world.
     fn new_hanging(kind: AttachedKind, pos: Pos, facing: Dir) -> (Attached, [f64; 3]) {
         let mut a = Attached::new(kind, pos, facing);
         let at = a.recalc();
         (a, at)
     }
 
-    // Making them.
-
-    /// Hangs an item frame (`glow` for a glow item frame) in the block `pos` facing `facing`,
-    /// holding `item` turned `rotation` eighths, as `/summon` with its saved data would: nothing
-    /// checks it can stay until its first check a hundred ticks on.
+    /// As `/summon` would: nothing checks it can stay until its first check a hundred ticks on.
+    /// `rotation` is in eighths of a turn.
     pub fn summon_item_frame(&mut self, glow: bool, pos: Pos, facing: Dir, item: Option<Stack>, rotation: i32) -> u64 {
         let item = item.map(|st| Stack { count: 1, ..st });
         let kind = AttachedKind::ItemFrame { glow, item, rotation: rotation % 8, drop_chance: 1.0, fixed: false, invisible: false };
@@ -422,7 +391,7 @@ impl Sim {
         uid
     }
 
-    /// A painting of the `painting_variant` registry's `variant`, or nothing when it has none.
+    /// `None` for an unknown variant.
     fn painting_of(&self, variant: &str) -> Option<AttachedKind> {
         let variant = variant.trim_start_matches("minecraft:");
         let all = &self.p.data.painting_variants;
@@ -436,15 +405,14 @@ impl Sim {
         Some(AttachedKind::Painting { variant: variant.to_string(), size })
     }
 
-    /// The painting a new one is before it is given a variant: the registry's first.
+    /// What a new painting is before it is given a variant.
     fn default_painting(&self) -> AttachedKind {
         let first = self.p.data.painting_variants.first().map_or(DEFAULT_VARIANT, |(id, _)| id.as_str());
         self.painting_of(first).expect("the first variant is one")
     }
 
-    /// Hangs a painting of `variant` in the block `pos` facing `facing`, as `/summon` would.
-    /// `None` for an unknown variant or a facing up or down, which `HangingEntity.setDirection`
-    /// refuses.
+    /// As `/summon` would. `None` for an unknown variant or a facing up or down, which
+    /// `HangingEntity.setDirection` refuses.
     pub fn summon_painting(&mut self, pos: Pos, facing: Dir, variant: &str) -> Option<u64> {
         let kind = self.painting_of(variant)?;
         if !facing.is_horizontal() {
@@ -457,7 +425,7 @@ impl Sim {
         Some(uid)
     }
 
-    /// Ties a leash knot to the block `pos`, as `LeashFenceKnotEntity.createKnot` does.
+    /// `LeashFenceKnotEntity.createKnot`.
     pub fn summon_leash_knot(&mut self, pos: Pos) -> u64 {
         let mut a = Attached::new(AttachedKind::LeashKnot, pos, Dir::South);
         let at = a.recalc();
@@ -467,8 +435,7 @@ impl Sim {
         uid
     }
 
-    /// Puts a cushion of `color` at `at`, as `/summon` would. `None` for a colour with no
-    /// cushion item.
+    /// As `/summon` would. `None` for a colour with no cushion item.
     pub fn summon_cushion(&mut self, at: [f64; 3], color: &str) -> Option<u64> {
         let color = color.trim_start_matches("minecraft:").to_string();
         self.p.data.item(&format!("minecraft:{color}_cushion"))?;
@@ -480,11 +447,7 @@ impl Sim {
         Some(uid)
     }
 
-    /// Loads an item frame, glow item frame, painting, leash knot or cushion from its saved tag,
-    /// as loading a world does: `id`, `block_pos` (or `Pos` for a cushion), `Facing` (a frame's,
-    /// by 3D data value) or `facing` (a painting's, by 2D data value), `Item`, `ItemRotation`,
-    /// `ItemDropChance`, `Fixed`, `Invisible`, `Invulnerable`, `variant` and `color`. `None` when
-    /// the tag is no such entity.
+    /// Loads from a saved tag, as loading a world does. `None` when it is no attached entity.
     pub fn load_attached(&mut self, tag: &Nbt) -> Option<u64> {
         let Nbt::Compound(m) = tag else { return None };
         let input = crate::load::Input(m);
@@ -504,7 +467,6 @@ impl Sim {
             "item_frame" | "glow_item_frame" => {
                 let pos = block_pos?;
                 let item = m.get("Item").and_then(|t| self.stack_from_nbt(t));
-                // `Direction.LEGACY_ID_CODEC`, down when missing.
                 let facing = Self::facing_3d(int("Facing"));
                 let rotation = input.byte_or("ItemRotation", 0);
                 let uid = self.summon_item_frame(id == "glow_item_frame", pos, facing, item, rotation);
@@ -521,7 +483,6 @@ impl Sim {
                 uid
             }
             "painting" => {
-                // `Direction.LEGACY_ID_CODEC_2D`, south when missing.
                 let facing = Self::facing_2d(int("facing"));
                 let known = text("variant").and_then(|v| self.painting_of(&v));
                 let AttachedKind::Painting { variant, .. } = known.unwrap_or_else(|| self.default_painting()) else {
@@ -562,7 +523,7 @@ impl Sim {
         FACINGS_2D[(id.unwrap_or(0) as i8 % 4).unsigned_abs() as usize]
     }
 
-    /// `readAdditionalSaveData` of attached entity `i`, already in the level.
+    /// `readAdditionalSaveData`, for an entity already in the level.
     pub(crate) fn read_attached(&mut self, i: usize, m: &crate::load::Map) {
         let input = crate::load::Input(m);
         let item = m.get("Item").and_then(|t| self.stack_from_nbt(t)).filter(|s| s.count > 0);
@@ -606,10 +567,7 @@ impl Sim {
         self.attached_recalc(i);
     }
 
-    // Ticking and staying.
-
-    /// `BlockAttachedEntity.tick`: below the world it is gone; every hundred and first tick it
-    /// checks it can stay, and breaks with its drops when it cannot.
+    /// `BlockAttachedEntity.tick`, which checks every hundred and first tick.
     pub(crate) fn attached_tick(&mut self, i: usize) {
         // `checkBelowWorld`.
         if self.entities[i].pos[1] < (self.min_y() - 64) as f64 {
@@ -632,19 +590,16 @@ impl Sim {
         }
     }
 
-    /// `survives` of entity `i`.
     fn attached_survives(&self, i: usize) -> bool {
         let a = self.attached(i).clone();
         let uid = self.entities[i].uid;
         self.survives(&a, self.entities[i].pos[1], Some(uid))
     }
 
-    /// `survives` of `a`, whose position is `y` high, which may not be in the world yet; `me` is
-    /// its id when it is.
+    /// `y` is the height of its position. `me` is its id once it is in the world.
     fn survives(&self, a: &Attached, y: f64, me: Option<u64>) -> bool {
         match &a.kind {
-            // `ItemFrame.survives`: the block behind holds it, and no frame or painting facing
-            // the same way overlaps it.
+            // `ItemFrame.survives`.
             AttachedKind::ItemFrame { fixed, .. } => {
                 if *fixed {
                     return true;
@@ -656,8 +611,7 @@ impl Sim {
                 let holds = self.p.has_flag(s, flags::SOLID) || a.facing.is_horizontal() && self.p.info(s).is_a("DiodeBlock");
                 holds && self.can_coexist(a, true, me)
             }
-            // `HangingEntity.survives`: every block behind is solid or a diode, and no other
-            // painting, nor a frame facing the same way, overlaps it.
+            // `HangingEntity.survives`.
             AttachedKind::Painting { .. } => {
                 if self.collides_with_blocks(&a.pop_box(), y) {
                     return false;
@@ -687,8 +641,7 @@ impl Sim {
         }
     }
 
-    /// `HangingEntity.canBePlaced`: it stays and its box is clear of the world border, which no
-    /// longer matters once it hangs.
+    /// `HangingEntity.canBePlaced`. The world border no longer matters once it hangs.
     fn can_be_placed(&self, a: &Attached, y: f64, me: Option<u64>) -> bool {
         // The entity's place is the middle of its box.
         let c = a.bb;
@@ -696,7 +649,6 @@ impl Sim {
         self.no_border_collision(Some(at), &a.pop_box()) && self.survives(a, y, me)
     }
 
-    /// `HangingEntity.collidesWithBlocks`: a block's collision shape meets the box.
     fn collides_with_blocks(&self, b: &Aabb, y: f64) -> bool {
         let ctx = CollCtx { bottom: y, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false, ignored: [None; 2] };
         !self.colliders(b, &ctx).is_empty()
@@ -715,9 +667,6 @@ impl Sim {
         .is_empty()
     }
 
-    // Breaking.
-
-    /// Whether `by` is a player.
     fn by_player(&self, by: Option<Source>) -> bool {
         match by {
             Some(Source::Player) => true,
@@ -726,7 +675,7 @@ impl Sim {
         }
     }
 
-    /// Whether `by` is a player with `hasInfiniteMaterials`.
+    /// `hasInfiniteMaterials`.
     pub(crate) fn creative(&self, by: Option<Source>) -> bool {
         match by {
             Some(Source::Player) => self.player.creative,
@@ -735,8 +684,8 @@ impl Sim {
         }
     }
 
-    /// `BlockAttachedEntity.kill(level, source)`: an item frame forgets its map first. A shrieker
-    /// and a warden put the event down to the last to damage it (`getLastDamagingEntity`).
+    /// `BlockAttachedEntity.kill`. A shrieker and a warden put the event down to the last to damage
+    /// it (`getLastDamagingEntity`).
     pub(crate) fn attached_kill(&mut self, i: usize, by: Option<Source>) {
         if let AttachedKind::ItemFrame { item: Some(st), .. } = &self.attached(i).kind {
             let st = st.clone();
@@ -748,8 +697,8 @@ impl Sim {
         self.game_event(GameEvent::EntityDie, at, Context::of(Some(me), None));
     }
 
-    /// `BlockAttachedEntity.thunderHit` does nothing; `Cushion.thunderHit` breaks the cushion, whose
-    /// item the bolt then spares (`setInvulnerableTime(20)`).
+    /// `Cushion.thunderHit`, whose bolt spares the item (`setInvulnerableTime(20)`).
+    /// `BlockAttachedEntity.thunderHit` does nothing.
     pub(crate) fn attached_thunder_hit(&mut self, i: usize, bolt: u64) {
         if !matches!(self.attached(i).kind, AttachedKind::Cushion { .. }) || !self.entities[i].alive {
             return;
@@ -763,7 +712,6 @@ impl Sim {
         }
     }
 
-    /// `ItemFrame.removeFramedMap`.
     fn remove_framed_map(&mut self, i: usize, st: &Stack) {
         if has_component(st, "minecraft:map_id") {
             let (at, me) = (self.attached(i).pos, self.entities[i].uid);
@@ -773,11 +721,11 @@ impl Sim {
         }
     }
 
-    /// `dropItem(level, causedBy)` of each kind.
+    /// `dropItem`.
     fn attached_drop(&mut self, i: usize, by: Option<Source>) {
         match self.attached(i).kind.clone() {
             AttachedKind::ItemFrame { .. } => {
-                // `ItemFrame.dropItem`: the break sound, then frame and item, then the event.
+                // `ItemFrame.dropItem`.
                 self.frame_drop(i, by, true);
                 let at = self.entities[i].pos;
                 self.game_event(GameEvent::BlockChange, at, Context::of(by, None));
@@ -790,10 +738,9 @@ impl Sim {
             // `LeashFenceKnotEntity.dropItem` only sounds.
             AttachedKind::LeashKnot => {}
             AttachedKind::Cushion { color } => {
-                // The break particles only show.
                 let item = format!("minecraft:{color}_cushion");
                 if self.rule_on("entity_drops", true) && !self.creative(by) {
-                    // `Entity.spawnAtLocation`, at its position, with the default pickup delay.
+                    // `Entity.spawnAtLocation`, with the default pickup delay.
                     let at = self.entities[i].pos;
                     let st = self.with_entity_name(i, self.stack_of(&item));
                     self.spawn_item(at, st, 10);
@@ -802,8 +749,7 @@ impl Sim {
         }
     }
 
-    /// `HangingEntity.spawnAtLocation`: the item comes out 0.15 off the wall, with the default
-    /// pickup delay.
+    /// `HangingEntity.spawnAtLocation`: 0.15 off the wall, with the default pickup delay.
     fn hanging_spawn(&mut self, i: usize, item: &str, y_offset: f32) {
         let st = self.with_entity_name(i, self.stack_of(item));
         self.hanging_spawn_stack(i, st, y_offset);
@@ -819,8 +765,7 @@ impl Sim {
         self.spawn_item(at, st, 10);
     }
 
-    /// The private `ItemFrame.dropItem(level, causedBy, withFrame)`: the item comes out, with the
-    /// frame itself when `with_frame`, unless drops are off or a creative player broke it.
+    /// The private `ItemFrame.dropItem(level, causedBy, withFrame)`.
     fn frame_drop(&mut self, i: usize, by: Option<Source>, with_frame: bool) {
         let AttachedKind::ItemFrame { glow, item, drop_chance, fixed, .. } = self.attached(i).kind.clone() else { return };
         if fixed {
@@ -860,8 +805,7 @@ impl Sim {
         }
     }
 
-    /// `ItemFrame.setItem(stack, updateNeighbours)`: one of the stack, the box resized for a map,
-    /// and comparators by it told.
+    /// `ItemFrame.setItem`, which keeps one of the stack.
     pub(crate) fn set_frame_item(&mut self, i: usize, st: Option<Stack>, update: bool) {
         let st = st.map(|s| Stack { count: 1, ..s });
         if let AttachedKind::ItemFrame { item, .. } = &mut self.attached_mut(i).kind {
@@ -876,8 +820,7 @@ impl Sim {
         }
     }
 
-    /// `ItemFrame.interact` by player `p`: an empty frame takes one of the item held, a full one
-    /// turns by an eighth.
+    /// `ItemFrame.interact` by player `p`.
     pub(crate) fn frame_interact(&mut self, i: usize, p: usize, hand: crate::living::Slot) -> UseResult {
         let empty = matches!(&self.attached(i).kind, AttachedKind::ItemFrame { item: None, .. });
         let held = self.living(p).item(hand).cloned();
@@ -899,14 +842,12 @@ impl Sim {
         self.update_neighbour_for_output_signal(pos, air);
     }
 
-    /// `hurtServer` of each kind: `source` is the damage type and `by` its `getEntity`. Anything
-    /// that hurts one breaks it, except that an item frame with an item gives up only the item to
-    /// what is not an explosion, and a fixed frame takes nothing it can be hurt by here.
+    /// `hurtServer` of each kind. `source` is the damage type and `by` its `getEntity`.
     pub(crate) fn attached_hurt(&mut self, i: usize, source: &str, by: Option<Source>) -> bool {
         let a = self.attached(i).clone();
         let bypasses = matches!(source, "minecraft:fell_out_of_world" | "minecraft:generic_kill");
         let creative = self.creative(by);
-        // `isInvulnerableToBase`: removed, or invulnerable to what does not bypass it.
+        // `isInvulnerableToBase`.
         let invulnerable = !self.entities[i].alive || a.invulnerable && !bypasses && !creative;
         if let AttachedKind::ItemFrame { fixed, item, .. } = &a.kind {
             if *fixed {
@@ -954,8 +895,7 @@ impl Sim {
         true
     }
 
-    /// `BlockAttachedEntity.move` and `push`: any movement at all breaks it, unless it is a fixed
-    /// item frame.
+    /// `BlockAttachedEntity.move` and `push`: any movement at all breaks it.
     pub(crate) fn attached_moved(&mut self, i: usize, delta: [f64; 3]) {
         if self.attached(i).fixed() || !self.entities[i].alive {
             return;
@@ -972,10 +912,8 @@ impl Sim {
         source.is_some_and(|s| self.is_in_water(s)) || !blocklike
     }
 
-    // Comparators.
-
-    /// `ComparatorBlock.getItemFrame`: the one item frame in block `t` that faces `dir`, and its
-    /// `getAnalogOutput`; `None` when there is none or more than one.
+    /// `ComparatorBlock.getItemFrame` and its `getAnalogOutput`. More than one frame counts as
+    /// none.
     pub(crate) fn item_frame_signal(&self, dir: Dir, t: Pos) -> Option<i32> {
         let (x, y, z) = (t.x as f64, t.y as f64, t.z as f64);
         let area = [x, y, z, x + 1.0, y + 1.0, z + 1.0];
@@ -985,12 +923,8 @@ impl Sim {
         (found.len() == 1).then(|| self.attached(found[0]).analog_output())
     }
 
-    // Players.
-
-    /// A player uses (right-clicks) the entity `uid` holding `held`, `None` for an empty hand, as
-    /// `Player.interactOn` runs `Entity.interact`. An item frame takes the held item when empty
-    /// and turns its item an eighth otherwise; nothing else here reacts. The player's inventory is
-    /// not simulated, so the item is not used up. Returns whether the click was used.
+    /// A player right-clicks the entity with `held`, as `Player.interactOn`. The stack is not used
+    /// up. Returns whether the click was used.
     pub fn use_entity(&mut self, uid: u64, held: Option<&Stack>) -> bool {
         let Some(i) = self.entities.iter().position(|e| e.uid == uid && e.alive) else { return false };
         let at = self.entities[i].block_pos();
@@ -1025,7 +959,7 @@ impl Sim {
             // Nothing is leashed to the bench player; a player entity uses a knot through
             // `Sim::player_interact`.
             AttachedKind::LeashKnot | AttachedKind::Painting { .. } => false,
-            // `Cushion.interact`: the player sits down.
+            // `Cushion.interact` uses the click.
             AttachedKind::Cushion { .. } => {
                 self.note(at, "the bench player does not sit on a cushion; a player entity does");
                 true
@@ -1033,14 +967,12 @@ impl Sim {
         }
     }
 
-    /// `Item.useOn` of the items that make these entities: `HangingEntityItem`,
-    /// `ItemFrameItem`, `CushionItem` and `LeadItem`. `None` for any other item.
+    /// `Item.useOn` of the items that make these entities. `None` for any other item.
     pub(crate) fn attached_item_use_on(&mut self, pos: Pos, held: &Stack, face: Dir, hit: [f64; 3], facing: Dir) -> Option<UseResult> {
         let used = match held.item.as_str() {
             "minecraft:item_frame" | "minecraft:glow_item_frame" | "minecraft:painting" => {
                 self.hanging_item_use_on(pos, held, face)
             }
-            // `LeadItem.useOn`.
             "minecraft:lead" => {
                 let fence = self.p.info(self.get(pos)).has_tag("minecraft:fences");
                 let bound = fence && self.actor().is_some_and(|p| self.bind_player_mobs(p, pos));
@@ -1052,13 +984,11 @@ impl Sim {
         Some(used)
     }
 
-    /// `HangingEntityItem.useOn`: a frame or painting goes in front of the face clicked if it can
-    /// stay there.
+    /// `HangingEntityItem.useOn`.
     fn hanging_item_use_on(&mut self, pos: Pos, held: &Stack, face: Dir) -> UseResult {
         let at = pos.offset(face);
         let painting = held.item == "minecraft:painting";
-        // `mayPlace`: a painting only on a wall, a frame anywhere in the build height; the bench
-        // player may use items everywhere.
+        // `mayPlace`. The bench player may use items everywhere.
         let may = if painting { face.is_horizontal() } else { (self.min_y()..=self.max_y()).contains(&at.y) };
         if !may {
             return UseResult::Fail;
@@ -1092,15 +1022,13 @@ impl Sim {
                 return UseResult::Consume;
             }
         }
-        // The placing sound only plays; `gameEvent(player, ENTITY_PLACE, entity.position())`.
         let c = self.index_of(uid).map_or(c, |i| self.entities[i].pos);
         self.game_event(GameEvent::EntityPlace, c, Context::of(Some(self.actor_source()), None));
         self.hand_consume(1);
         UseResult::Success
     }
 
-    /// `Painting.create`: of the placeable variants that would stay here, the largest are kept,
-    /// and one is drawn from the painting's own generator.
+    /// `Painting.create`: one of the largest variants that would stay here.
     fn painting_create(&mut self, at: Pos, face: Dir) -> Option<(u64, LegacyRandom, Attached)> {
         // `new Painting(level, pos)`: the entity is made, with its id and generator, first.
         let uid = self.new_entity_id();
@@ -1138,8 +1066,7 @@ impl Sim {
         Some((uid, random, a))
     }
 
-    /// `Painting.applyImplicitComponent` and `Cushion.applyImplicitComponent`: whether entity `i`
-    /// takes the component.
+    /// `applyImplicitComponent`. Whether the entity takes the component.
     pub(crate) fn attached_apply_component(&mut self, i: usize, key: &str, value: &Nbt) -> bool {
         let Nbt::String(v) = value else { return false };
         let painted = self.painting_of(v);
@@ -1160,10 +1087,7 @@ impl Sim {
         }
     }
 
-    // Cushions.
-
-    /// `CushionItem.useOn`: a cushion goes on the top of a block, where it has something under
-    /// it, is not buried, and no other cushion is.
+    /// `CushionItem.useOn`.
     fn cushion_use_on(&mut self, pos: Pos, held: &Stack, face: Dir, hit: [f64; 3], facing: Dir) -> UseResult {
         // `recalculateContextForSpecialCollisionShapes`: the player's eye is followed to the
         // collision shape.
@@ -1205,7 +1129,7 @@ impl Sim {
             return UseResult::Fail;
         }
         let color = held.item.trim_start_matches("minecraft:").trim_end_matches("_cushion").to_string();
-        // `EntityType.create`: the entity, then its spawn yaw.
+        // `EntityType.create` makes the entity, then draws its spawn yaw.
         let uid = self.new_entity_id();
         let random = self.new_entity_random();
         // RANDOM: Mth.wrapDegrees(level.getRandom().nextFloat() * 360.0F), the yaw `snapTo`
@@ -1223,7 +1147,6 @@ impl Sim {
             self.attached_mut(i).y_rot = y_rot;
         }
         self.cushion_fire_check(i);
-        // The placing sound only plays; `cushion.gameEvent(ENTITY_PLACE, player)`.
         let p = self.entities[i].pos;
         self.game_event(GameEvent::EntityPlace, p, Context::of(Some(self.actor_source()), None));
         self.hand_consume(1);
@@ -1235,9 +1158,7 @@ impl Sim {
         self.cushion_anchor_below(b) && !self.cushion_covered(b)
     }
 
-    /// `Cushion.hasAnchorBelow`: a block whose shape's bounds reach into the sixty-fourth of a
-    /// block under the cushion. The game data holds collision shapes only, so they stand in for
-    /// the outline shapes `getShape` gives.
+    /// `Cushion.hasAnchorBelow`. Collision shapes stand in for the outline shapes `getShape` gives.
     fn cushion_anchor_below(&self, b: &Aabb) -> bool {
         let anchor = [b[0], b[1] - 0.015625, b[2], b[3].next_down(), b[1], b[5].next_down()];
         let search = [anchor[0], anchor[1] - 0.125, anchor[2], anchor[3], anchor[4], anchor[5]];
@@ -1262,7 +1183,7 @@ impl Sim {
         })
     }
 
-    /// `Cushion.isAnchorBuried`: the slice the cushion rests in is filled by collision shapes.
+    /// `Cushion.isAnchorBuried`.
     fn cushion_anchor_buried(&self, b: &Aabb) -> bool {
         let slice = next_deflated(&[b[0], b[1], b[2], b[3], b[1] + 0.015625, b[5]]);
         let ctx = crate::projectile::empty_ctx();
@@ -1275,12 +1196,11 @@ impl Sim {
         cells(&next_deflated(b)).all(|p| self.suffocating(self.get(p), p))
     }
 
-    /// `Cushion.tickAtCheckInterval`: the fluid at its block acts on it, then fire under it burns it.
+    /// `Cushion.tickAtCheckInterval`.
     fn cushion_check_tick(&mut self, i: usize) {
         let bp = self.entities[i].block_pos();
         if let Some(f) = self.fluid_at(bp) {
-            // `collidedWithFluid` with no movement: the centre inside the fluid's box grown by
-            // half the cushion.
+            // `collidedWithFluid` with no movement.
             let h = self.fluid_height(bp) as f64;
             let fb = [bp.x as f64, bp.y as f64, bp.z as f64, bp.x as f64 + 1.0, bp.y as f64 + h, bp.z as f64 + 1.0];
             let b = self.attached(i).bb;
@@ -1302,7 +1222,7 @@ impl Sim {
         self.cushion_fire_check(i);
     }
 
-    /// `Cushion.destroyIfInFire`: a fire block in its box hurts it once.
+    /// `Cushion.destroyIfInFire`.
     fn cushion_fire_check(&mut self, i: usize) {
         if !self.entities[i].alive {
             return;
@@ -1315,15 +1235,13 @@ impl Sim {
 }
 
 impl Attached {
-    /// The box `recalc` gives, worked out again.
     fn recalc_box(&mut self) -> Aabb {
         self.recalc();
         self.bb
     }
 }
 
-/// Whether the boxes fill `slice` wholly, as `Shapes.join(slice, colliders, ONLY_FIRST)` leaving
-/// nothing.
+/// Whether `Shapes.join(slice, boxes, ONLY_FIRST)` is empty.
 fn covered(slice: &Aabb, boxes: &[Aabb]) -> bool {
     let mut cuts: [Vec<f64>; 3] = Default::default();
     for (k, c) in cuts.iter_mut().enumerate() {

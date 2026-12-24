@@ -1,5 +1,4 @@
-//! `BeaconBlockEntity`: the beam it looks for ten blocks a tick, the levels of the pyramid under
-//! it, and the effects it gives players; and what its menu sets.
+//! `BeaconBlockEntity`, and what its menu sets.
 
 use crate::Sim;
 use crate::entity::EntityKind;
@@ -46,7 +45,6 @@ fn valid_effects(primary: Option<&str>, secondary: Option<&str>, levels: i32) ->
 }
 
 impl Sim {
-    /// `BeaconBlockEntity.tick`.
     pub(crate) fn beacon_tick(&mut self, pos: Pos) {
         let Some(uid) = self.bes.get(pos).map(|b| b.uid) else { return };
         let mut b = self.beacons.get(&uid).copied().unwrap_or_default();
@@ -84,7 +82,7 @@ impl Sim {
         self.beacons.insert(uid, b);
     }
 
-    /// `updateBase`: how many whole layers of base blocks lie under it, at most four.
+    /// `updateBase`: the whole layers of base blocks, at most four.
     fn beacon_base(&self, pos: Pos) -> i32 {
         let layer = |step: i32| {
             pos.y - step >= self.min_y()
@@ -130,14 +128,13 @@ impl Sim {
         }
     }
 
-    /// The levels of the beacon at `pos`, as its last look at its pyramid found them.
+    /// As of its last look at its pyramid.
     pub fn beacon_levels(&self, pos: Pos) -> i32 {
         self.bes.get(pos).and_then(|b| self.beacons.get(&b.uid)).map_or(0, |b| b.levels)
     }
 
-    /// Sets the effects of the beacon player `player` has open for the item in its slot. Whether
-    /// the beacon took them; the game throws out a player whose choice it does not. Mirrors
-    /// `BeaconMenu.updateEffects`.
+    /// `BeaconMenu.updateEffects`. Whether the beacon took them; the game throws out a player when
+    /// it does not.
     pub fn player_set_beacon(&mut self, player: u64, primary: Option<&str>, secondary: Option<&str>) -> bool {
         let Some(i) = self.index_of(player).filter(|&i| self.is_player(i)) else { return false };
         let Some(pos) = self.menu(i).filter(|m| m.kind == Kind::Beacon).and_then(|m| m.block) else { return false };

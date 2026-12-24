@@ -1,8 +1,5 @@
-//! Blocks with block entities whose reactions are small: lecterns, jukeboxes, chiseled bookshelves,
-//! decorated pots, creaking hearts, copper chests and golem statues, beehives, suspicious sand and
-//! gravel, test and structure blocks, block events, and the openers check of chests and
-//! barrels. Sculk blocks are dispatched to [`sculk`](crate::sculk). Also the dispatch of the
-//! classes copied in [`rod`](crate::rod), [`sponge`](crate::sponge) and [`command`](crate::command).
+//! Blocks with block entities whose reactions are small, and the dispatch of classes that have a
+//! module of their own, such as [`sculk`](crate::sculk).
 
 use crate::Sim;
 use crate::blocks::P;
@@ -15,7 +12,6 @@ use rdk_core::data::StateId;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Dir, Pos};
 
-/// `BrushableBlock.TICK_DELAY`.
 const BRUSH_DELAY: i32 = 2;
 
 /// `BellBlockEntity`'s state, none of which it saves.
@@ -31,7 +27,6 @@ pub(crate) struct Bell {
 }
 
 impl Sim {
-    /// A field of a block entity's tag.
     pub(crate) fn be_tag(&self, pos: Pos, key: &str) -> Option<Nbt> {
         match self.bes.get(pos).and_then(|b| b.nbt.as_ref()) {
             Some(Nbt::Compound(m)) => m.get(key).cloned(),
@@ -39,7 +34,7 @@ impl Sim {
         }
     }
 
-    /// Sets or, with `None`, removes a field of a block entity's tag.
+    /// `None` removes the field.
     pub(crate) fn set_be_tag(&mut self, pos: Pos, key: &str, v: Option<Nbt>) {
         let Some(be) = self.bes.get_mut(pos) else { return };
         if !matches!(be.nbt, Some(Nbt::Compound(_))) {
@@ -53,9 +48,8 @@ impl Sim {
         }
     }
 
-    /// Names the block entity at `pos`: a container, a banner, a beacon, a command block, an
-    /// enchanting table and a skull keep it in a field of their own, any other among the components
-    /// it does not read (`BlockEntity.setComponents`).
+    /// Only some block entities keep their name in a field of their own. Any other has it among the
+    /// components it does not read (`BlockEntity.setComponents`).
     pub(crate) fn set_be_name(&mut self, pos: Pos, name: Option<Nbt>) {
         let own = match self.block_entity_type(self.get(pos)).trim_start_matches("minecraft:") {
             "chest" | "trapped_chest" | "barrel" | "shulker_box" | "dispenser" | "dropper" | "hopper" | "crafter"
@@ -78,31 +72,27 @@ impl Sim {
         self.set_be_tag(pos, "components", Some(Nbt::Compound(components)));
     }
 
-    // Dispatch, by the class whose method the block runs.
+    // Dispatch, by the class whose method the block runs. False or `None` for classes not listed.
 
-    /// `onPlace` of the classes this module dispatches; false for others.
     pub(crate) fn class_on_place(&mut self, s: StateId, pos: Pos, old: StateId) -> bool {
         match self.p.info(s).declarer("onPlace") {
             Some("LightningRodBlock") => self.rod_on_place(s, pos, old),
             Some("SpongeBlock") => self.sponge_on_place(s, pos, old),
             Some("WetSpongeBlock") => self.wet_sponge_on_place(pos),
             Some("SculkSensorBlock") => self.sensor_on_place(s, pos, old),
-            // `BrushableBlock.onPlace`.
             Some("BrushableBlock") => self.schedule(pos, self.block(s), BRUSH_DELAY, priority::NORMAL),
             _ => return false,
         }
         true
     }
 
-    /// `neighborChanged` of the classes this module dispatches; false for others.
     pub(crate) fn class_neighbor_changed(&mut self, s: StateId, pos: Pos) -> bool {
         match self.p.info(s).declarer("neighborChanged") {
-            // `SpongeBlock.neighborChanged`; `Block.neighborChanged` does nothing more.
+            // `Block.neighborChanged` does nothing more.
             Some("SpongeBlock") => self.sponge_try_absorb(pos),
             Some("CommandBlock") => self.command_neighbor_changed(s, pos),
             Some("TestBlock") => self.test_neighbor_changed(pos),
             Some("StructureBlock") => self.structure_neighbor_changed(pos),
-            // `JukeboxBlock.neighborChanged`.
             Some("JukeboxBlock") => {
                 let updated = self.jukebox_playlist_state(s, pos);
                 if updated != s {
@@ -114,7 +104,6 @@ impl Sim {
         true
     }
 
-    /// `affectNeighborsAfterRemoval` of the classes this module dispatches; false for others.
     pub(crate) fn class_after_removal(&mut self, s: StateId, pos: Pos) -> bool {
         match self.p.info(s).declarer("affectNeighborsAfterRemoval") {
             Some("LightningRodBlock") => self.rod_after_removal(s, pos),
@@ -134,7 +123,6 @@ impl Sim {
         true
     }
 
-    /// `tick` of the classes this module dispatches; false for others.
     pub(crate) fn be_class_tick(&mut self, s: StateId, pos: Pos) -> bool {
         match self.p.info(s).declarer("tick") {
             Some("LightningRodBlock") => self.rod_tick(s, pos),
@@ -152,12 +140,9 @@ impl Sim {
         true
     }
 
-    /// `updateShape` of the classes this module dispatches.
     pub(crate) fn be_class_update_shape(&mut self, s: StateId, pos: Pos, dir: Dir, ns: StateId) -> Option<StateId> {
         match self.p.info(s).declarer("updateShape")? {
-            // `CreakingHeartBlock.updateShape`.
             "CreakingHeartBlock" => self.schedule(pos, self.block(s), 1, priority::NORMAL),
-            // `BrushableBlock.updateShape`.
             "BrushableBlock" => self.schedule(pos, self.block(s), BRUSH_DELAY, priority::NORMAL),
             "BeehiveBlock" => self.beehive_shape(s, pos, dir),
             "CopperChestBlock" => return Some(self.copper_chest_shape(s, dir, ns)),
@@ -167,7 +152,6 @@ impl Sim {
         Some(s)
     }
 
-    /// `getAnalogOutputSignal` of the classes this module reads; `None` for others.
     pub(crate) fn be_analog(&self, s: StateId, pos: Pos) -> Option<i32> {
         match self.p.info(s).declarer("getAnalogOutputSignal")? {
             "CreakingHeartBlock" => Some(self.heart_analog(s, pos)),
@@ -175,9 +159,8 @@ impl Sim {
         }
     }
 
-    /// `BaseEntityBlock.triggerEvent`: the event goes to the block entity, as
-    /// `BlockEntity.triggerEvent` of its kind. Only the server's answer, whether to send the
-    /// event to players, comes of most.
+    /// `BlockEntity.triggerEvent`. Of most kinds only the answer matters: whether to send the event
+    /// to players.
     pub(crate) fn be_trigger_event(&mut self, s: StateId, pos: Pos, a: i32, b: i32) -> bool {
         if self.bes.get(pos).is_none() {
             return false;
@@ -208,8 +191,7 @@ impl Sim {
         }
     }
 
-    /// `BlockBehaviour.shouldChangedStateKeepBlockEntity`: whether `new` keeps the block entity of
-    /// the different block `old` it replaces.
+    /// `BlockBehaviour.shouldChangedStateKeepBlockEntity`.
     pub(crate) fn keeps_block_entity(&self, new: StateId, old: StateId) -> bool {
         let tag = match self.p.info(new).declarer("shouldChangedStateKeepBlockEntity") {
             Some("CopperChestBlock") => "minecraft:copper_chests",
@@ -219,10 +201,7 @@ impl Sim {
         self.p.info(old).has_tag(tag)
     }
 
-    // Bells.
-
-    /// `BellBlockEntity.onHit`, before its block event: the bell swings from the hit on, and a
-    /// swinging one starts over.
+    /// `BellBlockEntity.onHit`, before its block event.
     pub(crate) fn bell_struck(&mut self, pos: Pos) {
         let Some(uid) = self.bes.get(pos).map(|b| b.uid) else { return };
         let bell = self.bells.entry(uid).or_default();
@@ -233,8 +212,7 @@ impl Sim {
         }
     }
 
-    /// `BellBlockEntity.triggerEvent`: the bell starts to swing, and the living things about
-    /// (looked up at most every 60 ticks) that are within 32 remember hearing it.
+    /// `BellBlockEntity.triggerEvent`, which looks up entities at most every 60 ticks.
     fn bell_rung(&mut self, pos: Pos) {
         let Some(uid) = self.bes.get(pos).map(|b| b.uid) else { return };
         let time = self.time as i64;
@@ -262,7 +240,6 @@ impl Sim {
         self.bells.insert(uid, bell);
     }
 
-    /// The raiders among a bell's `nearbyEntities` alive within `range`.
     fn bell_raiders(&self, pos: Pos, nearby: Option<&[u64]>, range: f64) -> Vec<usize> {
         nearby
             .into_iter()
@@ -276,8 +253,7 @@ impl Sim {
             .collect()
     }
 
-    /// `BellBlockEntity.serverTick`: a swinging bell with raiders within 32 resonates from its
-    /// fifth tick on, and 40 ticks later the raiders within 48 glow for 60.
+    /// `BellBlockEntity.serverTick`.
     pub(crate) fn bell_tick(&mut self, pos: Pos) {
         let Some(uid) = self.bes.get(pos).map(|b| b.uid) else { return };
         let Some(mut bell) = self.bells.remove(&uid) else { return };
@@ -307,15 +283,13 @@ impl Sim {
         self.bells.insert(uid, bell);
     }
 
-    // Jukeboxes.
-
-    /// `JukeboxSong.fromStack` of the record in the jukebox: its length in ticks and comparator output.
+    /// Length in ticks and comparator output.
     fn jukebox_song(&self, pos: Pos) -> Option<(u32, u8)> {
         self.kept_item(pos, Kept::Record, 0).and_then(|st| self.record_song(&st))
     }
 
-    /// `JukeboxSong.fromStack`: the song the stack's `jukebox_playable` names. The data lists the
-    /// songs by the record that plays each, `music_disc_<song>`.
+    /// `JukeboxSong.fromStack`, as length in ticks and comparator output. The data lists the songs
+    /// by the record that plays each, `music_disc_<song>`.
     pub(crate) fn record_song(&self, record: &Stack) -> Option<(u32, u8)> {
         let own = self.stack_component(record, "minecraft:jukebox_playable")?;
         let song = own.as_str()?.trim_start_matches("minecraft:");
@@ -336,9 +310,8 @@ impl Sim {
         self.p.data.with(s, "playlist_mode", if self.jukebox_playlist(pos) { "true" } else { "false" })
     }
 
-    /// `JukeboxBlockEntity.tryToAdvancePlaylist`: the next record of the container above, looked for
-    /// from the slot after the last one, changes places with the one in the jukebox. With none there,
-    /// the jukebox plays its own once more, if `replay`.
+    /// `JukeboxBlockEntity.tryToAdvancePlaylist`. With no other record, the jukebox plays its own
+    /// again if `replay`.
     fn jukebox_advance(&mut self, pos: Pos, replay: bool) {
         let Some(c) = self.block_container(pos.above()) else { return };
         // `getItem` draws a loot table not yet drawn.
@@ -370,8 +343,7 @@ impl Sim {
                 .is_some_and(|st| self.stack_component(&st, "minecraft:jukebox_playable").is_some())
     }
 
-    /// `JukeboxBlockEntity.onSongChanged`: a song that is over makes way for the next one, then the
-    /// neighbours and comparators hear.
+    /// `JukeboxBlockEntity.onSongChanged`.
     pub(crate) fn jukebox_song_changed(&mut self, pos: Pos, block: u32) {
         if self.jukebox_ticks(pos).is_none() && self.jukebox_loops(pos) {
             self.jukebox_advance(pos, true);
@@ -382,8 +354,8 @@ impl Sim {
         self.update_neighbour_for_output_signal(pos, block);
     }
 
-    /// Where `JukeboxBlockEntity.popOutTheItem` lets the record out: past the lid of the chest of a
-    /// playlist, or else at a spot over the jukebox drawn by chance.
+    /// Where `JukeboxBlockEntity.popOutTheItem` lets the record out: for a playlist, past the lid
+    /// of the chest.
     pub(crate) fn jukebox_exit(&mut self, pos: Pos) -> [f64; 3] {
         if self.jukebox_playlist(pos) {
             return [pos.x as f64 + 0.5, pos.y as f64 + 2.2f32 as f64, pos.z as f64 + 0.5];
@@ -392,9 +364,9 @@ impl Sim {
         self.offset_random_xz(pos)
     }
 
-    /// `JukeboxBlockEntity.loadAdditional`: whether a saved `ticks_since_song_started` starts a song.
-    /// It takes a record with a song that is not over (`setSongWithoutPlaying`). A jukebox of an old
-    /// version can have the ticks without a record (`JukeboxTicksSinceSongStartedFix`).
+    /// `JukeboxBlockEntity.loadAdditional`: whether a saved `ticks_since_song_started` starts a
+    /// song. A jukebox of an old version can have it without a record
+    /// (`JukeboxTicksSinceSongStartedFix`).
     pub(crate) fn song_goes_on(&self, record: Option<&rdk_core::nbt::Nbt>, ticks: i64) -> bool {
         record.and_then(|r| self.record_song(&self.stack_from_nbt(r)?)).is_some_and(|(len, _)| ticks < len as i64 + 20)
     }
@@ -421,9 +393,8 @@ impl Sim {
         self.jukebox_song(pos).map_or(0, |(_, out)| out as i32)
     }
 
-    /// `JukeboxBlockEntity.tickWithRecord` and `tickWithoutRecord`, by the block's state
-    /// (`JukeboxBlock.getTicker`), with `JukeboxSongPlayer.tick`: a song stops 20 ticks after its
-    /// length, and every 20 ticks of play the particle colour is drawn.
+    /// `JukeboxBlockEntity.tickWithRecord` and `tickWithoutRecord`, with `JukeboxSongPlayer.tick`:
+    /// a song stops 20 ticks after its length.
     pub(crate) fn jukebox_tick(&mut self, pos: Pos, s: StateId) {
         if self.p.data.get(s, "has_record") != Some("true") {
             if self.p.data.get(s, "playlist_mode") == Some("true") {
@@ -445,8 +416,8 @@ impl Sim {
             self.jukebox_song_changed(pos, self.block(s));
         } else {
             if ticks % 20 == 0 {
-                // `JUKEBOX_PLAY`, then `spawnMusicParticles`: the colour comes from the level's
-                // generator.
+                // RANDOM: `spawnMusicParticles` draws the colour from the level's generator, after
+                // the event.
                 self.game_event_at(GameEvent::JukeboxPlay, pos, Context::state(s));
                 self.random.next_int(4);
             }
@@ -454,9 +425,8 @@ impl Sim {
         }
     }
 
-    /// `JukeboxBlockEntity.popOutTheItem` as the block goes: a song that plays stops and tells
-    /// the neighbours, the record hops out, and the neighbours hear again.
-    /// The block is already replaced, so `notifyItemChangedInJukebox` sets nothing.
+    /// `JukeboxBlockEntity.popOutTheItem` as the block goes. The block is already replaced, so
+    /// `notifyItemChangedInJukebox` sets nothing.
     pub(crate) fn jukebox_pop_out(&mut self, pos: Pos, old: StateId) {
         let Some(record) = self.kept_item(pos, Kept::Record, 0) else { return };
         let block = self.block(old);
@@ -472,22 +442,16 @@ impl Sim {
         self.jukebox_song_changed(pos, block);
     }
 
-    // Lecterns.
-
-    /// `LecternBlock.updateBelow`.
     pub(crate) fn lectern_update_below(&mut self, s: StateId, pos: Pos) {
         let front = self.p.dir(s, P::Facing).opposite();
         let orientation = self.initial_orientation(Some(front), Some(Dir::Up));
         self.update_neighbors_toward(pos.below(), self.block(s), orientation);
     }
 
-    /// `LecternBlock.changePowered`.
     pub(crate) fn lectern_change_powered(&mut self, s: StateId, pos: Pos, powered: bool) {
         self.set_block(pos, self.p.with_flag(s, P::Powered, powered), flag::ALL);
         self.lectern_update_below(s, pos);
     }
-
-    // Creaking hearts.
 
     pub(crate) fn heart_state(&self, s: StateId) -> &str {
         self.p.data.get(s, "creaking_heart_state").unwrap_or("uprooted")
@@ -516,15 +480,12 @@ impl Sim {
         }
     }
 
-    // Copper chests.
-
     /// `CopperChestBlock.chestCanConnectTo`.
     pub(crate) fn copper_chest_connects(&self, ns: StateId) -> bool {
         self.p.info(ns).has_tag("minecraft:copper_chests") && self.p.has(ns, P::Type)
     }
 
-    /// `CopperChestBlock.updateShape`, around `ChestBlock.updateShape`, which calls the copper
-    /// `chestCanConnectTo`. The water tick is scheduled with the other fluids.
+    /// `CopperChestBlock.updateShape`. The water tick is scheduled with the other fluids.
     fn copper_chest_shape(&self, s: StateId, dir: Dir, ns: StateId) -> StateId {
         let p = &self.p;
         let connects = self.copper_chest_connects(ns);
@@ -547,10 +508,7 @@ impl Sim {
         out
     }
 
-    // Beehives.
-
-    /// `BeehiveBlockEntity.serverTick`: each bee inside counts its time, and one in long enough
-    /// leaves when it may; then, with bees inside, the level's generator draws for a sound.
+    /// `BeehiveBlockEntity.serverTick`.
     pub(crate) fn beehive_tick(&mut self, pos: Pos, s: StateId) {
         let Some(Nbt::List(bees)) = self.be_tag(pos, "bees") else { return };
         if bees.is_empty() {
@@ -589,8 +547,8 @@ impl Sim {
         }
     }
 
-    /// `BeehiveBlockEntity.releaseOccupant` for a bee whose time is up, by `state`, the hive as it
-    /// was when the tick began: with nectar it delivers honey. Returns whether it left.
+    /// `BeehiveBlockEntity.releaseOccupant`, where `state` is the hive as the tick began. Returns
+    /// whether the bee left.
     fn release_bee(&mut self, pos: Pos, state: StateId, bee: &std::collections::HashMap<String, Nbt>, flower: Option<Pos>) -> bool {
         let status = if matches!(bee.get("entity_data"), Some(Nbt::Compound(d)) if matches!(d.get("HasNectar"), Some(Nbt::Byte(1))))
         {
@@ -608,9 +566,6 @@ impl Sim {
         }
     }
 
-    // Suspicious sand and gravel.
-
-    /// `BrushableBlock.tick`.
     fn brushable_tick(&mut self, s: StateId, pos: Pos) {
         self.brushable_check_reset(pos);
         if self.is_free(self.get(pos.below())) && pos.y >= self.min_y() {
@@ -620,22 +575,17 @@ impl Sim {
         }
     }
 
-    // Chests, barrels and ender chests.
-
-    /// The opener count and widest interaction range of the container at `pos`
-    /// (`ContainerOpenersCounter`).
+    /// `ContainerOpenersCounter`: the opener count and widest interaction range.
     fn chest_counter(&mut self, pos: Pos) -> Option<&mut (i32, f64)> {
         let uid = self.bes.get(pos)?.uid;
         Some(self.chest_openers.entry(uid).or_insert((0, 0.0)))
     }
 
-    /// `ChestBlockEntity.getOpenCount`.
     pub(crate) fn chest_open_count(&self, pos: Pos) -> i32 {
         self.bes.get(pos).and_then(|b| self.chest_openers.get(&b.uid)).map_or(0, |c| c.0)
     }
 
-    /// `ContainerOpenersCounter.getEntitiesWithContainerOpen` of the chest at `pos`: the
-    /// entities near it, other than spectators, that hold it open.
+    /// `ContainerOpenersCounter.getEntitiesWithContainerOpen`.
     pub(crate) fn chest_users(&self, pos: Pos) -> Vec<usize> {
         let range = self.bes.get(pos).and_then(|b| self.chest_openers.get(&b.uid)).map_or(0.0, |c| c.1) + 4.0;
         let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
@@ -652,8 +602,7 @@ impl Sim {
             .collect()
     }
 
-    /// `ContainerOpenersCounter.onOpen` and `onClose`: a chest's left half is silent.
-    /// `BarrelBlockEntity.updateBlockState` follows the sound with neighbour updates.
+    /// `ContainerOpenersCounter.onOpen` and `onClose`. A chest's left half is silent.
     fn container_lid(&mut self, pos: Pos, s: StateId, open: bool) {
         if !self.p.info(s).is_a("ChestBlock") || self.p.text(s, P::Type) != "left" {
             // RANDOM: `level.getRandom().nextFloat() * 0.1F + 0.9F` for the pitch.
@@ -664,8 +613,7 @@ impl Sim {
         }
     }
 
-    /// `ChestBlockEntity.signalOpenCount`: the lid event, and for a trapped chest whose count
-    /// changed, its neighbours and those of the block below are updated.
+    /// `ChestBlockEntity.signalOpenCount`.
     pub(crate) fn chest_signal_open_count(&mut self, pos: Pos, s: StateId, previous: i32, current: i32) {
         // `BarrelBlockEntity` sends no lid event.
         if self.p.info(s).is_a("BarrelBlock") {
@@ -681,8 +629,8 @@ impl Sim {
         }
     }
 
-    /// `ChestBlockEntity.startOpen` with `ContainerOpenersCounter.incrementOpeners`, by entity
-    /// `who`, which reaches `range` blocks.
+    /// `ChestBlockEntity.startOpen` with `ContainerOpenersCounter.incrementOpeners`. `range` is in
+    /// blocks.
     pub(crate) fn chest_start_open(&mut self, pos: Pos, who: usize, range: f64) {
         if self.is_spectator(who) {
             return;
@@ -727,8 +675,7 @@ impl Sim {
         self.chest_signal_open_count(pos, s, previous, current);
     }
 
-    /// `ContainerOpenersCounter.recheckOpeners`: recounts players and copper golems, then
-    /// checks again in five ticks while there are any.
+    /// `ContainerOpenersCounter.recheckOpeners`.
     fn recheck_openers(&mut self, s: StateId, pos: Pos) {
         let users = self.chest_users(pos);
         let range = users.iter().map(|&i| self.container_interaction_range(i)).fold(0.0f64, f64::max);
@@ -754,7 +701,7 @@ impl Sim {
         }
     }
 
-    /// `ChestBlock.isChestBlockedAt`: a conductor on top, or a cat sitting there.
+    /// `ChestBlock.isChestBlockedAt`.
     pub(crate) fn chest_blocked_at(&self, pos: Pos) -> bool {
         if self.conductor_at(pos.above()) {
             return true;
@@ -770,15 +717,13 @@ impl Sim {
         })
     }
 
-    /// `ChestBlock.getContainer(block, state, level, pos, ignoreBeingBlocked)` through
-    /// `DoubleBlockCombiner.combineWithNeigbour`: the chest's halves, first then second (a
-    /// double chest's right half is its first), or none for a chest without its block entity or
-    /// a blocked one.
+    /// `ChestBlock.getContainer` through `DoubleBlockCombiner.combineWithNeigbour`: a double
+    /// chest's right half comes first. `None` for a blocked chest or one without its block entity.
     pub(crate) fn chest_halves(&self, pos: Pos, ignore_blocked: bool) -> Option<Vec<Pos>> {
         self.chest_halves_of(self.get(pos), pos, ignore_blocked)
     }
 
-    /// [`Sim::chest_halves`] going by `s` as the state at `pos`.
+    /// With `s` as the state at `pos`.
     pub(crate) fn chest_halves_of(&self, s: StateId, pos: Pos, ignore_blocked: bool) -> Option<Vec<Pos>> {
         if !self.p.info(s).is_a("ChestBlock") || !matches!(self.bes.get(pos).map(|b| &b.data), Some(crate::world::Data::Container(_))) {
             return None;
@@ -811,9 +756,8 @@ impl Sim {
     // Test blocks and structure blocks. Their block entities keep `mode` and `powered` in their
     // saved tag; one made in the world has no tag yet and takes its mode from its block.
 
-    /// A game master block entity's `mode`: the block's for a block entity made in the world, else
-    /// the tag's if it names one of `modes`, else `modes[0]`, which a tag without one loads as.
-    /// `from_state` turns the block's mode into the tag's spelling.
+    /// The tag's `mode` if it is one of `modes`, else `modes[0]`, as loading does. A block entity
+    /// without a tag takes the block's, which `from_state` spells as the tag does.
     pub(crate) fn master_mode(&self, pos: Pos, modes: &[&str], from_state: fn(&str) -> String) -> String {
         match self.bes.get(pos).and_then(|b| b.nbt.as_ref()) {
             None => from_state(self.p.data.get(self.get(pos), "mode").unwrap_or(modes[0])),
@@ -828,8 +772,8 @@ impl Sim {
         matches!(self.be_tag(pos, "powered"), Some(Nbt::Byte(b)) if b != 0)
     }
 
-    /// `setPowered`. The tag of a block entity made in the world starts with its mode, as
-    /// `saveAdditional` would write it.
+    /// The tag of a block entity made in the world starts with its mode, as `saveAdditional` writes
+    /// it.
     fn set_master_powered(&mut self, pos: Pos, powered: bool, mode: &str) {
         if self.bes.get(pos).is_some_and(|b| b.nbt.is_none()) {
             self.set_be_tag(pos, "mode", Some(Nbt::String(mode.to_string())));
@@ -837,12 +781,12 @@ impl Sim {
         self.set_be_tag(pos, "powered", Some(Nbt::Byte(powered as i8)));
     }
 
-    /// `TestBlockEntity.getMode`; a loaded tag without one loads as `fail`.
+    /// A loaded tag without a mode loads as `fail`.
     fn test_mode(&self, pos: Pos) -> String {
         self.master_mode(pos, &["fail", "start", "log", "accept"], str::to_string)
     }
 
-    /// `TestBlock.neighborChanged`: a test block not in start mode is triggered by a rising signal.
+    /// `TestBlock.neighborChanged`.
     fn test_neighbor_changed(&mut self, pos: Pos) {
         if self.bes.get(pos).is_none() {
             return;
@@ -861,8 +805,7 @@ impl Sim {
         }
     }
 
-    /// `TestBlockEntity.trigger`: a start block powers itself; the others only mark themselves
-    /// triggered (and a log block logs its message), which only a running game test reads.
+    /// `TestBlockEntity.trigger`.
     fn test_trigger(&mut self, pos: Pos, mode: &str) {
         if mode == "start" {
             self.set_master_powered(pos, true, mode);
@@ -873,7 +816,7 @@ impl Sim {
         }
     }
 
-    /// `TestBlock.tick`: `TestBlockEntity.reset`, which lets a start block's power go.
+    /// `TestBlock.tick`, with `TestBlockEntity.reset`.
     fn test_tick(&mut self, pos: Pos) {
         if self.bes.get(pos).is_none() {
             return;
@@ -885,8 +828,7 @@ impl Sim {
         }
     }
 
-    /// `TestBlock.ownSignal`: 15 to every side from a powered block in start mode, by the block's
-    /// mode and the block entity's power.
+    /// `TestBlock.ownSignal`: by the block's mode but the block entity's power.
     pub(crate) fn test_signal(&self, s: StateId, pos: Pos) -> i32 {
         if self.p.data.get(s, "mode") != Some("start") || self.bes.get(pos).is_none() {
             return 0;
@@ -894,9 +836,8 @@ impl Sim {
         if self.master_powered(pos) { 15 } else { 0 }
     }
 
-    /// `StructureBlock.neighborChanged`: a rising signal triggers the block by its mode. Its
-    /// `mode` tag is the mode's upper-case name (`StructureMode.LEGACY_CODEC`); a loaded tag
-    /// without one loads as `DATA`.
+    /// `StructureBlock.neighborChanged`. The `mode` tag is in upper case
+    /// (`StructureMode.LEGACY_CODEC`); a loaded tag without one loads as `DATA`.
     fn structure_neighbor_changed(&mut self, pos: Pos) {
         if self.bes.get(pos).is_none() {
             return;
@@ -925,8 +866,7 @@ mod tests {
     }
 
     /// `BellBlockEntity.onHit` starts a swinging bell over at the hit, not at its block event, so
-    /// one struck on its fourth tick (by a projectile, after the tick's block events) does not
-    /// begin to resonate on what would have been its fifth.
+    /// one struck on its fourth tick does not resonate on the fifth.
     #[test]
     fn a_bell_struck_again_starts_over_before_its_block_event() {
         let mut sim = sim();
@@ -952,9 +892,8 @@ mod tests {
         }
     }
 
-    /// `getTicker` of these blocks asks for the state, or the dimension: one that stops ticking
-    /// loses its place in `Level.blockEntityTickers` and comes back at the end, and one whose
-    /// ticker stays keeps its place.
+    /// `getTicker` goes by the state or the dimension. A block that stops ticking loses its place
+    /// in `Level.blockEntityTickers` and comes back at the end.
     #[test]
     fn a_block_entity_that_ticks_again_goes_to_the_end_of_the_line() {
         let first = Pos::new(0, 1, 0);

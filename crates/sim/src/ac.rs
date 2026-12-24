@@ -71,7 +71,6 @@ struct Node {
     wire: Option<Wire>,
 }
 
-/// One handler per level, as `ServerLevelMixin` attaches it.
 #[derive(Clone, Default)]
 pub(crate) struct Handler {
     arena: Vec<Node>,
@@ -336,7 +335,6 @@ impl Sim {
         w.conns = conns;
     }
 
-    /// The connections in update order around `flow_dir`.
     fn ordered_conns(&self, wire: usize, flow_dir: usize) -> Vec<Conn> {
         let conns = &self.w(wire).conns;
         CARDINAL[flow_dir].iter().flat_map(|&d| conns.iter().filter(move |c| c.dir == d).copied()).collect()
@@ -653,7 +651,6 @@ impl Sim {
         }
     }
 
-    /// `Node.priority()`.
     fn priority_of(&self, i: usize) -> i32 {
         match &self.n(i).wire {
             Some(w) => w.virt.clamp(0, 15),
@@ -661,7 +658,6 @@ impl Sim {
         }
     }
 
-    /// `PriorityQueue.offer`.
     fn offer(&mut self, i: usize) {
         let p = self.priority_of(i);
         let node = &self.ac.arena[i];
