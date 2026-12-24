@@ -739,6 +739,20 @@ impl<'a> World<'a> {
         }
     }
 
+    /// Has the player from [`World::player`] right-click an entity with what it holds.
+    pub fn touch(&mut self, to: &Target) -> Result<bool> {
+        match (&mut self.side, &to.who) {
+            (Side::Game { server, .. }, Who::Game(uuid)) => {
+                Ok(server.call("act", json!({ "act": "touch", "uuid": uuid }))? == true)
+            }
+            (Side::Sim { sim, player, .. }, Who::Sim(uid)) => {
+                let who = player.context("no player is in the level")?;
+                Ok(acting(sim, Pos::ZERO, "clicks an entity", |s| s.player_interact(who, *uid, Slot::MainHand)))
+            }
+            _ => bail!("the entity is of another world"),
+        }
+    }
+
     /// The command must not contain relative coordinates.
     pub fn command(&mut self, cmd: &str) -> Result<()> {
         let o = self.origin;

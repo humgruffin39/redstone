@@ -1,10 +1,10 @@
 use super::devices::{SOMEONE, in_hand};
 use super::falls::{motions, numbers};
 use super::{NO_SPEED, tracks};
-use crate::bench::{Act, Seen, Setup, World, abs, at, items, number};
+use crate::bench::{Act, Seen, Setup, World, abs, at, items, number, text};
 use crate::report::Report;
 use anyhow::Result;
-use rdk_core::Dir;
+use rdk_core::{Area, Dir};
 use rdk_core::nbt::{path, to_snbt};
 
 /// Midnight, so that no zombie burns.
@@ -270,7 +270,13 @@ pub fn fed_and_ridden(w: &mut World, r: &mut Report) -> Result<()> {
         r.sample(format!("phantoms at a player, bars {bars}: ticks near it"), low);
     }
 
-    dragons(w, r)
+    dragons(w, r)?;
+    armor_and_finds(w, r)?;
+    foxes(w, r)?;
+    fangs(w, r)?;
+    reinforcements(w, r)?;
+    traders(w, r)?;
+    picked_off(w, r)
 }
 
 fn dragons(w: &mut World, r: &mut Report) -> Result<()> {
@@ -416,5 +422,263 @@ pub fn thaw_and_flee(w: &mut World, r: &mut Report) -> Result<()> {
     }
     r.sample("cats in water by a player: the fastest rise", leaps);
     r.sample("cats in water by a player: ticks until ashore", ashore);
+    Ok(())
+}
+
+fn armor_and_finds(w: &mut World, r: &mut Report) -> Result<()> {
+    let setup = Setup { clock: NIGHT, ..Setup::new((-2, 0, -2), (50, 5, 12)) };
+    w.reset(&setup)?;
+    w.fill(at(-2, 0, -2), at(50, 0, 12), "stone")?;
+    let mut names = Vec::new();
+    for i in 0..12 {
+        let x = 4.0 * i as f64 + 0.5;
+        w.player([x, 1.0, 2.5], false)?;
+        w.summon("wolf", [x, 1.0, 0.5], &format!(r#"{{CustomName:"w{i}",NoAI:1b}}"#))?;
+        w.command(&format!("data modify entity @e[type=wolf,name=w{i},limit=1] Owner set from entity {SOMEONE} UUID"))?;
+        w.command(&format!("item replace entity {SOMEONE} weapon.mainhand with wolf_armor"))?;
+        let cell = Area::new(at(4 * i, 0, 0), at(4 * i, 3, 0));
+        let wolf = w.nearest("wolf", cell)?;
+        let took = match &wolf {
+            Some(t) => w.touch(t)?,
+            None => false,
+        };
+        r.exact(format!("wolf {i} takes its armor"), took);
+        for (kind, item, z) in [("fox", "diamond", 4.5), ("zombie", "iron_helmet", 8.5)] {
+            let tag = format!(
+                r#"{{CustomName:"{kind}{i}",CanPickUpLoot:1b,PersistenceRequired:1b,equipment:{{}},{NO_SPEED}}}"#
+            );
+            w.summon(kind, [x, 1.0, z], &tag)?;
+            let tag = format!(r#"{{Item:{{id:"minecraft:{item}",count:1}},PickupDelay:0s,Motion:[0.0d,0.0d,0.0d]}}"#);
+            w.summon("item", [x, 1.0, z], &tag)?;
+            names.push(format!("{kind}{i}"));
+        }
+        names.push(format!("w{i}"));
+    }
+    w.tick(30)?;
+    let seen = w.entities(setup.area)?;
+    for n in &names {
+        let e = seen.iter().find(|e| e.name == *n);
+        let kept = e.map(|e| ["equipment", "drop_chances"].map(|k| e.get(&[k]).map(to_snbt)));
+        r.exact(format!("{n}: what it wears and how likely it drops"), kept);
+    }
+    w.command("damage @e[type=wolf,name=w0,limit=1] 5 minecraft:mob_attack")?;
+    for n in &names {
+        w.command(&format!("damage @e[name={n},limit=1] 1000 minecraft:generic_kill"))?;
+    }
+    let left = w.entities(setup.area)?;
+    for id in ["wolf_armor", "diamond", "iron_helmet"] {
+        let id = format!("minecraft:{id}");
+        let n = left.iter().filter(|e| text(e.get(&["Item", "id"])) == Some(&id)).count();
+        r.exact(format!("{id} dropped by twelve"), n);
+    }
+    Ok(())
+}
+
+fn foxes(w: &mut World, r: &mut Report) -> Result<()> {
+    let setup = Setup { clock: 6000, ..Setup::new((-2, 0, -2), (20, 5, 8)) };
+    w.reset(&setup)?;
+    w.fill(at(-2, 0, -2), at(20, 0, 8), "stone")?;
+    let mut names = Vec::new();
+    for (i, sleeping) in [true, false].iter().enumerate() {
+        for (k, block) in ["stone", "air", "glass"].iter().enumerate() {
+            let p = at(6 * k as i32, 1, 5 * i as i32);
+            let name = format!("a fox in {block}, asleep {sleeping}");
+            let tag = format!(r#"{{CustomName:"{name}",NoAI:1b,Sleeping:{sleeping}}}"#);
+            w.put(&[(p, block, "")])?;
+            w.summon("fox", [p.x as f64 + 0.5, 1.0, p.z as f64 + 0.5], &tag)?;
+            names.push(name);
+        }
+    }
+    let samples = w.sample(60, 1, setup.area, true)?;
+    for n in &names {
+        r.track(n.clone(), numbers(&samples, n, ["Health", "HurtTime", "Sleeping"]));
+    }
+
+    // Whether a fox goes to sleep with a villager in the room.
+    for (what, bed) in [("asleep", true), ("awake", false)] {
+        let mut waits = Vec::new();
+        for _ in 0..3 {
+            let (rooms, gap) = (8, 32);
+            let setup = Setup { clock: 6000, ..Setup::new((-7, 0, -7), (gap * rooms, 5, 7)) };
+            w.reset(&setup)?;
+            for i in 0..rooms {
+                let x = gap * i;
+                w.fill(at(x - 6, 0, -6), at(x + 6, 3, 6), "stone")?;
+                w.fill(at(x - 5, 0, -5), at(x + 5, 0, 5), "grass_block")?;
+                w.fill(at(x - 5, 1, -5), at(x + 5, 2, 5), "air")?;
+                w.put(&[
+                    (at(x + 3, 1, 0), "red_bed[facing=east,part=foot,occupied=true]", ""),
+                    (at(x + 4, 1, 0), "red_bed[facing=east,part=head,occupied=true]", ""),
+                ])?;
+                let pos = abs(at(x + 4, 1, 0)).replace(' ', ",");
+                let sleep = if bed { format!("sleeping_pos:[I;{pos}],") } else { String::new() };
+                let y = if bed { 1.6875 } else { 1.0 };
+                let z = if bed { 0.5 } else { 2.5 };
+                w.summon("villager", [x as f64 + 4.5, y, z], &format!("{{{sleep}NoAI:1b}}"))?;
+                w.summon("fox", [x as f64 + 0.5, 1.0, 0.5], &format!(r#"{{CustomName:"f{i}"}}"#))?;
+            }
+            let samples = w.sample(1200, 10, setup.area, true)?;
+            if bed {
+                let still = samples[0].iter().filter(|e| e.get(&["sleeping_pos"]).is_some()).count();
+                r.exact("villagers that lie in bed", still);
+            }
+            for i in 0..rooms {
+                let n = format!("f{i}");
+                let sleeps = |s: &Vec<Seen>| {
+                    s.iter().any(|e| e.name == n && number(e.get(&["Sleeping"])) == Some(1.0))
+                };
+                waits.push(10.0 * samples.iter().position(sleeps).unwrap_or(samples.len()) as f64);
+            }
+        }
+        r.sample(format!("ticks until a fox sleeps by a villager that is {what}"), waits);
+    }
+    Ok(())
+}
+
+fn fangs(w: &mut World, r: &mut Report) -> Result<()> {
+    for (x, z) in [(10.5, 4.5), (-7.5, 6.5), (2.0, 1.5)] {
+        let setup = Setup { clock: NIGHT, ..Setup::new((-24, 0, -24), (24, 6, 24)) };
+        w.reset(&setup)?;
+        w.fill(at(-24, 0, -24), at(24, 0, 24), "stone")?;
+        // Vexes would push the evoker about.
+        let kill = r#"{Command:"kill @e[type=vex]",auto:1b,TrackOutput:0b}"#;
+        w.put(&[(at(-24, 1, -24), "repeating_command_block[conditional=false,facing=up]", kill)])?;
+        w.player([x, 1.0, z], false)?;
+        w.summon("evoker", [0.5, 1.0, 0.5], &format!("{{PersistenceRequired:1b,{NO_SPEED}}}"))?;
+        let mut all = std::collections::BTreeSet::new();
+        for s in w.sample(500, 1, setup.area, true)? {
+            for e in s.iter().filter(|e| e.id == "evoker_fangs") {
+                let turn = items(e.get(&["Rotation"])).iter().map(to_snbt).collect::<Vec<_>>();
+                all.insert((e.pos.map(|v| format!("{v:.6}")), turn));
+            }
+        }
+        r.exact(format!("the fangs against a player at {x} {z}"), all);
+    }
+    Ok(())
+}
+
+fn reinforcements(w: &mut World, r: &mut Report) -> Result<()> {
+    for on in ["nothing", "end_crystal", "marker"] {
+        let mut calls = Vec::new();
+        for _ in 0..3 {
+            let setup = Setup { clock: NIGHT, ..Setup::new((-2, 0, -42), (2, 5, 42)) };
+            w.reset(&setup)?;
+            w.command("difficulty hard")?;
+            for rule in ["spawn_mobs", "spawn_monsters"] {
+                w.command(&format!("gamerule {rule} true"))?;
+            }
+            w.fill(at(-2, 0, -42), at(2, 5, 42), "stone")?;
+            w.fill(at(-1, 1, -41), at(1, 3, 41), "air")?;
+            if on != "nothing" {
+                for z in (-41..=41).filter(|z: &i32| z.abs() > 5) {
+                    w.summon(on, [0.5, 1.0, z as f64 + 0.5], "{}")?;
+                }
+            }
+            let tag = format!(
+                r#"{{Tags:[caller],PersistenceRequired:1b,Health:1000.0f,attributes:[{{id:"minecraft:max_health",base:1000.0d}},{{id:"minecraft:spawn_reinforcements",base:50.0d}},{{id:"minecraft:knockback_resistance",base:1.0d}},{{id:"minecraft:movement_speed",base:0.0d}}]}}"#
+            );
+            w.summon("zombie", [0.5, 1.0, 0.5], &tag)?;
+            w.summon("cow", [0.5, 1.0, 2.5], "{NoAI:1b,Invulnerable:1b}")?;
+            w.tick(1)?;
+            for _ in 0..40 {
+                w.command("damage @e[tag=caller,limit=1] 1 minecraft:mob_attack by @e[type=cow,limit=1]")?;
+                let n = w.entities(setup.area)?.iter().filter(|e| e.id == "zombie").count();
+                calls.push(n as f64 - 1.0);
+                w.command("tp @e[type=zombie,tag=!caller] 0 -500 0")?;
+                w.tick(21)?;
+            }
+        }
+        if on == "end_crystal" {
+            r.exact("zombies called to places full of crystals", calls.iter().sum::<f64>());
+        }
+        r.sample(format!("zombies called at each hit, {on} there"), calls);
+    }
+    for rule in ["spawn_mobs", "spawn_monsters"] {
+        w.command(&format!("gamerule {rule} false"))?;
+    }
+    w.command("difficulty easy")
+}
+
+fn traders(w: &mut World, r: &mut Report) -> Result<()> {
+    let setup = Setup { clock: NIGHT, ..Setup::new((-3, 0, -3), (40, 5, 3)) };
+    w.reset(&setup)?;
+    let mut names = Vec::new();
+    for i in 0..6 {
+        let x = 6 * i;
+        w.fill(at(x - 1, 0, -1), at(x + 1, 3, 1), "glass")?;
+        w.fill(at(x, 1, 0), at(x, 2, 0), "air")?;
+        let name = format!("trader {i}");
+        w.summon("wandering_trader", [x as f64 + 0.5, 1.0, 0.5], &format!(r#"{{CustomName:"{name}",DespawnDelay:48000}}"#))?;
+        names.push(name);
+    }
+    for (time, what) in [(None, "at night"), (Some("time set 6000"), "by day")] {
+        if let Some(t) = time {
+            w.command(t)?;
+        }
+        let samples = w.sample(80, 1, setup.area, true)?;
+        for n in &names {
+            let mut runs: Vec<(Option<String>, usize)> = Vec::new();
+            for s in &samples {
+                let e = s.iter().find(|e| e.name == *n);
+                let held = e.and_then(|e| e.get(&["equipment", "mainhand"])).map(to_snbt);
+                match runs.last_mut() {
+                    Some((last, count)) if *last == held => *count += 1,
+                    _ => runs.push((held, 1)),
+                }
+            }
+            r.exact(format!("{n} {what}: what it holds and for how long"), runs);
+        }
+    }
+    Ok(())
+}
+
+fn picked_off(w: &mut World, r: &mut Report) -> Result<()> {
+    const MOBS: [(&str, &str, &str); 7] = [
+        ("zombie", "iron_helmet", ""),
+        ("fox", "apple", ""),
+        ("piglin", "gold_ingot", "IsImmuneToZombification:1b,"),
+        ("villager", "bread", ""),
+        ("allay", "stone", r#"equipment:{mainhand:{id:"minecraft:stone",count:1}},"#),
+        ("pillager", "crossbow", ""),
+        ("", "stone", ""),
+    ];
+    const UNDER: [(&str, &str); 3] = [("minecart", ""), ("armor_stand", "Small:1b,"), ("pig", "NoAI:1b,")];
+    let setup = Setup { clock: NIGHT, ..Setup::new((-3, 0, -3), (8 * MOBS.len() as i32, 5, 8 * UNDER.len() as i32)) };
+    w.reset(&setup)?;
+    w.fill(at(-3, 0, -3), at(setup.area.max.x, 0, setup.area.max.z), "stone")?;
+    let mut names = Vec::new();
+    for (i, (mob, item, more)) in MOBS.iter().enumerate() {
+        for (k, (under, tag)) in UNDER.iter().enumerate() {
+            let (x, z) = (8 * i as i32, 8 * k as i32);
+            w.fill(at(x - 1, 1, z - 1), at(x + 1, 3, z + 1), "glass")?;
+            w.fill(at(x, 1, z), at(x, 2, z), "air")?;
+            let place = [x as f64 + 0.5, 1.0, z as f64 + 0.5];
+            let name = format!("{under} with {item} by {}", if mob.is_empty() { "nobody" } else { mob });
+            // With nobody there, the item is about to be too old.
+            let age = if mob.is_empty() { 5990 } else { 0 };
+            let tag = format!(
+                r#"{{CustomName:"{name}",{tag}Passengers:[{{id:"minecraft:item",Item:{{id:"minecraft:{item}",count:1}},PickupDelay:5s,Age:{age}s}}]}}"#
+            );
+            w.summon(under, place, &tag)?;
+            if !mob.is_empty() {
+                let tag = format!("{{CanPickUpLoot:1b,PersistenceRequired:1b,{more}{NO_SPEED}}}");
+                w.summon(mob, place, &tag)?;
+            }
+            names.push(name);
+        }
+    }
+    let samples = w.sample(60, 1, setup.area, true)?;
+    for n in &names {
+        let mut runs: Vec<(Option<Vec<String>>, usize)> = Vec::new();
+        for s in &samples {
+            let e = s.iter().find(|e| e.name == *n);
+            let on = e.map(|e| items(e.get(&["Passengers"])).iter().filter_map(|p| text(path(p, &["id"]))).map(String::from).collect());
+            match runs.last_mut() {
+                Some((last, count)) if *last == on => *count += 1,
+                _ => runs.push((on, 1)),
+            }
+        }
+        r.exact(format!("{n}: what rides it and for how long"), runs);
+    }
     Ok(())
 }

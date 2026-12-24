@@ -106,6 +106,10 @@ final class Actor {
                 yield mayInteract(level, pos)
                     && p.gameMode.useItemOn(p, level, held, InteractionHand.MAIN_HAND, hit).consumesAction();
             }
+            case "touch" -> {
+                Entity e = Ops.entity(req);
+                yield p.interactOn(e, InteractionHand.MAIN_HAND, e.position()).consumesAction();
+            }
             case "use" -> p.gameMode.useItem(p, level, held, InteractionHand.MAIN_HAND).consumesAction();
             case "dig", "undig" -> {
                 var action = req.get("act").getAsString().equals("dig")

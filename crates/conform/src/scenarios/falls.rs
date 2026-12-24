@@ -336,7 +336,8 @@ pub fn blasts_and_frames(w: &mut World, r: &mut Report) -> Result<()> {
     }
     let left = w.entities(setup.area)?.len();
     r.exact("frames in the end", left);
-    w.command("worldborder set 59999968")
+    w.command("worldborder set 59999968")?;
+    cushions(w, r)
 }
 
 /// The jumps of orbs in lava follow from their ids.
@@ -394,4 +395,60 @@ pub fn cold_and_hot(w: &mut World, r: &mut Report) -> Result<()> {
         r.track(format!("{n} over lava"), t);
     }
     Ok(())
+}
+
+fn cushions(w: &mut World, r: &mut Report) -> Result<()> {
+    const ON: [&str; 16] = [
+        "rail[shape=east_west]",
+        "rail[shape=ascending_east]",
+        "powered_rail[shape=north_south]",
+        "redstone_wire",
+        "torch",
+        "tripwire",
+        "dandelion",
+        "short_grass",
+        "white_carpet",
+        "snow[layers=1]",
+        "ladder[facing=north]",
+        "lever[face=floor,facing=north]",
+        "stone_pressure_plate",
+        "cobweb",
+        "water[level=0]",
+        "air",
+    ];
+    const UP: [f64; 6] = [0.0, 0.0625, 0.125, 0.5, 0.625, 1.0];
+    let setup = Setup::new((-2, 0, -2), (3 * ON.len() as i32, 5, 3 * UP.len() as i32));
+    w.reset(&setup)?;
+    w.fill(at(-2, 0, -2), at(3 * ON.len() as i32, 0, 3 * UP.len() as i32), "stone")?;
+    let mut names = Vec::new();
+    for (i, on) in ON.iter().enumerate() {
+        for (k, up) in UP.iter().enumerate() {
+            let (x, z) = (3 * i as i32, 3 * k as i32);
+            w.fill(at(x - 1, 1, z - 1), at(x + 1, 1, z + 1), "glass")?;
+            w.set(at(x, 1, z), "air")?;
+            w.put(&[(at(x, 1, z), on, "")])?;
+            let name = format!("{on} at {up}");
+            let place = [x as f64 + 0.5, 1.0 + up, z as f64 + 0.5];
+            w.summon("cushion", place, &format!(r#"{{CustomName:"{name}"}}"#))?;
+            names.push(name);
+        }
+    }
+    let left = |w: &mut World, r: &mut Report, when: &str| -> Result<()> {
+        let seen = w.entities(setup.area)?;
+        for n in &names {
+            let place = seen.iter().find(|e| e.id == "cushion" && e.name == *n).map(|e| e.pos);
+            r.exact(format!("a cushion on {n}, {when}"), place);
+        }
+        Ok(())
+    };
+    left(w, r, "at first")?;
+    w.tick(105)?;
+    left(w, r, "after its check")?;
+    for i in 0..ON.len() as i32 {
+        for k in 0..UP.len() as i32 {
+            w.set(at(3 * i, 1, 3 * k), "air")?;
+        }
+    }
+    w.tick(105)?;
+    left(w, r, "with nothing there")
 }

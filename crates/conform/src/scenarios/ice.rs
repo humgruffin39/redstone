@@ -1,5 +1,6 @@
-use super::{NO_SPEED, within};
-use crate::bench::{Setup, World, abs, at};
+use super::devices::SOMEONE;
+use super::{NO_SPEED, tracks, within};
+use crate::bench::{Act, Setup, World, abs, at};
 use crate::Event;
 use crate::report::Report;
 use anyhow::Result;
@@ -323,6 +324,79 @@ pub fn plants_and_walls(w: &mut World, r: &mut Report) -> Result<()> {
             }
             r.sample(format!("mushrooms on {floor} {name}"), found);
         }
+    }
+    paths(w, r)
+}
+
+fn paths(w: &mut World, r: &mut Report) -> Result<()> {
+    const WHO: [(&str, &str); 6] =
+        [("cow", "NoAI:1b,"), ("armor_stand", ""), ("minecart", ""), ("item", ""), ("tnt", "fuse:200,"), ("chicken", "NoAI:1b,")];
+    const OVER: [&str; 6] = ["air", "stone", "glass", "oak_sign", "oak_fence_gate[facing=north]", "oak_slab[type=bottom]"];
+    let tag = |name: &str, kind: &str, more: &str| {
+        let item = if kind == "item" { r#"Item:{id:"minecraft:stone",count:1},PickupDelay:32767s,"# } else { "" };
+        format!(r#"{{CustomName:"{name}",{more}{item}Motion:[0.0d,0.0d,0.0d]}}"#)
+    };
+    let cell = |i: usize, k: usize| at(5 * i as i32, 1, 5 * k as i32);
+    let setup = Setup::new((-2, 0, -2), (32, 8, 32));
+
+    for standing in [false, true] {
+        w.reset(&setup)?;
+        w.fill(at(-2, 0, -2), at(32, 0, 32), "stone")?;
+        let mut placed = Vec::new();
+        for (i, over) in OVER.iter().enumerate() {
+            for (k, (kind, more)) in WHO.iter().enumerate() {
+                let p = cell(i, k);
+                w.put(&[(p.above(), over, "")])?;
+                let name = format!("{kind} under {over}");
+                w.summon(kind, [p.x as f64 + 0.5, 1.0, p.z as f64 + 0.5], &tag(&name, kind, more))?;
+                let used = if standing {
+                    w.player([p.x as f64 + 2.5, 1.0, p.z as f64 + 0.5], false)?;
+                    w.command(&format!("item replace entity {SOMEONE} weapon.mainhand with dirt_path"))?;
+                    w.act(Act::Click(p.below(), Dir::Up))?
+                } else {
+                    w.use_item(p.below(), Dir::Up, "dirt_path")?
+                };
+                let there = w.entities(setup.area)?;
+                let y = there.iter().find(|e| e.name == name).map(|e| e.pos[1]);
+                placed.push((name, used, w.block(p)?, y));
+            }
+        }
+        for (name, used, block, y) in placed {
+            r.exact(format!("a path put at a {name}, by one standing there {standing}"), (used, block, y));
+        }
+    }
+
+    for over in ["stone", "oak_sign"] {
+        w.reset(&setup)?;
+        w.fill(at(-2, 0, -2), at(32, 0, 32), "stone")?;
+        const HEIGHTS: [f64; 5] = [1.9375, 1.95, 2.3, 1.5, 0.9];
+        // An item in a block is thrown out of it by chance.
+        let inside = |kind: &str, y: f64, over: &str| kind == "item" && (over == "stone" || y < 1.9);
+        let mut names = Vec::new();
+        for (i, y) in HEIGHTS.iter().enumerate() {
+            for (k, (kind, more)) in WHO.iter().enumerate() {
+                if inside(kind, *y, over) {
+                    continue;
+                }
+                let p = cell(i, k);
+                w.put(&[(p, "dirt_path", "")])?;
+                let name = format!("{kind} from {y}");
+                let more = format!("{more}NoGravity:1b,");
+                let x = p.x as f64 + if i == 1 { 0.95 } else { 0.5 };
+                w.summon(kind, [x, *y, p.z as f64 + 0.5], &tag(&name, kind, &more))?;
+                names.push(name);
+            }
+        }
+        for i in 0..HEIGHTS.len() {
+            for k in 0..WHO.len() {
+                w.set(cell(i, k).above(), over)?;
+            }
+        }
+        let samples = w.sample(6, 1, setup.area, false)?;
+        for (n, t) in names.iter().zip(tracks(&samples, &names)) {
+            r.track(format!("{n}, over a path that {over} turns to dirt"), t);
+        }
+        r.events(format!("paths under {over}"), w.changes()?);
     }
     Ok(())
 }
