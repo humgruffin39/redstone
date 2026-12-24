@@ -109,7 +109,10 @@ impl GameData {
         match &ing.potions {
             None => true,
             Some(want) => potion_of(components).is_some_and(|p| {
-                want.iter().any(|w| !w.starts_with('#') && *w == p)
+                want.iter().any(|w| match w.strip_prefix('#') {
+                    Some(tag) => self.registry_tag("minecraft:potion", tag).contains(&p),
+                    None => *w == p,
+                })
             }),
         }
     }
@@ -157,5 +160,19 @@ mod tests {
         assert_eq!(potion_of(out).as_deref(), Some("minecraft:awkward"));
         assert_eq!(potion_of(Some(r#"{"minecraft:potion_contents":"minecraft:water"}"#)).as_deref(), Some("minecraft:water"));
         assert_eq!(potion_of(None), None);
+    }
+
+    /// `PotionsPredicate` holds a `HolderSet`, which may be a tag.
+    #[test]
+    fn an_ingredient_names_its_potions_by_tag() {
+        let data = r##"{"mods": [], "redstone_experiments": false, "blocks": [], "items": [],
+            "registry_tags": {"minecraft:potion": {"t:mild": ["minecraft:water", "minecraft:awkward"]}}}"##;
+        let data = GameData::from_json(data).unwrap();
+        let ing = PotionIngredient { items: vec!["minecraft:potion".into()], potions: Some(vec!["#t:mild".into()]) };
+        let takes = |potion: &str| {
+            let c = format!(r#"{{"minecraft:potion_contents":{{potion:"{potion}"}}}}"#);
+            data.potion_takes(&ing, "minecraft:potion", Some(&c))
+        };
+        assert!(takes("minecraft:awkward") && !takes("minecraft:mundane"));
     }
 }
