@@ -219,9 +219,6 @@ pub struct Settings {
     /// Carpet and Carpet Extra rules by name.
     #[serde(default)]
     pub carpet: BTreeMap<String, String>,
-    /// By mod id, then option name.
-    #[serde(default)]
-    pub options: BTreeMap<String, BTreeMap<String, Value>>,
 }
 
 fn default_chain() -> u32 {
@@ -244,7 +241,6 @@ impl Default for Settings {
             difficulty: default_difficulty(),
             min_y: default_min_y(),
             carpet: BTreeMap::new(),
-            options: BTreeMap::new(),
         }
     }
 }
@@ -256,10 +252,6 @@ impl Settings {
 
     pub fn carpet_rule(&self, name: &str) -> Option<&str> {
         self.carpet.get(name).map(String::as_str)
-    }
-
-    pub fn option(&self, mod_id: &str, name: &str) -> Option<&Value> {
-        self.options.get(mod_id)?.get(name)
     }
 }
 

@@ -268,8 +268,6 @@ pub struct Rules {
     /// In blocks a second; it only counts with
     /// [`minecart_improvements`](Rules::minecart_improvements).
     pub max_minecart_speed: i32,
-    /// Josanism's door sync: using a door, trapdoor or fence gate also moves its twin.
-    pub double_doors: bool,
     /// How many blocks above a piston or dispenser can power it (Carpet `quasiConnectivity`).
     pub quasi_connectivity: u32,
     /// Carpet `pushLimit`, in blocks.
@@ -321,7 +319,6 @@ impl Default for Rules {
             redstone_experiments: false,
             minecart_improvements: false,
             max_minecart_speed: 8,
-            double_doors: false,
             quasi_connectivity: 1,
             push_limit: 12,
             rail_power_limit: 9,
@@ -391,8 +388,6 @@ impl Rules {
                 .game_rule("max_minecart_speed")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(d.max_minecart_speed),
-            double_doors: data.has_mod("josanism")
-                && s.option("josanism", "doubleDoors").and_then(|v| v.as_bool()).unwrap_or(true),
             quasi_connectivity: num("quasiConnectivity", d.quasi_connectivity),
             push_limit: num("pushLimit", d.push_limit as u32) as usize,
             rail_power_limit: num("railPowerLimit", d.rail_power_limit),

@@ -13,9 +13,6 @@ final class Settings {
     /** Classes with Carpet rules as static fields that have a {@code Rule} annotation. */
     private static final String[] CARPET = {"carpet.CarpetSettings", "carpetextra.CarpetExtraSettings", "carpettisaddition.CarpetTISAdditionSettings"};
 
-    /** Mod id and a class with a static {@code get()}. Only its top-level flags and numbers are read. */
-    private static final String[][] OPTIONS = {{"josanism", "com.josanism.config.JosanismConfig"}};
-
     private Settings() {}
 
     static JsonObject dump() {
@@ -27,7 +24,6 @@ final class Settings {
             o.addProperty("max_chained_neighbor_updates", ds.getProperties().maxChainedNeighborUpdates);
         }
         o.add("carpet", carpet());
-        o.add("options", options());
         return o;
     }
 
@@ -72,34 +68,6 @@ final class Settings {
             }
         }
         return false;
-    }
-
-    private static JsonObject options() {
-        JsonObject o = new JsonObject();
-        for (String[] m : OPTIONS) {
-            Class<?> c = find(m[1]);
-            if (c == null) {
-                continue;
-            }
-            try {
-                Object cfg = c.getMethod("get").invoke(null);
-                JsonObject values = new JsonObject();
-                for (Field f : c.getFields()) {
-                    if (Modifier.isStatic(f.getModifiers())) {
-                        continue;
-                    }
-                    Object v = f.get(cfg);
-                    if (v instanceof Boolean b) {
-                        values.addProperty(f.getName(), b);
-                    } else if (v instanceof Number n) {
-                        values.addProperty(f.getName(), n);
-                    }
-                }
-                o.add(m[0], values);
-            } catch (ReflectiveOperationException ignored) {
-            }
-        }
-        return o;
     }
 
     private static Class<?> find(String name) {

@@ -14,6 +14,4 @@ fn dumps_game_data() {
     assert!(text.contains("minecraft:walls"));
     let data = rdk_core::data::GameData::from_json(&text).expect("parse");
     assert_eq!(data.settings.game_rule("tnt_explodes"), Some("true"));
-    let double_doors = data.settings.option("josanism", "doubleDoors").and_then(|v| v.as_bool());
-    assert_eq!(double_doors, data.has_mod("josanism").then_some(true));
 }

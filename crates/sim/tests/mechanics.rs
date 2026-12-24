@@ -221,12 +221,7 @@ fn comparator_subtracts_its_side() {
 
 #[test]
 fn rules_come_from_the_server_settings() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
-    let mut with_josanism = GameData::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
-    with_josanism.mods.push(("josanism".into(), "1.0".into()));
-    assert!(!Rules::detect(&data()).double_doors);
-    let r = Rules::detect(&with_josanism);
-    assert!(r.double_doors, "josanism's doubleDoors is on by default");
+    let r = Rules::detect(&data());
     assert_eq!((r.quasi_connectivity, r.push_limit, r.rail_power_limit), (1, 12, 9));
     assert!(Rules::unmodelled(&data()).is_empty());
 }

@@ -473,9 +473,6 @@ impl Sim {
                 let n = p.cycle(s, P::Open);
                 self.set_block(pos, n, flag::CLIENTS | flag::IMMEDIATE);
                 self.open_sound(pos, p.flag(n, P::Open), Some(self.actor_source()));
-                if self.rules.double_doors {
-                    self.sync_double_door(pos);
-                }
                 UseResult::Success
             }
             Kind::Trapdoor if by_hand() => {
@@ -485,9 +482,6 @@ impl Sim {
                     self.schedule_water(pos);
                 }
                 self.open_sound(pos, p.flag(n, P::Open), Some(self.actor_source()));
-                if self.rules.double_doors {
-                    self.sync_trapdoors(pos);
-                }
                 UseResult::Success
             }
             Kind::FenceGate => {
@@ -499,9 +493,6 @@ impl Sim {
                 };
                 self.set_block(pos, n, flag::CLIENTS | flag::IMMEDIATE);
                 self.open_sound(pos, p.flag(n, P::Open), Some(self.actor_source()));
-                if self.rules.double_doors {
-                    self.sync_fence_gates(pos);
-                }
                 UseResult::Success
             }
             Kind::DaylightDetector => {
@@ -512,69 +503,6 @@ impl Sim {
                 UseResult::Success
             }
             _ => self.use_without_item(pos, s, face, hit, facing),
-        }
-    }
-
-    // Josanism's door sync, from its `DoorBlockMixin`, `TrapDoorBlockMixin` and `FenceGateBlockMixin`.
-
-    fn sync_double_door(&mut self, pos: Pos) {
-        let cur = self.get(pos);
-        if self.p.kind(cur) != Kind::Door {
-            return;
-        }
-        let p = self.p.clone();
-        let facing = p.dir(cur, P::Facing);
-        let left = p.text(cur, P::Hinge) == "left";
-        let open = p.flag(cur, P::Open);
-        let other = pos.offset(if left { facing.clockwise() } else { facing.counter_clockwise() });
-        let o = self.get(other);
-        if self.is(o, self.block(cur))
-            && p.dir(o, P::Facing) == facing
-            && p.text(o, P::Hinge) != p.text(cur, P::Hinge)
-            && p.text(o, P::Half) == p.text(cur, P::Half)
-            && p.flag(o, P::Open) != open
-        {
-            self.set_block(other, p.with_flag(o, P::Open, open), flag::CLIENTS | flag::IMMEDIATE);
-        }
-    }
-
-    fn sync_trapdoors(&mut self, pos: Pos) {
-        let cur = self.get(pos);
-        if self.p.kind(cur) != Kind::Trapdoor {
-            return;
-        }
-        let p = self.p.clone();
-        let facing = p.dir(cur, P::Facing);
-        let open = p.flag(cur, P::Open);
-        for d in Dir::HORIZONTAL {
-            let at = pos.offset(d);
-            let o = self.get(at);
-            if self.is(o, self.block(cur))
-                && p.text(o, P::Half) == p.text(cur, P::Half)
-                && p.flag(o, P::Open) != open
-                && p.dir(o, P::Facing).axis() == facing.axis()
-            {
-                self.set_block(at, p.with_flag(o, P::Open, open), flag::CLIENTS);
-            }
-        }
-    }
-
-    fn sync_fence_gates(&mut self, pos: Pos) {
-        let cur = self.get(pos);
-        if self.p.kind(cur) != Kind::FenceGate {
-            return;
-        }
-        let p = self.p.clone();
-        let facing = p.dir(cur, P::Facing);
-        let open = p.flag(cur, P::Open);
-        for d in [facing.clockwise(), facing.counter_clockwise(), Dir::Up, Dir::Down] {
-            let at = pos.offset(d);
-            let o = self.get(at);
-            if self.is(o, self.block(cur)) && p.dir(o, P::Facing).axis() == facing.axis() && p.flag(o, P::Open) != open
-            {
-                let n = p.with_dir(p.with_flag(o, P::Open, open), P::Facing, facing);
-                self.set_block(at, n, flag::CLIENTS | flag::IMMEDIATE);
-            }
         }
     }
 
