@@ -437,6 +437,19 @@ fn a_cushion_falls_apart_without_a_block_under_it() {
     assert_eq!(t.items("minecraft:white_cushion"), vec![[0.5, 1.0, 0.5]]);
 }
 
+/// `Cushion.hasAnchorBelow` reads the outline, and a rail has one without colliding.
+#[test]
+fn a_cushion_stays_on_a_rail() {
+    let mut t = T::new();
+    t.put((0, 1, 0), "rail");
+    let c = t.sim.summon_cushion([0.5, 1.125, 0.5], "white").unwrap();
+    t.sim.run(101);
+    assert!(t.alive(c));
+    t.set((0, 1, 0), "air");
+    t.sim.run(101);
+    assert!(!t.alive(c));
+}
+
 #[test]
 fn a_cushion_in_lava_burns_at_its_check() {
     let mut t = T::new();
