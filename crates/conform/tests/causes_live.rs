@@ -224,10 +224,15 @@ fn way_back(r: &Recorded, at: Pos) -> Vec<Pos> {
 /// An update goes back to the block that sent it, even when that block had already changed.
 #[test]
 fn updates_go_back_to_their_sender_on_the_simulator() {
-    let data = game_data(PROFILE).expect("game data");
-    for (name, setup, ops, back) in tellers(Rules::detect(&data).wires) {
-        let r = record(&mut World::sim(data.clone(), 1, Vec::new()), &setup, &ops, 100).expect("run");
-        assert_eq!(way_back(&r, back[0]), back, "{name}");
+    let mut with_alternate_current = rdk_core::standard::fresh();
+    with_alternate_current.mods.push(("alternate-current".into(), "1".into()));
+    for (data, wires) in
+        [(rdk_core::standard::data(), Wires::Vanilla), (with_alternate_current.into(), Wires::AlternateCurrent)]
+    {
+        for (name, setup, ops, back) in tellers(wires) {
+            let r = record(&mut World::sim(data.clone(), 1, Vec::new()), &setup, &ops, 100).expect("run");
+            assert_eq!(way_back(&r, back[0]), back, "{name} {wires:?}");
+        }
     }
 }
 
