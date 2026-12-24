@@ -864,7 +864,9 @@ pub(super) fn trial_registry(m: &mut Map) {
             _ => panic!("a bad trial spawner configuration"),
         };
         lines
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|c| {
                 let (normal, ominous) = (read(c[1]), read(c[2]));
                 let mut merged = normal.clone();

@@ -414,8 +414,7 @@ fn a_chunk_marked_by_a_block_or_by_light_is_saved_with_its_ticks() {
 /// The cooldown, from 10000, of a hopper that comes back after its chunk ran `ticks` ticks, was
 /// marked once in the fifth, and unloaded.
 fn cooldown_after(ticks: u64, autosave_in: u32, system: ChunkSystem) -> i32 {
-    let system = Some(system);
-    let mut s = sim_with(ChunkRules { forced: vec![(0, 0)], autosave_in, system, ..Default::default() });
+    let mut s = sim_with(ChunkRules { forced: vec![(0, 0)], autosave_in, system: Some(system), ..Default::default() });
     s.load_chunks();
     let p = mid(0);
     put(&mut s, p, "hopper[facing=down]");
@@ -424,7 +423,7 @@ fn cooldown_after(ticks: u64, autosave_in: u32, system: ChunkSystem) -> i32 {
     put(&mut s, p + Pos::new(0, 5, 0), "stone");
     s.run(ticks - 4);
     s.set_chunk_forced((0, 0), false);
-    s.run(gone(system.unwrap()));
+    s.run(gone(system));
     assert_eq!(s.chunk_status(0, 0), FullStatus::Inaccessible);
     match s.block_entity_data(p) {
         Some(Nbt::Compound(m)) => match m.get("TransferCooldown") {

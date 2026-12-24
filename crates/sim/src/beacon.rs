@@ -69,7 +69,7 @@ impl Sim {
             }
             b.last_check_y += 1;
         }
-        if self.game_time() % 80 == 0 && b.beam {
+        if self.game_time().is_multiple_of(80) && b.beam {
             b.levels = self.beacon_base(pos);
             if b.levels > 0 {
                 self.beacon_apply(pos, b.levels);

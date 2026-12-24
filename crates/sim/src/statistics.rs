@@ -322,15 +322,15 @@ impl Sim {
     pub(crate) fn award_block_use(&mut self, i: usize, s: StateId, opens: bool) {
         let info = self.p.info(s);
         let what = if info.is_a("TrappedChestBlock") {
-            Some("trigger_trapped_chest").filter(|_| opens)
+            opens.then_some("trigger_trapped_chest")
         } else if info.is_a("ChestBlock") {
-            Some("open_chest").filter(|_| opens)
+            opens.then_some("open_chest")
         } else if info.is_a("EnderChestBlock") {
-            Some("open_enderchest").filter(|_| opens)
+            opens.then_some("open_enderchest")
         } else if info.is_a("ShulkerBoxBlock") {
-            Some("open_shulker_box").filter(|_| opens)
+            opens.then_some("open_shulker_box")
         } else if info.is_a("LecternBlock") {
-            Some("interact_with_lectern").filter(|_| opens)
+            opens.then_some("interact_with_lectern")
         } else {
             USED_BLOCKS.iter().find(|(class, _)| info.is_a(class)).map(|u| u.1)
         };

@@ -441,12 +441,10 @@ impl Sim {
     }
 
     fn drowned_finalize(&mut self, i: usize, reason: SpawnReason) {
-        if self.living(i).item(Slot::OffHand).is_none() {
-            if self.random.next_float() < 0.03 {
-                let st = self.stack_of("minecraft:nautilus_shell");
-                self.mob_set_item_slot(i, Slot::OffHand, Some(st));
-                self.mob_set_guaranteed_drop(i, Slot::OffHand);
-            }
+        if self.living(i).item(Slot::OffHand).is_none() && self.random.next_float() < 0.03 {
+            let st = self.stack_of("minecraft:nautilus_shell");
+            self.mob_set_item_slot(i, Slot::OffHand, Some(st));
+            self.mob_set_guaranteed_drop(i, Slot::OffHand);
         }
         if matches!(reason, SpawnReason::Natural | SpawnReason::Structure)
             && self.living(i).item(Slot::MainHand).is_some_and(|s| s.item == "minecraft:trident")
@@ -957,10 +955,11 @@ fn do_hurt_target(v: Variant, sim: &mut Sim, i: usize, target: usize) -> bool {
     let pos = sim.entities[i].block_pos();
     let difficulty = sim.current_difficulty_at(pos).effective;
     let Some(target) = sim.index_of(tuid) else { return true };
-    if sim.living(i).item(Slot::MainHand).is_none() && sim.on_fire(i) {
-        if sim.entities[i].random.next_float() < difficulty * 0.3 {
-            sim.ignite(target, 2 * difficulty as i32 * 20);
-        }
+    if sim.living(i).item(Slot::MainHand).is_none()
+        && sim.on_fire(i)
+        && sim.entities[i].random.next_float() < difficulty * 0.3
+    {
+        sim.ignite(target, 2 * difficulty as i32 * 20);
     }
     if v == Variant::Husk && sim.living(i).item(Slot::MainHand).is_none() && sim.is_living(target) {
         sim.living_add_effect(target, EffectInstance::new("minecraft:hunger", 140 * difficulty as i32, 0));

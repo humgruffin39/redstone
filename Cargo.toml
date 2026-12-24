@@ -25,5 +25,10 @@ toml = "1"
 ureq = { version = "3", default-features = false, features = ["native-tls", "json", "gzip"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
+# The types here follow the game's, and naming or boxing their parts hides that.
+[workspace.lints.clippy]
+large_enum_variant = "allow"
+type_complexity = "allow"
+
 [profile.release]
 debug = "line-tables-only"

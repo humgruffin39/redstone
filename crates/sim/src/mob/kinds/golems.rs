@@ -201,10 +201,12 @@ impl MobKind for IronGolem {
     }
 
     fn do_push(&self, sim: &mut Sim, i: usize, other: usize) {
-        if sim.is_living(other) && is_enemy(sim, other) && sim.living(other).id != "minecraft:creeper" {
-            if sim.entities[i].random.next_int(20) == 0 {
-                sim.mob_set_target(i, Some(other));
-            }
+        if sim.is_living(other)
+            && is_enemy(sim, other)
+            && sim.living(other).id != "minecraft:creeper"
+            && sim.entities[i].random.next_int(20) == 0
+        {
+            sim.mob_set_target(i, Some(other));
         }
     }
 

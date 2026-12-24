@@ -449,7 +449,7 @@ impl Sim {
             "crafting_special_firework_star_fade" => {
                 let color = |st| Nbt::Int(FIREWORK_COLORS[self.dye_color(st)].1);
                 let colors: Vec<Nbt> = all().filter(|st| is("dye", st)).map(color).collect();
-                let target = all().filter(|st| !is("dye", st) && is("target", st)).next_back()?;
+                let target = all().rfind(|st| !is("dye", st) && is("target", st))?;
                 if colors.is_empty() {
                     return None;
                 }
@@ -575,8 +575,8 @@ impl Sim {
             }
             "crafting_special_shielddecoration" => {
                 let is_banner = |st: &&Stack| is("banner", st) && self.is_banner(st);
-                let banner = all().filter(is_banner).next_back()?;
-                let target = all().filter(|st| !is_banner(st) && is("target", st)).next_back()?;
+                let banner = all().rfind(is_banner)?;
+                let target = all().rfind(|st| !is_banner(st) && is("target", st))?;
                 let color = short(&banner.item).strip_suffix("_banner")?.to_string();
                 let mut made = result(Some(target))?;
                 put(&mut made, PATTERNS, self.whole_component(banner, PATTERNS));

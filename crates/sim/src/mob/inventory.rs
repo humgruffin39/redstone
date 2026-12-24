@@ -292,7 +292,7 @@ impl Sim {
             return;
         }
         let ticks = self.entities[i].ticks;
-        if ticks % 20 == 0 {
+        if ticks.is_multiple_of(20) {
             let l = self.living(i);
             if l.health < l.max_health() {
                 self.living_heal(i, 1.0);
@@ -303,7 +303,7 @@ impl Sim {
                 p.food.saturation += 1.0;
             }
         }
-        if ticks % 10 == 0
+        if ticks.is_multiple_of(10)
             && let Some(p) = self.living_mut(i).player.as_mut()
             && p.food.food_level < 20
         {

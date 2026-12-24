@@ -924,7 +924,8 @@ mod tests {
         sim.add_player([-5.5, 1.0, 0.5], &crate::PlayerOptions::default());
         let mut random = sim.random.clone();
         sim.spawner_tick(AT);
-        (random.next_int(600), random.next_int(1));
+        random.next_int(600);
+        random.next_int(1);
         assert_eq!(sim.random.next_long(), random.next_long());
     }
 }

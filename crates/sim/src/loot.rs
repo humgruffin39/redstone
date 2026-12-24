@@ -1485,7 +1485,7 @@ impl Sim {
                     cx.unknown.push(format!("the time of the clock {clock}"));
                     return false;
                 }
-                let mut t = self.clock() as i64;
+                let mut t = self.clock();
                 if let Some(period) = c.get("period").and_then(Value::as_i64).filter(|p| *p != 0) {
                     t %= period;
                 }

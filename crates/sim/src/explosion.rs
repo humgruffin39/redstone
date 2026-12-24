@@ -553,12 +553,14 @@ impl Sim {
                     };
                     self.heart_remove_protector(pos, Some(src));
                 }
-                if self.bes.get(pos).is_some() && b.interaction.affects_blocklike() && b.by_player {
-                    if self.p.data.get(s, "natural") == Some("true") {
-                        let n = self.random.next_int_between(20, 24);
-                        self.chance(pos, "a creaking heart gives an amount of experience drawn by chance");
-                        self.pop_experience(pos, n);
-                    }
+                if self.bes.get(pos).is_some()
+                    && b.interaction.affects_blocklike()
+                    && b.by_player
+                    && self.p.data.get(s, "natural") == Some("true")
+                {
+                    let n = self.random.next_int_between(20, 24);
+                    self.chance(pos, "a creaking heart gives an amount of experience drawn by chance");
+                    self.pop_experience(pos, n);
                 }
             }
             "DoorBlock" => {

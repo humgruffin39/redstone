@@ -193,16 +193,17 @@ impl Sim {
         for j in hit {
             self.hurt_with(j, &src, damage);
         }
-        if self.p.info(state).has_tag("minecraft:anvil") && damage > 0.0 {
-            if self.entities[i].random.next_float() < 0.05f32 + n as f32 * 0.05f32 {
-                let pos = self.entities[i].block_pos();
-                self.chance(pos, "a falling anvil cracked, by chance");
-                let cracked = self.anvil_damage(state);
-                if let EntityKind::FallingBlock { state, cancel_drop, .. } = &mut self.entities[i].kind {
-                    match cracked {
-                        Some(s) => *state = s,
-                        None => *cancel_drop = true,
-                    }
+        if self.p.info(state).has_tag("minecraft:anvil")
+            && damage > 0.0
+            && self.entities[i].random.next_float() < 0.05f32 + n as f32 * 0.05f32
+        {
+            let pos = self.entities[i].block_pos();
+            self.chance(pos, "a falling anvil cracked, by chance");
+            let cracked = self.anvil_damage(state);
+            if let EntityKind::FallingBlock { state, cancel_drop, .. } = &mut self.entities[i].kind {
+                match cracked {
+                    Some(s) => *state = s,
+                    None => *cancel_drop = true,
                 }
             }
         }

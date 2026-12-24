@@ -76,7 +76,7 @@ impl Reader {
         self.slice(self.cursor, self.text.len())
     }
 
-    pub(crate) fn to_end(&mut self) -> String {
+    pub(crate) fn read_rest(&mut self) -> String {
         let s = self.remaining();
         self.cursor = self.text.len();
         s

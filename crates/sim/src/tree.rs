@@ -943,7 +943,6 @@ impl Sim {
         self.set_block(pos, empty, fl);
     }
 
-    #[allow(clippy::type_complexity)]
     pub(crate) fn two_by_two(&self, s: StateId, pos: Pos) -> Option<(i32, i32, Vec<(StateId, Pos)>)> {
         let block = self.block(s);
         for dx in [0, -1] {

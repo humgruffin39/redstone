@@ -105,9 +105,7 @@ fn loot_comes_from_blocks_kills_and_fishing() {
     assert_eq!(state(&s, (5, 1, 5)), "stone");
     ok(
         &mut s,
-        &format!(
-            "summon zombie 9 1 5 {{NoAI:1b,Tags:[z],equipment:{{mainhand:{{id:\"diamond_pickaxe\",count:1,components:{{enchantments:{{silk_touch:1}}}}}}}}}}"
-        ),
+        "summon zombie 9 1 5 {NoAI:1b,Tags:[z],equipment:{mainhand:{id:\"diamond_pickaxe\",count:1,components:{enchantments:{silk_touch:1}}}}}",
     );
     ok(&mut s, "data remove block 3 1 3 Items");
     ok(&mut s, "execute as @e[tag=z] run loot insert 3 1 3 mine 5 1 5 mainhand");

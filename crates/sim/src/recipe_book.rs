@@ -223,11 +223,7 @@ impl Sim {
         let of = |id: &String| data.data.learnable.get(id).copied();
         recipes
             .iter()
-            .filter_map(|id| {
-                let changed =
-                    of(id).filter(|_| if gives { p.recipes.insert(id.clone()) } else { p.recipes.remove(id) });
-                changed
-            })
+            .filter_map(|id| of(id).filter(|_| if gives { p.recipes.insert(id.clone()) } else { p.recipes.remove(id) }))
             .sum()
     }
 

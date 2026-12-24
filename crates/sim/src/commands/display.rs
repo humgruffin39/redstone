@@ -249,7 +249,7 @@ fn show_text(sim: &mut Sim, c: &Context, name: &str) -> Parsed<i32> {
 }
 
 pub(super) fn read_message(sim: &Sim, r: &mut Reader) -> Parsed<Vec<Selector>> {
-    let length = r.clone().to_end().encode_utf16().count();
+    let length = r.clone().read_rest().encode_utf16().count();
     if length > 256 {
         return Err(r.error(format!("argument.message.too_long: {length} 256")));
     }

@@ -588,7 +588,8 @@ impl Sim {
     pub(crate) fn count_change(&mut self, pos: Pos, old: StateId, new: StateId, counted: bool) {
         if self.meter.is_some() && old != new {
             let what = Subject::Block(self.block(if self.is_air(old) { new } else { old }));
-            let m = self.meter.as_mut().expect("just seen").get_mut();
+            let Some(m) = self.meter.as_mut() else { return };
+            let m = m.get_mut();
             m.changed.push((pos, old, new));
             if counted {
                 m.add(Work::BlockChange, what, pos, 1);

@@ -278,10 +278,9 @@ impl Sim {
     pub fn mob_release_using_item(&mut self, i: usize) {
         if let Some(u) = self.living(i).using.clone()
             && let Some(held) = self.living(i).item(u.hand).cloned().filter(|h| h.item == u.item.item)
+            && self.is_player(i)
         {
-            if self.is_player(i) {
-                self.player_release_using(i, u.hand, &held, use_duration(&held) - u.remaining);
-            }
+            self.player_release_using(i, u.hand, &held, use_duration(&held) - u.remaining);
         }
         if let Some(u) = self.living(i).using.clone()
             && self.living(i).item(u.hand).is_some_and(|h| h.item == u.item.item)

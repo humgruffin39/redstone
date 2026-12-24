@@ -668,7 +668,7 @@ impl Sim {
             _ => None,
         };
         // `StateDefinition.getProperties` is sorted by name.
-        let mut props: Vec<_> = info.props.iter().cloned().collect();
+        let mut props: Vec<_> = info.props.to_vec();
         props.sort_by(|a, b| a.0.cmp(&b.0));
         let at = props.iter().position(|p| chosen.as_ref() == Some(&p.0));
         (!props.is_empty()).then_some((props, at))

@@ -136,7 +136,7 @@ fn a_banner_is_marked_until_it_is_gone() {
     assert!(click(&mut s));
     // (4.5, -3.5) is doubled and rounded, and the rotation is (180 + 8) * 16 / 360.
     let mark = ("banner_red".to_string(), 9, -6, 8);
-    assert_eq!(banners(&s), [mark.clone()]);
+    assert_eq!(banners(&s), std::slice::from_ref(&mark));
     assert!(click(&mut s));
     assert!(banners(&s).is_empty(), "a second click takes it off");
     assert!(click(&mut s));

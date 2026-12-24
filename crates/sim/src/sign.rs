@@ -175,10 +175,10 @@ impl Sim {
         let mut consumed = false;
         let allowed = self.be_tag(pos, "allow_op_features").is_some_and(|v| nbt_flag(&v));
         for line in messages(text) {
-            let note = match action(&line) {
+            let note = match action(line) {
                 Some("run_command") => {
                     consumed = true;
-                    if allowed && let Some(Nbt::String(command)) = path(root(&line), &["click_event", "command"]) {
+                    if allowed && let Some(Nbt::String(command)) = path(root(line), &["click_event", "command"]) {
                         let centre = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
                         let mut source = crate::commands::Source::new(self.dimension(), centre, 2, pos);
                         source.entity = self.actor().map(|i| self.entities[i].uid);

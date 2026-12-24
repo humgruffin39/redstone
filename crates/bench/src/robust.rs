@@ -1308,7 +1308,7 @@ fn run_all(data: &Arc<GameData>, trial: &Trial, plain: &Run, list: &[Condition],
         loop {
             let i = next.fetch_add(1, Ordering::Relaxed);
             let Some(c) = list.get(i) else { return Ok(out) };
-            let done = simulate(data, trial, c, o).and_then(|r| Ok(judge(trial, plain, &own, r, *c)));
+            let done = simulate(data, trial, c, o).map(|r| judge(trial, plain, &own, r, *c));
             if o.stopped() {
                 return Ok(out);
             }

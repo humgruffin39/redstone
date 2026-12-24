@@ -103,12 +103,11 @@ pub(super) fn populate_default_equipment_enchantments(sim: &mut Sim, i: usize, p
     let p = sim.entities[i].block_pos();
     let special = sim.special_multiplier(p);
     enchant_spawned_equipment(sim, i, Slot::MainHand, 0.25, special);
-    if pillager {
-        if sim.random.next_int(300) == 0
-            && sim.living(i).item(Slot::MainHand).is_some_and(|s| s.item == "minecraft:crossbow")
-        {
-            sim.mob_enchant_from_provider(i, Slot::MainHand, "minecraft:pillager_spawn_crossbow", special, Rng::Level);
-        }
+    if pillager
+        && sim.random.next_int(300) == 0
+        && sim.living(i).item(Slot::MainHand).is_some_and(|s| s.item == "minecraft:crossbow")
+    {
+        sim.mob_enchant_from_provider(i, Slot::MainHand, "minecraft:pillager_spawn_crossbow", special, Rng::Level);
     }
     for slot in [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head] {
         enchant_spawned_equipment(sim, i, slot, 0.5, special);

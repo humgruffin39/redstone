@@ -400,8 +400,7 @@ impl Sim {
     }
 
     fn create_minecart(&mut self, kind: CartKind, at: [f64; 3]) -> usize {
-        let i = self.add_entity(EntityKind::Minecart(Box::new(Cart::new(kind))), at, [0.0; 3]);
-        i
+        self.add_entity(EntityKind::Minecart(Box::new(Cart::new(kind))), at, [0.0; 3])
     }
 
     /// Works as `/summon` does, with a speed. Returns the entity id.

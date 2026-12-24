@@ -477,7 +477,7 @@ impl Sim {
         if amount == 0 {
             return;
         }
-        let max = self.max_damage(&st);
+        let max = self.max_damage(st);
         let d = (self.damage_value(st) + amount).clamp(0, max);
         self.set_damage_value(st, d);
         if d >= max {
@@ -558,10 +558,10 @@ impl Sim {
             return None;
         }
         let chance = self.mob(i).drop_chances[slot as usize];
-        if let Some(c) = current {
-            if (self.entities[i].random.next_float() - 0.1).max(0.0) < chance {
-                self.mob_spawn_at_location(i, c, 0.0);
-            }
+        if let Some(c) = current
+            && (self.entities[i].random.next_float() - 0.1).max(0.0) < chance
+        {
+            self.mob_spawn_at_location(i, c, 0.0);
         }
         // `EquipmentSlot.limit`: one in an armour slot.
         let mut to_equip = stack;

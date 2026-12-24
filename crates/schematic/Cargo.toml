@@ -11,3 +11,6 @@ fastnbt.workspace = true
 flate2.workspace = true
 rdk-core.workspace = true
 serde.workspace = true
+
+[lints]
+workspace = true

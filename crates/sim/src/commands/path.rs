@@ -321,14 +321,13 @@ impl Path {
             let Some(mut held) = items(list) else {
                 return Err(CommandError::failed("commands.data.modify.expected_list"));
             };
-            let mut at = if index < 0 { held.len() as i64 + index as i64 + 1 } else { index as i64 };
+            let first = if index < 0 { held.len() as i64 + index as i64 + 1 } else { index as i64 };
             let before = held.len();
-            for v in values.iter().filter(|v| takes(list, v)) {
+            for (at, v) in (first..).zip(values.iter().filter(|v| takes(list, v))) {
                 if !(0..=held.len() as i64).contains(&at) {
                     return Err(CommandError::failed(format!("commands.data.modify.invalid_index: {at}")));
                 }
                 held.insert(at as usize, v.clone());
-                at += 1;
             }
             count += (held.len() > before) as i32;
             put_items(list, held);

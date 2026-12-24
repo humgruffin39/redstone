@@ -414,12 +414,12 @@ impl Task for Slide {
         let Some(enemy) = sim.brain_entity(me, Memory::AttackTarget) else { return };
         let ep = sim.entities[enemy].pos;
         let mut position = None;
-        if within_inner_circle(sim, me, ep) {
-            if let Some(p) = sim.mob_default_random_pos_away(me, 5, 5, ep) {
-                let d2 = |a: [f64; 3]| (a[0] - ep[0]).powi(2) + (a[1] - ep[1]).powi(2) + (a[2] - ep[2]).powi(2);
-                if has_line_of_sight(sim, me, p) && d2(p) > d2(sim.entities[me].pos) {
-                    position = Some(p);
-                }
+        if within_inner_circle(sim, me, ep)
+            && let Some(p) = sim.mob_default_random_pos_away(me, 5, 5, ep)
+        {
+            let d2 = |a: [f64; 3]| (a[0] - ep[0]).powi(2) + (a[1] - ep[1]).powi(2) + (a[2] - ep[2]).powi(2);
+            if has_line_of_sight(sim, me, p) && d2(p) > d2(sim.entities[me].pos) {
+                position = Some(p);
             }
         }
         let position = match position {

@@ -645,7 +645,7 @@ impl Sim {
                 }
                 UseResult::Success
             }
-            EntityKind::Minecart(c) if c.items.items.len() > 0 => self.player_open_vehicle(player, entity).into(),
+            EntityKind::Minecart(c) if !c.items.items.is_empty() => self.player_open_vehicle(player, entity).into(),
             EntityKind::Attached(a) => match a.kind {
                 AttachedKind::ItemFrame { fixed: true, .. } => UseResult::Pass,
                 AttachedKind::ItemFrame { .. } => self.frame_interact(i, p, hand),

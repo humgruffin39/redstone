@@ -188,10 +188,8 @@ impl MobKind for Witch {
             potion = "minecraft:slowness";
         } else if t.health >= 8.0 && !t.has_effect("minecraft:poison") {
             potion = "minecraft:poison";
-        } else if dist <= 3.0 && !t.has_effect("minecraft:weakness") {
-            if sim.entities[i].random.next_float() < 0.25 {
-                potion = "minecraft:weakness";
-            }
+        } else if dist <= 3.0 && !t.has_effect("minecraft:weakness") && sim.entities[i].random.next_float() < 0.25 {
+            potion = "minecraft:weakness";
         }
         let stack = potion_stack(sim, "minecraft:splash_potion", potion);
         let at = [mp[0], sim.eye_y(i) - 0.1f32 as f64, mp[2]];

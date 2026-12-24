@@ -569,7 +569,7 @@ impl Sim {
     }
 
     pub(crate) fn next_damage_will_break(&self, st: &Stack) -> bool {
-        let max = self.max_damage(&st);
+        let max = self.max_damage(st);
         crate::mob::equipment::damageable(self, st) && self.damage_value(st) >= max - 1
     }
 
@@ -593,7 +593,7 @@ impl Sim {
         let at = self.entities[i].pos;
         let wears = crate::mob::equipment::damageable(self, held) && !self.is_creative(i);
         let amount = if wears { self.ench_durability_change(held, 1, at) } else { 0 };
-        let max = self.max_damage(&held);
+        let max = self.max_damage(held);
         if amount != 0 {
             let d = (self.damage_value(held) + amount).min(max - 1);
             self.set_damage_value(&mut worn, d);
@@ -731,11 +731,11 @@ impl Sim {
                 self.consume_teleport_randomly(i);
             }
             _ => {
-                if let Some((probability, effects)) = crate::mob::kinds::fox::food_effects(id) {
-                    if self.entities[i].random.next_float() < probability {
-                        for &(effect, duration, amplifier) in effects {
-                            self.living_add_effect(i, EffectInstance::new(effect, duration, amplifier));
-                        }
+                if let Some((probability, effects)) = crate::mob::kinds::fox::food_effects(id)
+                    && self.entities[i].random.next_float() < probability
+                {
+                    for &(effect, duration, amplifier) in effects {
+                        self.living_add_effect(i, EffectInstance::new(effect, duration, amplifier));
                     }
                 }
             }

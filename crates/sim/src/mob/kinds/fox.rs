@@ -251,11 +251,11 @@ impl Sim {
         // The eating pitch of `FoodProperties.onConsume`.
         r.triangle_f(1.0, 0.4);
         let uid = self.entities[i].uid;
-        if let Some((probability, effects)) = food_effects(&st.item) {
-            if self.entities[i].random.next_float() < probability {
-                for (id, duration, amplifier) in effects {
-                    self.add_effect(uid, id, *duration, *amplifier);
-                }
+        if let Some((probability, effects)) = food_effects(&st.item)
+            && self.entities[i].random.next_float() < probability
+        {
+            for (id, duration, amplifier) in effects {
+                self.add_effect(uid, id, *duration, *amplifier);
             }
         }
         match st.item.as_str() {

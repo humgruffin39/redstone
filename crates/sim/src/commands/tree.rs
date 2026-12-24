@@ -230,7 +230,7 @@ impl Tree {
             }
             let (mut context, mut reader) = (so_far.clone(), reader.clone());
             let value = match &child.reads {
-                Reads::Argument(kind) => kind.parse(sim, &mut reader, &context.source).map(Some),
+                Reads::Argument(kind) => kind.parse(sim, &mut reader).map(Some),
                 _ => {
                     reader.cursor += child.name.chars().count();
                     Ok(None)

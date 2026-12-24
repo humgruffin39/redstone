@@ -401,7 +401,7 @@ impl Probe {
     /// Puts items into a container that nothing else feeds, and tells where they arrive.
     fn feed(&self, rest: &World<'static>) -> Result<Option<Flow>> {
         let name = |p: Pos| self.design.try_get(p).map_or("air", |s| s.short_name());
-        let facing = |p: Pos| self.design.try_get(p).and_then(|s| s.get("facing")).and_then(|f| Dir::parse(f));
+        let facing = |p: Pos| self.design.try_get(p).and_then(|s| s.get("facing")).and_then(Dir::parse);
         let gives = |p: Pos| ["hopper", "dropper"].contains(&name(p));
         let given = |p: Pos| Dir::ALL.iter().any(|d| gives(p.offset(*d)) && facing(p.offset(*d)) == Some(d.opposite()));
         let holds = |n: &str| n == "chest" || n == "barrel" || n == "trapped_chest";

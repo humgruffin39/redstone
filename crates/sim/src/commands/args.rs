@@ -425,7 +425,7 @@ fn read_block(sim: &Sim, r: &mut Reader, testing: bool) -> Parsed<BlockPredicate
 }
 
 impl ArgType {
-    pub(crate) fn parse(&self, sim: &Sim, r: &mut Reader, source: &Source) -> Parsed<Value> {
+    pub(crate) fn parse(&self, sim: &Sim, r: &mut Reader) -> Parsed<Value> {
         let start = r.cursor;
         // The block parser puts the cursor back, so the error is told where the argument starts.
         let back = |r: &mut Reader, e: CommandError| {
@@ -439,7 +439,7 @@ impl ArgType {
                 BlockPredicate::Tag { .. } => return Err(r.error("argument.block.tag.disallowed")),
             },
             ArgType::BlockPredicate => Value::BlockPredicate(read_block(sim, r, true).map_err(|e| back(r, e))?),
-            ArgType::Greedy => Value::Text(r.to_end()),
+            ArgType::Greedy => Value::Text(r.read_rest()),
             ArgType::Word => Value::Text(r.read_unquoted()),
             ArgType::TeamColour => {
                 let name = r.read_unquoted();
@@ -511,7 +511,7 @@ impl ArgType {
             }
             ArgType::ResourceOrTag(registry, holds) => {
                 if r.peek() != Some('#') {
-                    return ArgType::Resource(registry, *holds).parse(sim, r, source);
+                    return ArgType::Resource(registry, *holds).parse(sim, r);
                 }
                 r.skip();
                 let id = read_identifier(r).map_err(|e| back(r, e))?;

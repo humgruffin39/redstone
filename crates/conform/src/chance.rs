@@ -208,7 +208,6 @@ impl Follower<'_> {
     }
 }
 
-#[allow(clippy::large_enum_variant)]
 enum Tried {
     Did(Point),
     Parted(Mismatch),

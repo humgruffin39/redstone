@@ -375,7 +375,6 @@ impl Search {
         }
     }
 
-    #[allow(clippy::type_complexity)]
     fn attempt(
         &self,
         site: &mut Site,

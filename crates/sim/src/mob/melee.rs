@@ -384,15 +384,16 @@ impl Sim {
         if hurt {
             self.ench_post_attack_effects(j, &src);
         }
-        if affected && let (Some(i), true) = (self.index_of(me), self.index_of(target).is_some()) {
-            if self.is_mob(i) {
-                let ticks = self.entities[i].ticks;
-                let m = self.mob_mut(i);
-                m.last_hurt_mob = Some(target);
-                m.last_hurt_mob_timestamp = ticks;
-                let kind = self.mob_kind(i);
-                kind.play_attack_sound(self, i);
-            }
+        if affected
+            && let (Some(i), true) = (self.index_of(me), self.index_of(target).is_some())
+            && self.is_mob(i)
+        {
+            let ticks = self.entities[i].ticks;
+            let m = self.mob_mut(i);
+            m.last_hurt_mob = Some(target);
+            m.last_hurt_mob_timestamp = ticks;
+            let kind = self.mob_kind(i);
+            kind.play_attack_sound(self, i);
         }
         affected
     }

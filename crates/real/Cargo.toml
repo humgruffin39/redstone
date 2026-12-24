@@ -19,3 +19,6 @@ zip.workspace = true
 [dev-dependencies]
 base64.workspace = true
 fastnbt.workspace = true
+
+[lints]
+workspace = true

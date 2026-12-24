@@ -87,7 +87,7 @@ pub(super) fn loaded_pos(sim: &Sim, c: &Context, name: &str) -> Parsed<Pos> {
     if sim.in_bounds(pos) { Ok(pos) } else { Err(CommandError::failed("argument.pos.outofworld")) }
 }
 
-fn block<'a>(c: &'a Context) -> Parsed<&'a BlockInput> {
+fn block(c: &Context) -> Parsed<&BlockInput> {
     match c.arg("block") {
         Some(Value::Block(b)) => Ok(b),
         _ => Err(CommandError::unsupported("block")),

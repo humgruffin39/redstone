@@ -398,7 +398,7 @@ impl Sim {
         if self.natural.anchor.is_none() {
             self.natural.anchor = self.player_indices().first().map(|&p| self.entities[p].block_pos());
         }
-        let outer = std::mem::replace(&mut self.natural.notes_at, Some(self.natural.anchor.unwrap_or_default()));
+        let outer = self.natural.notes_at.replace(self.natural.anchor.unwrap_or_default());
         let r = f(self);
         self.natural.notes_at = outer;
         r

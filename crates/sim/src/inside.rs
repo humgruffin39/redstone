@@ -566,10 +566,8 @@ impl Sim {
             }
         } else if info.is_a("BrittleIceBlock") {
             self.brittle_ice_step_on(i, s, at);
-        } else if self.p.info(s).id == "minecraft:turtle_egg" {
-            if !careful {
-                self.destroy_egg(i, s, at, 100);
-            }
+        } else if self.p.info(s).id == "minecraft:turtle_egg" && !careful {
+            self.destroy_egg(i, s, at, 100);
         }
     }
 

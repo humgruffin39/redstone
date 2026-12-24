@@ -282,7 +282,7 @@ impl Load {
         for (work, by_what) in kinds {
             let all: u64 = by_what.values().map(|s| s.n).sum();
             let mut list: Vec<_> = by_what.into_iter().collect();
-            list.sort_by(|a, b| b.1.n.cmp(&a.1.n));
+            list.sort_by_key(|(_, s)| std::cmp::Reverse(s.n));
             out.extend(list.into_iter().take(top).map(|(what, s)| Cause {
                 work,
                 what: what.to_string(),

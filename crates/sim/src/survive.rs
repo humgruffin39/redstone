@@ -510,13 +510,8 @@ impl Sim {
     fn double_plant_shape(&self, s: StateId, pos: Pos, dir: Dir, ns: StateId) -> Option<StateId> {
         let lower = self.p.data.get(s, "half") == Some("lower");
         let same_other_half = self.is(ns, self.block(s)) && self.p.data.get(ns, "half") != self.p.data.get(s, "half");
-        Some(if dir.axis() == Axis::Y && lower == (dir == Dir::Up) && !same_other_half {
-            self.air()
-        } else if !self.class_can_survive(s, pos)? {
-            self.air()
-        } else {
-            s
-        })
+        let parted = dir.axis() == Axis::Y && lower == (dir == Dir::Up) && !same_other_half;
+        Some(if parted || !self.class_can_survive(s, pos)? { self.air() } else { s })
     }
 
     fn may_place_on(&self, s: StateId, at: Pos) -> Option<bool> {
