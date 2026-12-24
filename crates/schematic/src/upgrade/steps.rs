@@ -21,14 +21,13 @@ fn weaponsmith(m: &mut Map) {
     }
 }
 
-/// The entity ids `EntityTheRenameningFix` gave the prefix `bred_` lose it.
+/// `EntityTheRenameningFix` takes this prefix off entity ids.
 fn bred(m: &mut Map) {
     if let Some(id) = m.text("id").and_then(|id| id.strip_prefix("minecraft:bred_")).map(namespaced) {
         m.put("id", s(id));
     }
 }
 
-/// The sherds of a pot, called `shards` before `V3448`.
 fn sherds(m: &mut Map) {
     m.rename("shards", "sherds");
 }

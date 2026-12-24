@@ -1,8 +1,3 @@
-//! Comparing two builds: a schematic with another, or with what stands in a world.
-//!
-//! The two are first laid over each other, turned and moved as fits best. What only passes, such as
-//! power, and what a block works out from its neighbours are left out unless asked for.
-
 use rdk_core::nbt::{Nbt, to_snbt};
 use rdk_core::role::{self, Role};
 use rdk_core::transform::{Mirror, Rotation, mirror_state, rotate_state};
@@ -11,21 +6,17 @@ use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 
-/// How to compare.
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
-    /// Find how the actual build is moved and turned; without it both are taken as they lie.
+    /// Find how the actual build is moved and turned; otherwise both are taken as they lie.
     pub align: bool,
     /// Also try the actual build mirrored, when no turn alone makes it fit well.
     pub mirror: bool,
     /// Also report power, lamps, fence sides and the like.
     pub passing: bool,
-    /// Compare what containers, signs and other block entities hold.
     pub contents: bool,
-    /// Compare minecarts, item frames and other entities.
     pub entities: bool,
-    /// Report what the actual build has outside the expected one's box, as for two schematics. A
-    /// world always has more around a build.
+    /// Report what the actual build has outside the expected one's box.
     pub outside: bool,
 }
 
@@ -36,25 +27,22 @@ impl Default for Options {
 }
 
 impl Options {
-    /// For a build in a world, which has other things around it.
+    /// A world always has other things around a build.
     pub fn in_world() -> Options {
         Options { outside: false, ..Options::default() }
     }
 }
 
-/// What is wrong at one place.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Fault {
     Missing,
     Extra,
-    /// Another block.
     Wrong,
-    /// The right block, put another way round.
+    /// The right block, facing another way.
     Turned,
     /// The right block, set differently: a delay, a mode, water in it.
     Set,
-    /// A container, sign or other block entity holding something else.
     Contents,
     /// Only power or a shape that follows the neighbours differs.
     Passing,
@@ -74,24 +62,22 @@ impl Fault {
     }
 }
 
-/// One difference.
 #[derive(Clone, Debug, Serialize)]
 pub struct Difference {
     pub fault: Fault,
-    /// Where, in the expected build.
+    /// In the expected build.
     pub at: Pos,
-    /// The same place in the actual build, as it lies there.
+    /// In the actual build, as it lies there.
     pub actual_at: Pos,
-    /// The block concerned, or what was expected and what is there.
     pub what: String,
 }
 
-/// How the actual build lies: it is mirrored, turned, then moved to fit over the expected one.
+/// The actual build is mirrored, then turned, then moved to fit over the expected one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 pub struct Alignment {
     pub mirror: Mirror,
     pub rotation: Rotation,
-    /// What is added to a position in the mirrored and turned build.
+    /// Added to a position in the mirrored and turned build.
     pub shift: Pos,
     /// The box of the actual build, whose lowest corner stays put when it is turned.
     #[serde(skip)]
@@ -99,7 +85,6 @@ pub struct Alignment {
 }
 
 impl Alignment {
-    /// Whether the two lie alike.
     pub fn is_identity(&self) -> bool {
         self.mirror == Mirror::None && self.rotation == Rotation::None && self.shift == Pos::ZERO
     }
@@ -117,25 +102,23 @@ impl Alignment {
     }
 }
 
-/// Differences lying close together.
 #[derive(Clone, Debug, Serialize)]
 pub struct Group {
     pub area: Area,
     pub differences: Vec<Difference>,
 }
 
-/// What comparing gave.
 #[derive(Clone, Debug, Serialize)]
 pub struct Comparison {
     pub alignment: Alignment,
-    /// Blocks that are the same in both, whatever passes.
+    /// Blocks that are the same in both, those that differ only in what passes included.
     pub same: usize,
-    /// Of those, how many differ in what passes.
+    /// How many of `same` differ in what passes.
     pub passing: usize,
-    /// The biggest group first.
+    /// The biggest first.
     pub groups: Vec<Group>,
-    /// An item or two left over from building in a container the design has empty, where nothing
-    /// reads it: not a difference of the machine.
+    /// A few items left over from building in a container the design has empty, where nothing reads
+    /// them.
     pub leftovers: Vec<Difference>,
 }
 
@@ -148,7 +131,6 @@ impl Comparison {
         self.groups.iter().flat_map(|g| &g.differences)
     }
 
-    /// Forgets the differences for which `out` holds.
     pub fn leave_out(&mut self, out: impl Fn(&Difference) -> bool) {
         let kept = std::mem::take(&mut self.groups).into_iter().flat_map(|g| g.differences);
         self.groups = group(kept.filter(|d| !out(d)).collect());
@@ -158,7 +140,7 @@ impl Comparison {
         self.differences().filter(|d| d.fault == fault).count()
     }
 
-    /// The result in words, at most `groups` groups of it.
+    /// Tells at most `groups` groups.
     pub fn text(&self, groups: usize) -> String {
         let mut out = String::new();
         let a = &self.alignment;
@@ -214,7 +196,6 @@ fn times(n: usize) -> String {
     if n == 1 { String::new() } else { format!("{n} x ") }
 }
 
-/// The first few positions, or the box they fill.
 fn places(at: &[Pos]) -> String {
     const SHOWN: usize = 4;
     let list = |ps: &[Pos]| ps.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", ");
@@ -228,7 +209,7 @@ fn places(at: &[Pos]) -> String {
     format!("{} and {} more", list(&at[..SHOWN]), at.len() - SHOWN)
 }
 
-/// What comparing two states gives; `None` when they are the same.
+/// `None` when they are the same.
 pub fn compare_states(expected: &BlockState, actual: &BlockState) -> Option<(Fault, String)> {
     if expected == actual {
         return None;
@@ -253,7 +234,7 @@ pub fn compare_states(expected: &BlockState, actual: &BlockState) -> Option<(Fau
         if x == y {
             continue;
         }
-        // A door that power opened on one side alone is not a door left open.
+        // A door opened by power in one build only is not a door left open.
         let roles = [role::role(&e, key), role::role(&a, key)];
         let (fault, i) = if roles.iter().any(|r| matches!(r, Role::Passing | Role::Shaped)) {
             (Fault::Passing, 2)
@@ -281,7 +262,7 @@ fn settled(s: &BlockState) -> BlockState {
     if s.is("bubble_column") { BlockState::new("water").with("level", "0") } else { s.clone() }
 }
 
-/// Verdicts by palette entry, since a build repeats few states many times.
+/// Verdicts by pair of palette entries, since a build repeats few states many times.
 struct Verdicts<'a> {
     expected: &'a Volume,
     actual: &'a Volume,
@@ -307,13 +288,11 @@ impl<'a> Verdicts<'a> {
     }
 }
 
-/// The places of a volume with something built, each with its palette index.
 fn built(v: &Volume) -> Vec<(Pos, u32)> {
     let solid: Vec<bool> = v.palette.iter().map(|s| !role::is_unbuilt(s)).collect();
     v.area.iter().zip(&v.blocks).filter(|(_, i)| solid[**i as usize]).map(|(p, &i)| (p, i)).collect()
 }
 
-/// Compares `actual` with `expected`.
 pub fn compare(expected: &Volume, actual: &Volume, opts: &Options) -> Comparison {
     let solid = built(expected);
     let (laid, alignment) = if opts.align {
@@ -375,7 +354,7 @@ pub fn compare(expected: &Volume, actual: &Volume, opts: &Options) -> Comparison
     Comparison { alignment, same, passing, groups: group(found), leftovers }
 }
 
-/// The build mirrored, then turned, with its lowest corner where it was.
+/// Mirrors, then turns, and leaves the lowest corner where it was.
 pub(crate) fn turned(v: &Volume, rotation: Rotation, mirror: Mirror) -> Volume {
     let turn = |p: Pos| rotation.pos(mirror.pos(p));
     let low = Area::new(turn(v.area.min), turn(v.area.max)).min;
@@ -388,7 +367,7 @@ pub(crate) fn turned(v: &Volume, rotation: Rotation, mirror: Mirror) -> Volume {
     out.block_entities = v.block_entities.iter().map(|(p, n)| (to(*p), n.clone())).collect();
     for e in &v.entities {
         let cell = Pos::new(e.pos[0].floor() as i32, e.pos[1].floor() as i32, e.pos[2].floor() as i32);
-        // Where in its block it stands turns about the block's middle.
+        // Its place within the block turns about the block's middle.
         let (x, z) = (e.pos[0] - cell.x as f64 - 0.5, e.pos[2] - cell.z as f64 - 0.5);
         let x = if mirror == Mirror::X { -x } else { x };
         let z = if mirror == Mirror::Z { -z } else { z };
@@ -406,12 +385,9 @@ pub(crate) fn turned(v: &Volume, rotation: Rotation, mirror: Mirror) -> Volume {
     out
 }
 
-/// Finds the turn and move that lay `actual` over `expected` with the most blocks the same.
-///
-/// Blocks of the same kind vote for the move between them, the rarest kinds first; the moves with
-/// the most votes are then tried on every block. Each kind of block counts as much as any other, or
-/// half a floor would fit best inside the ground it stands on, and between moves that fit alike the
-/// one with the least standing where nothing should is taken. Ties go to the build as it lies.
+/// Blocks of a kind vote for the moves between them, and the moves with the most votes are tried on
+/// every block. Every kind counts the same, or half a floor would fit best inside the ground it
+/// stands on. Ties go to the move with less in the way, then to the build as it lies.
 fn align(expected: &Volume, solid: &[(Pos, u32)], actual: &Volume, opts: &Options) -> (Volume, Alignment) {
     let empty: Vec<(Pos, u32)> = expected
         .area
@@ -466,7 +442,7 @@ const FITS: f64 = 3.0;
 /// Sums that differ by less are the same.
 const HAIR: f64 = 1.0e-9;
 
-/// How well the blocks fit, each counted by its `share` of its kind.
+/// `share` is the weight of one block, so that every kind counts the same.
 fn score(verdicts: &mut Verdicts, solid: &[(Pos, u32)], share: &HashMap<u32, f64>, shift: Pos) -> f64 {
     solid
         .iter()
@@ -481,15 +457,15 @@ fn score(verdicts: &mut Verdicts, solid: &[(Pos, u32)], share: &HashMap<u32, f64
         .sum()
 }
 
-/// How much stands in the way where the expected build of `built` blocks has none: nothing at 0,
-/// and never as much as 1, since a build in a cave has rock all round.
+/// How much stands where the expected build of `built` blocks has none. Always below 1, since a
+/// build in a cave has rock all round.
 fn crowd(verdicts: &mut Verdicts, empty: &[(Pos, u32)], built: usize, shift: Pos) -> f64 {
     let extra = |&&(p, e): &&(Pos, u32)| matches!(verdicts.at(e, p - shift), Some((Fault::Extra, _)));
     let n = empty.iter().filter(extra).count() as f64;
     n / (n + built.max(1) as f64)
 }
 
-/// The moves worth trying: none, corner to corner, then those the blocks vote for.
+/// The moves worth trying: none, corner to corner, then those with the most votes.
 fn moves(expected: &Volume, solid: &[(Pos, u32)], actual: &Volume) -> Vec<Pos> {
     const PAIRS: usize = 200_000;
     const TRIED: usize = 12;
@@ -515,7 +491,7 @@ fn moves(expected: &Volume, solid: &[(Pos, u32)], actual: &Volume) -> Vec<Pos> {
         if left == 0 {
             break;
         }
-        // Too many of a kind: a sample of the expected ones still meets its partners.
+        // With too many of a kind, a sample of the expected ones still meets its partners.
         let step = (x.len() * y.len()).div_ceil(left).max(1);
         let weight = 1.0 / x.len().max(y.len()) as f64;
         for p in x.iter().step_by(step) {
@@ -533,7 +509,7 @@ fn moves(expected: &Volume, solid: &[(Pos, u32)], actual: &Volume) -> Vec<Pos> {
     out
 }
 
-/// Puts differences within two blocks of each other together.
+/// Joins differences within two blocks of each other.
 fn group(found: Vec<Difference>) -> Vec<Group> {
     let mut at: HashMap<Pos, Vec<usize>> = HashMap::new();
     for (i, d) in found.iter().enumerate() {
@@ -565,9 +541,7 @@ fn group(found: Vec<Difference>) -> Vec<Group> {
     out
 }
 
-// What block entities hold.
-
-/// Fields that say where a block entity is or what it is in the middle of.
+/// Where a block entity is, or what it is in the middle of.
 const PASSING_FIELDS: &[&str] = &[
     "id", "x", "y", "z", "keepPacked", "TransferCooldown", "OutputSignal", "LastExecution", "SuccessCount",
     "LastOutput", "cooking_time_spent", "cooking_total_time", "lit_time_remaining", "lit_total_time", "BrewTime",
@@ -578,7 +552,6 @@ const PASSING_FIELDS: &[&str] = &[
     "allow_op_features",
 ];
 
-/// An item in a slot, as it is compared and shown.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Held {
     pub slot: i64,
@@ -597,7 +570,7 @@ impl std::fmt::Display for Held {
     }
 }
 
-/// One item stack as a tag holds it, in the form of any version.
+/// Reads the tag of any version.
 pub fn held(tag: &Nbt) -> Option<Held> {
     let item = full_name(crate::text(crate::get(tag, "id"))?);
     let count = crate::int(crate::get(tag, "count").or(crate::get(tag, "Count"))).unwrap_or(1);
@@ -605,7 +578,6 @@ pub fn held(tag: &Nbt) -> Option<Held> {
     Some(Held { slot: crate::int(crate::get(tag, "Slot")).unwrap_or(0), item, count, components })
 }
 
-/// The items in a container's tag, by slot.
 pub fn items(tag: &Nbt) -> Vec<Held> {
     let mut out: Vec<Held> = crate::list(crate::get(tag, "Items")).iter().filter_map(held).collect();
     out.sort_by_key(|h| h.slot);
@@ -624,7 +596,7 @@ fn blank(v: &Nbt) -> bool {
 }
 
 /// Whether all that differs at `p` is a few items in a container that only stores or passes on
-/// items, which the design has empty, with no comparator to read it.
+/// items, that the design has empty and that no comparator reads.
 fn is_left_over(expected: &Volume, p: Pos, x: Option<&Nbt>, y: Option<&Nbt>) -> bool {
     const FEW: i64 = 3;
     let state = expected.get(p);
@@ -647,7 +619,6 @@ fn is_left_over(expected: &Volume, p: Pos, x: Option<&Nbt>, y: Option<&Nbt>) -> 
     })
 }
 
-/// How two block entities' lasting data differ.
 fn contents(expected: Option<&Nbt>, actual: Option<&Nbt>) -> Vec<String> {
     let mut out = Vec::new();
     let by_slot = |t: Option<&Nbt>| -> BTreeMap<i64, Held> {
@@ -678,9 +649,7 @@ fn contents(expected: Option<&Nbt>, actual: Option<&Nbt>) -> Vec<String> {
     out
 }
 
-// Entities.
-
-/// The kind of entity a saved tag is of, as [`Entity::id`] spells it.
+/// As [`Entity::id`] spells it.
 pub fn entity_id(tag: &Nbt) -> Option<String> {
     crate::text(crate::get(tag, "id")).map(|id| id.trim_start_matches("minecraft:").to_string())
 }
@@ -688,7 +657,6 @@ pub fn entity_id(tag: &Nbt) -> Option<String> {
 /// Pairs entities of a kind that stand within a block of each other.
 fn entities(expected: &Volume, actual: &Volume, outside: bool) -> Vec<(Fault, Pos, String)> {
     let floor = |e: &Entity| Pos::new(e.pos[0].floor() as i32, e.pos[1].floor() as i32, e.pos[2].floor() as i32);
-    // Things dropped and flying about are no part of a build.
     let part = |e: &&Entity| !matches!(e.id.as_str(), "item" | "experience_orb" | "player" | "arrow");
     let dist = |a: &Entity, b: &Entity| (0..3).map(|k| (a.pos[k] - b.pos[k]).powi(2)).sum::<f64>();
     let mut left: Vec<&Entity> = actual.entities.iter().filter(part).collect();
@@ -730,7 +698,7 @@ mod tests {
         BlockState::parse(t).unwrap()
     }
 
-    /// A little machine that no turn maps onto itself.
+    /// No turn maps it onto itself.
     fn machine() -> Volume {
         let mut v = Volume::new(Area::new(Pos::ZERO, Pos::new(6, 3, 4)));
         for x in 0..7 {
@@ -816,8 +784,8 @@ mod tests {
         }
     }
 
-    /// Half a floor with a part or two on it, on ground of the same stone: the whole floor would be
-    /// there a little deeper.
+    /// Half a floor with two parts on it stands on ground of the same stone, where the whole floor
+    /// would fit a little deeper.
     #[test]
     fn a_floor_is_not_looked_for_inside_the_ground() {
         let mut a = Volume::new(Area::new(Pos::ZERO, Pos::new(5, 2, 5)));
@@ -838,7 +806,7 @@ mod tests {
         assert_eq!((c.count(Fault::Missing), c.differences().count()), (18, 18), "{}", c.text(9));
     }
 
-    /// Of two places that fit alike the free one is meant, though the other is found first.
+    /// Two places fit alike, and the one in the way is found first.
     #[test]
     fn a_place_with_nothing_in_the_way_is_preferred() {
         let mut a = Volume::new(Area::new(Pos::ZERO, Pos::new(2, 2, 2)));
@@ -861,7 +829,7 @@ mod tests {
         assert_eq!(passing("water[level=2]", "water[level=5]"), Some(Fault::Passing));
         assert_eq!(passing("cave_air", "air"), None);
         assert_eq!(passing("water[level=0]", "air"), Some(Fault::Missing));
-        // It is a source all the same.
+        // A bubble column is a source all the same.
         assert_eq!(passing("water[level=0]", "bubble_column[drag=true]"), None);
     }
 
@@ -920,7 +888,6 @@ mod tests {
         assert_eq!(held(&old).unwrap().count, 17);
     }
 
-    /// Among many of the same, the row that has no extra at either end is the right one.
     #[test]
     fn repeating_parts_are_laid_over_at_their_ends() {
         let row = |n: i32, at: i32| {
@@ -961,7 +928,7 @@ mod tests {
         let c = compare(&a, &one(Pos::new(4, 2, -3), "observer[facing=east,powered=false]"), &Options::default());
         assert!(c.is_same(), "{}", c.text(9));
         assert_eq!(c.alignment.rotation, Rotation::Ccw90);
-        // Where it belongs it is not turned to fit, as it is there.
+        // At its own place it is not turned.
         let c = compare(&a, &a, &Options::default());
         assert!(c.is_same() && c.alignment.is_identity());
         // No turn makes one that looks up look north.

@@ -1,9 +1,5 @@
-//! Schematic files: Litematica `.litematic`, Sponge `.schem` (WorldEdit; versions 2 and 3) and the
-//! game's structure `.nbt`; the numeric `.schematic` of before 1.13 can only be read. Reading gives
-//! a [`Volume`] whose lowest corner is at `0 0 0`.
-//!
-//! Reading keeps the names the file was saved with. Files from older game versions may name blocks
-//! the current game no longer has; [`upgrade`] converts them as the game's data fixers do.
+//! Reading gives a [`Volume`] whose lowest corner is at `0 0 0`, with the block names the file was
+//! saved with; [`upgrade`] converts old names as the game's data fixers do.
 
 pub mod compare;
 pub mod image;
@@ -23,18 +19,16 @@ use std::path::Path;
 
 pub use upgrade::{Upgraded, name_block_entities, upgrade};
 
-/// The file formats this crate reads and writes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Format {
     Litematic,
     Sponge,
     Structure,
-    /// `.schematic`, with numeric block ids. It cannot be written.
+    /// `.schematic`, with numeric block ids. It can only be read.
     Legacy,
 }
 
 impl Format {
-    /// The format a file name's extension names.
     pub fn from_path(path: &Path) -> Option<Format> {
         match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
             "litematic" => Some(Format::Litematic),
@@ -45,7 +39,6 @@ impl Format {
         }
     }
 
-    /// The extension its files have.
     pub fn extension(self) -> &'static str {
         match self {
             Format::Litematic => "litematic",
@@ -56,24 +49,23 @@ impl Format {
     }
 }
 
-/// A schematic: its blocks, and what the file says about itself.
 #[derive(Clone, Debug)]
 pub struct Schematic {
     pub volume: Volume,
     pub name: String,
     pub author: String,
-    /// The game data version the file was saved by; 0 when it does not say.
+    /// The game's data version; 0 when the file does not say.
     pub data_version: i32,
 }
 
-/// Reads a schematic file, choosing the format from the contents, else from the extension.
+/// Goes by the contents first, then by the extension.
 pub fn read(path: &Path) -> Result<Schematic> {
     let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
     if bytes.starts_with(b"PK\x03\x04") {
         bail!("{} is a zip archive, as a saved world is, not a schematic; save the build as one first", path.display());
     }
     let root = nbt::read(&bytes).with_context(|| format!("{} is not an NBT file", path.display()))?;
-    // Files are often renamed, and `.schematic` is also what early Sponge files and some mods call theirs.
+    // Files are often renamed, and early Sponge files and some mods use `.schematic` too.
     let format = detect(&root).or_else(|| Format::from_path(path).filter(|f| *f != Format::Legacy));
     let mut s = match format {
         Some(Format::Litematic) => litematic::read(&root),
@@ -89,10 +81,11 @@ pub fn read(path: &Path) -> Result<Schematic> {
     Ok(s)
 }
 
-/// The most blocks, air too, a file may span. A damaged one would ask for more memory than there is.
+/// The most blocks, air included, that a file may span: a damaged one could ask for more memory
+/// than there is.
 const MOST_BLOCKS: usize = 200_000_000;
 
-/// Refuses a span no build comes near, before memory is taken for it.
+/// Has to run before memory is taken for the span.
 pub(crate) fn fits(area: Area) -> Result<()> {
     let sides = [(area.min.x, area.max.x), (area.min.y, area.max.y), (area.min.z, area.max.z)];
     let all = sides.iter().try_fold(1usize, |n, (a, b)| {
@@ -104,7 +97,6 @@ pub(crate) fn fits(area: Area) -> Result<()> {
     Ok(())
 }
 
-/// The format of a file's contents, whatever its name says.
 pub fn format_of(bytes: &[u8]) -> Option<Format> {
     detect(&nbt::read(bytes).ok()?)
 }
@@ -123,7 +115,7 @@ fn detect(root: &Nbt) -> Option<Format> {
     }
 }
 
-/// Writes a schematic in the format the path's extension names.
+/// The extension of `path` decides the format.
 pub fn write(path: &Path, s: &Schematic) -> Result<()> {
     let root = match Format::from_path(path) {
         Some(Format::Litematic) => litematic::write(s),
@@ -142,17 +134,16 @@ pub fn write(path: &Path, s: &Schematic) -> Result<()> {
     })
 }
 
-/// The schematic as a structure file's NBT, the form the game's data fixers upgrade.
+/// The form the game's data fixers upgrade.
 pub fn to_structure(s: &Schematic) -> Nbt {
     structure::write(s)
 }
 
-/// A schematic from a structure file's NBT.
 pub fn from_structure(root: &Nbt) -> Result<Schematic> {
     structure::read(root)
 }
 
-// Small readers over loosely typed NBT: files disagree on number widths.
+// Files disagree on number widths.
 
 pub(crate) fn get<'a>(v: &'a Nbt, key: &str) -> Option<&'a Nbt> {
     match v {
@@ -207,7 +198,7 @@ pub(crate) fn compound(pairs: Vec<(&str, Nbt)>) -> Nbt {
     Nbt::Compound(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect::<HashMap<_, _>>())
 }
 
-/// An entity's saved fields with its full id, and its place in the volume whose lowest corner is `min`.
+/// Gives the full id, the place relative to `min`, and the saved fields.
 pub(crate) fn entity_parts(e: &Entity, min: Pos) -> (String, Nbt, HashMap<String, Nbt>) {
     let id = if e.id.contains(':') { e.id.clone() } else { format!("minecraft:{}", e.id) };
     let at = [e.pos[0] - min.x as f64, e.pos[1] - min.y as f64, e.pos[2] - min.z as f64];
@@ -222,8 +213,8 @@ pub(crate) fn entity_parts(e: &Entity, min: Pos) -> (String, Nbt, HashMap<String
 /// `{Name, Properties}` (`BlockStateFieldNamesFix`).
 pub const LOWERCASE_STATE_KEYS: i32 = 5006;
 
-/// A palette entry, `{Name, Properties}` or, from 26.3 on, `{id, properties}`. One without an id is
-/// air, as in `NbtUtils.readBlockState`; some tools leave such entries in and use them nowhere.
+/// Reads both forms of [`LOWERCASE_STATE_KEYS`]. An entry without an id is air, as in
+/// `NbtUtils.readBlockState`; some tools leave such entries in and use them nowhere.
 pub(crate) fn state_from_compound(v: &Nbt) -> Result<BlockState> {
     let Some(name) = text(get(v, "Name")).or(text(get(v, "id"))) else { return Ok(BlockState::air()) };
     let mut s = BlockState::new(name);
@@ -237,8 +228,7 @@ pub(crate) fn state_from_compound(v: &Nbt) -> Result<BlockState> {
     Ok(s)
 }
 
-/// A palette entry with the game's keys (`lowercase` from [`LOWERCASE_STATE_KEYS`] on), or
-/// Litematica's, which keeps `Name` and `Properties`.
+/// `lowercase` holds from [`LOWERCASE_STATE_KEYS`] on, except in Litematica's files.
 pub(crate) fn state_to_compound(s: &BlockState, lowercase: bool) -> Nbt {
     let (name, props) = if lowercase { ("id", "properties") } else { ("Name", "Properties") };
     let mut pairs = vec![(name, Nbt::String(s.name.clone()))];
@@ -249,8 +239,7 @@ pub(crate) fn state_to_compound(s: &BlockState, lowercase: bool) -> Nbt {
     compound(pairs)
 }
 
-/// The data version of 26.4.1 (`world_version` in the game's `version.json`), written into files
-/// saved without one.
+/// 26.4.1 (`world_version` in the game's `version.json`), for files saved without a version.
 pub const DATA_VERSION: i32 = 5141;
 
 #[cfg(test)]

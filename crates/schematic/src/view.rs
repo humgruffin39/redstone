@@ -1,30 +1,25 @@
-//! Showing a build as text: one map per layer, with a legend.
-//!
-//! Each block is a symbol, then an arrow when it was put some way round: `^` north, `v` south,
-//! `<` west, `>` east, `u` up and `d` down.
+//! A block is a symbol, then an arrow if it faces some way: `^` north, `v` south, `<` west, `>`
+//! east, `u` up and `d` down.
 
 use rdk_core::role::{self, Role};
 use rdk_core::{Area, Axis, BlockState, Dir, Pos, Volume};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 
-/// How to show a build.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
-    /// The way to slice: `None` or `Y` for layers seen from above, `X` and `Z` for sections seen
-    /// from the east and from the south.
+    /// `None` or `Y` gives layers seen from above, `X` and `Z` sections seen from the east and
+    /// south.
     pub axis: Option<Axis>,
-    /// Tell powered from unpowered and lit from unlit, which are otherwise left out.
+    /// Tell powered from unpowered and lit from unlit.
     pub passing: bool,
-    /// Show only these places, and of the layers only those that have any; the other blocks near
-    /// them show as `:`.
+    /// Show only these places and the layers that have any; other blocks near them show as `:`.
     pub only: Option<HashSet<Pos>>,
 }
 
-/// The way a block points, for its arrow.
 pub(crate) fn arrow(s: &BlockState) -> Option<Dir> {
     if let Some(f) = s.get("face").filter(|f| *f != "wall") {
-        // A lever on a floor or a ceiling: what it hangs on matters more than its handle.
+        // For a lever on a floor or a ceiling, what it hangs on matters more than its handle.
         return Some(if f == "floor" { Dir::Up } else { Dir::Down });
     }
     if let Some(f) = s.get("facing").and_then(Dir::parse) {
@@ -53,7 +48,7 @@ fn key(s: &BlockState, passing: bool) -> BlockState {
     let mut k = s.clone();
     let arrowed = arrow(s).is_some();
     k.props.retain(|(name, value)| match role::role(s, name) {
-        // A face of the wall is what the arrow shows then; the rest is told in words.
+        // On a wall the arrow shows `facing`; otherwise the legend has to tell it.
         Role::Turned => !(arrowed && (name == "facing" && s.get("face").is_none_or(|f| f == "wall"))),
         Role::Set => !(name == "waterlogged" && value == "false"),
         Role::Passing => passing && !matches!(value.as_str(), "false" | "0"),
@@ -62,7 +57,7 @@ fn key(s: &BlockState, passing: bool) -> BlockState {
     k
 }
 
-/// The symbols of the blocks people know them by, tried first.
+/// Tried first.
 const KNOWN: &[(&str, char)] = &[
     ("redstone_wire", '+'),
     ("repeater", 'R'),
@@ -96,11 +91,10 @@ const KNOWN: &[(&str, char)] = &[
     ("obsidian", '@'),
 ];
 
-/// The rest, in the order they are given out. `.`, `:` and `!` mean no block, a block not shown
-/// and a block that is gone.
+/// Given out in this order. `.`, `:` and `!` are taken: no block, a block not shown and a block
+/// that is gone.
 const SPARE: &str = "#ABDEFGIJKMNQUVWXYZaefkmoqwxyz0123456789@$%&*?/|()[]{};HLOPRSTCbcdghijlnprstuv";
 
-/// The symbols given to the blocks of one build.
 pub struct Legend {
     symbols: HashMap<BlockState, String>,
     /// In the order they were given: symbol, state and how many there are.
@@ -109,7 +103,7 @@ pub struct Legend {
 }
 
 impl Legend {
-    /// Gives each kind of block in `v` a symbol, the most common first.
+    /// The most common kinds choose first.
     pub fn new(v: &Volume, passing: bool) -> Legend {
         Legend::of(v.counts().iter().map(|(s, n)| (s, *n)), passing)
     }
@@ -151,17 +145,15 @@ impl Legend {
         self.entries.iter().map(|e| e.0.len()).max().unwrap_or(1)
     }
 
-    /// One line per symbol.
     pub fn text(&self) -> String {
         let w = self.width();
         self.entries.iter().map(|(c, s, n)| format!("{c:w$}  {s} x{n}\n")).collect()
     }
 }
 
-/// How a slice lies on the page: which way its columns and rows run.
 pub(crate) struct Page {
     pub axis: Axis,
-    /// The coordinate along the page's width and height, with the first row at the top.
+    /// The coordinates along the page's width and height, with the first row at the top.
     pub columns: Vec<i32>,
     pub rows: Vec<i32>,
     pub across: char,
@@ -189,8 +181,7 @@ impl Page {
         }
     }
 
-    /// How an arrow of direction `d` looks on the page: as a compass would show it, `^` being up
-    /// the page. `u` is toward the viewer and `d` away.
+    /// `^` is up the page, `u` toward the viewer and `d` away.
     pub fn arrow(&self, d: Dir) -> char {
         if self.axis == Axis::Y {
             return arrow_char(d);
@@ -216,8 +207,7 @@ pub(crate) fn slices(area: Area, axis: Axis) -> std::ops::RangeInclusive<i32> {
     }
 }
 
-/// The build as text: every layer from the bottom up, alike ones once and without the empty rows
-/// around it, then the legend.
+/// Layers go from the bottom up; those alike are shown once, without the empty rows around them.
 pub fn layers(v: &Volume, opts: &Options) -> String {
     let axis = opts.axis.unwrap_or(Axis::Y);
     let area = match &opts.only {
@@ -247,7 +237,6 @@ pub fn layers(v: &Volume, opts: &Options) -> String {
         }
         let mut page = Page::new(area, axis);
         if opts.only.is_none() {
-            // Rows with no block before the first that has one and after the last say nothing.
             let bare = |row: &i32| {
                 page.columns.iter().all(|c| v.try_get(page.at(slice, *c, *row)).is_none_or(BlockState::is_air))
             };
@@ -292,7 +281,7 @@ pub fn layers(v: &Volume, opts: &Options) -> String {
     out + &legend.text()
 }
 
-/// `area` without what lies outside `within`, or all of it when nothing would be left.
+/// All of `area` when nothing would be left.
 fn clip(area: Area, within: Area) -> Area {
     let (a, b, w) = (area.min, area.max, within);
     let min = Pos::new(a.x.max(w.min.x), a.y.max(w.min.y), a.z.max(w.min.z));
@@ -300,7 +289,7 @@ fn clip(area: Area, within: Area) -> Area {
     if min.x > max.x || min.y > max.y || min.z > max.z { area } else { Area { min, max } }
 }
 
-/// One slice. `gone` marks the places asked about that hold nothing.
+/// `gone` marks the places asked about that hold nothing.
 fn map(v: &Volume, page: &Page, slice: i32, legend: &Legend, shown: &impl Fn(Pos) -> bool, gone: bool) -> String {
     let mut out = String::new();
     let w = legend.width();
@@ -332,7 +321,6 @@ fn map(v: &Volume, page: &Page, slice: i32, legend: &Legend, shown: &impl Fn(Pos
     out
 }
 
-/// Ends the line without the spaces before its end.
 fn trim(out: &mut String) {
     out.truncate(out.trim_end_matches(' ').len());
     out.push('\n');

@@ -1,5 +1,3 @@
-//! What a build takes: the items to place, what goes in its containers, and the tools.
-
 use crate::compare::{Held, held, items};
 use crate::{get, list, text};
 use rdk_core::data::GameData;
@@ -10,12 +8,10 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-/// How a block is made by hand: an item placed, perhaps several times in the same place, then
-/// other items used on it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Recipe {
-    /// The item placed, and how many times: twice for a double slab. `None` when the block comes
-    /// with another, as the upper half of a door does.
+    /// With how many times it is placed: twice for a double slab. `None` when the block comes with
+    /// another, as the upper half of a door does.
     pub item: Option<(String, u32)>,
     /// The block the item places, when it is not the block itself.
     pub first: Option<BlockState>,
@@ -23,9 +19,7 @@ pub struct Recipe {
     pub then: Vec<(String, u32)>,
     /// Whether a water bucket is emptied into it.
     pub water: bool,
-    /// Whether survival has no way of getting the block.
     pub unobtainable: bool,
-    /// What the hands cannot do, or what to know.
     pub note: Option<String>,
 }
 
@@ -37,7 +31,7 @@ const UNOBTAINABLE: &[&str] = &[
     "suspicious_sand", "suspicious_gravel",
 ];
 
-/// What to right-click a placed block with, by the block it becomes: `(result, placed, item)`.
+/// `(result, placed, item)`: the item is used on the placed block.
 const WORKED: &[(&str, &str, &str)] = &[
     ("farmland", "dirt", "iron_hoe"),
     ("dirt_path", "dirt", "iron_shovel"),
@@ -69,8 +63,7 @@ pub fn is_tool(item: &str) -> bool {
     id == "flint_and_steel" || ["_hoe", "_shovel", "_axe"].iter().any(|t| id.ends_with(t))
 }
 
-/// Whether an entity was only passing when the build was saved: something dropped, falling or shot,
-/// which nobody puts there.
+/// Whether an entity was only passing when the build was saved: something dropped, falling or shot.
 pub fn in_flight(entity: &str) -> bool {
     let id = entity.trim_start_matches("minecraft:");
     const PASSING: &[&str] = &[
@@ -81,13 +74,12 @@ pub fn in_flight(entity: &str) -> bool {
     PASSING.contains(&id) || id.ends_with("arrow") || id.ends_with("fireball")
 }
 
-/// How the block `s` is made. `data` tells which item places it.
 pub fn recipe(data: &GameData, s: &BlockState) -> Recipe {
     let id = s.short_name();
     let mut r = Recipe::default();
     let with_other = s.get("half") == Some("upper") || s.get("part") == Some("head");
     if is_unbuilt(s) || with_other {
-        // An upper half in water is watered by itself.
+        // An upper half in water has to be watered by itself.
         r.water = with_other && s.get("waterlogged") == Some("true");
         return r;
     }
@@ -195,7 +187,6 @@ fn lit(s: &BlockState, r: &mut Recipe) {
     }
 }
 
-/// So many of one item.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Need {
     pub item: String,
@@ -218,8 +209,7 @@ impl Need {
     }
 }
 
-/// A hopper kept full so that it takes only one item: the item sorted out, and what fills the
-/// other slots.
+/// A hopper kept full so that it takes only the items in `items`; `filler` fills its other slots.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Filter {
     pub at: Pos,
@@ -227,15 +217,14 @@ pub struct Filter {
     pub filler: String,
 }
 
-/// Everything a build takes.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Materials {
-    /// The items to place or use up, most first.
+    /// To place or use up, most first.
     pub blocks: Vec<Need>,
-    /// The items to put into containers, frames and the like.
+    /// To put into containers, frames and the like.
     pub contents: Vec<Need>,
     pub filters: Vec<Filter>,
-    /// Items used and kept.
+    /// Used and kept.
     pub tools: Vec<String>,
     /// Places a water bucket is emptied into; two buckets and a spring serve for all of them.
     pub water: usize,
@@ -246,12 +235,10 @@ pub struct Materials {
 const BOX: u64 = 27;
 
 impl Materials {
-    /// How many stacks all of it makes.
     pub fn stacks(&self) -> u64 {
         self.blocks.iter().chain(&self.contents).map(Need::stacks).sum()
     }
 
-    /// How many shulker boxes carry it.
     pub fn boxes(&self) -> u64 {
         self.stacks().div_ceil(BOX)
     }
@@ -288,7 +275,7 @@ impl Materials {
     }
 }
 
-/// An item as a list names it: with the name it was given or its other components.
+/// The id with its custom name or other components.
 fn label(h: &Held) -> String {
     let id = h.item.trim_start_matches("minecraft:");
     let Some(Nbt::Compound(c)) = &h.components else { return id.to_string() };
@@ -312,7 +299,7 @@ fn label(h: &Held) -> String {
     out
 }
 
-/// Counts a stack, and the stacks inside it if it is a box.
+/// Also counts the stacks inside a box or bundle.
 fn count(h: &Held, into: &mut BTreeMap<String, (u64, String)>) {
     into.entry(label(h)).or_insert_with(|| (0, h.item.clone())).0 += h.count.max(0) as u64;
     let Some(c) = &h.components else { return };
@@ -335,7 +322,7 @@ fn worn(tag: &Nbt) -> Vec<Held> {
     out
 }
 
-/// The filter a hopper's items make: all five slots taken, most of them by the same single item.
+/// A filter has all five slots taken, most of them by the same single item.
 fn filter(at: Pos, inside: &[Held]) -> Option<Filter> {
     if inside.len() != 5 {
         return None;
@@ -350,7 +337,6 @@ fn filter(at: Pos, inside: &[Held]) -> Option<Filter> {
     (!sorted.is_empty()).then(|| Filter { at, items: sorted, filler: format!("{} {}", filler.count, label(filler)) })
 }
 
-/// Counts what `v` takes.
 pub fn materials(v: &Volume, data: &GameData) -> Materials {
     let mut out = Materials::default();
     let mut blocks: BTreeMap<String, (u64, String)> = BTreeMap::new();
@@ -576,7 +562,7 @@ mod tests {
         assert_eq!(m.notes, ["entity villager"]);
     }
 
-    /// Blocks no recipe, loot table or trade of the game gives.
+    /// No recipe, loot table or trade of the game gives these.
     #[test]
     fn what_survival_does_not_give_is_told() {
         let d = data();
@@ -606,7 +592,7 @@ mod tests {
         let mut v = Volume::new(Area::new(Pos::ZERO, Pos::new(99, 0, 1)));
         for x in 0..100 {
             v.set(Pos::new(x, 0, 0), BlockState::new("stone"));
-            // Minecarts and beds do not stack.
+            // Beds do not stack.
             v.set(Pos::new(x, 0, 1), BlockState::parse("white_bed[part=foot]").unwrap());
         }
         let m = materials(&v, &data());

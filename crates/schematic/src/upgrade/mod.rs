@@ -1,9 +1,6 @@
-//! Upgrades what older game versions saved, as the game's data fixers (`DataFixers`) do.
-//!
-//! The fixers that touch block states, block entities, entities and items are here, in the game's
-//! order and under its version numbers. Those for worlds, players, options and statistics are not:
-//! a schematic holds none of them. The game finds what a fixer applies to through typed schemas; here
-//! [`entity`], [`block_entity`] and [`item`] know the fields that hold others.
+//! Applies those of the game's data fixers (`DataFixers`) that touch what a schematic holds. The
+//! game finds what a fixer applies to through typed schemas; here [`entity`], [`block_entity`] and
+//! [`item`] know the fields that hold others.
 
 mod components;
 mod flatten;
@@ -26,21 +23,20 @@ pub(crate) use flatten::{numeric_id, numeric_state};
 /// The version a structure file without `DataVersion` counts as (`StructureTemplateManager`).
 const UNVERSIONED: i32 = 500;
 
-/// One change a fixer makes, and to what.
 enum Fix {
-    /// Block states, as `{Name, Properties}`.
+    /// As `{Name, Properties}`.
     State(fn(&mut Map)),
-    /// Block names, in states and alone. Names come and go without the game's namespace.
+    /// In states and alone. Names come and go without the game's namespace.
     Blocks(fn(&str) -> Option<&'static str>),
-    /// Block names that stand alone, outside states.
+    /// Only those that stand alone, outside states.
     BlockNames(fn(&str) -> Option<&'static str>),
     ItemNames(fn(&str) -> Option<&'static str>),
     EntityNames(fn(&str) -> Option<&'static str>),
     Item(fn(&mut Map)),
-    /// An item's `tag`, when it has one.
+    /// Skipped for an item without a `tag`.
     ItemTag(fn(&mut Map)),
     Components(fn(&mut Map)),
-    /// Block entities with one of these ids, or all of them when none is given.
+    /// Those with one of these ids, or all when none is given.
     BlockEntity(&'static [&'static str], fn(&mut Map)),
     Entity(&'static [&'static str], fn(&mut Map)),
     Trade(fn(&mut Map)),
@@ -48,29 +44,26 @@ enum Fix {
     Text(fn(&mut Nbt)),
     /// A text as a field holds it, without the texts inside it.
     TextRoot(fn(&mut Nbt)),
-    /// Everything before this has to be done throughout before what follows starts, because what
-    /// follows looks at or replaces what is inside.
+    /// Everything before this has to be done throughout before what follows starts, because that
+    /// looks at or replaces what is inside.
     Cut,
 }
 
-/// A fixer under its key: the version times ten and the sub-version.
+/// The key is the version times ten plus the sub-version.
 type Step = (i32, &'static Fix);
 
-/// Applies fixers to something in a saved tree and to what is inside it.
+/// Also goes into what is inside.
 type Walk<T> = fn(&mut T, &[&'static Fix]);
 
-/// What an upgrade has to say about a schematic.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Upgraded {
     pub notes: Vec<String>,
-    /// Blocks from before 1.13 whose states also hang on their neighbours, which the game settles
-    /// once the blocks are in a world: the simulator's `settle_flattened`.
+    /// Blocks from before 1.13 whose states also hang on their neighbours, which the simulator's
+    /// `settle_flattened` has to settle once the blocks are in a world.
     pub flattened: Vec<Pos>,
 }
 
-/// Upgrades a schematic to the version RDK plays.
-///
-/// A file from a newer version stays as it is, as `DataFixerUpper.update` leaves it, with a note.
+/// A file from a newer version stays as it is, as in `DataFixerUpper.update`, with a note.
 pub fn upgrade(s: &mut Schematic) -> Result<Upgraded> {
     let mut out = Upgraded::default();
     let mut from = s.data_version;
@@ -95,15 +88,15 @@ pub fn upgrade(s: &mut Schematic) -> Result<Upgraded> {
     Ok(out)
 }
 
-/// The version of a file that does not say: `StructureTemplateManager` takes such files for 1.8
-/// ones, but a state no 1.12 block had can only come from a tool that left the version out.
+/// `StructureTemplateManager` takes files without a version for 1.8 ones, but a state 1.12 did not
+/// have can only come from a tool that left the version out.
 fn undated(v: &Volume) -> i32 {
     let is_new = |s: &BlockState| !flatten::is_old_state(s);
     if v.palette.iter().any(is_new) { DATA_VERSION } else { UNVERSIONED }
 }
 
-/// Gives the block entities that do not say what they are the id their block has. The game's data
-/// fixers go by the id, and would leave what such a block entity holds in its old form.
+/// The game's data fixers go by the id, and would leave what a block entity without one holds in
+/// its old form.
 pub fn name_block_entities(v: &mut Volume) {
     let nameless: BTreeMap<Pos, String> = v
         .block_entities
@@ -151,7 +144,6 @@ fn upgrade_volume(v: &mut Volume, from: i32) {
 /// The key of `ChunkPalettedStorageFix`.
 const REPAIR: i32 = 14511;
 
-/// Applies the steps to the palette and the block entities.
 fn blocks(v: &mut Volume, steps: &[Step], lowercase: bool) {
     let palette = v.palette.iter().map(|old| {
         let Nbt::Compound(mut m) = state_to_compound(old, lowercase) else { return old.clone() };
@@ -174,7 +166,7 @@ fn blocks(v: &mut Volume, steps: &[Step], lowercase: bool) {
     });
 }
 
-/// Replaces the palette entry by entry, merging those that became the same.
+/// Merges the entries that became the same.
 fn set_palette(v: &mut Volume, palette: Vec<BlockState>) {
     let blocks = std::mem::take(&mut v.blocks);
     let mut new = Volume::from_parts(v.area, palette, blocks);
@@ -183,7 +175,6 @@ fn set_palette(v: &mut Volume, palette: Vec<BlockState>) {
     *v = new;
 }
 
-/// Upgrades one saved entity or block entity, for callers that hold no whole schematic.
 #[cfg(test)]
 fn upgrade_tag(node: Walk<Map>, snbt: &str, from: i32) -> String {
     let Nbt::Compound(mut m) = rdk_core::nbt::from_snbt(snbt).unwrap() else { panic!("not a compound") };
@@ -191,10 +182,9 @@ fn upgrade_tag(node: Walk<Map>, snbt: &str, from: i32) -> String {
     rdk_core::nbt::to_snbt(&Nbt::Compound(m))
 }
 
-/// The steps a file of this version still needs.
 fn pending(from: i32) -> Vec<Step> {
     let mut out = Vec::new();
-    // Ids are written with their namespace since the versions that gave them one.
+    // From these versions on the game adds a missing namespace to ids (`NamespacedSchema`).
     if from >= 102 {
         out.push((from * 10, &Fix::Item(steps::namespaced_id)));
     }
@@ -208,7 +198,6 @@ fn pending(from: i32) -> Vec<Step> {
         out.push((from * 10, &Fix::Item(tables::name_tags)));
         out.push((from * 10, &Fix::Cut));
     }
-    // A fixer's version carries a sub-version in its last digit, as `DataFixUtils.makeKey` packs it.
     out.extend(steps::STEPS.iter().filter(|(key, _)| *key > from * 10).map(|(key, fix)| (*key, fix)));
     out
 }
@@ -221,7 +210,7 @@ fn run(root: &mut dyn FnMut(&[&'static Fix]), steps: &[Step]) {
     }
 }
 
-/// The block entity a block of this name has, for tags saved without their id.
+/// For tags saved without their id.
 fn block_entity_of(block: &str) -> String {
     let b = short(block);
     let ends = |e: &str| b.ends_with(e);
@@ -294,7 +283,7 @@ fn trade(m: &mut Map, fixes: &[&'static Fix]) {
     }
 }
 
-/// `UNTAGGED_SPAWNER`: the spawner fields of a block entity or a minecart.
+/// `UNTAGGED_SPAWNER`: the fields a block entity and a minecart share.
 fn spawner(m: &mut Map, fixes: &[&'static Fix]) {
     for fix in fixes {
         if let Fix::Spawner(f) = fix {
@@ -331,7 +320,7 @@ fn children(m: &mut Map, key: &str, node: Walk<Map>, fixes: &[&'static Fix]) {
     m.each(key, |c| node(c, fixes));
 }
 
-/// A field that holds text, or a list of texts.
+/// The field holds a text or a list of texts.
 fn texts(m: &mut Map, key: &str, fixes: &[&'static Fix]) {
     let text = |v: &mut Nbt| {
         for fix in fixes {

@@ -1,5 +1,4 @@
-//! Text components as the JSON text old versions kept them in: `LenientJsonParser`,
-//! `GsonHelper.toStableString` and `LegacyComponentDataFixUtils`.
+//! Text components as JSON text, the form in which old versions kept them.
 
 use super::tag::{EMPTY_TEXT, elements, map, number, s, whole};
 use rdk_core::nbt::Nbt;
@@ -78,7 +77,7 @@ impl Parser {
     }
 
     fn value(&mut self, depth: usize) -> Option<Json> {
-        // JsonReader's default nesting limit.
+        // The default nesting limit of `JsonReader`.
         if depth > 255 {
             return None;
         }
@@ -254,7 +253,7 @@ fn write(out: &mut String, v: &Json) {
         }
         Json::Object(m) => {
             out.push('{');
-            // A JsonWriter leaves out a name whose value is null only when told to; it is not here.
+            // `JsonWriter` also writes names whose value is null, unless told otherwise.
             for (i, (k, e)) in m.iter().enumerate() {
                 if i > 0 {
                     out.push(',');
@@ -329,8 +328,7 @@ pub(super) fn translation(component: &str) -> Option<String> {
     }
 }
 
-/// `UnflattenTextComponentFix.unflattenJson`: the component as NBT, or the text itself when it is
-/// not JSON.
+/// `UnflattenTextComponentFix.unflattenJson`: gives the text itself when it is not JSON.
 pub(super) fn unflatten(text: &str) -> Nbt {
     lenient(text).and_then(to_nbt).unwrap_or_else(|| s(text))
 }

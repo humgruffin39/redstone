@@ -159,8 +159,7 @@ fn egg(m: &mut Map, item: &str) {
     }
 }
 
-/// `RemoveBlockEntityTagFix` for note blocks and flower pots; whole block entities go in
-/// [`super::upgrade_volume`].
+/// `RemoveBlockEntityTagFix`. Whole block entities go in [`super::upgrade_volume`].
 pub(super) fn lost_block_entity_item(tag: &mut Map) {
     drop_block_entity(tag, "BlockEntityTag", &["noteblock", "flower_pot"]);
 }
@@ -409,7 +408,6 @@ pub(super) fn spit_owner(m: &mut Map) {
     m.remove("Owner");
 }
 
-/// The thrown potion's item, called `Potion` before `V2511_1`.
 pub(super) fn potion_item(m: &mut Map) {
     m.rename("Potion", "Item");
 }
@@ -659,8 +657,8 @@ pub(super) fn strider_gravity(m: &mut Map) {
     }
 }
 
-/// `RedstoneWireConnectionsFix`: wire with one connection used to say only that one, and now also
-/// says the opposite side; wire with none is a cross.
+/// `RedstoneWireConnectionsFix`: wire with one connection now also has the opposite side, and wire
+/// with none is a cross.
 pub(super) fn wire(m: &mut Map) {
     if m.text("Name") != Some("minecraft:redstone_wire") {
         return;

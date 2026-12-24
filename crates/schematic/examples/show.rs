@@ -1,5 +1,4 @@
-//! Shows a schematic: `cargo run -p rdk-schematic --example show -- FILE [OUT.png]` prints its layers
-//! and, given a name, draws it from a corner there and its layers beside it, in `OUT-layers.png`.
+//! `cargo run -p rdk-schematic --example show -- FILE [OUT.png]` prints the layers and, given a name, draws the build from a corner there and its layers in `OUT-layers.png`.
 
 use rdk_core::Axis;
 use rdk_core::transform::Rotation;

@@ -1,7 +1,5 @@
-//! The `.schematic` format of MCEdit, WorldEdit and Schematica from before 1.13: a numeric block id
-//! and four bits of data for every block.
-//!
-//! Reading gives the block states 1.12 had for them, which [`crate::upgrade`] then flattens.
+//! The `.schematic` format from before 1.13: a numeric block id and four bits of data per block.
+//! Reading gives the block states of 1.12, which [`crate::upgrade`] then flattens.
 
 use crate::upgrade::{numeric_id, numeric_state};
 use crate::{Schematic, float, get, int, list, text};
@@ -10,9 +8,9 @@ use rdk_core::nbt::Nbt;
 use rdk_core::{Area, BlockState, Entity, Pos, Volume};
 use std::collections::HashMap;
 
-/// The data version of 1.12.2, the last version these ids belong to.
+/// 1.12.2, the last version these ids belong to.
 const LAST_NUMERIC: i32 = 1343;
-/// The version of 1.8.9, for files that name their block entities as before 1.11.
+/// 1.8.9, for files that name their block entities as before 1.11.
 const OLD_NAMES: i32 = 99;
 
 pub fn read(root: &Nbt) -> Result<Schematic> {
@@ -36,8 +34,8 @@ pub fn read(root: &Nbt) -> Result<Schematic> {
         bail!("{} blocks and {} data values for {} positions", ids.len(), data.len(), area.volume());
     }
     let names = names(s);
-    // The high four bits of an id share a byte with the next block's; the two writers disagree on
-    // which half comes first.
+    // The high four bits of an id share a byte with those of the next block. Schematica puts the
+    // first block in the high half, WorldEdit in the low half.
     let high = bytes("AddBlocks");
     let first_is_low = get(s, "SchematicaMapping").is_none();
     let mut palette = vec![BlockState::air()];
@@ -88,8 +86,8 @@ pub fn read(root: &Nbt) -> Result<Schematic> {
     Ok(Schematic { volume: v, name: String::new(), author: String::new(), data_version })
 }
 
-/// Whether the ids of block entities and entities have a namespace, as since 1.11. A file without
-/// any reads the same either way, and one with both kinds has old entities in it.
+/// Whether the ids of block entities and entities have a namespace, as since 1.11. A file with both
+/// kinds has old entities in it.
 fn has_new_names(s: &Nbt) -> bool {
     let mut ids =
         list(get(s, "TileEntities")).iter().chain(list(get(s, "Entities"))).filter_map(|t| text(get(t, "id")));
@@ -97,7 +95,7 @@ fn has_new_names(s: &Nbt) -> bool {
     first && ids.all(|id| id.contains(':'))
 }
 
-/// The names the file gives its ids; without them they are the game's own.
+/// Empty when the ids are the game's own.
 fn names(s: &Nbt) -> HashMap<usize, String> {
     if let Some(Nbt::Compound(m)) = get(s, "SchematicaMapping") {
         return m.iter().filter_map(|(name, id)| Some((int(Some(id))? as usize, name.clone()))).collect();
@@ -108,8 +106,8 @@ fn names(s: &Nbt) -> HashMap<usize, String> {
     HashMap::new()
 }
 
-/// An id the game never had gets a name it does not know, so that what comes next refuses the file
-/// and says which block it was.
+/// An id the game never had gets an unknown name, so that the upgrade refuses the file and names
+/// the block.
 fn block(names: &HashMap<usize, String>, id: usize, meta: usize) -> BlockState {
     let own = match names.get(&id) {
         Some(name) => match numeric_id(name) {
@@ -127,7 +125,7 @@ mod tests {
     use rdk_core::nbt::from_snbt;
 
     fn file(more: &str) -> Nbt {
-        // One layer, two wide and two long: a repeater, wool, and two blocks of ids past 255.
+        // Two wide and two long.
         from_snbt(&format!("{{Width:2s,Height:1s,Length:2s,Materials:Alpha,{more}}}")).unwrap()
     }
 

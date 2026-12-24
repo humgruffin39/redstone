@@ -1,5 +1,5 @@
-//! Reading and changing loosely typed compounds the way the game's `Dynamic` does: a number of any
-//! width answers for a number, and what is missing or of another kind counts as absent.
+//! Access to compounds the way the game's `Dynamic` does it: a number of any width counts as a
+//! number, and a value of another kind counts as absent.
 
 use rdk_core::nbt::{IntArray, Nbt};
 use std::collections::HashMap;
@@ -34,7 +34,6 @@ pub(super) fn namespaced(id: &str) -> String {
     }
 }
 
-/// An id without the game's own namespace.
 pub(super) fn short(id: &str) -> &str {
     id.strip_prefix("minecraft:").unwrap_or(id)
 }
@@ -65,7 +64,6 @@ pub(super) fn text(v: Option<&Nbt>) -> Option<&str> {
     }
 }
 
-/// The elements of a list or an array.
 pub(super) fn elements(v: Option<&Nbt>) -> Option<Vec<Nbt>> {
     Some(match v? {
         Nbt::List(l) => l.clone(),
@@ -76,7 +74,6 @@ pub(super) fn elements(v: Option<&Nbt>) -> Option<Vec<Nbt>> {
     })
 }
 
-/// Compound access with the defaults `Dynamic` gives.
 pub(super) trait Tag {
     fn int(&self, key: &str, or: i32) -> i32;
     fn long(&self, key: &str) -> i64;
@@ -89,7 +86,7 @@ pub(super) trait Tag {
     fn put(&mut self, key: &str, value: Nbt);
     fn rename(&mut self, from: &str, to: &str);
     fn drop_all(&mut self, keys: &[&str]);
-    /// Changes every compound in a list.
+    /// Skips what is not a compound.
     fn each(&mut self, key: &str, change: impl FnMut(&mut Map));
 }
 
@@ -191,7 +188,7 @@ pub(super) fn inline_pos(m: &mut Map, from: [&str; 3], to: &str) {
     }
 }
 
-/// Renames a position field and gives it the form of `ExtraDataFixUtils.fixBlockPos`.
+/// Renames the field and gives it the form of `ExtraDataFixUtils.fixBlockPos`.
 pub(super) fn block_pos(m: &mut Map, from: &str, to: &str) {
     if let Some(v) = m.remove(from) {
         let at = match &v {

@@ -1,6 +1,3 @@
-//! The game's own structure file (`.nbt`, from structure blocks): a palette and a list of the
-//! blocks that are not structure void.
-
 use crate::{
     DATA_VERSION, Schematic, compound, entity_parts, fits, float, get, int, list, state_from_compound, state_to_compound, text, triple,
 };
@@ -8,8 +5,8 @@ use anyhow::{Context, Result, bail};
 use rdk_core::nbt::Nbt;
 use rdk_core::{Area, Entity, Pos, Volume};
 
-/// How far from its corner a structure may have blocks. The game has no such limit, but no build
-/// comes near this and a damaged file would ask for more memory than there is.
+/// How far from its corner a structure may have blocks. The game has no such limit, but a damaged
+/// file could ask for more memory than there is.
 const FURTHEST: i32 = 2048;
 
 pub fn read(root: &Nbt) -> Result<Schematic> {

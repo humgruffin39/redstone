@@ -1,4 +1,4 @@
-//! Prints what a schematic file holds: `cargo run -p rdk-schematic --example info -- FILE`.
+//! `cargo run -p rdk-schematic --example info -- FILE`
 fn main() -> anyhow::Result<()> {
     for arg in std::env::args().skip(1) {
         let s = rdk_schematic::read(std::path::Path::new(&arg))?;

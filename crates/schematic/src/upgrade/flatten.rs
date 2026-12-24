@@ -1,5 +1,4 @@
-//! The 1.13 flattening: numeric ids and the block states of 1.12 and earlier to block states of
-//! their own (`BlockStateData`, `ChunkPalettedStorageFix`, `ItemStackTheFlatteningFix`).
+//! The 1.13 flattening (`BlockStateData`, `ChunkPalettedStorageFix`, `ItemStackTheFlatteningFix`).
 
 use super::tables::{find, find_number, flat_item};
 use super::tag::{Map, Tag, dye, map, namespaced, s, short};
@@ -14,9 +13,9 @@ const FILTER: &str = "minecraft:%%FILTER_ME%%";
 struct Tables {
     /// By `id << 4 | meta`; an unregistered meta has the block's first registered state.
     new: Vec<Option<BlockState>>,
-    /// The old state each number stands for.
+    /// By the same numbers.
     old: Vec<Option<BlockState>>,
-    /// By old name, the old states with their numbers. `*` stands for any value.
+    /// By old name, with their numbers. `*` stands for any value.
     by_old: HashMap<String, Vec<(BlockState, usize)>>,
     /// The first number registered under an old name.
     by_name: HashMap<String, usize>,
@@ -80,17 +79,15 @@ fn old_number(state: &BlockState) -> Option<usize> {
     TABLES.by_old.get(&state.name)?.iter().find(|(old, _)| fits(old)).map(|(_, id)| *id)
 }
 
-/// Whether 1.12 had this state.
 pub(super) fn is_old_state(state: &BlockState) -> bool {
     old_number(state).is_some()
 }
 
-/// The 1.12 state of a numeric id and its meta, as `.schematic` files hold them.
+/// As 1.12 names it.
 pub(crate) fn numeric_state(id: usize, meta: usize) -> Option<&'static BlockState> {
     TABLES.old.get(id << 4 | meta & 15)?.as_ref()
 }
 
-/// The numeric id a block name had.
 pub(crate) fn numeric_id(name: &str) -> Option<usize> {
     TABLES.by_name.get(&namespaced(name)).map(|id| id >> 4)
 }
@@ -126,9 +123,9 @@ pub(super) fn block_name(name: &str) -> Option<&'static str> {
     TABLES.new[id].as_ref().map(|s| s.short_name())
 }
 
-/// What `ChunkPalettedStorageFix` works out from neighbours and block entities. The game does it
-/// for worlds and not for its structure files, whose beds all turn red; a schematic is a piece of a
-/// world, and Litematica repairs the same things.
+/// What `ChunkPalettedStorageFix` works out from neighbours and block entities. The game does so
+/// for worlds and not for structure files, but a schematic is a piece of a world, and Litematica
+/// repairs the same things.
 pub(super) fn repair(v: &mut Volume) {
     let up = |p: Pos| Pos::new(p.x, p.y + 1, p.z);
     let down = |p: Pos| Pos::new(p.x, p.y - 1, p.z);
@@ -320,7 +317,6 @@ pub(super) fn map_id(m: &mut Map) {
     }
 }
 
-/// An item's tag, made when it is missing.
 pub(super) fn tag_mut(m: &mut Map) -> &mut Map {
     if m.compound("tag").is_none() {
         m.put("tag", map([]));
@@ -359,7 +355,6 @@ const VIRTUAL: [usize; 42] = [
     156, 160, 163, 164, 180, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 199, 203,
 ];
 
-/// Where a 1.12 volume holds such blocks.
 pub(super) fn neighbourly(v: &Volume) -> Vec<Pos> {
     let id = |s: &BlockState| numeric_id(&s.name).is_some_and(|id| VIRTUAL.contains(&id));
     let kinds: Vec<bool> = v.palette.iter().map(id).collect();

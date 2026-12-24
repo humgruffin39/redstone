@@ -1,10 +1,10 @@
-//! The fixers' tables of names, extracted from the game's code.
+//! The tables of names in the game's data fixers.
 
 use super::tag::{Map, Tag, s, short};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-/// Lines of `table key value`; names of the game's own namespace are without it.
+/// Lines of `table key value`; names in the game's own namespace are without it.
 static TABLES: LazyLock<HashMap<&'static str, HashMap<&'static str, &'static str>>> = LazyLock::new(|| {
     let mut out: HashMap<_, HashMap<_, _>> = HashMap::new();
     for line in include_str!("items.txt").lines() {
@@ -34,8 +34,8 @@ pub(super) fn flat_item(name: &str, damage: i32) -> Option<&'static str> {
     find("flat", &format!("{name} {damage}")).or(first)
 }
 
-/// `V99.addNames` with the names of `V704` and `V705`: the block entity in an item's tag is of the
-/// kind the item places, and an entity without an id is what the item spawns.
+/// `V99.addNames` with the names of `V704` and `V705`: a block entity in an item's tag gets the id
+/// of what the item places, and an entity without an id that of what the item spawns.
 pub(super) fn name_tags(item: &mut Map) {
     let Some(id) = item.text("id").map(|id| short(id).to_string()) else { return };
     let Some(tag) = item.compound_mut("tag") else { return };

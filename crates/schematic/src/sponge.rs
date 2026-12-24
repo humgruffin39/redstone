@@ -1,5 +1,5 @@
-//! The Sponge schematic format WorldEdit saves as `.schem`: version 2 (fields at the top) and
-//! version 3 (fields under `Schematic`, blocks under `Blocks`). Blocks are varint palette indices.
+//! Version 2 has its fields at the top, version 3 under `Schematic` with the blocks under `Blocks`.
+//! Blocks are varint palette indices.
 
 use crate::{DATA_VERSION, Schematic, compound, entity_parts, fits, float, get, int, list, text, triple};
 use anyhow::{Context, Result, bail};
@@ -73,7 +73,7 @@ pub fn read(root: &Nbt) -> Result<Schematic> {
     };
     let area = Area::new(Pos::new(0, 0, 0), Pos::new(w - 1, h - 1, l - 1));
     fits(area)?;
-    // Sponge orders blocks x fastest, then z, then y: the same as `Area::index`.
+    // Sponge orders blocks x fastest, then z, then y, as `Area::iter` does.
     let indices = varints(data, area.volume())?;
     let mut v = Volume::new(area);
     for (i, p) in area.iter().enumerate() {

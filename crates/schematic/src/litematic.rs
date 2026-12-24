@@ -1,5 +1,3 @@
-//! Litematica's format: named regions, each a palette and tightly packed indices in a long array.
-
 use crate::{
     DATA_VERSION, Schematic, compound, entity_parts, fits, float, get, int, list, state_from_compound, state_to_compound, text, triple,
 };
@@ -8,7 +6,7 @@ use fastnbt::LongArray;
 use rdk_core::nbt::Nbt;
 use rdk_core::{Area, Entity, Pos, Volume};
 
-/// Bits per palette index: enough for the palette, never fewer than two.
+/// Litematica uses at least two bits per palette index.
 fn bits_for(len: usize) -> u32 {
     (usize::BITS - len.saturating_sub(1).leading_zeros()).max(2)
 }
@@ -93,8 +91,8 @@ fn region(r: &Nbt) -> Result<Region> {
             Some((area.min + p, t))
         })
         .collect();
-    // `addEntitiesToSchematic` keeps entities relative to the region's position, which is its lowest
-    // corner only for a positive size; block entities are relative to the lowest corner.
+    // `addEntitiesToSchematic` keeps entities relative to the region's position, which is its
+    // lowest corner only for a positive size; block entities are relative to the lowest corner.
     let entities = list(get(r, "Entities"))
         .iter()
         .filter_map(|e| {
@@ -151,7 +149,8 @@ pub fn read(root: &Nbt) -> Result<Schematic> {
         volume: v,
         name: meta.and_then(|m| text(get(m, "Name"))).unwrap_or_default().to_string(),
         author: meta.and_then(|m| text(get(m, "Author"))).unwrap_or_default().to_string(),
-        // Litematica raises a missing or lower data version, as 1.12 builds wrote 0, to 1.12's.
+        // Litematica raises a missing or lower data version, such as the 0 of 1.12 builds, to
+        // 1.12's.
         data_version: int(get(root, "MinecraftDataVersion")).unwrap_or(0).max(LEGACY_DATA_VERSION) as i32,
     })
 }
@@ -233,8 +232,7 @@ mod tests {
         assert_eq!(unpack(&pack(&values, bits), bits, values.len()).unwrap(), values);
     }
 
-    /// Two regions with sizes of either sign: each cart stands on its rail, which the block array and
-    /// the block entity beside it are counted from the lowest corner for.
+    /// Sizes of either sign; each cart stands on its rail, which has a chest's block entity too.
     #[test]
     fn entities_are_counted_from_the_position_and_blocks_from_the_lowest_corner() {
         let xyz = |[x, y, z]: [i32; 3]| compound(vec![("x", Nbt::Int(x)), ("y", Nbt::Int(y)), ("z", Nbt::Int(z))]);

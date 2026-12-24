@@ -1,5 +1,4 @@
-//! Pictures of a build as PNG files: sections as grids of coloured cells, and the whole seen from
-//! a corner above. Blocks are plain colours, symbols and arrows; no texture of the game is used.
+//! No texture of the game is used.
 
 use crate::compare::turned;
 use crate::view::{Legend, Page, arrow, slices};
@@ -13,7 +12,6 @@ const PAPER: Rgb = [250, 250, 247];
 const INK: Rgb = [30, 30, 34];
 const GRID: Rgb = [222, 222, 216];
 
-/// A picture being drawn.
 pub struct Picture {
     pub width: usize,
     pub height: usize,
@@ -25,7 +23,6 @@ impl Picture {
         Picture { width, height, pixels: vec![PAPER; width * height] }
     }
 
-    /// The colour at a pixel.
     pub fn at(&self, x: usize, y: usize) -> Rgb {
         self.pixels[y * self.width + x]
     }
@@ -89,7 +86,6 @@ impl Picture {
         }
     }
 
-    /// The picture as a PNG file.
     pub fn png(&self) -> Vec<u8> {
         let mut rows = Vec::with_capacity(self.height * (self.width * 3 + 1));
         for row in self.pixels.chunks(self.width) {
@@ -130,8 +126,6 @@ fn shade(c: Rgb, by: f32) -> Rgb {
 fn dark(c: Rgb) -> bool {
     c[0] as u32 * 3 + c[1] as u32 * 6 + (c[2] as u32) < 1200
 }
-
-// Colours.
 
 /// Colours by a part of the block's name; the first that fits is taken.
 const COLOURS: &[(&str, Rgb)] = &[
@@ -224,12 +218,11 @@ const COLOURS: &[(&str, Rgb)] = &[
     ("torch", [255, 215, 90]),
 ];
 
-/// A plain colour for a block, brighter for one that is lit or powered.
 pub fn colour(s: &BlockState) -> Rgb {
     let id = s.short_name();
     let known = COLOURS.iter().find(|(part, _)| id.contains(part)).map(|c| c.1);
     let base = known.unwrap_or_else(|| {
-        // Anything else gets a colour of its own from its name.
+        // Hashes the name (FNV-1a), so that an unknown block keeps its colour.
         let h = id.bytes().fold(2166136261u32, |h, b| (h ^ b as u32).wrapping_mul(16777619));
         [0, 8, 16].map(|k| 90 + ((h >> k) & 0x7f) as u8)
     });
@@ -249,13 +242,10 @@ fn clear(s: &BlockState) -> bool {
     id.contains("glass") || matches!(id, "water" | "bubble_column" | "ice" | "slime_block" | "honey_block")
 }
 
-// Sections.
-
-/// The slices of a build side by side, each a grid with a symbol and an arrow in every cell, and
-/// the legend under them. `which` picks the slices; without it all that hold something are shown.
+/// Without `which`, all slices that hold something are shown.
 pub fn sections(v: &Volume, axis: Axis, which: Option<&[i32]>) -> Picture {
-    // Room for a letter of 14 and a gap between it and an arrow on either side, or an H with an
-    // arrow over it reads as an A.
+    // Room for a letter of 14 with a gap to an arrow on either side: an H that touches an arrow
+    // reads as an A.
     const CELL: i32 = 26;
     const GAP: i32 = 26;
     const ROW: i32 = 18;
@@ -312,8 +302,8 @@ pub fn sections(v: &Volume, axis: Axis, which: Option<&[i32]>) -> Picture {
     pic
 }
 
-/// One block of a section: its colour, its symbol, and a triangle on the side it faces, or a
-/// square in the corner when it faces the viewer and a ring when it faces away.
+/// Draws a triangle on the side the block faces, a square in the corner when it faces the viewer
+/// and a ring when it faces away.
 fn cell(pic: &mut Picture, x: i32, y: i32, size: i32, s: &BlockState, symbol: &str, arrow: Option<char>) {
     let c = colour(s);
     let ink = if dark(c) { PAPER } else { INK };
@@ -338,11 +328,9 @@ fn cell(pic: &mut Picture, x: i32, y: i32, size: i32, s: &BlockState, symbol: &s
     pic.shape(&tip.map(|[i, j]| [l + i, t + j]), ink, 1.0);
 }
 
-// The whole from a corner.
-
 type Box3 = [f32; 6];
 
-/// The boxes a block is drawn as, in its own unit cube: near enough to know it by.
+/// The rough shape of a block, in its own unit cube.
 fn boxes(s: &BlockState) -> Vec<Box3> {
     let id = s.short_name();
     let px = |b: [i32; 6]| b.map(|v| v as f32 / 16.0);
@@ -465,14 +453,14 @@ fn boxes(s: &BlockState) -> Vec<Box3> {
     vec![px([0, 0, 0, 16, 16, 16])]
 }
 
-/// The build seen from above one corner: `from` turns it first, so [`Rotation::None`] looks from
-/// the south-east and each quarter turn brings the next corner round. An `N` marks north.
+/// The build from above a corner: [`Rotation::None`] looks from the south-east, and each quarter
+/// turn brings the next corner round. An `N` marks north.
 pub fn oblique(v: &Volume, from: Rotation) -> Picture {
     const LEGEND_ROW: i32 = 18;
     let v = &turned(v, from, Mirror::None);
     let Some(area) = v.bounds() else { return Picture::new(64, 64) };
     let size = area.size();
-    // Big builds get smaller blocks, so the picture stays within some 1400 pixels.
+    // Big builds get smaller blocks, so that the picture stays within some 1400 pixels.
     let span = (size.x + size.z).max(size.y + (size.x + size.z) / 2) as f32;
     let unit = (1400.0 / span / 0.87).clamp(4.0, 36.0).floor();
     let (dx, dy) = (unit * 0.866, unit * 0.5);
@@ -518,7 +506,6 @@ pub fn oblique(v: &Volume, from: Rotation) -> Picture {
         pic.rect(x, y, 14, 14, *c);
         pic.text(x + 20, y + 4, &format!("{name} x{n}"), 1, INK);
     }
-    // Where north went as the build was turned.
     let north = from.dir(Dir::North).vec();
     let (cx, cy) = (24.0, 34.0);
     let end = [cx + (north.x - north.z) as f32 * 14.0, cy + (north.x + north.z) as f32 * 8.0];
@@ -527,8 +514,8 @@ pub fn oblique(v: &Volume, from: Rotation) -> Picture {
     pic
 }
 
-/// Draws the three visible sides of a box of the block at `o`, with an arrow on each side its
-/// front can be told from, and a square on the front itself.
+/// Draws the three visible sides of a box of the block at `o`, with a square on the front and
+/// arrows to it on the other sides.
 #[allow(clippy::too_many_arguments)]
 fn block_box(
     pic: &mut Picture,
@@ -642,7 +629,7 @@ mod tests {
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
         let size = |i: usize| u32::from_be_bytes(png[i..i + 4].try_into().unwrap()) as usize;
         assert_eq!((size(16), size(20)), (pic.width, pic.height));
-        // The header chunk is 25 bytes, then comes the data chunk.
+        // The header chunk ends at byte 33, where the data chunk begins.
         let data = &png[41..41 + size(33)];
         let mut rows = Vec::new();
         flate2::read::ZlibDecoder::new(data).read_to_end(&mut rows).unwrap();
@@ -667,7 +654,7 @@ mod tests {
         assert_eq!(pic.at(26 + 26, 34 + 26 + 12), own);
     }
 
-    /// An arrow that touched its letter would make another letter of it.
+    /// An arrow that touches its letter makes another letter of it.
     #[test]
     fn a_letter_and_its_arrow_stay_apart() {
         for (facing, rows) in [("north", 4..5), ("south", 20..21)] {
@@ -678,16 +665,14 @@ mod tests {
             for y in rows {
                 assert!((0..25).all(|x| pic.at(26 + x, 34 + y) == own), "{facing}");
             }
-            // There is an arrow.
             let edge = if facing == "north" { 0 } else { 24 };
             assert_ne!(pic.at(26 + 12, 34 + edge), own, "{facing}");
         }
     }
 
-    /// The front of a block shows on the side it is on, from every corner.
     #[test]
     fn a_corner_view_tells_where_a_block_faces() {
-        // Which of the top, the south and the east side has the square of a front: its corners
+        // Whether the top, the south and the east side have the square of a front: all its corners
         // are inked, where an arrow leaves some of them bare.
         let front = |facing: &str, from: Rotation| {
             let mut v = Volume::new(Area::new(Pos::ZERO, Pos::ZERO));

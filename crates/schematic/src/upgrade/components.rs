@@ -1,4 +1,4 @@
-//! The fixers from 1.20.5 on: items' tags to components, and what changed in both since.
+//! The fixers from 1.20.5 on, where the tags of items became components.
 
 use super::json::{self, translatable, translation};
 use super::later::{drop_block_entity, parse_uuid};
@@ -6,7 +6,6 @@ use super::tag::{Map, Tag, dye, elements, flag, inline_pos, map, namespaced, num
 use rdk_core::nbt::{Nbt, from_snbt};
 use std::sync::LazyLock;
 
-/// An item on its way from a tag to components.
 struct Stack {
     id: String,
     tag: Map,
@@ -611,7 +610,8 @@ pub(super) fn cloud_particle(m: &mut Map) {
     }
 }
 
-/// `LodestoneCompassComponentFix`, which here takes out what 24w10a wrote before `target`.
+/// `LodestoneCompassComponentFix`, for files saved in between: `componentize` writes the new form
+/// already.
 pub(super) fn lodestone(c: &mut Map) {
     rename_id(c, "minecraft:lodestone_target", &["minecraft:lodestone_tracker"]);
     if let Some(Nbt::Compound(mut l)) = c.remove("minecraft:lodestone_target") {
@@ -1349,7 +1349,6 @@ pub(super) fn inline_positions(m: &mut Map) {
     }
 }
 
-/// The particle of a cloud, called `Particle` before `V4420`.
 pub(super) fn cloud_custom_particle(m: &mut Map) {
     m.rename("Particle", "custom_particle");
 }
@@ -1447,8 +1446,8 @@ pub(super) fn state_fields(m: &mut Map) {
     m.rename("Properties", "properties");
 }
 
-/// `ExtraDataFixUtils.fixComponentsIds`: `from` becomes each of `to` among the components an item
-/// lacks (`!id`) and those its tooltip hides.
+/// `ExtraDataFixUtils.fixComponentsIds`: also renames among the components an item lacks (`!id`)
+/// and those its tooltip hides.
 fn rename_id(c: &mut Map, from: &str, to: &[&str]) {
     if let Some(v) = c.remove(&format!("!{from}")) {
         for id in to {
@@ -1526,7 +1525,7 @@ pub(super) fn treasure_map(m: &mut Map) {
     }
 }
 
-/// `DefaultComponentSoundRemainderFix`: the sounds these components no longer take for granted.
+/// `DefaultComponentSoundRemainderFix`: these components no longer have default sounds.
 pub(super) fn default_sounds(c: &mut Map) {
     for (component, sound, or) in [
         ("minecraft:equippable", "equip_sound", "minecraft:item.armor.equip_generic"),
