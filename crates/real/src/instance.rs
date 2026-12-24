@@ -8,23 +8,22 @@ use std::process::Command;
 
 include!(concat!(env!("OUT_DIR"), "/mod_files.rs"));
 
-/// Dependencies every Fabric server provides itself.
+/// What every Fabric server provides itself.
 const BUILT_IN: &[&str] = &["minecraft", "java", "fabricloader", "fabric-loader", "mixinextras"];
 
-/// A server folder for one profile under `.rdk/instances`, ready to launch.
 pub struct Instance {
     pub profile: Profile,
     pub dir: PathBuf,
     pub game: String,
     pub java: PathBuf,
-    /// Mod ids that will load, with the file each comes from.
+    /// The file of each mod by its id.
     pub mods: BTreeMap<String, String>,
 }
 
 impl Instance {
-    /// Copies or downloads the game, picks the mods and builds the bench mod, skipping what is current.
     pub fn prepare(home: &Path, profile: &Profile, log: &mut dyn FnMut(&str)) -> Result<Instance> {
-        // The name becomes a folder whose mods and world are deleted, so it must stay in its place.
+        // The name becomes a folder whose mods and world are deleted, so it must not lead
+        // elsewhere.
         if profile.name.is_empty() || !profile.name.chars().all(|c| c.is_ascii_alphanumeric() || "_-".contains(c)) {
             bail!("`{}` is no profile name: use letters, digits, `_` and `-`", profile.name);
         }
@@ -97,8 +96,8 @@ impl Instance {
         Ok(())
     }
 
-    /// The game's block and item data as the bench mod dumps it, as JSON. Cached in the instance
-    /// until the game, the mods or the bench mod change; a miss starts the server once.
+    /// Cached until the game, the mods or the bench mod change; otherwise this starts the server
+    /// once.
     pub fn game_data(&self, log: &mut dyn FnMut(&str)) -> Result<String> {
         let stamp = std::fs::read_to_string(self.dir.join(".build").join("stamp")).unwrap_or_default();
         let key = format!("{}\n{}\n{:?}", self.game, stamp, self.mods);
@@ -119,8 +118,8 @@ impl Instance {
     }
 }
 
-/// Refuses a mirrored server folder that holds the instance or lies in it: the instance's mods and
-/// world are deleted and written, and the mirrored server is only ever read.
+/// Refuses a mirrored server that shares a folder with the instance, whose mods and world are
+/// deleted. The mirrored server is only ever read.
 fn apart(live: &Path, dir: &Path) -> Result<()> {
     let live = live.canonicalize().with_context(|| format!("there is no server folder {}", live.display()))?;
     for part in ["", "mods", "world", "libraries", "versions", "logs", ".build"] {
@@ -186,7 +185,6 @@ fn jars_in(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Copies a file unless the copy already has the same size and is no older.
 fn copy_if_changed(from: &Path, to: &Path) -> Result<bool> {
     let src = std::fs::metadata(from)?;
     if let Ok(dst) = std::fs::metadata(to)
@@ -249,7 +247,7 @@ fn download(profile: &Profile, dir: &Path, java: &Path, log: &mut dyn FnMut(&str
         std::fs::write(&launcher, bytes)?;
     }
     if !dir.join("versions").join(mc).exists() {
-        // The launcher fetches the game and libraries, then stops at the unaccepted EULA.
+        // The launcher fetches the game and libraries, then stops at the EULA that is not accepted.
         log("downloading the game and its libraries");
         let _ = std::fs::remove_file(dir.join("eula.txt"));
         let out = Command::new(java).current_dir(dir).args(["-jar", "fabric-server-launch.jar", "nogui"]).output()?;
@@ -271,7 +269,6 @@ fn game_version(dir: &Path) -> Result<String> {
     versions.pop().ok_or_else(|| anyhow!("the server folder has no game version"))
 }
 
-/// One mod jar's identity: what it is, what it provides, what it needs.
 struct ModJar {
     path: PathBuf,
     id: String,
@@ -318,8 +315,7 @@ fn entry<R: Read + std::io::Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> O
     Some(out)
 }
 
-/// Puts the profile's mods into the instance: the mirrored server's minus exclusions, plus extras,
-/// keeping any excluded mod that a kept one needs.
+/// An excluded mod stays if a kept one needs it.
 fn select_mods(profile: &Profile, dir: &Path, log: &mut dyn FnMut(&str)) -> Result<BTreeMap<String, String>> {
     let mut all = Vec::new();
     if let Some(src) = profile.mirror_dir() {

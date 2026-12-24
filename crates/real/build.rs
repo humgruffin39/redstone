@@ -1,7 +1,7 @@
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
-/// Embeds the mod's sources, so the binary can build the mod for any profile on its own.
+/// Embeds the mod's sources, so that the program can build the mod for any profile on its own.
 fn main() {
     let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../mod");
     println!("cargo::rerun-if-changed={}", root.display());

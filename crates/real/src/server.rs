@@ -10,10 +10,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// How long the game may take over the request in hand once it is told to stop.
+/// How long the request in hand may still take after `stop` is set.
 const GRACE: Duration = Duration::from_secs(10);
 
-/// Bench defaults: a flat empty world nobody can join, that never pauses or saves on its own.
+/// A flat empty world that nobody can join and that never pauses.
 const PROPERTIES: &[(&str, &str)] = &[
     ("level-type", "minecraft:flat"),
     ("generator-settings", r#"{"layers":[{"block":"minecraft:air","height":1}],"biome":"minecraft:plains"}"#),
@@ -32,7 +32,6 @@ const PROPERTIES: &[(&str, &str)] = &[
     ("motd", "rdk bench"),
 ];
 
-/// A running bench server and the connection to its mod.
 pub struct Server {
     child: Child,
     stream: BufReader<TcpStream>,
@@ -41,8 +40,8 @@ pub struct Server {
     pub log: PathBuf,
     /// The corners of what the last case may have changed, for the next one to clear.
     pub used: Option<([i32; 3], [i32; 3])>,
-    /// Set from another thread to end what the game does. A request that goes on for all that ends
-    /// with the game itself, which then has to be started again.
+    /// Set from another thread to end the work. A request that goes on past [`GRACE`] ends with the
+    /// game itself, which then has to be started again.
     pub stop: Option<Arc<AtomicBool>>,
 }
 
@@ -51,12 +50,11 @@ fn free_port() -> Result<u16> {
 }
 
 impl Server {
-    /// Starts the instance on a fresh world and waits until the mod answers.
     pub fn launch(inst: &Instance, log: &mut dyn FnMut(&str)) -> Result<Server> {
         Server::launch_unless(inst, log, None)
     }
 
-    /// The same, given up once `stop` is set, which becomes [`Server::stop`].
+    /// Gives up once `stop` is set, which becomes [`Server::stop`].
     pub fn launch_unless(
         inst: &Instance,
         log: &mut dyn FnMut(&str),
@@ -126,12 +124,11 @@ impl Server {
 
     fn over(child: Child, stream: TcpStream, game: String, log: PathBuf) -> Result<Server> {
         stream.set_nodelay(true)?;
-        // Only so that `stop` is looked at now and then.
+        // Reads time out only so that `stop` is looked at now and then.
         stream.set_read_timeout(Some(Duration::from_millis(100)))?;
         Ok(Server { child, stream: BufReader::new(stream), next_id: 1, game, log, used: None, stop: None })
     }
 
-    /// Fails once [`Server::stop`] is set.
     pub fn go_on(&self) -> Result<()> {
         if set(&self.stop) {
             bail!("stopped");
@@ -139,7 +136,6 @@ impl Server {
         Ok(())
     }
 
-    /// Sends one request and waits for its reply.
     pub fn call(&mut self, op: &str, args: Value) -> Result<Value> {
         let id = self.next_id;
         self.next_id += 1;
@@ -167,7 +163,6 @@ impl Server {
         Ok(v["result"].take())
     }
 
-    /// How busy the server and the whole machine have been so far.
     pub(crate) fn load(&self) -> Option<Load> {
         Load::now(&self.child)
     }
@@ -176,7 +171,6 @@ impl Server {
         matches!(self.child.try_wait(), Ok(None))
     }
 
-    /// Stops the server, killing it if it does not stop in time.
     pub fn stop(mut self) {
         self.shutdown();
     }
@@ -202,8 +196,6 @@ fn set(stop: &Option<Arc<AtomicBool>>) -> bool {
     stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed))
 }
 
-/// One request as a line. Its number and operation go beside the arguments, which therefore cannot
-/// have the same names.
 fn request(id: u64, op: &str, args: Value) -> Result<String> {
     let mut req = match args {
         Value::Object(m) => m,
@@ -228,7 +220,6 @@ fn escape(v: &str) -> String {
     v.replace('\\', "\\\\").replace(':', "\\:").replace('=', "\\=")
 }
 
-/// The last lines of a log, for error messages.
 pub fn tail(path: &std::path::Path, n: usize) -> String {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let lines: Vec<&str> = text.lines().collect();
@@ -239,7 +230,7 @@ pub fn tail(path: &std::path::Path, n: usize) -> String {
 mod tests {
     use super::*;
 
-    /// An argument named as the request's number would be lost without a word.
+    /// An argument named like a field of the request would be lost without a word.
     #[test]
     fn arguments_do_not_take_the_names_of_the_request() {
         let line = request(12, "restore", json!({ "snapshot": 1 })).unwrap();
@@ -250,7 +241,7 @@ mod tests {
         }
     }
 
-    /// A server whose game answers each request after so long, the reply in two parts.
+    /// Answers each request after its delay, with the reply in two parts that split a character.
     fn slow(delays: Vec<Duration>) -> Server {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
@@ -273,7 +264,7 @@ mod tests {
     fn a_game_told_to_stop_ends_its_request_or_itself() {
         let mut s = slow(vec![Duration::from_millis(400), Duration::from_millis(400), Duration::from_secs(60)]);
         assert_eq!(s.call("tick", json!({})).unwrap(), "\u{e9}");
-        // What is over soon is heard, so what follows a stop still tidies up.
+        // A reply within the grace is still read, so that what follows a stop can tidy up.
         s.stop = Some(Arc::new(AtomicBool::new(true)));
         assert_eq!(s.call("tick", json!({})).unwrap(), "\u{e9}");
         assert!(s.alive() && s.go_on().is_err());

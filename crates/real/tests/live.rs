@@ -1,5 +1,4 @@
-//! Tests that start a real server. Slow and need Java, so they run only when asked:
-//! `cargo test -p rdk-real -- --ignored`.
+//! Needs Java and starts a real server: `cargo test -p rdk-real -- --ignored`.
 
 use rdk_real::{Instance, Profile, home};
 

@@ -1,5 +1,3 @@
-//! The real game: profiles, bench server folders, and the connection to the bench mod.
-
 mod causes;
 mod instance;
 mod load;
@@ -14,19 +12,16 @@ pub use server::{Server, tail};
 
 use std::path::PathBuf;
 
-/// The computer's own TLS and the certificates it trusts. `ureq` is built with nothing else, and
-/// panics at an https URL unless it is told so.
+/// `ureq` is built with the system's TLS only, and panics at an https URL unless it is told so.
 pub fn tls() -> ureq::tls::TlsConfig {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
     TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build()
 }
 
-/// Asks the web for things.
 pub(crate) fn web() -> ureq::Agent {
     ureq::Agent::config_builder().tls_config(tls()).build().new_agent()
 }
 
-/// Where profiles live and where `.rdk` keeps instances and caches: `RDK_HOME`, else this repository.
 pub fn home() -> PathBuf {
     match std::env::var_os("RDK_HOME") {
         Some(h) => PathBuf::from(h),
@@ -36,7 +31,7 @@ pub fn home() -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    /// Whoever answers hangs up, so it fails, but only once the TLS of the program was asked for.
+    /// The server hangs up, so the call fails, but a missing TLS setup would panic.
     #[test]
     fn an_https_url_can_be_asked_for() {
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

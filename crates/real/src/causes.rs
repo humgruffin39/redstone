@@ -1,6 +1,3 @@
-//! What led to each block change in the real game, recorded by the bench mod and read into the same
-//! [`History`] the simulator gives, so the two can be compared with [`rdk_sim::split`].
-
 use crate::Server;
 use anyhow::{Context, Result, anyhow, bail};
 use rdk_core::Pos;
@@ -8,32 +5,28 @@ use rdk_sim::{Happening, History, Linked, Made, Phase, Start, Step, Via};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-/// Why a recording ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ended {
-    /// It was asked for.
     Taken,
-    /// The game ran more ticks than it was to record.
+    /// The game ran more ticks than were to be recorded.
     Ticks,
-    /// It held as many steps as it may.
+    /// The record held as many steps as it may.
     Limit,
 }
 
-/// What the real game recorded.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CauseRecord {
-    /// Ticks count from where the recording started. One that ended early has [`History::cut`] set.
+    /// Ticks count from the start of the recording. [`History::cut`] is set if it ended early.
     pub history: History,
     pub ended: Ended,
-    /// What the record cannot hold in this game, because of a mod or a hook that did not fit.
+    /// What the record lacks in this game, because of a mod or a hook that did not fit.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub gaps: Vec<String>,
 }
 
 impl Server {
-    /// Starts recording what leads to the block changes inside `areas`, for `ticks` game ticks and
-    /// at most `limit` steps (the mod's own limit if `None`). It replaces a recording not yet taken.
+    /// `limit` counts steps; `None` is the mod's own limit. Replaces a recording not yet taken.
     pub fn start_causes(&mut self, areas: &[[Pos; 2]], ticks: u64, limit: Option<u32>) -> Result<()> {
         let mut args = json!({ "areas": areas, "ticks": ticks.min(i32::MAX as u64) });
         if let Some(n) = limit {
@@ -42,7 +35,6 @@ impl Server {
         self.call("causes_start", args).map(drop)
     }
 
-    /// Ends the recording and returns it.
     pub fn take_causes(&mut self) -> Result<CauseRecord> {
         read_causes(&self.call("causes_take", Value::Null)?)
     }
@@ -59,7 +51,8 @@ struct Raw {
     gaps: Vec<String>,
 }
 
-/// `[parent, via, after, tick, phase, kind, x, y, z, a, b, n, m]`, names by their place in the list.
+/// `[parent, via, after, tick, phase, kind, x, y, z, a, b, n, m]`, with names as indices into
+/// `names`.
 #[derive(Deserialize)]
 struct RawNode(i64, i64, i64, u64, i64, i64, i32, i32, i32, i64, i64, i32, i32);
 
@@ -67,7 +60,6 @@ struct RawNode(i64, i64, i64, u64, i64, i64, i32, i32, i32, i64, i64, i32, i32);
 #[derive(Deserialize)]
 struct RawChange(u64, i64, i32, i32, i32, i64, i64, i64);
 
-/// Reads the mod's reply to `causes_take`.
 pub fn read_causes(reply: &Value) -> Result<CauseRecord> {
     let raw = Raw::deserialize(reply).context("bad causes from the server")?;
     let name = |i: i64| {
@@ -130,7 +122,7 @@ pub fn read_causes(reply: &Value) -> Result<CauseRecord> {
 mod tests {
     use super::*;
 
-    /// What the mod sends for a lever a player clicks, a repeater it wakes and a command.
+    /// A player clicks a lever, which wakes a repeater, and a command runs.
     fn reply() -> Value {
         json!({
             "from": 100, "ended": "taken", "ended_at": 104,
@@ -174,7 +166,6 @@ mod tests {
         assert_eq!(r.history.chain(4)[0].what, "/say hi");
     }
 
-    /// A step nothing led to tells why, in the words of the simulator.
     #[test]
     fn the_start_of_a_chain_tells_why_it_is_one() {
         let starts = [

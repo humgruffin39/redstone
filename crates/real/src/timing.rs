@@ -1,20 +1,6 @@
-//! How long the game takes over a design, measured on a bench server.
-//!
-//! A tick's time says little by itself: the server has work without the design, the JVM compiles
-//! as it goes and collects garbage when it likes, and the machine does other things. So
-//! [`measure`] runs rounds of many ticks, with the design and with nothing in its place in turn,
-//! once their times stop falling. A round is worth the mean of its ticks, since a machine may
-//! work in one tick of eight; the ticks a collection fell into are left out and told of apart. What
-//! the design adds is the median over the pairs of rounds, with its quartiles for the spread.
-//!
-//! What else the machine does is told as well as it can be: how long the server thread was kept off
-//! its processor, and how much of the processors other programs had. A steady neighbour, such as
-//! another server, slows both rounds of a pair alike, so the difference stands but may be a little
-//! large; one that comes and goes spoils pairs, which are run again. [`Timing::doubts`] holds every
-//! reason not to trust the numbers.
-//!
-//! The times hold for the machine, the JVM and the mods they were measured with, Lithium and
-//! Moonrise among them: a hopper Lithium has put to sleep costs next to nothing here.
+//! Rounds with the design and with nothing in its place alternate, once the JVM is warm. A round
+//! counts as the mean of its ticks, since a machine may work in one tick of eight. A steady
+//! neighbour slows both rounds of a pair alike; one that comes and goes spoils the pair.
 
 use crate::Server;
 use anyhow::{Context, Result, bail};
@@ -23,21 +9,20 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-/// What to measure, and how carefully.
 #[derive(Clone, Debug)]
 pub struct Plan {
-    /// The design's box, in the world.
+    /// In the world.
     pub area: Area,
     /// Ticks in a round: a multiple of the machine's cycle, if it has one.
     pub ticks: u32,
-    /// Ticks run after the world is put up and before the round, for what only happens once.
+    /// Ticks before each round, for what happens only once.
     pub settle: u32,
     /// Pairs of rounds to judge by.
     pub rounds: u32,
-    /// The most rounds to spend on getting the JVM warm.
+    /// The most pairs of rounds to spend on warming up the JVM.
     pub warm_up: u32,
-    /// Pairs of rounds that time every block entity, entity, tick and event by itself; the
-    /// clock readings slow these, so the whole is judged by the others.
+    /// Pairs of rounds that time everything by itself. Reading the clock slows these, so the whole
+    /// is judged by the others.
     pub detail: u32,
 }
 
@@ -47,21 +32,19 @@ impl Plan {
     }
 }
 
-/// Puts up and works what is measured.
 pub trait Rig {
     /// Puts the world as each round starts: with the design, or with nothing in its place.
     fn ready(&mut self, server: &mut Server, design: bool) -> Result<()>;
 
-    /// Runs `ticks` game ticks, working the design the way it is measured. What a click or a
-    /// command does between ticks is outside every tick's time; only the neighbour updates it sets
-    /// off are timed, as [`Timing::between`].
+    /// What a click or a command does between ticks is in no tick's time; only the neighbour
+    /// updates it sets off are timed, as [`Timing::between`].
     fn run(&mut self, server: &mut Server, ticks: u32) -> Result<()> {
         server.call("tick", json!({ "n": ticks }))?;
         Ok(())
     }
 }
 
-/// A design that stands in the world already, and is put back as it was before each round.
+/// A design that already stands in the world.
 pub struct Standing {
     area: Area,
     id: Value,
@@ -88,7 +71,7 @@ fn corners(a: Area) -> Value {
     json!([[a.min.x, a.min.y, a.min.z], [a.max.x, a.max.y, a.max.z]])
 }
 
-/// One tick's nanoseconds, whole and by part, the bytes it allocated and the collections in it.
+/// Times are in nanoseconds; `collections` counts those of the garbage collector.
 #[derive(Clone, Debug, PartialEq)]
 struct Tick {
     whole: f64,
@@ -97,7 +80,6 @@ struct Tick {
     collections: u64,
 }
 
-/// One thing timed by itself over a round.
 #[derive(Clone, Debug, PartialEq)]
 struct Item {
     kind: String,
@@ -107,7 +89,7 @@ struct Item {
     ns: f64,
 }
 
-/// What `timing_take` answers.
+/// The answer to `timing_take`, in nanoseconds unless the name says otherwise.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Round {
     parts: Vec<String>,
@@ -115,13 +97,13 @@ pub struct Round {
     items: Vec<Item>,
     between: f64,
     clock: f64,
-    /// From the first tick to the last; the server rests between ticks.
+    /// From the first tick to the last, with the rests between them.
     wall: f64,
     /// What the server thread had of a processor in the ticks.
     cpu: f64,
     gc_ms: f64,
     jit_ms: f64,
-    /// The part of all processors other programs had; below 0 where that is not known.
+    /// The share of all processors that other programs had; below 0 where that is not known.
     others: f64,
     processors: u64,
     java: String,
@@ -178,7 +160,7 @@ impl Round {
         })
     }
 
-    /// The ticks no collection fell into, or all of them if one fell into each.
+    /// The ticks without a collection, or all if every tick had one.
     fn quiet(&self) -> Vec<&Tick> {
         let q: Vec<&Tick> = self.ticks.iter().filter(|t| t.collections == 0).collect();
         if q.is_empty() { self.ticks.iter().collect() } else { q }
@@ -193,7 +175,7 @@ impl Round {
         self.mean(|t| t.whole)
     }
 
-    /// The time in the ticks, collections and all.
+    /// Includes collections.
     fn inside(&self) -> f64 {
         self.ticks.iter().map(|t| t.whole).sum()
     }
@@ -203,27 +185,25 @@ impl Round {
     }
 }
 
-/// How far the part of `inside` that a thread's clock puts down to it may be off by chance. The
-/// clock steps by 16 ms on Windows, and a step falls to whatever runs just then.
+/// How far the processor's share of `inside` may be off by chance: the thread clock steps by 16 ms
+/// on Windows, and a step falls to whatever runs just then.
 fn chance(inside: f64) -> f64 {
     2.0 * (15.625e6 / inside).sqrt()
 }
 
-/// Whether the server thread was kept off the processor in ticks that took `inside` nanoseconds.
 fn kept_waiting(cpu: f64, inside: f64) -> bool {
     cpu / inside < 0.9 - chance(inside)
 }
 
-/// Other programs with this part of all processors slow the server down, though it is never kept
-/// waiting: they share its memory and take from its clock rate.
+/// Other programs with this share of all processors slow the server down though it never waits:
+/// they share its memory and take from its clock rate.
 const BUSY: f64 = 0.25;
 
-/// Whether something else spoilt one round of a pair, or slowed one more than the other.
 fn spoilt(a: &Round, b: &Round) -> bool {
     a.disturbed() || b.disturbed() || a.others > BUSY || b.others > BUSY || (a.others - b.others).abs() > 0.1
 }
 
-/// A median and the quartiles around it.
+/// The median and the quartiles.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Spread {
     pub median: f64,
@@ -239,7 +219,7 @@ impl Spread {
     }
 }
 
-/// The `q` quantile of sorted values, between the two nearest.
+/// Interpolates between the two nearest of the sorted values.
 fn quantile(sorted: &[f64], q: f64) -> f64 {
     if sorted.is_empty() {
         return 0.0;
@@ -249,19 +229,18 @@ fn quantile(sorted: &[f64], q: f64) -> f64 {
     lo + (hi - lo) * at.fract()
 }
 
-/// A mean per tick with the design, without it, and what the design adds.
+/// Means per tick.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Cost {
     pub design: Spread,
     pub empty: Spread,
     pub added: Spread,
-    /// Whether a design that adds nothing would come out so far on one side less than once in 20
-    /// times; if not, the difference is not told from noise.
+    /// Whether chance alone would put the difference so far on one side less than once in 20 times.
     pub clear: bool,
 }
 
-/// The sign test: whether so few of the differences lie on the other side of zero that chance does
-/// not explain it. It asks nothing of how the noise is spread; fewer than 6 never tell.
+/// The two-sided sign test, which assumes nothing about how the noise is spread. Fewer than 6
+/// differences never pass.
 fn one_sided(diffs: &[f64]) -> bool {
     let n = diffs.len();
     let few = diffs.iter().filter(|d| **d <= 0.0).count().min(diffs.iter().filter(|d| **d >= 0.0).count());
@@ -283,30 +262,31 @@ impl Cost {
     }
 }
 
-/// What one block entity, entity type, scheduled tick or block event took, with all it set off.
+/// Includes all that it set off.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Single {
     /// `block_entity`, `entity`, `block_tick`, `fluid_tick` or `block_event`.
     pub kind: String,
     pub what: String,
-    /// Where it was; `None` for everything outside the design's box.
+    /// `None` for everything outside the design's box.
     pub pos: Option<[i32; 3]>,
-    /// How often it ran in a tick, on average.
+    /// Per tick, on average.
     pub runs: f64,
-    /// Nanoseconds a tick, on average, less what reading the clock took.
+    /// Nanoseconds per tick on average, less the cost of reading the clock.
     pub ns: f64,
 }
 
-/// What [`measure`] found. Times are nanoseconds a tick.
+/// Times are nanoseconds per tick.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Timing {
     pub whole: Cost,
-    /// The whole by part, as the detailed rounds split it. Each leaves out the parts inside it.
+    /// From the detailed rounds. Each part leaves out the parts inside it.
     pub parts: BTreeMap<String, Cost>,
-    /// The time one design tick in twenty goes over, and the longest, collections left out.
+    /// The 95th percentile of the design's ticks and the longest one, without those with a
+    /// collection.
     pub slow: Spread,
     pub longest: f64,
-    /// Bytes allocated a tick, which the garbage collector has to deal with later.
+    /// Bytes allocated per tick.
     pub bytes: Cost,
     /// Milliseconds of collections in a thousand ticks.
     pub gc: Cost,
@@ -317,24 +297,21 @@ pub struct Timing {
     pub ticks: u32,
     pub rounds: u32,
     pub java: String,
-    /// The mods that change how long things take.
+    /// Those that change how long things take.
     pub mods: BTreeMap<String, String>,
-    /// The part of all processors other programs had in the rounds; `None` where that is not known.
+    /// The share of all processors that other programs had; `None` where that is not known.
     #[serde(default)]
     pub others: Option<Spread>,
-    /// The machine and the day (UTC) it was measured on.
     #[serde(default)]
     pub machine: String,
     #[serde(default)]
     pub when: String,
-    /// What to know when reading the numbers.
     pub notes: Vec<String>,
-    /// Why not to trust them; empty when nothing speaks against them.
+    /// Reasons not to trust the numbers.
     #[serde(default)]
     pub doubts: Vec<String>,
 }
 
-/// This machine, as rates are kept for: its processor and system.
 pub fn machine() -> String {
     let run = |cmd: &str, args: &[&str]| {
         let out = std::process::Command::new(cmd).args(args).output().ok()?;
@@ -355,7 +332,6 @@ pub fn machine() -> String {
     format!("{}, {cores} threads, {}", name.unwrap_or_else(|| std::env::consts::ARCH.into()), std::env::consts::OS)
 }
 
-/// The time it is, as `2026-01-31 23:59 UTC`.
 fn now() -> String {
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     moment(since.map_or(0, |d| d.as_secs() as i64))
@@ -366,7 +342,7 @@ fn moment(seconds: i64) -> String {
     format!("{} {:02}:{:02} UTC", date(seconds.div_euclid(86400)), of_day / 3600, of_day / 60 % 60)
 }
 
-/// The date so many days after 1970 began, by eras of 400 years that start in March.
+/// Counts days from 1970-01-01, in eras of 400 years that start in March.
 fn date(days: i64) -> String {
     let z = days + 719_468;
     let (era, of_era) = (z.div_euclid(146_097), z.rem_euclid(146_097));
@@ -378,9 +354,9 @@ fn date(days: i64) -> String {
     format!("{:04}-{month:02}-{day:02}", year + era * 400 + next)
 }
 
-/// Whether the JVM compiled for less than 2% of the last pair and the times have stopped falling:
-/// the last three rounds of each kind lie within 5% of one another, or, where the times are too
-/// noisy for that, the last five are no quicker than the five before by more than 2%.
+/// Whether the JVM hardly compiles any more and the times have stopped falling: the last three lie
+/// within 5%, or, where noise is larger than that, the last five are not 2% quicker than the five
+/// before.
 fn steady(rounds: &[(Round, Round)]) -> bool {
     let Some(last) = rounds.len().checked_sub(3).map(|n| &rounds[n..]) else { return false };
     let level = |f: fn(&(Round, Round)) -> f64| {
@@ -397,7 +373,6 @@ fn steady(rounds: &[(Round, Round)]) -> bool {
     close(|r| r.0.whole()) && close(|r| r.1.whole()) && (d.jit_ms + e.jit_ms) * 1.0e6 < 0.02 * (d.wall + e.wall)
 }
 
-/// Measures what the design of `rig` adds to the server's tick.
 pub fn measure(server: &mut Server, rig: &mut dyn Rig, plan: &Plan) -> Result<Timing> {
     let mut round = |design: bool, detail: bool| -> Result<Round> {
         server.go_on()?;
@@ -421,13 +396,12 @@ pub fn measure(server: &mut Server, rig: &mut dyn Rig, plan: &Plan) -> Result<Ti
     judge(plan, &mut round)
 }
 
-/// The rounds [`measure`] takes and what it makes of them; `round` runs one, with or without the
-/// design and in detail or not.
+/// `round` takes whether the design stands and whether to time in detail.
 fn judge(plan: &Plan, round: &mut dyn FnMut(bool, bool) -> Result<Round>) -> Result<Timing> {
     if plan.rounds == 0 || plan.ticks == 0 {
         bail!("nothing to measure: the plan has no rounds or no ticks");
     }
-    // Each pair the other way round from the one before, so a slow drift evens out.
+    // Each pair runs the other way round from the one before, so that a slow drift evens out.
     let mut turn = false;
     let mut pair = |detail: bool| -> Result<(Round, Round)> {
         turn = !turn;
@@ -511,7 +485,7 @@ fn judge(plan: &Plan, round: &mut dyn FnMut(bool, bool) -> Result<Round>) -> Res
         )),
         None => doubts.push("The system does not tell whether other programs were busy meanwhile.".to_string()),
     }
-    // Many rounds tell together what a short one cannot.
+    // Many rounds together show what a short one cannot.
     let sum = |f: fn(&Round) -> f64| design.iter().chain(&empty).map(f).sum::<f64>();
     let (cpu, inside) = (sum(|r| r.cpu), sum(Round::inside));
     if chance(inside) > 0.4 {
@@ -519,7 +493,7 @@ fn judge(plan: &Plan, round: &mut dyn FnMut(bool, bool) -> Result<Round>) -> Res
     } else if kept_waiting(cpu, inside) {
         doubts.push(format!("The server thread had a processor for only {:.0}% of its ticks.", 100.0 * cpu / inside));
     }
-    // The bench saves nothing, has no players and gives light no time of its own to be seen in.
+    // The bench saves nothing and has no players, and light runs outside the tick.
     notes.push("Saving chunks, light on its own thread and sending to players are not in these times.".to_string());
 
     Ok(Timing {
@@ -543,7 +517,6 @@ fn judge(plan: &Plan, round: &mut dyn FnMut(bool, bool) -> Result<Round>) -> Res
     })
 }
 
-/// The single times of the detailed rounds as a mean over them.
 fn singles(rounds: &[Round]) -> Vec<Single> {
     let ticks: usize = rounds.iter().map(|r| r.ticks.len()).sum();
     let mut all: BTreeMap<(&str, &str, Option<[i32; 3]>), (u64, f64)> = BTreeMap::new();
@@ -551,7 +524,7 @@ fn singles(rounds: &[Round]) -> Vec<Single> {
         for i in &r.items {
             let s = all.entry((&i.kind, &i.what, i.pos)).or_default();
             s.0 += i.n;
-            // Between the two readings around it lies the cost of one.
+            // Between the two readings around a time lies the cost of one.
             s.1 += (i.ns - i.n as f64 * r.clock).max(0.0);
         }
     }
@@ -579,7 +552,7 @@ mod tests {
         Plan { ticks: 8, rounds: 6, detail: 6, ..Plan::new(area) }
     }
 
-    /// A round as the mod answers it, its ticks taking `ns` and the thread always running.
+    /// The ticks take `ns`, and the thread is never kept waiting.
     fn answer(ns: &[u64]) -> Value {
         let ticks: Vec<Value> = ns.iter().map(|&n| json!([n, n - 10, 10, 64, 0])).collect();
         json!({
@@ -589,7 +562,7 @@ mod tests {
         })
     }
 
-    /// Judges rounds that `f` makes from their number, and whether the design stands.
+    /// `f` takes the number of the round, whether the design stands and whether it is in detail.
     fn run(f: impl Fn(usize, bool, bool) -> Value) -> Timing {
         let mut n = 0;
         judge(&plan(), &mut |design, detail| {
@@ -626,7 +599,7 @@ mod tests {
         assert_eq!(t.gc.added.median, 1000.0);
     }
 
-    /// A machine that gets slower by the round adds nothing, as the pairs swap their order.
+    /// The pairs swap their order.
     #[test]
     fn a_drift_is_not_taken_for_the_design() {
         let t = run(|n, _, _| answer(&[10_000 + 10 * n as u64; 8]));
@@ -655,7 +628,8 @@ mod tests {
 
     #[test]
     fn rounds_held_up_by_other_programs_are_run_again() {
-        // The three rounds of warming up take six; the ninth and tenth are the second pair.
+        // The three pairs of warming up take six rounds; the ninth and tenth are the second pair
+        // after them.
         let t = run(|n, design, _| {
             let mut v = answer(&[if design { 150 } else { 100 }; 8]);
             if n == 9 {
@@ -668,8 +642,8 @@ mod tests {
         assert!(t.notes.contains(&"Other programs held up 1 pairs of rounds; they were run again.".to_string()));
     }
 
-    /// Another server that is always there does not spoil a round; one that takes a third of the
-    /// machine, or comes and goes between the rounds of a pair, does.
+    /// Another server that is always there spoils nothing. One that takes a third of the machine,
+    /// or comes and goes within a pair, does.
     #[test]
     fn a_busy_machine_is_told_of() {
         let with = |others: fn(usize) -> f64| {
@@ -686,11 +660,9 @@ mod tests {
         assert!(with(|_| -1.0).doubts[0].contains("does not tell"));
     }
 
-    /// Rounds too short for the thread's coarse clock tell together that the server was kept waiting,
-    /// and the rest between ticks is no waiting.
     #[test]
     fn a_server_kept_waiting_is_told_of_over_short_rounds() {
-        // Twelve rounds of 80 ms, in steps of 15.6 ms.
+        // Twelve rounds of 80 ms, in clock steps of 15.6 ms.
         let with = |steps: fn(usize) -> f64| {
             run(move |n, _, _| {
                 let mut v = answer(&[10_000_000; 8]);
@@ -739,7 +711,7 @@ mod tests {
         assert!(Round::parse(&none).unwrap_err().to_string().contains("levelStart"));
     }
 
-    /// Two readings of the clock lie around each single time, and one falls between them.
+    /// Two readings of the clock lie around each time, and one of them falls within it.
     #[test]
     fn single_times_leave_the_clock_out() {
         let t = run(|_, design, detail| {

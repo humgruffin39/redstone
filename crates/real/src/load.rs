@@ -1,11 +1,9 @@
-//! How busy the processors are, by the system's own account.
-
 use std::process::Child;
 
-/// Processor time since the system started or a process did, in units of 100 ns.
+/// Processor time since the system or a process started, in units of 100 ns.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Load {
-    /// What all processors could have given together, and what of it was used.
+    /// Of all processors together, idle time included.
     all: u64,
     busy: u64,
     /// What the server and this program used.
@@ -13,7 +11,7 @@ pub(crate) struct Load {
 }
 
 impl Load {
-    /// The times up to now; `None` where this program cannot ask for them.
+    /// `None` where the system cannot be asked.
     #[cfg(windows)]
     pub(crate) fn now(server: &Child) -> Option<Load> {
         use std::os::windows::io::AsRawHandle;
@@ -63,7 +61,7 @@ impl Load {
         None
     }
 
-    /// The part of all processors that other programs had since `before`.
+    /// The share of all processors that other programs had since `before`.
     pub(crate) fn others_since(self, before: Load) -> Option<f64> {
         let all = self.all.checked_sub(before.all).filter(|&n| n > 0)?;
         let busy = self.busy.saturating_sub(before.busy);
@@ -83,7 +81,6 @@ mod tests {
         assert_eq!(before.others_since(before), None);
     }
 
-    /// A program that keeps a processor busy is seen.
     #[test]
     #[cfg(windows)]
     fn the_system_tells_what_programs_use() {
