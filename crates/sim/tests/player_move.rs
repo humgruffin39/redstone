@@ -88,6 +88,7 @@ fn a_player_glides_with_an_elytra() {
     let elytra = sim.held("elytra");
     sim.living_by_id_mut(p).unwrap().equipment[Slot::Chest as usize] = Some(elytra);
     assert!(sim.player_start_gliding(p));
+    assert!(rdk_core::nbt::to_snbt(&sim.entity_data(p).unwrap()).contains("FallFlying:1b"));
     let worn = |sim: &Sim| damage_value(sim.living_by_id(p).unwrap().item(Slot::Chest).unwrap());
     sim.run(19);
     assert_eq!(worn(&sim), 0);

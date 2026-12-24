@@ -360,7 +360,7 @@ impl Sim {
                 put("HurtTime", Nbt::Short(l.hurt_time as i16));
                 put("DeathTime", Nbt::Short(l.death_time as i16));
                 put("AbsorptionAmount", rdk_core::nbt::float(l.absorption));
-                put("FallFlying", flag(false));
+                put("FallFlying", flag(self.is_gliding(j)));
                 put("Brain", self.saved_brain(l.mob.as_ref().and_then(|m| m.brain.as_ref())));
                 put("current_impulse_context_reset_grace_time", Nbt::Int(l.impulse_grace));
                 if let Some(p) = l.impulse_pos {
