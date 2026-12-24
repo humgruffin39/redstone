@@ -11,7 +11,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import rdk.Causes;
 
-/** What happens while a block is set belongs to that change. */
 @Mixin(Level.class)
 abstract class LevelMixin {
     private static final String SET = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z";

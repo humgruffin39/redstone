@@ -25,15 +25,12 @@ import net.minecraft.world.ticks.LevelTicks;
 import net.minecraft.world.ticks.ScheduledTick;
 
 /**
- * Links every block change to what led to it, as the simulator's `causes.rs` does: the same steps,
- * joined the same way, so the two records can be laid side by side.
- *
- * Off until asked for, and then only for a number of game ticks and of steps. While off, each hook
- * costs one test of {@link #on}. Steps outside the watched areas are kept too, as a chain may pass
- * through them, but only those that lead to something inside are sent.
+ * Links every block change to what led to it, by the same steps as the simulator's `causes.rs`, so
+ * that the two records can be compared. Steps outside the watched areas are kept too, as a chain may
+ * pass through them, but only those that lead to something inside are sent.
  */
 public final class Causes {
-    /** Whether steps are being recorded; every hook tests this first. */
+    /** Every hook tests this first, so that it costs next to nothing while off. */
     public static boolean on;
 
     private static final int DEFAULT_LIMIT = 200_000;
@@ -45,7 +42,7 @@ public final class Causes {
     private static final String NEIGHBOR = "neighbor";
     private static final String SHAPE = "shape";
 
-    /** What a step is: how {@code a}, {@code b}, {@code n} and {@code m} of a {@link Node} read. */
+    /** Decides how {@code a}, {@code b}, {@code n} and {@code m} of a {@link Node} read. */
     private enum Kind { CHANGE, TICK, FLUID_TICK, EVENT, BLOCK_ENTITY, ENTITY, RANDOM_TICK, WEATHER, PLAYER, COMMAND, WORK }
 
     private static final class Node {
@@ -62,14 +59,11 @@ public final class Causes {
         int m;
     }
 
-    /**
-     * The step that work belongs to, or -1, and how the work was reached from it. Without a step
-     * it tells why there is none.
-     */
+    /** The step that work belongs to and how it was reached. With parent -1, {@code via} tells why there is none. */
     private record Link(int parent, String via) {
-        /** Done from outside. */
+        /** Done from outside the game's tick. */
         static final Link NONE = new Link(-1, ACTION);
-        /** Done by the game's tick, in no step that is told. */
+        /** Done by the game's tick, in no recorded step. */
         static final Link TICK = new Link(-1, GAME);
         /** There before the recording began, or read from what was saved. */
         static final Link UNKNOWN = new Link(-1, DIRECT);
@@ -79,25 +73,24 @@ public final class Causes {
         }
     }
 
-    /** A block change a step made itself: its place and its step. */
     private record Made(BlockPos pos, int step) {}
 
-    /** Where an update comes from, as far as it tells: around a place, from one, or to one. */
+    /** What the position of an update tells: it goes around it, comes from it, or goes to it. */
     private enum From { AROUND, AT, TO }
 
-    /** How many of a step's latest changes are looked through for the one that sends an update. */
+    /** How many of a step's latest changes are searched for the one that sends an update. */
     private static final int LOOKED_AT = 512;
 
-    /** What the game is in the middle of. A step in {@code pending} is added once something comes of it. */
+    /** Work under way. {@code pending} becomes a step only once something comes of it. */
     private static final class Frame {
         Object tag;
         Link link;
         Node pending;
-        /** Belongs to whatever the frame below does. */
+        /** Belongs to the same step as the frame below. */
         boolean same;
-        /** Where in {@link #MADE} the changes begin that it makes itself. */
+        /** Where in {@link #MADE} its own changes begin. */
         int from;
-        /** The block that tells its neighbours something in it. */
+        /** The block that updates its neighbours in it, or null. */
         BlockPos speaker;
     }
 
@@ -109,16 +102,15 @@ public final class Causes {
     private static final List<Frame> FRAMES = new ArrayList<>();
     private static int depth;
     /**
-     * The changes the steps being worked on made themselves. A block often changes first and tells
-     * its neighbours after, when that change is over; its updates are linked to it through this.
+     * The changes made by the steps under way. A block often updates its neighbours only after its
+     * change is over, and those updates are linked to it through this.
      */
     private static final List<Made> MADE = new ArrayList<>();
-    /** One past the last one found, as a long list is told in the order it was made. */
+    /** One past the last one found, as updates for many changes come in the order they were made. */
     private static int next;
     /** The block that sent the shape update being queued. */
     private static BlockPos shapeFrom;
 
-    /** What queued work was queued by, until it runs. */
     private static final Map<Object, Link> UPDATES = new IdentityHashMap<>();
     private static final Map<ScheduledTick<?>, Link> TICKS = new IdentityHashMap<>();
     private static final Map<BlockEventData, Link> EVENTS = new HashMap<>();
@@ -140,7 +132,6 @@ public final class Causes {
 
     private Causes() {}
 
-    /** Starts recording what happens in `areas` for `ticks` game ticks, keeping at most `limit` steps. */
     static JsonElement start(JsonObject req) {
         int n = req.get("ticks").getAsInt();
         if (n < 0) {
@@ -205,7 +196,6 @@ public final class Causes {
         return l == level && Thread.currentThread() == thread;
     }
 
-    /** Ends the recording and returns it. */
     static JsonElement take() {
         if (AREAS.isEmpty()) {
             throw new IllegalStateException("causes are not being recorded");
@@ -271,7 +261,6 @@ public final class Causes {
         return r;
     }
 
-    /** What the record cannot hold in this game, so that a hole in it is not read as a cause. */
     private static JsonArray gaps() {
         JsonArray out = new JsonArray();
         CausesPlugin.missing().forEach(out::add);
@@ -292,7 +281,7 @@ public final class Causes {
         o.add(p.getZ());
     }
 
-    /** Every name once, in the order first used; steps hold its place in the list. */
+    /** Each name once, in the order first used. Steps hold its index. */
     private static final class Names {
         final JsonArray list = new JsonArray();
         private final Map<Object, Integer> ids = new HashMap<>();
@@ -360,14 +349,13 @@ public final class Causes {
         return f;
     }
 
-    /** Nothing is being worked on. */
     private static void idle() {
         depth = 0;
         next = 0;
         MADE.clear();
     }
 
-    /** Leaves the innermost frame of this kind, and any inside it that something left open. */
+    /** Also leaves any frame inside it that something left open. */
     private static void pop(Object tag) {
         for (int i = depth - 1; i >= 0; i--) {
             if (FRAMES.get(i).tag == tag) {
@@ -388,9 +376,9 @@ public final class Causes {
     }
 
     /**
-     * What an update goes back to: the change of the block that sends it, when the current step
-     * made that change, and the current step otherwise. With several changes that may be the
-     * sender's it is the step that made them, so that no wrong block is named.
+     * The change of the block that sends the update, when the current step made it, and the current step
+     * otherwise. Where several changes may be the sender's it is the step too, so that no wrong block is
+     * named.
      */
     private static Link sender(From how, BlockPos pos) {
         int from = 0;
@@ -428,7 +416,7 @@ public final class Causes {
         return current();
     }
 
-    /** The latest change at `pos` among those from `from` on, or -1. */
+    /** The latest change at `pos` from index `from` on, or -1. */
     private static int made(BlockPos pos, int from) {
         int n = MADE.size();
         for (int i = n - 1; i >= Math.max(from, n - LOOKED_AT); i--) {
@@ -439,7 +427,6 @@ public final class Causes {
         return next >= from && next < n && MADE.get(next).pos.equals(pos) ? next : -1;
     }
 
-    /** The step that what happens now belongs to. */
     private static Link current() {
         int i = depth - 1;
         while (i >= 0 && FRAMES.get(i).same) {
@@ -460,19 +447,17 @@ public final class Causes {
         return f.link;
     }
 
-    /** Begins work nothing else is in the middle of. */
     private static Frame root(Object tag) {
         idle();
         return push(tag);
     }
 
-    /** Remembers what queued `work`, unless so much is waiting that the record has to end. */
     private static <K> void queue(Map<K, Link> waiting, K work) {
         queue(waiting, work, current());
     }
 
     private static <K> void queue(Map<K, Link> waiting, K work, Link c) {
-        // An update nothing recorded led to: what waits has to keep when that was.
+        // No recorded step led to this update, so what it queues keeps only when that was.
         if (c.parent < 0 && (c.via == NEIGHBOR || c.via == SHAPE)) {
             c = Link.outside();
         }
@@ -484,7 +469,6 @@ public final class Causes {
         }
     }
 
-    /** Called as a dimension's tick begins: ends a recording that has run its ticks. */
     public static void levelTick(ServerLevel l) {
         if (!here(l)) {
             return;
@@ -495,12 +479,11 @@ public final class Causes {
         }
     }
 
-    /** Called between ticks, before a request: whatever a failed one left open is over. */
+    /** Drops what a failed request left open. */
     static void request() {
         idle();
     }
 
-    /** `Level.setBlock` begins. */
     public static void setBlock(Level l, BlockPos pos, BlockState to) {
         if (Thread.currentThread() != thread) {
             return;
@@ -520,7 +503,6 @@ public final class Causes {
         }
     }
 
-    /** `Level.setBlock` returns. */
     public static void blockSet(Level l) {
         if (Thread.currentThread() == thread) {
             writing = false;
@@ -538,7 +520,7 @@ public final class Causes {
         }
     }
 
-    /** A block changed, as {@link Trace} records it: once what it set off has run. */
+    /** Called once everything the change set off has run. */
     public static void changed(ServerLevel l, BlockPos pos, BlockState was, BlockState is) {
         if (!here(l) || !inside(pos)) {
             return;
@@ -557,7 +539,6 @@ public final class Causes {
         }
     }
 
-    /** A chunk section is written to. */
     public static void sectionWritten() {
         if (Thread.currentThread() == thread) {
             if (!writing) {
@@ -567,7 +548,7 @@ public final class Causes {
         }
     }
 
-    /** A block written past `Level.setBlock` by something {@link #changed} is told about. */
+    /** Takes back what {@link #sectionWritten} counted, for a write that is recorded here after all. */
     public static void writtenDirectly(ServerLevel l, BlockPos pos, BlockState was, BlockState is) {
         if (Thread.currentThread() == thread) {
             unseen--;
@@ -575,7 +556,6 @@ public final class Causes {
         }
     }
 
-    /** `CollectingNeighborUpdater.addAndRun`: an update is queued. */
     public static void updateQueued(Level l, BlockPos pos, Object update) {
         if (here(l)) {
             Link c = switch (update.getClass().getSimpleName()) {
@@ -587,14 +567,13 @@ public final class Causes {
         }
     }
 
-    /** `CollectingNeighborUpdater.shapeUpdate`: the update queued next is from the block at `from`. */
     public static void shapeSent(Level l, BlockPos from) {
         if (here(l)) {
             shapeFrom = from;
         }
     }
 
-    /** The block at `pos` tells its neighbours something, which the places of its updates do not show. */
+    /** For updates whose positions do not show which block sends them. */
     public static void speaks(Object l, BlockPos pos) {
         if (l == level && Thread.currentThread() == thread) {
             Frame f = push(From.AT);
@@ -609,7 +588,7 @@ public final class Causes {
         }
     }
 
-    /** Alternate Current's wire at `pos` tells a neighbour at once, past the updater. */
+    /** Alternate Current updates a neighbour at once, past the game's updater. */
     public static void wireTells(Level l, BlockPos pos, boolean shape) {
         if (here(l)) {
             Link c = sender(From.AT, pos);
@@ -638,7 +617,6 @@ public final class Causes {
         }
     }
 
-    /** An update, or one side of an update to all sides, is about to run. */
     public static void update(Level l, Object update) {
         if (here(l)) {
             Link c = UPDATES.getOrDefault(update, Link.UNKNOWN);
@@ -652,7 +630,6 @@ public final class Causes {
         }
     }
 
-    /** The updater has nothing left to run. */
     public static void updatesDone(Level l) {
         if (here(l)) {
             UPDATES.clear();
@@ -663,14 +640,13 @@ public final class Causes {
         return Thread.currentThread() == thread && (t == level.getBlockTicks() || t == level.getFluidTicks());
     }
 
-    /** `LevelTicks.schedule`. A tick already scheduled there keeps the cause it has. */
+    /** The game ignores a tick already scheduled there, so that one keeps its cause. */
     public static <T> void scheduled(LevelTicks<T> t, ScheduledTick<T> tick) {
         if (ours(t) && !t.hasScheduledTick(tick.pos(), tick.type())) {
             queue(TICKS, tick);
         }
     }
 
-    /** A scheduled tick is about to run. */
     public static void due(LevelTicks<?> t, ScheduledTick<?> tick) {
         if (ours(t)) {
             Link c = TICKS.remove(tick);
@@ -710,7 +686,7 @@ public final class Causes {
         }
     }
 
-    /** `ServerLevel.blockEvent`: queued once per identical event, so the first cause stays. */
+    /** The game queues identical events once, so the first cause stays. */
     public static void eventQueued(ServerLevel l, BlockPos pos, Block block, int a, int b) {
         if (here(l)) {
             BlockEventData e = new BlockEventData(pos.immutable(), block, a, b);
@@ -720,7 +696,7 @@ public final class Causes {
         }
     }
 
-    /** A block event leaves the queue, whether or not its block is still there. */
+    /** Called whether or not the event's block is still there. */
     public static void eventDue(ServerLevel l, BlockEventData e) {
         if (here(l)) {
             Link c = EVENTS.remove(e);
@@ -766,7 +742,7 @@ public final class Causes {
         }
     }
 
-    /** An entity's tick and its riders', which belong to it as they do in the simulator. */
+    /** The riders' ticks belong to it too, as in the simulator. */
     public static void entityTick(ServerLevel l, Entity e) {
         if (here(l)) {
             Link c = ENTITIES.getOrDefault(e, Link.UNKNOWN);
@@ -784,14 +760,13 @@ public final class Causes {
         return BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString();
     }
 
-    /** A chunk's random ticks and weather begin. */
     public static void chunkTick(ServerLevel l) {
         if (here(l)) {
             idle();
         }
     }
 
-    /** A random tick. One another step asks for, such as a stem's on bone meal, belongs to that step. */
+    /** One that another step asks for, such as a stem's on bone meal, belongs to that step. */
     public static void randomTick(ServerLevel l, BlockPos pos, BlockState state) {
         if (here(l)) {
             if (depth > 0) {
@@ -820,7 +795,6 @@ public final class Causes {
         }
     }
 
-    /** A player does `what`, such as `breaks`, at `pos`. */
     public static void player(Level l, BlockPos pos, String what) {
         if (here(l)) {
             Link c = current();
@@ -836,7 +810,7 @@ public final class Causes {
         }
     }
 
-    /** A command or function runs. It may work in other dimensions than the one it is sent from. */
+    /** It may work in other dimensions than the one it is sent from, so none is checked. */
     public static void command(BlockPos pos, String what) {
         if (Thread.currentThread() == thread) {
             Link c = current();

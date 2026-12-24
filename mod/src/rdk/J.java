@@ -26,7 +26,7 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-/** Reading and writing the protocol's JSON values. */
+/** Reads and writes the protocol's JSON values. */
 final class J {
     private J() {}
 
@@ -154,7 +154,7 @@ final class J {
         }
     }
 
-    /** NBT given either as text (`snbt`) or as base64 binary (`nbt`), or an empty compound. */
+    /** NBT as text (`snbt`) or as base64 binary (`nbt`). */
     static CompoundTag nbtOf(JsonObject o) {
         if (o.has("nbt")) {
             return nbt(o.get("nbt").getAsString());

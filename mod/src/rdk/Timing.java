@@ -24,12 +24,11 @@ import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.ticks.LevelTicks;
 
 /**
- * Times the parts of the bench dimension's tick, as the game runs them with the mods it has.
+ * Times the parts of the bench dimension's tick. Each part's time leaves out the parts inside it, so
+ * they add up to the whole tick.
  *
- * Each part's time leaves out the parts inside it, so the parts add up to the whole tick. With
- * {@code detail} the neighbour updates are a part of their own, and every block entity, entity,
- * scheduled tick and block event is timed by itself, with all it sets off; reading the clock that
- * often costs time too, which `clock_ns` tells. While off, each hook costs one test.
+ * With {@code detail} every block entity, entity, scheduled tick and block event is timed by itself,
+ * with all it sets off. Reading the clock that often costs time too, which `clock_ns` tells.
  */
 public final class Timing {
     public static final int OTHER = 0;
@@ -50,7 +49,7 @@ public final class Timing {
     private static final List<String> MODS =
         List.of("lithium", "moonrise", "alternate-current", "c2me", "vmp", "noisium", "krypton", "servercore", "letmedespawn");
 
-    /** Whether a measurement is under way; and whether the tick now running is part of it. */
+    /** Whether a measurement is under way. {@code ticking} is whether the tick now running is part of it. */
     private static boolean on;
     private static boolean detail;
     private static boolean ticking;
@@ -81,7 +80,7 @@ public final class Timing {
     private static long collections;
     private static long collectionMs;
     private static long compileMs;
-    /** The thread's time on a processor in the ticks timed, and as the tick now running began. */
+    /** The thread's CPU time in ns over the ticks timed. {@code cpuFrom} is its value as this tick began. */
     private static long cpu;
     private static long cpuFrom;
     private static long wallFrom;
@@ -89,7 +88,6 @@ public final class Timing {
 
     private Timing() {}
 
-    /** Starts timing every game tick from now on: `{area, detail}`. */
     static JsonElement start(JsonObject req) {
         area = J.area(req.get("area"));
         detail = req.has("detail") && req.get("detail").getAsBoolean();
@@ -111,7 +109,6 @@ public final class Timing {
         return new JsonObject();
     }
 
-    /** Stops timing and returns what was measured, in nanoseconds. */
     static JsonElement take() {
         on = false;
         ticking = false;
@@ -123,7 +120,7 @@ public final class Timing {
             parts.add(p);
         }
         r.add("parts", parts);
-        // Each tick: the whole, each part, the bytes allocated, the collections since the last.
+        // The whole tick, each part, the bytes allocated, and the collections since the tick began.
         JsonArray ticks = new JsonArray(samples.size());
         for (long[] s : samples) {
             JsonArray t = new JsonArray(s.length);
@@ -157,7 +154,7 @@ public final class Timing {
         r.addProperty("gc_count", collections() - collections);
         r.addProperty("gc_ms", collectionMs() - collectionMs);
         r.addProperty("jit_ms", compileMs() - compileMs);
-        // The part of all processors that other programs had, below 0 where the system does not tell.
+        // The share of all processors that other programs had, or -1 where the system does not tell.
         r.addProperty("others", all >= 0 && mine >= 0 ? Math.max(0, all - mine) : -1);
         r.addProperty("processors", Runtime.getRuntime().availableProcessors());
         r.addProperty("java", System.getProperty("java.vm.name") + " " + System.getProperty("java.version"));
@@ -188,7 +185,7 @@ public final class Timing {
         };
     }
 
-    /** What reading the clock once costs, from many readings in a row. */
+    /** In ns for one reading. */
     private static double clockCost() {
         int n = 200_000;
         long from = System.nanoTime();
@@ -270,7 +267,7 @@ public final class Timing {
         last = now;
     }
 
-    /** The scheduled ticks of blocks or fluids; both kinds run through one class. */
+    /** Block and fluid ticks run through one class. */
     public static void ticks(LevelTicks<?> list) {
         if (ticking) {
             enter(list == Rdk.level().getFluidTicks() ? FLUID_TICKS : BLOCK_TICKS);
@@ -286,7 +283,7 @@ public final class Timing {
         last = now;
     }
 
-    /** Neighbour updates: a part of the tick with `detail`, and what a click or command set off outside one. */
+    /** Outside a tick these are what a click or command set off, which counts as {@code between}. */
     public static void updatesStart() {
         if (ticking) {
             if (detail) {

@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rdk.Causes;
 
-/** A player's own tick, which comes after every dimension's. */
+/** A player's own tick comes after every dimension's. */
 @Mixin(ServerPlayer.class)
 abstract class PlayerTickMixin {
     @Inject(method = "doTick", at = @At("HEAD"))

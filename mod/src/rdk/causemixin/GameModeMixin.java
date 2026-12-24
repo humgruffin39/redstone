@@ -16,7 +16,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import rdk.Causes;
 
-/** What a player does to blocks: the bench's player and a real one both come this way. */
 @Mixin(ServerPlayerGameMode.class)
 abstract class GameModeMixin {
     @Shadow protected ServerLevel level;

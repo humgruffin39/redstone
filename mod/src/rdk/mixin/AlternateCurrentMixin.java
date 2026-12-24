@@ -10,10 +10,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import rdk.Trace;
 
-/**
- * Records the wire changes Alternate Current writes straight into chunk sections, which skip
- * `Level.setBlock` and so the usual trace hook. Applies only when Alternate Current is loaded.
- */
+/** Alternate Current writes wire changes straight into chunk sections, past `Level.setBlock`. */
 @Pseudo
 @Mixin(targets = "alternate.current.wire.LevelHelper", remap = false)
 abstract class AlternateCurrentMixin {

@@ -15,7 +15,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rdk.Rdk;
 import rdk.Trace;
 
-/** Records block changes and marks which part of the tick the game is in. */
 @Mixin(ServerLevel.class)
 abstract class ServerLevelMixin {
     @Inject(method = "updatePOIOnBlockStateChange", at = @At("HEAD"))
@@ -28,7 +27,7 @@ abstract class ServerLevelMixin {
         Trace.crossed(entity);
     }
 
-    /** Every dimension's tick begins in no particular part, whatever the one before ended in. */
+    /** Resets the phase, which the dimension ticked before has left at its last part. */
     @Inject(method = "tick", at = @At("HEAD"), cancellable = true)
     private void rdk$tick(BooleanSupplier haveTime, CallbackInfo ci) {
         if (Rdk.still()) {

@@ -18,10 +18,8 @@ import java.util.concurrent.ExecutionException;
 import net.minecraft.server.MinecraftServer;
 
 /**
- * The bench's line protocol on 127.0.0.1: one JSON request per line, one JSON reply per line.
- *
- * Requests run one at a time on the server thread, between game ticks, so the world never
- * changes under a request except by the ticks it asks for.
+ * One JSON request per line on 127.0.0.1, one JSON reply per line. Requests run one at a time on the
+ * server thread between game ticks, so the world changes under none of them.
  */
 final class Control implements Runnable {
     private final MinecraftServer server;

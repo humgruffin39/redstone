@@ -14,10 +14,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 
 /**
- * Stop conditions for a run of ticks, checked after every tick.
- *
- * `{"at": pos, "is": pattern}`, `{"at": pos, "not": pattern}`, `{"at": pos, "changed": true}`,
- * `{"entity": id, "in": area, "count": n}`, and `{"all": [...]}` or `{"any": [...]}` of those.
+ * Stop conditions, checked after every tick: `{"at": pos, "is": pattern}`, `{"at": pos, "not": pattern}`,
+ * `{"at": pos, "changed": true}`, `{"entity": id, "in": area, "count": n}`, and `{"all": [...]}` or
+ * `{"any": [...]}` of those.
  */
 final class Conditions {
     private Conditions() {}

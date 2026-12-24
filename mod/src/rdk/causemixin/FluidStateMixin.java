@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rdk.Causes;
 
-/** Named by the fluid's block, as the simulator names it. */
+/** Named by the fluid's block, as in the simulator. */
 @Mixin(FluidState.class)
 abstract class FluidStateMixin {
     @Inject(method = "randomTick", at = @At("HEAD"))

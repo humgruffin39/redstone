@@ -16,7 +16,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import rdk.Causes;
 
-/** Where the parts of a dimension's tick begin and end, and where events and entities join it. */
 @Mixin(ServerLevel.class)
 abstract class ServerLevelMixin {
     private static final String TICK =
@@ -135,7 +134,7 @@ abstract class ServerLevelMixin {
         }
     }
 
-    /** Closed by the caller: Lithium leaves `tickPrecipitation` early, by a way out no hook in it sees. */
+    /** Hooked in the caller, as Lithium leaves `tickPrecipitation` early in a way no hook in it sees. */
     @Inject(
         method = "tickChunk",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerLevel;tickPrecipitation(Lnet/minecraft/core/BlockPos;)V", shift = At.Shift.AFTER))

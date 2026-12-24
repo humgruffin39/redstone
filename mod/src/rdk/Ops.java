@@ -62,9 +62,9 @@ import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-/** The protocol's operations. Every one runs on the server thread between ticks. */
+/** The protocol's operations. Each runs on the server thread between ticks. */
 final class Ops {
-    /** Places without neighbour updates, shape updates, `onPlace` or drops: a paste. */
+    /** Places without neighbour updates, shape updates, `onPlace` or drops. */
     static final int SILENT = Block.UPDATE_CLIENTS | Block.UPDATE_SKIP_ALL_SIDEEFFECTS;
 
     private Ops() {}
@@ -142,14 +142,12 @@ final class Ops {
         return o;
     }
 
-    /** The game rule `random_tick_speed` as the server started with it, once a case has changed it. */
+    /** `random_tick_speed` as the server started with it, or null before the first case. */
     private static Integer usualTickSpeed;
 
     /**
-     * Sets what a case starts with: the overworld clock, with the sky as dark as that makes it, and
-     * the game rule `random_tick_speed`, or the server's own where the request leaves it out. The
-     * next entity's id is made a multiple of 240, as it picks the ticks a resting item moves in:
-     * else two runs of one case could differ.
+     * A resting item moves in ticks that its entity id picks, so the next id is made a multiple of 240.
+     * Otherwise two runs of one case could differ.
      */
     private static JsonElement start(JsonObject req) {
         ServerLevel level = Rdk.level();
@@ -176,10 +174,7 @@ final class Ops {
         return new JsonObject();
     }
 
-    /**
-     * Brings a structure file (base64 NBT, as structure blocks save) from an older game version to
-     * this one with the game's own data fixers, as loading an old structure does.
-     */
+    /** Runs the game's data fixers on a structure file (base64 NBT) from an older version. */
     private static JsonElement upgrade(JsonObject req) {
         CompoundTag tag = J.nbt(req.get("structure").getAsString());
         int from = req.get("data_version").getAsInt();
@@ -193,9 +188,8 @@ final class Ops {
     }
 
     /**
-     * Litematica leaves the type out of block entity tags, and the data fixers find a block entity's
-     * fixes by its type: without it, old item counts and names stay unreadable. Fills it in from the
-     * block, where that block still has the same name.
+     * Litematica leaves the type out of block entity tags, and without it the data fixers skip them. Fills
+     * it in from the block, where that block still has the same name.
      */
     private static void nameBlockEntities(CompoundTag structure) {
         ListTag palette = structure.getListOrEmpty("palette");
@@ -421,7 +415,7 @@ final class Ops {
         return describe(e, false);
     }
 
-    /** Tells that a block entity changed, as closing a click on a slot of its menu does (`Slot.setChanged`). */
+    /** As a click on a slot of its menu does (`Slot.setChanged`). */
     private static JsonElement changed(JsonObject req) {
         BlockPos p = J.pos(req.get("pos"));
         BlockEntity be = Rdk.level().getBlockEntity(p);
@@ -432,7 +426,6 @@ final class Ops {
         return new JsonObject();
     }
 
-    /** What decides an entity's movement this tick: the blocks it stands on and is slowed by. */
     private static JsonElement probe(JsonObject req) {
         Entity e = entity(req);
         JsonObject o = new JsonObject();
@@ -452,7 +445,6 @@ final class Ops {
         return o;
     }
 
-    /** Removes one entity, or every one but players in an area, with nothing dropped. */
     private static JsonElement remove(JsonObject req) {
         if (req.has("area")) {
             Rdk.level().getEntities((Entity) null, J.aabb(J.area(req.get("area"))), e -> !(e instanceof Player)).forEach(Entity::discard);
@@ -493,7 +485,7 @@ final class Ops {
         return out;
     }
 
-    /** Chooses the dimension every later request works in. */
+    /** Every later request works in this dimension. */
     private static JsonElement dimension(JsonObject req) {
         Identifier id = Identifier.parse(req.get("dimension").getAsString());
         ServerLevel level = Rdk.server.getLevel(ResourceKey.create(Registries.DIMENSION, id));
@@ -504,7 +496,7 @@ final class Ops {
         return new JsonObject();
     }
 
-    /** Adds the function `name` with the given `lines`, as a data pack would hold it. */
+    /** Puts a function into the loaded library, as a data pack would. */
     private static JsonElement function(JsonObject req) {
         Identifier id = Identifier.parse(req.get("name").getAsString());
         List<String> lines = new ArrayList<>();
@@ -531,8 +523,8 @@ final class Ops {
     }
 
     /**
-     * With `omen`, starts a raid at `pos` as a player's raid omen of that level does. Tells how the
-     * raid there stands, or null where there is none.
+     * With `omen`, starts a raid at `pos` as a player's raid omen of that level does. The reply is null
+     * where there is no raid.
      */
     private static JsonElement raid(JsonObject req) {
         ServerLevel level = Rdk.level();
@@ -555,7 +547,7 @@ final class Ops {
         return o;
     }
 
-    /** Marks an area as one piece of a generated structure, which natural spawning asks for; no block changes. */
+    /** Natural spawning asks for the structure at a position. No block changes. */
     private static JsonElement structure(JsonObject req) {
         ServerLevel level = Rdk.level();
         BoundingBox box = J.area(req.get("area"));
@@ -574,7 +566,7 @@ final class Ops {
         return new JsonObject();
     }
 
-    /** Descriptions of the entities in an area, taken every so many ticks of a run. */
+    /** The entities in an area, taken every so many ticks of a run. */
     static final class Sample {
         private final ServerLevel level = Rdk.level();
         private final AABB area;

@@ -15,11 +15,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rdk.Causes;
 
-/**
- * Neighbour and shape updates, which wait in a queue: each runs on behalf of what queued it.
- *
- * The queue's own types are private, so the update is taken from it instead of from a parameter.
- */
+/** The queue's own types are private, so an update is taken from the queue and not from a parameter. */
 @Mixin(CollectingNeighborUpdater.class)
 abstract class UpdaterMixin {
     private static final String RUN =
@@ -32,7 +28,7 @@ abstract class UpdaterMixin {
     @Shadow @Final private java.util.List<?> addedThisLayer;
     @Shadow private int count;
 
-    /** Once the update is in one of the two lists: the other holds nothing newer. */
+    /** Runs once the update is in one of the two lists. The other holds nothing newer. */
     @Inject(method = "addAndRun", at = {
         @At(value = "INVOKE", target = ADD, shift = At.Shift.AFTER),
         @At(value = "INVOKE", target = PUSH, shift = At.Shift.AFTER)

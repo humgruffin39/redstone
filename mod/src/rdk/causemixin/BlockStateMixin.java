@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rdk.Causes;
 
-/** Hooked on the state and not in `ServerLevel.tickChunk`, whose loop Moonrise replaces. */
+/** Hooks the state and not `ServerLevel.tickChunk`, whose loop Moonrise replaces. */
 @Mixin(BlockBehaviour.BlockStateBase.class)
 abstract class BlockStateMixin {
     @Inject(method = "randomTick", at = @At("HEAD"))

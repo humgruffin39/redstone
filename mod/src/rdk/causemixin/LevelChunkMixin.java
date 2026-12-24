@@ -11,7 +11,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rdk.Causes;
 
-/** What made a block entity is what its ticks go back to. */
 @Mixin(LevelChunk.class)
 abstract class LevelChunkMixin {
     @Shadow @Final private Level level;

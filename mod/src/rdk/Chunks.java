@@ -28,34 +28,26 @@ import net.minecraft.world.level.chunk.storage.EntityStorage;
 import net.minecraft.world.level.entity.PersistentEntitySectionManager;
 
 /**
- * Keeps every chunk the bench touches force-loaded and fully ticking.
+ * Keeps every chunk the bench touches force-loaded until a request sets chunks free. A scheduled tick in
+ * a chunk that is not block ticking yet runs late, so a request waits for the chunks it adds.
  *
- * A forced chunk only reaches entity ticking after the chunk system has run, and a scheduled tick
- * in a chunk that is not yet block ticking waits a tick longer than it should. So every request
- * that adds chunks waits for them before it returns.
- *
- * Once a request sets them free, chunks load and unload as the game has it, by what `/forceload`,
- * players, portals and pearls ask for. What the game does on other threads is then waited for
- * between two ticks, there is always time to unload and to save, a tick counts as 50 ms, and a
- * frozen level does nothing at all, so that a run depends on its ticks alone. With Moonrise that
- * is Moonrise's chunk system, whose own threads are waited for in the same way.
+ * Free chunks load and unload as the game has it. So that a run depends on its ticks alone, the game's
+ * other threads are then waited for between ticks, there is always time to unload and save, a tick
+ * counts as 50 ms, and a frozen level does nothing.
  */
 final class Chunks {
-    /** Moonrise loads chunks and their entities in its own way. */
+    /** Moonrise replaces the chunk system, with threads of its own. */
     private static final boolean MOONRISE = FabricLoader.getInstance().isModLoaded("moonrise");
     private static final Map<ServerLevel, LongSet> FORCED = new HashMap<>();
     private static final Map<ServerLevel, LongSet> PENDING = new HashMap<>();
     /** The chunks pasted into or cleared since their light was last waited for. */
     private static final Map<ServerLevel, LongSet> PASTED = new HashMap<>();
 
-    /**
-     * How long to wait, in ns, for what the game does on its other threads. A busy machine may give
-     * those no time for minutes, so only what hangs takes this long.
-     */
+    /** In ns. A busy machine may give the other threads no time for minutes, so only a hang takes this long. */
     private static final long PATIENCE = 600_000_000_000L;
 
     private static boolean free;
-    /** The time in ms at the tick chunks were set free in, and that tick. */
+    /** The time in ms when chunks were set free. {@code from} is the tick then. */
     private static long since;
     private static long from;
 
@@ -65,10 +57,7 @@ final class Chunks {
         return free;
     }
 
-    /**
-     * Sets chunks free, or with `free` false keeps them again as they are touched. The server saves
-     * all after `autosave_in` ticks. Tells whether Moonrise loads the chunks.
-     */
+    /** The server saves everything after `autosave_in` ticks. */
     static JsonElement free(JsonObject req) {
         MinecraftServer server = Rdk.server;
         // Saving must not see the time go back where chunks were free already.
@@ -96,7 +85,7 @@ final class Chunks {
         return free ? since + (Rdk.ticks - from) * 50 : real;
     }
 
-    /** Takes back a frozen tick from the time until the server saves all. */
+    /** The game counts down to its autosave in frozen ticks too; this takes one back. */
     static void frozenTick() {
         if (free) {
             setAutosave((int) read(MinecraftServer.class, "ticksUntilAutosave", Rdk.server) + 1);
@@ -125,7 +114,7 @@ final class Chunks {
         }
     }
 
-    /** The loading level of the chunk at `at`, 45 where there is none, as the simulator tells it. */
+    /** The chunk's loading level, 45 where there is none, as in the simulator. */
     static JsonElement level(JsonObject req) {
         long key = ChunkPos.pack(req.getAsJsonArray("at").get(0).getAsInt(), req.getAsJsonArray("at").get(1).getAsInt());
         JsonObject o = new JsonObject();
@@ -139,15 +128,15 @@ final class Chunks {
     }
 
     /**
-     * What to read the block at `p` from, or null where nothing is loaded. With chunks free that is
-     * the chunk itself: `Level.getBlockState` would add a ticket and so keep the chunk loaded.
+     * What to read the block at `p` from, or null where nothing is loaded. Free chunks are read directly:
+     * `Level.getBlockState` would add a ticket and so keep the chunk loaded.
      */
     static BlockGetter look(ServerLevel level, BlockPos p) {
         if (!level.isLoaded(p)) {
             return null;
         }
         if (free && MOONRISE) {
-            // Moonrise asks for no ticket where the chunk is there.
+            // Moonrise adds no ticket for a chunk that is there.
             return level.getChunkSource().getChunkNow(p.getX() >> 4, p.getZ() >> 4);
         }
         return free ? (LevelChunk) holders(level).get(ChunkPos.pack(p)).getChunkIfPresent(ChunkStatus.FULL) : level;
@@ -158,13 +147,12 @@ final class Chunks {
         return (Map<Long, ChunkHolder>) read(ChunkMap.class, "visibleChunkMap", level.getChunkSource().chunkMap);
     }
 
-    /** Waits, with chunks free, until nothing the game's other threads do for chunks is left. */
     static void quiesce() {
         if (!free) {
             return;
         }
         long deadline = System.nanoTime() + PATIENCE;
-        // A task that is running is in no queue, so a few looks must find nothing.
+        // A running task is in no queue, so several looks in a row must find nothing.
         for (int quiet = 0; quiet < 3;) {
             boolean busy = false;
             for (ServerLevel level : Rdk.server.getAllLevels()) {
@@ -190,10 +178,7 @@ final class Chunks {
         }
     }
 
-    /**
-     * Turns the entities read from the disk into entities. The game does so in a task of the
-     * server thread, which gets to none while it waits here.
-     */
+    /** The game does this in a task of the server thread, which runs none while it waits here. */
     private static PersistentEntitySectionManager<?> readEntities(ServerLevel level) {
         var entities = (PersistentEntitySectionManager<?>) read(ServerLevel.class, "entityManager", level);
         Object storage = read(PersistentEntitySectionManager.class, "permanentStorage", entities);
@@ -201,7 +186,7 @@ final class Chunks {
         return entities;
     }
 
-    /** What is left to do for the chunks of a level, by dimension and chunk; empty if nothing is. */
+    /** What is left to do for the level's chunks, or an empty string. */
     private static String busy(ServerLevel level) {
         if (MOONRISE) {
             return busyWithMoonrise(level);
@@ -236,7 +221,7 @@ final class Chunks {
         return left.isEmpty() ? "" : " [" + level.dimension().identifier() + "]" + left;
     }
 
-    /** The same for the holders Moonrise keeps, whose classes the bench is not built against. */
+    /** By reflection, as the bench is not built against Moonrise. */
     private static String busyWithMoonrise(ServerLevel level) {
         StringBuilder left = new StringBuilder();
         if (level.getChunkSource().getLightEngine().hasLightWork()) {
@@ -261,7 +246,7 @@ final class Chunks {
         return left.isEmpty() ? "" : " [" + level.dimension().identifier() + "]" + left;
     }
 
-    /** Adds how far a chunk has come, unless a lot is said already. */
+    /** Adds how far a chunk has come, unless the message is long already. */
     private static void some(StringBuilder to, ServerLevel level, long key) {
         if (to.length() > 1500) {
             return;
@@ -331,8 +316,8 @@ final class Chunks {
     }
 
     /**
-     * Waits until the light of every paste is worked out. The game does that beside its ticks, so
-     * a daylight detector in a large paste would else read whatever light is there by then.
+     * The game works light out beside its ticks, so a daylight detector in a large paste would otherwise
+     * read whatever light is there by then.
      */
     static void settleLight() {
         PASTED.forEach(Chunks::settleLight);
@@ -347,8 +332,8 @@ final class Chunks {
                 .toArray(CompletableFuture[]::new);
             await(level, CompletableFuture.allOf(done)::isDone);
         } catch (UnsupportedOperationException e) {
-            // Moonrise has no such wait. Its queue is empty once the last task has begun; a second
-            // task for a chunk only begins when the first is over, so then all of the first are.
+            // Moonrise has no such wait. Its queue is empty once the last task has begun, and a second task
+            // for a chunk begins only when the first is over, so then all of the first are done.
             await(level, () -> !light.hasLightWork());
             chunks.forEach(key -> light.checkBlock(new BlockPos(ChunkPos.getX(key) << 4, level.getMinY(), ChunkPos.getZ(key) << 4)));
             await(level, () -> !light.hasLightWork());

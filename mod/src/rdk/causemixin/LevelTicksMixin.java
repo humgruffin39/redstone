@@ -13,7 +13,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rdk.Causes;
 
-/** Ties a scheduled tick to what scheduled it, by the tick itself. */
 @Mixin(LevelTicks.class)
 abstract class LevelTicksMixin<T> {
     @Shadow @Final private List<ScheduledTick<T>> alreadyRunThisTick;
@@ -26,7 +25,7 @@ abstract class LevelTicksMixin<T> {
         }
     }
 
-    /** The tick has just been put at the end of the list of those run. */
+    /** The tick has just been put at the end of `alreadyRunThisTick`. */
     @Inject(
         method = "runCollectedTicks",
         at = @At(value = "INVOKE", target = "Ljava/util/function/BiConsumer;accept(Ljava/lang/Object;Ljava/lang/Object;)V"))

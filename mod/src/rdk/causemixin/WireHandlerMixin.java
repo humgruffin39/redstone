@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rdk.Causes;
 
-/** Alternate Current's wires tell their neighbours past the game's updater. */
+/** Alternate Current's wires update their neighbours past the game's updater. */
 @Pseudo
 @Mixin(targets = "alternate.current.wire.WireHandler", remap = false)
 abstract class WireHandlerMixin {

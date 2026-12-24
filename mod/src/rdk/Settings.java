@@ -8,15 +8,12 @@ import net.minecraft.server.dedicated.DedicatedServer;
 import net.minecraft.world.level.gamerules.GameRule;
 import net.minecraft.world.level.gamerules.GameRules;
 
-/**
- * The settings that change how the game behaves, as the running server sees them: game rules, server
- * settings, Carpet rules and mod options. Mods are read by reflection, so none of them is required.
- */
+/** Mods are read by reflection, so none of them is required. */
 final class Settings {
-    /** Classes holding Carpet rules as static fields marked with a {@code Rule} annotation. */
+    /** Classes with Carpet rules as static fields that have a {@code Rule} annotation. */
     private static final String[] CARPET = {"carpet.CarpetSettings", "carpetextra.CarpetExtraSettings", "carpettisaddition.CarpetTISAdditionSettings"};
 
-    /** Mod options read through a static {@code get()}: mod id, then class. Only top-level flags and numbers. */
+    /** Mod id and a class with a static {@code get()}. Only its top-level flags and numbers are read. */
     private static final String[][] OPTIONS = {{"josanism", "com.josanism.config.JosanismConfig"}};
 
     private Settings() {}

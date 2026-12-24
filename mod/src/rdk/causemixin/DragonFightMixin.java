@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rdk.Causes;
 
-/** The dragon fight ticks for a dimension, not for a block or entity. */
+/** The fight belongs to no block or entity, so it is recorded at the origin. */
 @Mixin(EnderDragonFight.class)
 abstract class DragonFightMixin {
     @Shadow private ServerLevel level;

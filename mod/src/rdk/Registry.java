@@ -37,13 +37,9 @@ import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-/**
- * Everything the fast simulator needs to know about the game it copies, read from the game itself:
- * every block state's redstone and support facts, each block's class and the behaviour it overrides,
- * the items, and the mods that are loaded.
- */
+/** What the simulator needs to know about the game and its mods, read from the game itself. */
 final class Registry {
-    /** The behaviour methods whose overrides tell the simulator what a block reacts to. */
+    /** The methods whose overrides tell the simulator what a block reacts to. */
     private static final Set<String> BEHAVIOUR = Set.of(
         "neighborChanged", "updateShape", "tick", "randomTick", "onPlace", "affectNeighborsAfterRemoval",
         "useWithoutItem", "useItemOn", "triggerEvent", "getSignal", "getDirectSignal", "isSignalSource",
@@ -156,7 +152,6 @@ final class Registry {
         registryTags.add("minecraft:worldgen/structure", tagsOf(net.minecraft.core.registries.Registries.STRUCTURE));
         // Items and blocks carry their tags already; these keep the order a tag is drawn from in.
         registryTags.add("minecraft:item", tagsOf(net.minecraft.core.registries.Registries.ITEM));
-        // Blocks carry their tags already; this keeps the order a tag is drawn from in.
         registryTags.add("minecraft:banner_pattern", tagsOf(net.minecraft.core.registries.Registries.BANNER_PATTERN));
         registryTags.add("minecraft:block", tagsOf(net.minecraft.core.registries.Registries.BLOCK));
         o.add("registry_tags", registryTags);
@@ -188,7 +183,7 @@ final class Registry {
         return out;
     }
 
-    /** Whether Carpet or an addition to it put the method there, for a rule that {@link Settings} tells. */
+    /** Methods Carpet and its addons merged in serve a rule, which {@link Settings} tells. */
     private static boolean ofCarpet(Method m) {
         var merged = m.getAnnotation(org.spongepowered.asm.mixin.transformer.meta.MixinMerged.class);
         return merged != null && merged.mixin().startsWith("carpet");
@@ -272,7 +267,6 @@ final class Registry {
         return o;
     }
 
-    /** Every method a block may override: those of {@code BlockBehaviour} and {@code Block}. */
     private static final Set<String> BASE = baseMethods();
 
     private static Set<String> baseMethods() {
@@ -292,7 +286,6 @@ final class Registry {
         return m.getName() + java.util.Arrays.toString(m.getParameterTypes());
     }
 
-    /** Each entity type: its id and its classes up to {@code Entity}. */
     static JsonArray entities() {
         JsonArray out = new JsonArray();
         for (var t : BuiltInRegistries.ENTITY_TYPE) {
@@ -321,7 +314,7 @@ final class Registry {
         }
     }
 
-    /** Whether the block's block entity ticks on the server, in any of its states. */
+    /** Whether the block entity ticks on the server in any of the block's states. */
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static boolean ticker(Block b) {
         if (!(b instanceof EntityBlock eb)) {
@@ -334,7 +327,7 @@ final class Registry {
                     return true;
                 }
             } catch (RuntimeException e) {
-                // A state the block entity cannot be made for.
+                // The block entity cannot be made for this state.
             }
         }
         return false;
@@ -346,12 +339,12 @@ final class Registry {
     }
 
     /**
-     * One state: `[values, flags, push, support, colour, light, weak, strong, analog, fluid, cover,
-     * collision, lighting]`.
+     * `[values, flags, push, support, colour, light, weak, strong, analog, fluid, cover, collision,
+     * lighting]`. `values` are indices into the block's property values.
      *
-     * `values` are indices into the block's property values. `support` packs the faces that are
-     * sturdy for full, centre and rigid support in bits 0-5, 6-11 and 12-17, by direction ordinal.
-     * `weak` and `strong` are the signal out of each face when the state alone decides it, or null.
+     * `support` packs the faces that are sturdy for full, centre and rigid support in bits 0-5, 6-11 and
+     * 12-17, by direction ordinal. `weak` and `strong` are the signal out of each face, -1 where the state
+     * alone does not decide it, or null for a block that is no signal source.
      */
     private static JsonArray state(BlockState s, List<Property<?>> props) {
         EmptyBlockGetter g = EmptyBlockGetter.INSTANCE;
@@ -415,9 +408,9 @@ final class Registry {
     }
 
     /**
-     * How light passes the state: `[dampening, skylight]`, then six face masks of its occlusion
-     * shape by direction, as indices into `FACES`, when the light engine looks at its shape
-     * (`LightEngine.isEmptyShape` false). `skylight` is 1 when skylight goes down through it.
+     * `[dampening, skylight]`, where `skylight` is 1 when skylight goes down through the state. If the light
+     * engine looks at its shape (`LightEngine.isEmptyShape` false), six face masks of the occlusion shape
+     * follow, by direction, as indices into `FACES`.
      */
     private static JsonArray lighting(BlockState s) {
         JsonArray a = new JsonArray();
@@ -450,10 +443,7 @@ final class Registry {
         });
     }
 
-    /**
-     * How many layers the item adds to a composter, as its `layers` provider is written: a number,
-     * or the provider the reference names resolved and written out. Null when it does not compost.
-     */
+    /** The item's `layers` as a number or as the provider written out, or null when it does not compost. */
     private static JsonElement compost(ItemStack stack) {
         var comp = stack.get(DataComponents.COMPOSTABLE);
         if (comp == null) {
@@ -474,14 +464,7 @@ final class Registry {
             .orElse(com.google.gson.JsonNull.INSTANCE);
     }
 
-    /**
-     * The crafting recipes in the order `RecipeMap.getRecipesFor` tries them, each as its data file
-     * writes it plus its `id`.
-     */
-    /**
-     * The block's {@code OffsetType} as its offset function shows it: empty for none, {@code xyz}
-     * when it moves some column up or down, else {@code xz}.
-     */
+    /** `xyz` if the offset moves some column up or down, else `xz`, or empty for none. */
     private static String offsetType(Block b) {
         BlockState s = b.defaultBlockState();
         if (!s.hasOffsetFunction()) {
@@ -495,10 +478,7 @@ final class Registry {
         return "xz";
     }
 
-    /**
-     * {@code FireBlock.igniteOdds} (how readily fire takes to the block) or {@code burnOdds} (how
-     * readily fire burns it away), 0 for never.
-     */
+    /** {@code igniteOdds} is how readily fire takes to the block, {@code burnOdds} how readily it burns away. */
     @SuppressWarnings("unchecked")
     private static int fireOdds(Block b, String field) {
         try {
@@ -539,11 +519,7 @@ final class Registry {
         }
     }
 
-    /** The burn time and speed multiplier its {@code COOKING_FUEL} gives a furnace, or null. */
-    /**
-     * The songs records play in a jukebox, by item: `[item, length in ticks, comparator output]`,
-     * from `JukeboxSong.fromStack`.
-     */
+    /** `[item, length in ticks, comparator output]` of each item that plays in a jukebox. */
     private static JsonArray jukeboxSongs() {
         JsonArray out = new JsonArray();
         for (Item i : BuiltInRegistries.ITEM) {
@@ -558,7 +534,7 @@ final class Registry {
         return out;
     }
 
-    /** Every {@code TreeGrower} by the name of the constant that holds it: a grower has none itself. */
+    /** Named after the constant that holds each, as a grower has no name itself. */
     private static Map<String, net.minecraft.world.level.block.grower.TreeGrower> growers() {
         Map<String, net.minecraft.world.level.block.grower.TreeGrower> out = new java.util.LinkedHashMap<>();
         try {
@@ -577,10 +553,7 @@ final class Registry {
         return growers().entrySet().stream().filter(e -> e.getValue() == g).map(Map.Entry::getKey).findFirst().orElse("");
     }
 
-    /**
-     * Every {@code TreeGrower} by name: its {@code trees}, {@code megaTrees} and {@code flowerTrees}
-     * as {@code [feature, weight]} rows in their order, and {@code shortestTreeType}.
-     */
+    /** The lists are {@code [feature, weight]} rows in their own order. */
     private static JsonObject treeGrowers() {
         JsonObject out = new JsonObject();
         try {
@@ -611,17 +584,13 @@ final class Registry {
         return out;
     }
 
-    /**
-     * `value` as `codec` writes it. One it cannot write is left out of the dump, so the server's
-     * log says which.
-     */
+    /** What the codec cannot write is left out of the dump, so the log names it. */
     private static <T> java.util.Optional<JsonElement> written(com.mojang.serialization.Codec<T> codec, com.mojang.serialization.DynamicOps<JsonElement> ops, T value, Object of) {
         var json = codec.encodeStart(ops, value);
         json.ifError(e -> Rdk.LOG.warn("rdk cannot dump {}: {}", of, e.message()));
         return json.result();
     }
 
-    /** Every feature of the {@code worldgen/feature} registry, as its codec writes it. */
     private static JsonObject features() {
         var access = Rdk.server.registryAccess();
         var ops = access.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
@@ -635,9 +604,8 @@ final class Registry {
     }
 
     /**
-     * Every biome of the {@code worldgen/biome} registry, by id: what its codec writes without its
-     * carvers and features, and {@code bone_meal_features}, what {@code getBoneMealFeatures} gives
-     * in its order: each feature's id, or the feature written out when it has none.
+     * What the codec writes without carvers and features, plus {@code bone_meal_features}: what
+     * {@code getBoneMealFeatures} gives in its order, by id, or written out where a feature has none.
      */
     private static JsonObject biomes() {
         var access = Rdk.server.registryAccess();
@@ -668,7 +636,6 @@ final class Registry {
         return out;
     }
 
-    /** Every trial spawner configuration of the {@code trial_spawner} registry, as its codec writes it. */
     private static JsonObject trialSpawners() {
         var access = Rdk.server.registryAccess();
         var ops = access.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
@@ -681,7 +648,6 @@ final class Registry {
         return out;
     }
 
-    /** Every provider of the {@code enchantment_provider} registry, as its codec writes it, by id. */
     private static JsonObject enchantmentProviders() {
         var access = Rdk.server.registryAccess();
         var ops = access.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
@@ -694,11 +660,7 @@ final class Registry {
         return out;
     }
 
-    /**
-     * Every element of a registry the server loaded with its data, as {@code codec} writes it,
-     * by id; references to other registries' elements stay ids. The reloadable registries (item
-     * modifiers, the number providers loot data loads) are read too.
-     */
+    /** References to other registries' elements stay ids. Item modifiers and number providers are reloadable. */
     private static <T> JsonObject registryJson(net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<T>> key, com.mojang.serialization.Codec<T> codec) {
         JsonObject out = new JsonObject();
         net.minecraft.core.HolderLookup.Provider[] sources = {Rdk.server.registryAccess(), Rdk.server.reloadableRegistries().lookup()};
@@ -716,10 +678,7 @@ final class Registry {
         return out;
     }
 
-    /**
-     * Every element of a synchronized registry as {@code [id, definition]}, in the registry's own
-     * order, which a search for the first match goes by.
-     */
+    /** {@code [id, definition]} in the registry's own order, which a search for the first match goes by. */
     private static <T> JsonArray registryList(net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<T>> key, com.mojang.serialization.Codec<T> codec) {
         JsonArray out = new JsonArray();
         var ops = Rdk.server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
@@ -734,7 +693,7 @@ final class Registry {
         return out;
     }
 
-    /** {@code Potion.name} of each potion, which ends the translation key of the items that hold it. */
+    /** {@code Potion.name} ends the translation key of the items that hold the potion. */
     private static JsonObject potionNames() {
         JsonObject out = new JsonObject();
         for (var potion : BuiltInRegistries.POTION) {
@@ -743,10 +702,7 @@ final class Registry {
         return out;
     }
 
-    /**
-     * The text of each translation key {@code Item.getName} may take from a component: potions and
-     * tipped arrows, shields with a base colour, a player's head and a compass with a lodestone.
-     */
+    /** The text of each translation key {@code Item.getName} may take from a component. */
     private static JsonObject componentNames() {
         var language = net.minecraft.locale.Language.getInstance();
         Set<String> keys = new java.util.TreeSet<>();
@@ -774,7 +730,6 @@ final class Registry {
         return out;
     }
 
-    /** The ids of a built-in registry, in its order. */
     private static <T> JsonArray registryIds(net.minecraft.core.Registry<T> registry) {
         JsonArray out = new JsonArray();
         for (T value : registry) {
@@ -783,10 +738,7 @@ final class Registry {
         return out;
     }
 
-    /**
-     * Every tag of a registry by id, each with its elements' ids in the tag's own order (the order
-     * {@code HolderSet.getRandomElement} and the like draw from).
-     */
+    /** Ids stay in the tag's own order, which {@code HolderSet.getRandomElement} and the like draw from. */
     private static <T> JsonObject tagsOf(net.minecraft.resources.ResourceKey<? extends net.minecraft.core.Registry<T>> key) {
         JsonObject out = new JsonObject();
         // Loot tables and the like live in the reloadable registries.
@@ -806,7 +758,6 @@ final class Registry {
         return out;
     }
 
-    /** Every loot predicate of the {@code predicate} registry, as its codec writes it, by id. */
     private static JsonObject predicates() {
         var lookup = Rdk.server.reloadableRegistries().lookup();
         var ops = lookup.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
@@ -819,7 +770,6 @@ final class Registry {
         return out;
     }
 
-    /** Every loot table, as its codec writes it, by id. */
     private static JsonObject lootTables() {
         var lookup = Rdk.server.reloadableRegistries().lookup();
         var ops = lookup.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
@@ -832,7 +782,6 @@ final class Registry {
         return out;
     }
 
-    /** Every provider of the {@code worldgen/block_state_provider} registry, as its codec writes it. */
     private static JsonObject blockStateProviders() {
         var access = Rdk.server.registryAccess();
         var ops = access.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
@@ -845,10 +794,7 @@ final class Registry {
         return out;
     }
 
-    /**
-     * Its {@code COOKING_FUEL} component as the codec writes it, or null: the burn time and speed
-     * multiplier as numbers or the providers they name, which the furnace kind decides.
-     */
+    /** The burn time and speed multiplier may be providers, whose value depends on the kind of furnace. */
     private static JsonElement cookingFuelComponent(ItemStack stack) {
         var fuel = stack.get(DataComponents.COOKING_FUEL);
         if (fuel == null) {
@@ -858,12 +804,7 @@ final class Registry {
         return written(DataComponents.COOKING_FUEL.codecOrThrow(), ops, fuel, BuiltInRegistries.ITEM.getKey(stack.getItem())).orElse(com.google.gson.JsonNull.INSTANCE);
     }
 
-    /**
-     * The item's own components the simulator reads as the codec writes them, by id: its
-     * {@code BLOCKS_ATTACKS} (how it blocks), {@code WEAPON} (what a hit with it wears and how
-     * long it keeps a shield down), {@code ATTRIBUTE_MODIFIERS} when it has any, and what
-     * anvils, looms, smithing tables and books ask for.
-     */
+    /** The components the simulator reads, as the codecs write them. */
     private static JsonObject defaultComponents(ItemStack stack) {
         JsonObject out = new JsonObject();
         var ops = Rdk.server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
@@ -887,10 +828,7 @@ final class Registry {
         return out;
     }
 
-    /**
-     * All of the item's own components as the codecs write them, by id, but for those every item
-     * has with the same value, and a model that is the item's id.
-     */
+    /** Leaves out the components every item has with the same value, and a model that is the item's id. */
     private static JsonObject ownComponents(ItemStack stack) {
         JsonObject out = new JsonObject();
         var ops = Rdk.server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
@@ -918,12 +856,12 @@ final class Registry {
         return stack.has(DataComponents.COOKING_FUEL) ? new CookProbe().read(stack) : com.google.gson.JsonNull.INSTANCE;
     }
 
-    /** The uses and speed multiplier its {@code BREWING_FUEL} gives a brewing stand, or null. */
     private static JsonElement brewingFuel(ItemStack stack) {
         var fuel = stack.get(DataComponents.BREWING_FUEL);
         return fuel == null ? com.google.gson.JsonNull.INSTANCE : new FuelProbe().read(fuel);
     }
 
+    /** In the order `RecipeMap.getRecipesFor` tries them. */
     private static JsonArray recipes() {
         var ops = Rdk.server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE);
         JsonArray out = new JsonArray();
@@ -947,28 +885,24 @@ final class Registry {
         return out;
     }
 
-    /**
-     * How a dispenser fires the item: the {@code dispense_behavior} element its component names,
-     * such as {@code minecraft:boat}, or empty for an item without the component.
-     */
+    /** The {@code dispense_behavior} element, such as {@code minecraft:boat}, or empty without the component. */
     private static String dispense(ItemStack stack) {
         var behaviours = stack.get(DataComponents.DISPENSE_BEHAVIOR);
         return behaviours == null ? "" : behaviours.getRegisteredName();
     }
 
-    /** Face masks seen so far, interned: each is 16 rows of 16 bits on the sixteenth grid. */
+    /** Distinct face masks: each is 16 rows of 16 bits, one bit for each sixteenth of the face. */
     static final List<List<Integer>> FACES = new ArrayList<>();
     private static final Map<List<Integer>, Integer> FACE_IDS = new java.util.HashMap<>();
 
-    /** Collision box lists seen so far, interned: six numbers per box, min x y z then max x y z. */
+    /** Distinct lists of collision boxes: six numbers a box, min x y z and then max x y z. */
     static final List<List<Double>> BOXES = new ArrayList<>();
     private static final Map<List<Double>, Integer> BOX_IDS = new java.util.HashMap<>();
 
     /**
-     * The collision shape as fluids see it (`FlowingFluid.canPassThroughWall`): `[kind, faces...]`,
-     * kind 0 for `Shapes.empty()`, 1 for `Shapes.block()`, else 2 followed by six face masks by
-     * direction, each the shape's layer touching that side, as an index into `FACES`, then the
-     * shape's boxes for entities to collide with, as an index into `BOXES`.
+     * `[kind, faces..., boxes]`, as fluids see the shape (`FlowingFluid.canPassThroughWall`): kind 0 for
+     * `Shapes.empty()` and 1 for `Shapes.block()`, both alone, else 2. Six face masks by direction follow,
+     * as indices into `FACES`, and the boxes entities collide with, as an index into `BOXES`.
      */
     private static JsonArray collision(BlockState s) {
         JsonArray a = new JsonArray();
@@ -1022,7 +956,7 @@ final class Registry {
         return false;
     }
 
-    /** WallBlock's test shapes, read once: the post, then north, east, south and west sides. */
+    /** The post, then the north, east, south and west sides. */
     private static final VoxelShape[] WALL_TESTS = wallTests();
 
     @SuppressWarnings("unchecked")
@@ -1040,7 +974,7 @@ final class Registry {
         }
     }
 
-    /** Which wall test shapes the bottom face of the state's collision shape covers, as bits. */
+    /** Which of {@link #WALL_TESTS} the bottom of the collision shape covers, as bits. */
     private static int cover(BlockState s) {
         VoxelShape bottom;
         try {
@@ -1065,7 +999,7 @@ final class Registry {
         int get();
     }
 
-    /** Some states need a real world to answer; in an empty one they may throw. */
+    /** Some states need a real world to answer and may throw in an empty one. */
     private static boolean safe(Bool f) {
         try {
             return f.get();
@@ -1082,12 +1016,11 @@ final class Registry {
         }
     }
 
-    /** The block's own settings: delays, stickiness, weights, the door and button type. */
     private static JsonObject fields(Block b) {
         JsonObject o = new JsonObject();
         for (Class<?> c = b.getClass(); c != null && c != BlockBehaviour.class; c = c.getSuperclass()) {
             for (Field f : c.getDeclaredFields()) {
-                // Every block keeps its own default state; that says nothing.
+                // Every block has a default state of its own, which says nothing.
                 if (Modifier.isStatic(f.getModifiers()) || f.getName().equals("defaultBlockState")) {
                     continue;
                 }
@@ -1095,7 +1028,7 @@ final class Registry {
                     f.setAccessible(true);
                     add(o, f.getName(), f.get(b), 1);
                 } catch (ReflectiveOperationException | RuntimeException e) {
-                    // A field that cannot be read is simply left out.
+                    // A field that cannot be read is left out.
                 }
             }
         }

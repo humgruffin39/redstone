@@ -14,9 +14,8 @@ import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
 /**
- * Finds which hooks of {@link Causes} the game really calls. They are optional, since a mod may have
- * replaced the code they sit in and the bench has to start anyway; one that is not called is told of
- * with the record instead.
+ * Finds which hooks of {@link Causes} the game calls. They are optional, since a mod may have replaced
+ * the code they sit in and the bench has to start anyway. The record names the ones not called.
  */
 public final class CausesPlugin implements IMixinConfigPlugin {
     /** Each hook, and what the record lacks without it. */
@@ -80,7 +79,7 @@ public final class CausesPlugin implements IMixinConfigPlugin {
         }
     }
 
-    /** The classes the hooks sit in that the game may not have loaded yet. */
+    /** The classes with hooks that the game may not have loaded yet. */
     private static final String[] TARGETS = {
         "net.minecraft.world.level.chunk.LevelChunk$BoundTickingBlockEntity",
         "net.minecraft.world.level.redstone.CollectingNeighborUpdater",
@@ -95,7 +94,7 @@ public final class CausesPlugin implements IMixinConfigPlugin {
         "alternate.current.wire.WireHandler",
     };
 
-    /** Loads what the hooks sit in, so that {@link #missing} speaks of all of them. */
+    /** Mixins are applied as a class loads, so {@link #missing} needs all of them loaded. */
     static void loadTargets() {
         for (String t : TARGETS) {
             try {
@@ -106,7 +105,6 @@ public final class CausesPlugin implements IMixinConfigPlugin {
         }
     }
 
-    /** What the record lacks because a hook is not called, in words. */
     static List<String> missing() {
         return HOOKS.entrySet().stream()
             .filter(h -> !CALLED.contains(h.getKey()))

@@ -8,8 +8,8 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import rdk.Rdk;
 
 /**
- * Counts the time between two saves of a chunk in ticks. Moonrise saves chunks in its own way: only a mixin of a
- * higher priority may look into the methods it replaces.
+ * Counts the time between two saves of a chunk in ticks. Moonrise replaces these methods,
+ * and only a mixin of a higher priority may look into them.
  */
 @Mixin(value = ChunkMap.class, priority = 1100)
 abstract class ChunkMapMixin {

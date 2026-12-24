@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rdk.Timing;
 
-/** One run takes every update that follows from the first, so a run is never inside another. */
+/** One run takes every update that follows from the first, so runs are never nested. */
 @Mixin(CollectingNeighborUpdater.class)
 abstract class UpdaterTimer {
     @Inject(method = "runUpdates", at = @At("HEAD"))

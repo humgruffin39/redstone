@@ -14,10 +14,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 
-/** Records every block change inside the watched areas of each dimension, in the order the game makes them. */
 public final class Trace {
     private static final Map<ServerLevel, Watched> WATCHED = new IdentityHashMap<>();
-    /** The ids of the entities that came out in another dimension, in turn. */
+    /** The ids of the entities that came out in another dimension, in order. */
     private static JsonArray crossed = new JsonArray();
 
     private Trace() {}
@@ -27,7 +26,7 @@ public final class Trace {
         JsonArray events = new JsonArray();
     }
 
-    /** Watches areas of the dimension the bench works in, and no longer those of others unless `others` says so. */
+    /** Stops watching the other dimensions unless `others` is true. */
     static JsonElement watch(JsonObject req) {
         if (!J.bool(req, "others", false)) {
             WATCHED.clear();
@@ -40,10 +39,7 @@ public final class Trace {
         return new JsonObject();
     }
 
-    /**
-     * Returns the changes recorded in the dimension the bench works in since the last call there:
-     * `[tick, phase, x, y, z, from, to]` each.
-     */
+    /** `[tick, phase, x, y, z, from, to]` for each change since the last call in this dimension. */
     static JsonElement take() {
         Watched w = WATCHED.get(Rdk.level());
         if (w == null) {
@@ -54,14 +50,13 @@ public final class Trace {
         return out;
     }
 
-    /** An entity was made anew in the dimension it goes to; a player stays the same one. */
+    /** An entity is made anew in the dimension it goes to, but a player stays the same one. */
     public static void crossed(Entity e) {
         if (!(e instanceof ServerPlayer)) {
             crossed.add(e.getId());
         }
     }
 
-    /** Returns the ids of the entities that came out in another dimension since the last call, in turn. */
     static JsonElement takeCrossed() {
         JsonArray out = crossed;
         crossed = new JsonArray();

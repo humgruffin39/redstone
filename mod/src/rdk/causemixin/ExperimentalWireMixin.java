@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rdk.Causes;
 
-/** Each wire of a run tells its neighbours once all of them have changed. */
+/** Each wire of a run updates its neighbours once all of them have changed. */
 @Mixin(ExperimentalRedstoneWireEvaluator.class)
 abstract class ExperimentalWireMixin {
     @Inject(method = "lambda$causeNeighborUpdates$0", at = @At("HEAD"))

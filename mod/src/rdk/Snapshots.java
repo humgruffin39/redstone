@@ -23,10 +23,7 @@ import net.minecraft.world.ticks.LevelTicks;
 import net.minecraft.world.ticks.ScheduledTick;
 import rdk.mixin.LevelTicksAccess;
 
-/**
- * Saved copies of an area that can be put back exactly: blocks, block entities, entities and the
- * pending scheduled ticks with their delays, priorities and order.
- */
+/** Copies of an area with its pending scheduled ticks, whose delays, priorities and order are kept. */
 final class Snapshots {
     private static final Map<Integer, Snapshot> SAVED = new HashMap<>();
     private static int next = 1;
@@ -97,7 +94,7 @@ final class Snapshots {
         return new JsonObject();
     }
 
-    /** The pending scheduled ticks in an area, in the order the game will run them. */
+    /** In the order the game will run them. */
     static JsonElement scheduled(BoundingBox box) {
         ServerLevel level = Rdk.level();
         long now = level.getGameTime();

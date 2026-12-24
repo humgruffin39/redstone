@@ -36,7 +36,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** A survival player who clicks, places and mines exactly as a person would. */
+/** Players that click, place and mine through the game's own code. */
 final class Actor {
     private static final UUID ID = UUID.nameUUIDFromBytes("rdk-player".getBytes());
     private static RdkPlayer player;
@@ -66,8 +66,8 @@ final class Actor {
     }
 
     /**
-     * Puts a player into the level at `pos`, as mobs, spawners and raids look for one, in game mode
-     * `mode`; without `pos` the one there leaves. It is not the player who clicks and places.
+     * Puts a player into the level at `pos`, for mobs, spawners and raids to find; without `pos` the one
+     * there leaves. It is not the player who clicks and places.
      */
     static JsonElement guest(JsonObject req) {
         if (guest != null) {
@@ -90,10 +90,7 @@ final class Actor {
         return o;
     }
 
-    /**
-     * What the player in the level does with what it holds: `click` a block face, `use` the item in the air,
-     * `dig` a block or let it go (`undig`), or press `button` of the block's menu.
-     */
+    /** Done by the player {@link #guest} put into the level, with what its main hand holds. */
     static JsonElement act(JsonObject req) {
         if (guest == null) {
             throw new IllegalArgumentException("no player is in the level");
@@ -132,7 +129,7 @@ final class Actor {
         return new JsonPrimitive(done);
     }
 
-    /** Opens a container as a player's menu does, or closes it again: no menu is made. */
+    /** Tells the container only: no menu is made. */
     static JsonElement open(JsonObject req) {
         BlockPos pos = J.pos(req.get("pos"));
         if (!(Rdk.level().getBlockEntity(pos) instanceof Container c)) {
@@ -154,7 +151,7 @@ final class Actor {
         return new ItemStack(item, item.getDefaultMaxStackSize());
     }
 
-    /** Points the player at `hit` from `look`, far enough back that it never blocks the block it places. */
+    /** Looks from far enough back that the player never blocks the block it places. */
     private static void aim(ServerPlayer p, Vec3 hit, Direction look, float pitch) {
         float yaw = switch (look) {
             case SOUTH -> 0;
@@ -184,7 +181,6 @@ final class Actor {
         return level.getWorldBorder().isWithinBounds(pos);
     }
 
-    /** Right-clicks a block face. */
     static JsonElement use(JsonObject req) {
         ServerLevel level = Rdk.level();
         ServerPlayer p = player();
@@ -213,8 +209,8 @@ final class Actor {
     private record Way(BlockPos clicked, Direction face, Vec3 hit, Direction look, float pitch, boolean sneak, boolean supported) {}
 
     /**
-     * Places a block the way a person would, choosing where to click and where to look so the block
-     * comes out as asked, then right-clicks it until its other properties match.
+     * Tries every way to click and look, takes the one whose state comes closest to the wanted one, then
+     * right-clicks the block until its other properties match.
      */
     static JsonElement place(JsonObject req) {
         ServerLevel level = Rdk.level();
@@ -323,7 +319,6 @@ final class Actor {
         return o;
     }
 
-    /** How many of the wanted properties a placement state already has. */
     private static int agreement(J.Pattern want, BlockState s) {
         Map<String, String> have = J.Pattern.parse(J.name(s)).props();
         int n = 0;
@@ -335,7 +330,6 @@ final class Actor {
         return n;
     }
 
-    /** Every click that could put a block at `pos`: each neighbour face, each way of looking. */
     private static List<Way> ways(ServerLevel level, BlockPos pos) {
         List<Way> out = new ArrayList<>();
         for (Direction face : Direction.values()) {
@@ -356,7 +350,7 @@ final class Actor {
         return out;
     }
 
-    /** Whether right-clicking the block does something, so a person sneaks to place against it. */
+    /** Whether right-clicking the block does something, so that a player sneaks to place against it. */
     private static boolean interactive(Block b) {
         return INTERACTIVE.computeIfAbsent(b.getClass(), c -> {
             for (Class<?> k = c; k != null && k != BlockBehaviour.class && k != Block.class; k = k.getSuperclass()) {
@@ -370,7 +364,6 @@ final class Actor {
         });
     }
 
-    /** Breaks a block as a survival player with an empty hand or the given tool. */
     static JsonElement mine(JsonObject req) {
         ServerLevel level = Rdk.level();
         ServerPlayer p = player();
@@ -400,7 +393,6 @@ final class Actor {
         return o;
     }
 
-    /** Hits an entity with all the strength of the item in hand, looking at it from beside or above. */
     static JsonElement attack(JsonObject req) {
         player();
         Entity e = Ops.entity(req);
@@ -411,7 +403,7 @@ final class Actor {
         return Ops.describe(e, true);
     }
 
-    /** A player with no client: only its digging and cooldowns tick, it never takes damage and opens no screens. */
+    /** A player with no client: of its tick only digging and cooldowns run. */
     private static final class RdkPlayer extends ServerPlayer {
         RdkPlayer(ServerLevel level, GameProfile profile) {
             super(level.getServer(), level, profile, ClientInformation.createDefault());

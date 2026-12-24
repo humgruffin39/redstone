@@ -10,14 +10,13 @@ import net.minecraft.server.level.ServerLevel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Holds the bench's state on the server thread and counts the game ticks it runs. */
 public final class Rdk {
     static final Logger LOG = LoggerFactory.getLogger("rdk");
 
     static MinecraftServer server;
-    /** Game ticks run since the server started; the clock every trace is stamped with. */
+    /** Game ticks run since the server started, not counting frozen ones. */
     static long ticks;
-    /** What the game is doing right now, for traces. */
+    /** The part of the tick the game is in, or `action` between ticks. */
     static String phase = "action";
 
     private static ServerLevel level;
@@ -25,7 +24,7 @@ public final class Rdk {
 
     private Rdk() {}
 
-    /** Called on the first server tick: the world is loaded and the server thread is ours. */
+    /** Called on every server tick; only the first, with the world loaded, does anything. */
     public static void start(MinecraftServer s) {
         if (server != null) {
             return;
@@ -36,7 +35,6 @@ public final class Rdk {
         Control.start(s);
     }
 
-    /** The dimension the bench works in: the overworld until a request chooses another. */
     static ServerLevel level() {
         return level == null ? server.overworld() : level;
     }
@@ -52,17 +50,16 @@ public final class Rdk {
         phase = "tick";
     }
 
-    /** Whether a level does nothing this tick: it is frozen, and its chunks are free. */
+    /** Whether a level does nothing this tick, which only holds for a frozen one with free chunks. */
     public static boolean still() {
         return Chunks.free() && !server.tickRateManager().runsNormally();
     }
 
-    /** `haveTime` of a tick, which sprinting has none of: with chunks free there always is. */
+    /** A sprinting tick has no time left, but free chunks need some to unload and save. */
     public static BooleanSupplier haveTime(BooleanSupplier real) {
         return Chunks.free() ? () -> true : real;
     }
 
-    /** The time chunks are saved by. */
     public static long millis(long real) {
         return Chunks.millis(real);
     }
@@ -105,10 +102,6 @@ public final class Rdk {
         }
     }
 
-    /**
-     * Runs `n` game ticks as fast as the game can, stopping early once `until` holds, and looks at
-     * the entities on the way where `sample` says to.
-     */
     static void runTicks(int n, BooleanSupplier until, Ops.Sample sample, CompletableFuture<JsonElement> done) {
         if (job != null) {
             done.completeExceptionally(new IllegalStateException("already ticking"));

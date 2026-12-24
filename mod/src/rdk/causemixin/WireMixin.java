@@ -10,10 +10,7 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import rdk.Causes;
 
-/**
- * The wire changes Alternate Current writes straight into chunk sections, linked to the update that
- * reached the wire, as the simulator's port of it links them. Applies only where it is loaded.
- */
+/** Alternate Current writes wire changes straight into chunk sections, past `Level.setBlock`. */
 @Pseudo
 @Mixin(targets = "alternate.current.wire.LevelHelper", remap = false)
 abstract class WireMixin {

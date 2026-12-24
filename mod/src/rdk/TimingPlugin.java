@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
 /**
  * Finds which hooks of {@link Timing} the game calls. They are optional, as a mod may have replaced
- * the code they sit in; a time without its hook would read as nothing at all, so it is told of.
+ * the code they sit in. A part without its hook would read as taking no time, so it is reported.
  */
 public final class TimingPlugin implements IMixinConfigPlugin {
     private static final String PREFIX = "rdk$time$";
@@ -67,7 +67,6 @@ public final class TimingPlugin implements IMixinConfigPlugin {
         }
     }
 
-    /** What the times lack because a hook is not called, in words. */
     static List<String> missing() {
         return HOOKS.entrySet().stream()
             .filter(h -> !CALLED.contains(h.getKey()))

@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rdk.Causes;
 
-/** Raids tick for a dimension, not for a block or entity. */
+/** Raids belong to no block or entity, so they are recorded at the origin. */
 @Mixin(Raids.class)
 abstract class RaidsMixin {
     @Inject(method = "tick", at = @At("HEAD"))

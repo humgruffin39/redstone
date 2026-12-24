@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import rdk.Timing;
 
-/** A block entity that Lithium put to sleep has another ticker, so it is not timed: it costs next to nothing. */
+/** A block entity that Lithium put to sleep has another ticker, so it is not timed. */
 @Mixin(targets = "net.minecraft.world.level.chunk.LevelChunk$BoundTickingBlockEntity")
 abstract class BlockEntityTimer {
     @Shadow

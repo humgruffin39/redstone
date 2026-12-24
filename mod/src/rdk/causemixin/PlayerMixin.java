@@ -12,7 +12,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import rdk.Causes;
 
-/** What a player does to entities. */
 @Mixin(Player.class)
 abstract class PlayerMixin {
     @Inject(method = "interactOn", at = @At("HEAD"))
