@@ -583,6 +583,12 @@ pub fn make_folder(path: &Path) -> Result<()> {
 
 /// Refuses to overwrite a file unasked, and to write into a server folder a profile copies from.
 pub fn may_write(path: &Path, overwrite: bool) -> Result<()> {
+    let home = rdk_real::home();
+    let profiles = rdk_real::Profile::list(&home).into_iter().filter_map(|n| rdk_real::Profile::load(&home, &n).ok());
+    may_write_beside(path, overwrite, &profiles.collect::<Vec<_>>())
+}
+
+fn may_write_beside(path: &Path, overwrite: bool, profiles: &[rdk_real::Profile]) -> Result<()> {
     let full = whole(path);
     // A link anywhere on the way would be written through, so the part that exists is resolved.
     let there = full
@@ -594,12 +600,11 @@ pub fn may_write(path: &Path, overwrite: bool) -> Result<()> {
         bail!("{}: name the folder without `..`", path.display());
     }
     let place = there.canonicalize().with_context(|| format!("cannot read {}", there.display()))?.join(rest);
-    let home = rdk_real::home();
-    for name in rdk_real::Profile::list(&home) {
-        let mirror = rdk_real::Profile::load(&home, &name).ok().and_then(|p| p.mirror_dir());
-        if let Some(live) = mirror.and_then(|d| d.canonicalize().ok())
+    for p in profiles {
+        if let Some(live) = p.mirror_dir().and_then(|d| d.canonicalize().ok())
             && place.starts_with(&live)
         {
+            let name = &p.name;
             bail!("{} is in the live server that profile `{name}` copies from, which RDK only reads", path.display());
         }
     }
@@ -613,26 +618,28 @@ pub fn may_write(path: &Path, overwrite: bool) -> Result<()> {
 mod tests {
     use super::*;
 
-    /// Nothing is made or written here.
     #[test]
     fn nothing_is_written_into_the_live_server() {
-        let home = rdk_real::home();
-        let live = rdk_real::Profile::load(&home, "josanism").unwrap().mirror_dir().unwrap();
-        if !live.is_dir() {
-            return;
-        }
+        let home = std::env::temp_dir().join(format!("rdk-live-{}", std::process::id()));
+        let live = home.join("live");
+        std::fs::create_dir_all(home.join("profiles")).unwrap();
+        std::fs::create_dir_all(&live).unwrap();
+        std::fs::write(home.join("profiles/p.toml"), format!("mirror = {:?}", live.to_str().unwrap())).unwrap();
+        let profiles = [rdk_real::Profile::load(&home, "p").unwrap()];
+        let may_write = |path: &Path| may_write_beside(path, true, &profiles);
         for name in ["new.litematic", "new/deeper/new.litematic"] {
-            let e = may_write(&live.join(name), true).unwrap_err().to_string();
+            let e = may_write(&live.join(name)).unwrap_err().to_string();
             assert!(e.contains("only reads"), "{e}");
         }
-        let e = may_write(&live.join("no such/../../new.litematic"), true);
+        let e = may_write(&live.join("no such/../../new.litematic"));
         assert!(e.is_err() || !whole(&live.join("no such/../../new.litematic")).starts_with(&live));
-        may_write(&std::env::temp_dir().join("rdk no such folder/new.litematic"), false).unwrap();
+        may_write(&home.join("no such folder/new.litematic")).unwrap();
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]
     fn exchanged_blocks_keep_the_properties_both_have() {
-        let data = rdk_bench::game_data("josanism").unwrap();
+        let data = rdk_core::standard::data();
         let mut v = Volume::new(Area::new(Pos::ZERO, Pos::new(2, 0, 0)));
         let old = ["minecraft:chain[axis=x,waterlogged=false]", "creaking_heart[active=true,axis=z]", "stone"];
         for (x, s) in old.iter().enumerate() {
