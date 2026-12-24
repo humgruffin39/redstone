@@ -159,7 +159,7 @@ impl Raid {
         let easy = difficulty == 1;
         let extra = match id {
             "minecraft:vindicator" | "minecraft:pillager" => match difficulty {
-                // RANDOM: `random.nextInt(2)` on the raid's generator, on easy.
+                // `random.nextInt(2)` on the raid's generator, on easy.
                 1 => self.random.next_int(2),
                 2 => 1,
                 _ => 2,
@@ -168,7 +168,7 @@ impl Raid {
             "minecraft:ravager" if !easy && bonus => 1,
             _ => 0,
         };
-        // RANDOM: `random.nextInt(bonusSpawns + 1)` on the raid's generator.
+        // `random.nextInt(bonusSpawns + 1)` on the raid's generator.
         fixed + if extra > 0 { self.random.next_int(extra + 1) } else { 0 }
     }
 }
@@ -281,7 +281,7 @@ impl Sim {
     }
 
     fn new_raid(&mut self, center: Pos) -> usize {
-        // RANDOM: `RandomSource.create()`, then two `nextLong()` for the boss bar's
+        // `RandomSource.create()`, then two `nextLong()` for the boss bar's
         // `Mth.createInsecureUUID`.
         let mut random = LegacyRandom::new(self.entity_seeds.next_long());
         random.next_long();
@@ -387,7 +387,7 @@ impl Sim {
                 self.raids.all[k].started = true;
                 self.raid_spawn_group(k, at);
                 if !sound_played {
-                    // RANDOM: `this.random.nextLong()`, the seed of the horn.
+                    // `this.random.nextLong()`, the seed of the horn.
                     self.raids.all[k].random.next_long();
                     sound_played = true;
                 }
@@ -450,12 +450,12 @@ impl Sim {
         let seconds = self.raids.all[k].cooldown / 20;
         let how_far = 0.22f32 * seconds as f32 - 0.24;
         let step = how_far.floor() as i32;
-        // RANDOM: `this.random.nextFloat() * (float) (Math.PI * 2)` on the raid's generator.
+        // `this.random.nextFloat() * (float) (Math.PI * 2)` on the raid's generator.
         let start = self.raids.all[k].random.next_float() * (std::f64::consts::PI * 2.0) as f32;
         for i in 0..max_tries {
             let angle = (start + std::f32::consts::PI * i as f32 / 8.0) as f64;
             let r = &mut self.raids.all[k].random;
-            // RANDOM: `this.random.nextInt(3)` for x, then for z.
+            // `this.random.nextInt(3)` for x, then for z.
             let x = center.x + (cos(angle) * 32.0 * how_far).floor() as i32 + r.next_int(3) * step;
             let z = center.z + (sin(angle) * 32.0 * how_far).floor() as i32 + r.next_int(3) * step;
             let y = self.heightmap_world_surface(x, z);

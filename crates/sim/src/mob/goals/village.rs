@@ -67,7 +67,7 @@ pub fn back_to_village_position(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
 
 /// `GolemRandomStrollInVillageGoal.getPosition`.
 pub fn golem_position(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
-    // RANDOM: these two draws come from the level's generator, not the mob's.
+    // These two draws come from the level's generator, not the mob's.
     if sim.random.next_float() < 0.3 {
         return sim.mob_land_random_pos(me, 10, 7);
     }
@@ -88,7 +88,7 @@ fn golem_towards_villager(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
     if villagers.is_empty() {
         return None;
     }
-    // RANDOM: this draws from the level's generator.
+    // This draws from the level's generator.
     let j = villagers[sim.random.next_int(villagers.len() as i32) as usize];
     let at = sim.entities[j].pos;
     sim.mob_land_random_pos_towards(me, 10, 7, at)
@@ -112,7 +112,7 @@ fn golem_towards_poi(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
     if sections.is_empty() {
         return None;
     }
-    // RANDOM: this and the draw below come from the level's generator.
+    // This and the draw below come from the level's generator.
     let s = sections[sim.random.next_int(sections.len() as i32) as usize];
     // `getRandomPoiWithinSection`.
     let center = Pos::new(s.0 * 16 + 8, s.1 * 16 + 8, s.2 * 16 + 8);
@@ -360,7 +360,7 @@ impl Goal for OfferFlowerGoal {
         if !super::bright_outside(sim) {
             return false;
         }
-        // RANDOM: `this.golem.getRandom().nextInt(8000) != 0`.
+        // `this.golem.getRandom().nextInt(8000) != 0`.
         if sim.entities[me].random.next_int(8000) != 0 {
             return false;
         }

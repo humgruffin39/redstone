@@ -205,7 +205,7 @@ impl Brain {
 
     pub fn add_sensor(&mut self, random: &mut LegacyRandom, sensor: Box<dyn Sensor>) {
         let scan_rate = sensor.scan_rate();
-        // RANDOM: the constructor draws the start delay (`randomlyDelayStart`) from
+        // The constructor draws the start delay (`randomlyDelayStart`) from
         // `body.getRandom()`.
         let delay = random.next_int(scan_rate) as i64;
         for m in sensor.requires() {

@@ -141,7 +141,7 @@ impl Goal for NearestHealableRaiderTargetGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // RANDOM: this draws only once the cooldown is over.
+        // This draws only once the cooldown is over.
         if self.cooldown > 0 || !sim.entities[me].random.next_bool() {
             return false;
         }

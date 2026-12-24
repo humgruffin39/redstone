@@ -299,13 +299,13 @@ impl Sim {
     /// `SculkBlock.attemptUseCharge`.
     fn sculk_use_charge(&mut self, c: &Cursor, origin: Pos) -> i32 {
         let charge = c.charge;
-        // RANDOM: `random.nextInt(spreader.chargeDecayRate())`.
+        // `random.nextInt(spreader.chargeDecayRate())`.
         if charge == 0 || self.random.next_int(CHARGE_DECAY_RATE) != 0 {
             return charge;
         }
         let close = dist_sqr(c.pos, origin) < (NO_GROWTH_RADIUS * NO_GROWTH_RADIUS) as f64;
         if !close && self.can_place_growth(c.pos) {
-            // RANDOM: `random.nextInt(xpPerGrowthSpawn)`.
+            // `random.nextInt(xpPerGrowthSpawn)`.
             if self.random.next_int(GROWTH_SPAWN_COST) < charge {
                 let at = c.pos.above();
                 if let Some(growth) = self.random_growth_state(at) {
@@ -314,7 +314,7 @@ impl Sim {
             }
             return (charge - GROWTH_SPAWN_COST).max(0);
         }
-        // RANDOM: `random.nextInt(spreader.additionalDecayRate())`.
+        // `random.nextInt(spreader.additionalDecayRate())`.
         if self.random.next_int(ADDITIONAL_DECAY_RATE) != 0 {
             charge
         } else {
@@ -324,7 +324,7 @@ impl Sim {
 
     /// `SculkBlock.getRandomGrowthState`.
     fn random_growth_state(&mut self, pos: Pos) -> Option<StateId> {
-        // RANDOM: `random.nextInt(11)`.
+        // `random.nextInt(11)`.
         let id = if self.random.next_int(SHRIEKER_PLACEMENT_RATE) == 0 { "minecraft:sculk_shrieker" } else { "minecraft:sculk_sensor" };
         let mut s = self.default_by_id(id)?;
         if id == "minecraft:sculk_shrieker" {
@@ -412,7 +412,7 @@ impl Sim {
         if self.vein_place_sculk(c.pos) {
             c.charge - 1
         } else if self.random.next_int(CHARGE_DECAY_RATE) == 0 {
-            // RANDOM: `random.nextInt(spreader.chargeDecayRate())`, drawn in the condition.
+            // `random.nextInt(spreader.chargeDecayRate())`, drawn in the condition.
             (c.charge as f32 * 0.5).floor() as i32
         } else {
             c.charge
@@ -422,7 +422,7 @@ impl Sim {
     fn vein_place_sculk(&mut self, pos: Pos) -> bool {
         let s = self.get(pos);
         let mut dirs = Dir::ALL;
-        // RANDOM: `Direction.allShuffled(random)`.
+        // `Direction.allShuffled(random)`.
         shuffle(&mut dirs, &mut self.random);
         for support in dirs {
             let at = pos.offset(support);

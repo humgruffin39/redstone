@@ -124,7 +124,7 @@ fn throw_item(sim: &mut Sim, i: usize, target: [f64; 3]) {
     ext_mut(sim, i).inventory.shrink(0, 1);
     let to = [target[0], target[1] + 1.0, target[2]];
     sim.behavior_throw_item_with(i, one, to, THROW_VELOCITY, 0.2);
-    // RANDOM: the second draw picks the pitch of the throw sound.
+    // The second draw picks the pitch of the throw sound.
     if sim.time.is_multiple_of(7) && sim.random.next_double() < 0.9 {
         sim.random.next_int(THROW_SOUND_PITCHES);
     }

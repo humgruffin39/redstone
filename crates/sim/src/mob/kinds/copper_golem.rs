@@ -765,7 +765,7 @@ fn update_weathering(sim: &mut Sim, i: usize) {
     }
     let time = sim.game_time() as i64;
     if next == UNSET_WEATHERING_TICK {
-        // RANDOM: weathering draws from the level's generator.
+        // Weathering draws from the level's generator.
         let d = sim.random.next_int_between(WEATHERING_TICK_FROM, WEATHERING_TICK_TO) as i64;
         ext_mut(sim, i).next_weathering_tick = time + d;
         return;
@@ -783,7 +783,7 @@ fn update_weathering(sim: &mut Sim, i: usize) {
         x.weather = new;
         x.next_weathering_tick = next;
     }
-    // `canTurnToStatue`. RANDOM: this draws only when the block it stands in is air.
+    // `canTurnToStatue` draws only when the block it stands in is air.
     if fully && sim.is_air(sim.get(sim.entities[i].block_pos())) && sim.random.next_float() <= TURN_TO_STATUE_CHANCE {
         turn_to_statue(sim, i);
     }

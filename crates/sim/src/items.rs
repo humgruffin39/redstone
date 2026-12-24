@@ -784,7 +784,7 @@ impl Sim {
     pub(crate) fn composter_add_layer(&mut self, pos: Pos, item: &str, by: Option<Source>) {
         let s = self.get(pos);
         let Some(provider) = self.p.data.item(item).and_then(|i| i.compost.clone()) else { return };
-        // RANDOM: the item's `layers` provider draws from the level's generator.
+        // The item's `layers` provider draws from the level's generator.
         let params = crate::loot::LootParams::block(pos, s);
         let mut cx = Sim::loot_context(&params, None);
         let layers = self.context_int(&provider, &mut cx);

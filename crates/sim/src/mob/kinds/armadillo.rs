@@ -424,7 +424,7 @@ impl MobKind for Armadillo {
                 }
             }
             if dropped {
-                // RANDOM: the draws are the pitch of the sound.
+                // The draws are the pitch of the sound.
                 let r = &mut sim.entities[i].random;
                 r.next_float();
                 r.next_float();

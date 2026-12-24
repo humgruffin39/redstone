@@ -1399,7 +1399,7 @@ impl Sim {
         match d {
             Deflection::None => {}
             Deflection::Reverse => {
-                // RANDOM: `170.0F + random.nextFloat() * 20.0F` of `ProjectileDeflection.REVERSE`.
+                // `170.0F + random.nextFloat() * 20.0F` of `ProjectileDeflection.REVERSE`.
                 let turn = 170.0 + self.entities[i].random.next_float() * 20.0;
                 self.entities[i].rot[0] += turn;
                 let v = self.entities[i].vel;
@@ -1488,7 +1488,7 @@ impl Sim {
             Some(Throwable::Snowball) => {}
             Some(Throwable::IceBall) => {
                 if !self.entities[i].silent {
-                    // RANDOM: `0.4F / (level.getRandom().nextFloat() * 0.4F + 0.8F)`, the pitch of
+                    // `0.4F / (level.getRandom().nextFloat() * 0.4F + 0.8F)`, the pitch of
                     // `IceBall.getHitSound`. A snowball has no sound.
                     self.random.next_float();
                 }
@@ -1496,7 +1496,7 @@ impl Sim {
             Some(Throwable::Egg) => self.egg_hatch(i),
             Some(Throwable::ExperienceBottle) => {
                 let r = &mut self.entities[i].random;
-                // RANDOM: `3 + this.random.nextInt(5) + this.random.nextInt(5)`.
+                // `3 + this.random.nextInt(5) + this.random.nextInt(5)`.
                 let mut amount = 3 + r.next_int(5);
                 amount += r.next_int(5);
                 self.chance(at, "a bottle o' enchanting gives an amount of experience drawn by chance");
@@ -1533,7 +1533,7 @@ impl Sim {
                 // server too.
                 let r = &mut self.entities[i].random;
                 for _ in 0..32 {
-                    // RANDOM: `this.getY() + this.random.nextDouble() * 2.0`, then
+                    // `this.getY() + this.random.nextDouble() * 2.0`, then
                     // `this.random.nextGaussian()` twice.
                     r.next_double();
                     r.next_gaussian();
@@ -1774,7 +1774,7 @@ impl Sim {
             ignore.push(uid);
         }
         if self.arrow_state(i).crit {
-            // RANDOM: `this.random.nextInt(damage / 2 + 2)`.
+            // `this.random.nextInt(damage / 2 + 2)`.
             let inc = self.entities[i].random.next_int(damage / 2 + 2) as i64;
             damage = (inc + damage as i64).min(i32::MAX as i64) as i32;
             let p = self.entities[i].block_pos();
@@ -1805,7 +1805,7 @@ impl Sim {
                     }
                 }
             }
-            // RANDOM: `1.2F / (this.random.nextFloat() * 0.2F + 0.9F)`, the pitch of the hit sound.
+            // `1.2F / (this.random.nextFloat() * 0.2F + 0.9F)`, the pitch of the hit sound.
             self.entities[i].random.next_float();
             if pierce == 0 {
                 self.entities[i].alive = false;
@@ -1921,7 +1921,7 @@ impl Sim {
                 let p = self.entities[i].pos;
                 self.set_entity_pos(i, sub(p, off));
                 self.entities[i].vel = [0.0; 3];
-                // RANDOM: `1.2F / (this.random.nextFloat() * 0.2F + 0.9F)`, the pitch of the hit
+                // `1.2F / (this.random.nextFloat() * 0.2F + 0.9F)`, the pitch of the hit
                 // sound.
                 self.entities[i].random.next_float();
                 if let EntityKind::Arrow { in_ground, shake, extra, .. } = &mut self.entities[i].kind {

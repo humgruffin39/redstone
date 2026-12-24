@@ -121,11 +121,11 @@ impl Sim {
             if !self.is_creative(i) {
                 self.mob_hurt_equipment(i, hand, damage);
             }
-            // RANDOM: the sound's pitch.
+            // The sound's pitch.
             self.random.next_float();
             self.entity_event(i, GameEvent::ItemInteractFinish, None);
         } else {
-            // RANDOM: the sound's pitch.
+            // The sound's pitch.
             self.random.next_float();
             let lure = (self.ench_fishing(rod, "minecraft:fishing_time_reduction", i).max(0.0) * 20.0) as i32;
             let luck = self.ench_fishing(rod, "minecraft:fishing_luck_bonus", i) as i32;
@@ -308,11 +308,11 @@ impl Sim {
                 let a = (h.fish_angle * RAD) as f64;
                 let d = |v: f32| (v * h.until_hooked as f32 * 0.1) as f64;
                 if is_water(x + d(sin(a)), z + d(cos(a))) {
-                    // RANDOM: whether a bubble shows.
+                    // Whether a bubble shows.
                     r.next_float();
                 }
             } else {
-                // RANDOM: the splash's pitch.
+                // The splash's pitch.
                 r.next_float();
                 r.next_float();
                 h.nibble = next_int(&mut r, 20, 40);
@@ -336,7 +336,7 @@ impl Sim {
                 let a = (next_float(&mut r, 0.0, 360.0) * RAD) as f64;
                 let dist = next_float(&mut r, 25.0, 60.0);
                 if is_water(x + (sin(a) * dist) as f64 * 0.1, z + (cos(a) * dist) as f64 * 0.1) {
-                    // RANDOM: the number of splash particles.
+                    // The number of splash particles.
                     r.next_int(2);
                 }
             }

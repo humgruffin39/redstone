@@ -431,7 +431,7 @@ impl Goal for UseItemGoal {
     fn stop(&mut self, sim: &mut Sim, me: usize) {
         sim.living_mut(me).equipment[Slot::MainHand as usize] = None;
         if self.finish_using_sound {
-            // RANDOM: the draw is the pitch of the sound.
+            // The draw is the pitch of the sound.
             sim.entities[me].random.next_float();
         }
     }

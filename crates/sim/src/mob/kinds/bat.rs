@@ -105,7 +105,7 @@ impl MobKind for Bat {
             let (dx, dy, dz) = (t.x as f64 + 0.5 - p[0], t.y as f64 + 0.5 - p[1], t.z as f64 + 0.5 - p[2]);
             dx * dx + dy * dy + dz * dz < 4.0
         };
-        // RANDOM: this draws only when there is a target to keep.
+        // This draws only when there is a target to keep.
         let renew = match target {
             None => true,
             Some(t) => sim.entities[i].random.next_int(30) == 0 || close(t),
@@ -140,7 +140,7 @@ impl MobKind for Bat {
         let diff = wrap_degrees(y_rot_d - l.y_rot);
         l.zza = 0.5;
         l.y_rot += diff;
-        // RANDOM: this draws before the block above is tested.
+        // This draws before the block above is tested.
         if sim.entities[i].random.next_int(100) == 0 && sim.conductor_at(above) {
             sim.bat_set_resting(i, true);
         }

@@ -229,7 +229,7 @@ impl Sim {
         }
         self.mob_stop_using_item(i);
         if b.get("disabled_sound").is_some() {
-            // RANDOM: the sound's pitch.
+            // The sound's pitch.
             self.random.next_float();
         }
     }
@@ -243,7 +243,7 @@ impl Sim {
 
     pub(crate) fn on_blocked(&mut self, b: &Value) {
         if b.get("block_sound").is_some() {
-            // RANDOM: the sound's pitch.
+            // The sound's pitch.
             self.random.next_float();
         }
     }

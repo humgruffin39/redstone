@@ -195,7 +195,7 @@ impl Sim {
         self.set_be_tag(pos, "bees", Some(Nbt::List(bees)));
         if let Some(flower) = ext(self, i).saved_flower {
             let hive_has = self.be_tag(pos, "flower_pos").is_some();
-            // RANDOM: this draws from the level's generator, and only when the hive already has a
+            // This draws from the level's generator, and only when the hive already has a
             // flower.
             if !hive_has || self.random.next_bool() {
                 self.set_be_tag(pos, "flower_pos", Some(pos_nbt(flower)));
@@ -288,7 +288,7 @@ impl Sim {
             }
         }
         m.in_love = (m.in_love - ticks_in_hive).max(0);
-        // RANDOM: this draws only for a bee that knows no flower yet.
+        // This draws only for a bee that knows no flower yet.
         if let Some(f) = flower
             && ext(self, b).saved_flower.is_none()
             && self.random.next_float() < 0.9
@@ -419,7 +419,7 @@ impl Sim {
         for u in bees {
             let Some(b) = self.index_of(u) else { continue };
             if self.mob_target(b).is_none() {
-                // RANDOM: this draws from the level's generator.
+                // This draws from the level's generator.
                 let k = self.random.next_int(players.len() as i32) as usize;
                 let t = self.index_of(players[k]);
                 self.mob_set_target(b, t);
@@ -589,7 +589,7 @@ impl MobKind for Bee {
         t.add(3, ResetUniversalAngerTargetGoal::new(true));
     }
 
-    /// RANDOM: a field initialiser draws the flower cooldown before the constructor runs.
+    /// A field initialiser draws the flower cooldown before the constructor runs.
     fn construct(&self, sim: &mut Sim, i: usize) {
         let c = sim.entities[i].random.next_int_between(20, 60);
         ext_mut(sim, i).flower_cooldown = c;
@@ -662,10 +662,10 @@ impl MobKind for Bee {
 
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         let e = ext(sim, i);
-        // RANDOM: this draws only while nectar can drip, and the draws below place the particles.
+        // This draws only while nectar can drip, and the draws below place the particles.
         if e.has_nectar() && e.crops_grown < 10 && sim.entities[i].random.next_float() < 0.05 {
             let mut k = 0;
-            // RANDOM: the loop condition draws before each particle and once more at the end.
+            // The loop condition draws before each particle and once more at the end.
             while k < sim.entities[i].random.next_int(2) + 1 {
                 sim.random.next_double();
                 sim.random.next_double();
@@ -1289,7 +1289,7 @@ impl BeePollinateGoal {
             return false;
         }
         if self.successful_ticks > 400 {
-            // RANDOM: this draws only after 400 ticks on the flower.
+            // This draws only after 400 ticks on the flower.
             sim.entities[me].random.next_float() < 0.2
         } else {
             true
@@ -1374,7 +1374,7 @@ impl Goal for BeePollinateGoal {
             self.set_wanted_pos(sim, me);
         }
         self.successful_ticks += 1;
-        // RANDOM: this draws every tick, before the time since the last sound is tested.
+        // This draws every tick, before the time since the last sound is tested.
         if sim.entities[me].random.next_float() < 0.05 && self.successful_ticks > self.last_sound_tick + 60 {
             self.last_sound_tick = self.successful_ticks;
         }
@@ -1422,7 +1422,7 @@ impl Goal for BeeWanderGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // RANDOM: this draws only once the navigation is done.
+        // This draws only once the navigation is done.
         sim.mob_nav_done(me) && sim.entities[me].random.next_int(10) == 0
     }
 

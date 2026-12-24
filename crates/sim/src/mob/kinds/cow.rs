@@ -67,7 +67,7 @@ impl MobKind for Cow {
         Some(Box::new(CowExt { variant: "minecraft:temperate", sound_variant: "minecraft:classic" }))
     }
 
-    /// RANDOM: both variants come from the level's generator.
+    /// Both variants come from the level's generator.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         let p = sim.entities[i].block_pos();
         let v = sim.spawn_variant("minecraft:cow_variant", p);

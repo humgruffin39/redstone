@@ -31,7 +31,7 @@ const SWIM_XY_DISTANCE_TIERS: [(i32, i32); 6] = [(1, 1), (3, 3), (5, 5), (6, 5),
 pub fn target_fly_pos(sim: &mut Sim, me: usize, h: i32, v: i32) -> Option<[f64; 3]> {
     let d = view_vector_old(sim, me);
     let dir = [d[0], d[2]];
-    // RANDOM: `AirAndWaterRandomPos.getPos` draws from the mob's generator.
+    // `AirAndWaterRandomPos.getPos` draws from the mob's generator.
     sim.with_nav(me, |s, nav, pm, r| {
         crate::path::air_and_water_pos(s, pm, nav, r, h, v, -2, dir, std::f32::consts::FRAC_PI_2 as f64, &mut |p| {
             s.walk_target_value(me, p) as f64
@@ -70,7 +70,7 @@ pub fn target_swim_pos(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
     let mut target: Option<[f64; 3]> = None;
     for (h, v) in SWIM_XY_DISTANCE_TIERS {
         target = match fallback {
-            // RANDOM: this draws from the mob's generator.
+            // This draws from the mob's generator.
             None => random_swimmable_pos(sim, me, h, v),
             Some(f) => {
                 let p = sim.entities[me].pos;

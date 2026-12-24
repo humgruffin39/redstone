@@ -79,7 +79,7 @@ impl Sim {
     pub(crate) fn ageable_finalize_spawn(&mut self, i: usize) {
         self.default_group(Some(0.05));
         let Some(mut g) = self.group_data() else { return };
-        // RANDOM: this draws only past the first mob of the group.
+        // This draws only past the first mob of the group.
         if let Some(chance) = g.baby_chance
             && g.size > 0
             && self.random.next_float() <= chance

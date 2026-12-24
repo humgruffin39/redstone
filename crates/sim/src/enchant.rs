@@ -1310,7 +1310,7 @@ impl Sim {
         let id = types[k].clone();
         if id == "minecraft:lightning_bolt" {
             let uid = self.summon_lightning([p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5], false);
-            // RANDOM: the yaw `snapTo` draws.
+            // The yaw `snapTo` draws.
             self.random.next_float();
             if let Some(i) = self.index_of(uid) {
                 self.set_entity_pos(i, pos);

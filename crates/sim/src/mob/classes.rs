@@ -31,7 +31,7 @@ impl Sim {
         let m = self.mob(i);
         if m.forced_age_timer > 0 {
             if m.forced_age_timer % 4 == 0 {
-                // RANDOM: the draws place the particle.
+                // The draws place the particle.
                 self.random_xyz(i, 1.0);
             }
             self.mob_mut(i).forced_age_timer -= 1;
@@ -49,7 +49,7 @@ impl Sim {
         let t = self.mob(i).age_lock_particle_timer;
         if t > 0 {
             if t % 2 == 0 {
-                // RANDOM: the draws place the particle.
+                // The draws place the particle.
                 self.random_xyz(i, 1.0);
             }
             self.mob_mut(i).age_lock_particle_timer -= 1;
@@ -94,7 +94,7 @@ impl Sim {
             self.mob_mut(i).in_love -= 1;
             if self.mob(i).in_love % 10 == 0 {
                 let r = &mut self.entities[i].random;
-                // RANDOM: the draws give the heart particle its speed and then its place.
+                // The draws give the heart particle its speed and then its place.
                 r.next_gaussian();
                 r.next_gaussian();
                 r.next_gaussian();
@@ -505,7 +505,7 @@ impl Sim {
             return false;
         }
         let br = if self.is_thundering() { self.raw_brightness(pos, 10) } else { self.light_magic_brightness(pos) };
-        // RANDOM: a `UniformInt` draws and a `ConstantInt` does not.
+        // A `UniformInt` draws and a `ConstantInt` does not.
         br <= match self.dimension_type().monster_spawn_light_test {
             LightTest::Uniform(min, max) => self.random.next_int_between(min, max),
             LightTest::Constant(n) => n,

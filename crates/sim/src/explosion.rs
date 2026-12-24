@@ -575,7 +575,7 @@ impl Sim {
                 if trigger && !self.p.flag(s, P::Powered) {
                     let open = self.p.flag(s, P::Open);
                     self.set_block(pos, self.p.with_flag(s, P::Open, !open), flag::ALL);
-                    // RANDOM: the sound's pitch.
+                    // The sound's pitch.
                     self.random.next_float();
                     let event = if open { GameEvent::BlockClose } else { GameEvent::BlockOpen };
                     self.game_event_at(event, pos, Context::state(s));

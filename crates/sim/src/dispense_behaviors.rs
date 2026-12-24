@@ -117,7 +117,7 @@ impl Sim {
         let at = [front.x as f64 + 0.5, front.y as f64, front.z as f64 + 0.5];
         let Some(uid) = self.summon_living("minecraft:armor_stand", at, &LivingOptions::default()) else { return };
         let i = self.index_of(uid).expect("the armor stand");
-        // RANDOM: `snapTo`'s yaw, which the facing then replaces.
+        // `snapTo`'s yaw, which the facing then replaces.
         let yaw = crate::minecart::wrap_degrees(self.random.next_float() * 360.0);
         let l = self.living_mut(i);
         l.y_rot_o = yaw;
@@ -137,7 +137,7 @@ impl Sim {
             if self.is_alive(j) && !chest && tamed {
                 let uid = self.entities[j].uid;
                 self.horse_set_chest(uid, true);
-                // RANDOM: the sound's pitch.
+                // The sound's pitch.
                 self.random.next_float();
                 self.random.next_float();
                 st.count -= 1;
@@ -228,7 +228,7 @@ impl Sim {
             return false;
         }
         for _ in 0..5 {
-            // RANDOM: x and z of each of the five splash particles.
+            // X and z of each of the five splash particles.
             self.random.next_double();
             self.random.next_double();
         }

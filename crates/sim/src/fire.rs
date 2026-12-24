@@ -62,7 +62,7 @@ impl Sim {
             return false;
         }
         if !level_facing {
-            // RANDOM: `getRandomAxis`. Which way the game looks first does not change whether a
+            // `getRandomAxis`. Which way the game looks first does not change whether a
             // frame is found.
             self.random.next_int(2);
         }

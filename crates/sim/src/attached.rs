@@ -793,7 +793,7 @@ impl Sim {
         }
         if let Some(st) = item {
             self.remove_framed_map(i, &st);
-            // RANDOM: this.random.nextFloat() < this.dropChance, from the frame's own generator.
+            // This.random.nextFloat() < this.dropChance, from the frame's own generator.
             let r = self.entities[i].random.next_float();
             if drop_chance > 0.0 && drop_chance < 1.0 {
                 let at = self.attached(i).pos;
@@ -1055,7 +1055,7 @@ impl Sim {
         };
         let largest = fits.iter().map(area).max()?;
         fits.retain(|k| area(k) >= largest);
-        // RANDOM: Util.getRandomSafe(potentialVariants, candidate.random), a nextInt(size) from
+        // Util.getRandomSafe(potentialVariants, candidate.random), a nextInt(size) from
         // the painting's own generator.
         let k = random.next_int(fits.len() as i32) as usize;
         if fits.len() > 1 {
@@ -1132,7 +1132,7 @@ impl Sim {
         // `EntityType.create` makes the entity, then draws its spawn yaw.
         let uid = self.new_entity_id();
         let random = self.new_entity_random();
-        // RANDOM: Mth.wrapDegrees(level.getRandom().nextFloat() * 360.0F), the yaw `snapTo`
+        // Mth.wrapDegrees(level.getRandom().nextFloat() * 360.0F), the yaw `snapTo`
         // replaces at once.
         self.random.next_float();
         let mut a = Attached::new(AttachedKind::Cushion { color }, Pos::new(cell(at[0]), cell(at[1]), cell(at[2])), Dir::South);

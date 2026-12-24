@@ -387,7 +387,7 @@ impl Sim {
             _ => e.silent,
         };
         if !silent {
-            // RANDOM: the sound's pitch.
+            // The sound's pitch.
             e.random.next_float();
             e.random.next_float();
         }
@@ -522,7 +522,7 @@ impl Sim {
     pub(crate) fn redstone_ore_interact(&mut self, s: StateId, at: Pos) {
         for d in rdk_core::Dir::ALL {
             if !self.p.has_flag(self.get(at.offset(d)), rdk_core::data::flags::SOLID_RENDER) {
-                // RANDOM: the particle's place along the side, which the server draws too.
+                // The particle's place along the side, which the server draws too.
                 self.random.next_float();
                 self.random.next_float();
             }
@@ -629,7 +629,7 @@ impl Sim {
                         if self.entity_type_id(i) != "minecraft:frostbite" {
                             self.make_stuck(i, [0.9f32 as f64, 1.5, 0.9f32 as f64]);
                         }
-                        // RANDOM: moving sideways, it may throw a snowflake, with two draws for its
+                        // Moving sideways, it may throw a snowflake, with two draws for its
                         // speed.
                         let v = self.known_movement(i);
                         if v[0] != 0.0 || v[2] != 0.0 {

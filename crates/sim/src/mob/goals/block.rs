@@ -71,7 +71,7 @@ impl MoveToBlock {
         self.move_mob_to_block(sim, me);
         self.try_ticks = 0;
         let r = &mut sim.entities[me].random;
-        // RANDOM: the inner `nextInt` draws first.
+        // The inner `nextInt` draws first.
         let inner = r.next_int(1200) + 1200;
         self.max_stay_ticks = r.next_int(inner) + 1200;
     }
@@ -268,7 +268,7 @@ impl Goal for RemoveBlockGoal {
         if self.ticks_since_reached_goal > 0 {
             sim.entities[me].vel[1] = 0.3;
             let r = &mut sim.entities[me].random;
-            // RANDOM: the draws spread the egg particles.
+            // The draws spread the egg particles.
             r.next_float();
             r.next_float();
             r.next_float();
@@ -284,7 +284,7 @@ impl Goal for RemoveBlockGoal {
             sim.remove_block(eat, false);
             for _ in 0..20 {
                 let r = &mut sim.entities[me].random;
-                // RANDOM: the draws are the speed of a poof particle.
+                // The draws are the speed of a poof particle.
                 r.next_gaussian();
                 r.next_gaussian();
                 r.next_gaussian();

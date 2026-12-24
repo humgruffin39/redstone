@@ -857,7 +857,7 @@ impl Sim {
             }
             read.extend(["Offers", "Gossips", "VillagerData", "VillagerDataFinalized"]);
         } else if self.living(i).id == "minecraft:zombie_villager" {
-            // RANDOM: `VILLAGER_PROFESSION.getRandom(this.random)`, only when the data is missing.
+            // `VILLAGER_PROFESSION.getRandom(this.random)`, only when the data is missing.
             let data = self.villager_data_from_nbt(input, |sim| VillagerData {
                 profession: Profession::ALL[sim.entities[i].random.next_int(15) as usize],
                 ..Default::default()

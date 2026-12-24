@@ -67,7 +67,7 @@ impl Sim {
         if self.creeper_mut(i).is_none() {
             return false;
         }
-        // RANDOM: this draws the pitch of the igniting sound.
+        // This draws the pitch of the igniting sound.
         self.entities[i].random.next_float();
         if let Some(c) = self.creeper_mut(i) {
             c.ignited = true;

@@ -33,7 +33,7 @@ impl Sim {
                 }
             }
             "AmethystBlock" | "AmethystClusterBlock" => {
-                // RANDOM: the chime's pitch.
+                // The chime's pitch.
                 self.random.next_float();
             }
             "SpeleothemBlock" => {

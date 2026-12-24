@@ -100,7 +100,7 @@ impl Goal for RandomStandGoal {
         if self.next_stand > 0 && sim.entities[me].random.next_int(1000) < self.next_stand {
             let kind = sim.mob_kind(me);
             self.next_stand = -kind.horse_ambient_stand_interval();
-            // RANDOM: this draws only when the horse is not immobile.
+            // This draws only when the horse is not immobile.
             !kind.is_immobile(sim, me) && sim.entities[me].random.next_int(10) == 0
         } else {
             false

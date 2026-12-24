@@ -109,10 +109,10 @@ impl Sim {
     /// Copies only the draws from the level's generator.
     fn dispense_success_sound(&mut self, behavior: &Value) {
         match behavior_type(behavior) {
-            // RANDOM: the pitch.
+            // The pitch.
             "ignite" => _ = self.random.next_float(),
             "shoot_projectile" => {
-                // RANDOM: the volume, then the pitch.
+                // The volume, then the pitch.
                 for k in ["volume", "pitch"] {
                     if let Some(v) = behavior.get("sound").and_then(|s| s.get(k)) {
                         self.float_provider(v, crate::enchant::Rng::Level);
@@ -354,7 +354,7 @@ impl Sim {
             if !self.in_bounds(at) {
                 return None;
             }
-            // RANDOM: the sound's pitch.
+            // The sound's pitch.
             self.random.next_float();
             self.random.next_float();
             return Some(at);

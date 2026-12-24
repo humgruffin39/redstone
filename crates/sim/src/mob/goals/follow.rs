@@ -130,7 +130,7 @@ pub struct FollowFlockLeaderGoal {
 }
 
 impl FollowFlockLeaderGoal {
-    /// RANDOM: this draws the first wait.
+    /// This draws the first wait.
     pub fn new(sim: &mut Sim, i: usize) -> FollowFlockLeaderGoal {
         FollowFlockLeaderGoal { time_to_recalc_path: 0, next_start_tick: FollowFlockLeaderGoal::next_start_tick(sim, i) }
     }

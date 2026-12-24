@@ -335,7 +335,7 @@ impl Sim {
     pub(crate) fn egg_hatch(&mut self, i: usize) {
         let at = self.entities[i].block_pos();
         let r = &mut self.entities[i].random;
-        // RANDOM: `this.random.nextInt(8) == 0`, then `this.random.nextInt(32) == 0` for four
+        // `this.random.nextInt(8) == 0`, then `this.random.nextInt(32) == 0` for four
         // chickens.
         let hatch = r.next_int(8) == 0;
         let count = if hatch && r.next_int(32) == 0 { 4 } else { 1 };
@@ -393,7 +393,7 @@ impl Sim {
         let to = self.entities[i].old_pos;
         let cooldown = player && self.entities[i].portal_cooldown > 0;
         if player {
-            // RANDOM: `this.random.nextFloat() < 0.05F` for an endermite.
+            // `this.random.nextFloat() < 0.05F` for an endermite.
             let mite = self.entities[i].random.next_float() < 0.05f32;
             let p = self.entities[i].block_pos();
             self.chance(p, "an ender pearl brings an endermite or not, by chance");
@@ -524,7 +524,7 @@ impl Sim {
         };
         let i = self.owned_arrow(mob, &ammo, weapon);
         let difficulty = self.difficulty_id() as f64;
-        // RANDOM: `power * 2.0F + this.random.triangle(difficulty.getId() * 0.11, 0.57425)`.
+        // `power * 2.0F + this.random.triangle(difficulty.getId() * 0.11, 0.57425)`.
         let t = self.entities[i].random.triangle(difficulty * 0.11, 0.57425);
         self.arrow_state_mut(i).base_damage = (power * 2.0) as f64 + t;
         i
@@ -572,7 +572,7 @@ impl Sim {
         self.shoot(arrow, [xd, yd + dist * (0.05 * 4.0), zd], 1.6, uncertainty);
         // `spawnProjectileUsingShoot`.
         self.projectile_spawned(arrow, &ammo);
-        // RANDOM: `1.0F / (this.getRandom().nextFloat() * 0.4F + 0.8F)`, the pitch of the shot.
+        // `1.0F / (this.getRandom().nextFloat() * 0.4F + 0.8F)`, the pitch of the shot.
         self.entities[mob].random.next_float();
         arrow
     }
@@ -721,7 +721,7 @@ impl Sim {
                     self.shoot(k, d, power, uncertainty);
                     // `getShotPitch`: the first shot draws nothing.
                     if index != 0 {
-                        // RANDOM: `1.0F / (random.nextFloat() * 0.5F + 1.8F) + base`, on the
+                        // `1.0F / (random.nextFloat() * 0.5F + 1.8F) + base`, on the
                         // generator of the shooter.
                         self.entities[shooter].random.next_float();
                     }
@@ -832,7 +832,7 @@ impl Sim {
         let dist = (xd * xd + zd * zd).sqrt() * 0.2f32 as f64;
         self.shoot(i, [xd, yd + dist, zd], 1.5, 10.0);
         if !self.living(mob).silent {
-            // RANDOM: `1.0F + (this.random.nextFloat() - this.random.nextFloat()) * 0.2F`, the
+            // `1.0F + (this.random.nextFloat() - this.random.nextFloat()) * 0.2F`, the
             // pitch of the sound.
             let r = &mut self.entities[mob].random;
             r.next_float();

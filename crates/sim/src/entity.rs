@@ -1305,7 +1305,7 @@ impl Sim {
         if roll != 0 {
             return;
         }
-        // RANDOM: the sound's pitch.
+        // The sound's pitch.
         self.random.next_float();
         let eggs = self.p.data.get(s, "eggs").and_then(|v| v.parse::<i32>().ok()).unwrap_or(1);
         if eggs <= 1 {

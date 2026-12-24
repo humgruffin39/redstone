@@ -366,7 +366,7 @@ impl Sim {
         }
         let own = new.and_then(|s| equippable_slot(&s.item));
         if !self.living(i).silent && own == Some(slot) {
-            // RANDOM: the draw is the seed of the equip sound.
+            // The draw is the seed of the equip sound.
             self.entities[i].random.next_long();
         }
         let player = self.player_state(i).is_some();
@@ -376,7 +376,7 @@ impl Sim {
         }
     }
 
-    /// RANDOM: the draws come from the level's generator, as `finalizeSpawn` passes it.
+    /// The draws come from the level's generator, as `finalizeSpawn` passes it.
     pub fn mob_populate_default_armor(&mut self, i: usize, diff: &DifficultyInstance) {
         if self.random.next_float() < 0.15 * diff.special_multiplier() {
             let mut kind = self.random.next_int(3);
@@ -451,7 +451,7 @@ impl Sim {
             if !preserve && damageable(self, &st) {
                 let max = self.max_damage(&st);
                 let r = &mut self.entities[i].random;
-                // RANDOM: the inner `nextInt` draws first.
+                // The inner `nextInt` draws first.
                 let inner = r.next_int((max - 3).max(1));
                 let worn = r.next_int(1 + inner);
                 self.set_damage_value(&mut st, max - worn);

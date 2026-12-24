@@ -229,7 +229,7 @@ impl Goal for BreakDoorGoal {
 
     fn tick(&mut self, sim: &mut Sim, me: usize) {
         self.base.tick(sim, me);
-        // RANDOM: the draw decides on a sound (level event 1019) and an arm swing, which draw
+        // The draw decides on a sound (level event 1019) and an arm swing, which draw
         // nothing more.
         let _ = sim.entities[me].random.next_int(20) == 0;
         self.break_time += 1;

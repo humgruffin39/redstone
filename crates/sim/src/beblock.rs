@@ -416,7 +416,7 @@ impl Sim {
             self.jukebox_song_changed(pos, self.block(s));
         } else {
             if ticks % 20 == 0 {
-                // RANDOM: `spawnMusicParticles` draws the colour from the level's generator, after
+                // `spawnMusicParticles` draws the colour from the level's generator, after
                 // the event.
                 self.game_event_at(GameEvent::JukeboxPlay, pos, Context::state(s));
                 self.random.next_int(4);
@@ -541,7 +541,7 @@ impl Sim {
         if changed {
             self.block_entity_super_changed(pos);
         }
-        // RANDOM: `level.getRandom().nextDouble() < 0.005`, whether the hive hums.
+        // `level.getRandom().nextDouble() < 0.005`, whether the hive hums.
         if inside {
             self.random.next_double();
         }
@@ -605,7 +605,7 @@ impl Sim {
     /// `ContainerOpenersCounter.onOpen` and `onClose`. A chest's left half is silent.
     fn container_lid(&mut self, pos: Pos, s: StateId, open: bool) {
         if !self.p.info(s).is_a("ChestBlock") || self.p.text(s, P::Type) != "left" {
-            // RANDOM: `level.getRandom().nextFloat() * 0.1F + 0.9F` for the pitch.
+            // `level.getRandom().nextFloat() * 0.1F + 0.9F` for the pitch.
             self.random.next_float();
         }
         if self.p.info(s).is_a("BarrelBlock") {

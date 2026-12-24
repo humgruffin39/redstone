@@ -88,7 +88,7 @@ impl MobKind for Chicken {
         sim.mob_mut(i).set_malus(PathType::Water, 0.0);
     }
 
-    /// RANDOM: both variants come from the level's generator.
+    /// Both variants come from the level's generator.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         let p = sim.entities[i].block_pos();
         if let Some(v) = sim.spawn_variant("minecraft:chicken_variant", p) {
@@ -117,7 +117,7 @@ impl MobKind for Chicken {
         }
         if laying && ext(sim, i).egg_time <= 0 {
             if drop_gift(sim, i, "minecraft:gameplay/chicken_lay") {
-                // RANDOM: these draw the pitch of the sound.
+                // These draw the pitch of the sound.
                 let r = &mut sim.entities[i].random;
                 r.next_float();
                 r.next_float();

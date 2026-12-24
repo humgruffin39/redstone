@@ -239,12 +239,12 @@ impl Sim {
                         self.award_used(i, &h.item);
                     }
                     self.set_block(pos, self.air(), flag::ALL | flag::IMMEDIATE);
-                    // RANDOM: the sound's pitch.
+                    // The sound's pitch.
                     self.random.next_float();
                     if is(held, "minecraft:flint_and_steel") {
                         self.hand_hurt(1);
                     } else {
-                        // RANDOM: a fire charge's sound draws twice.
+                        // A fire charge's sound draws twice.
                         self.random.next_float();
                         self.hand_consume(1);
                     }

@@ -141,7 +141,7 @@ impl Sim {
     }
 
     fn cube_sound_pitch(&mut self, i: usize) {
-        // RANDOM: the pitch takes two draws, whatever the sound.
+        // The pitch takes two draws, whatever the sound.
         let r = &mut self.entities[i].random;
         r.next_float();
         r.next_float();
@@ -220,11 +220,11 @@ impl Sim {
             }
             let r = &mut self.entities[i].random;
             for _ in 0..n {
-                // RANDOM: two draws place each particle.
+                // Two draws place each particle.
                 r.next_float();
                 r.next_float();
             }
-            // RANDOM: two draws make the pitch of the squish sound.
+            // Two draws make the pitch of the squish sound.
             r.next_float();
             r.next_float();
             self.cube_mut(i).target_squish = -0.5;
@@ -262,7 +262,7 @@ impl Sim {
         let uid = self.entities[i].uid;
         let src = DamageSource { kind: "minecraft:mob_attack", direct: Some(uid), causing: Some(uid), at: None };
         if self.living_hurt(target, &src, dmg) {
-            // RANDOM: two draws make the pitch of the attack sound.
+            // Two draws make the pitch of the attack sound.
             let r = &mut self.entities[i].random;
             r.next_float();
             r.next_float();
@@ -298,7 +298,7 @@ impl Sim {
             self.share_team(i, j);
             // `setUpSplitCube`.
             self.cube_set_size(j, half, true);
-            // RANDOM: the yaw of the child is drawn from the parent.
+            // The yaw of the child is drawn from the parent.
             let yaw = self.entities[i].random.next_float() * 360.0;
             let at = [parent_pos[0] + xd as f64, parent_pos[1] + 0.5, parent_pos[2] + zd as f64];
             self.set_entity_pos(j, at);
@@ -355,7 +355,7 @@ impl Sim {
         self.entities[to].portal_cooldown = self.entities[from].portal_cooldown;
     }
 
-    /// RANDOM: the size is drawn from the level's generator.
+    /// The size is drawn from the level's generator.
     fn cube_set_spawn_size(&mut self, i: usize) {
         let mut scale = self.random.next_int(3);
         if scale < 2 {

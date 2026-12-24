@@ -310,7 +310,7 @@ impl LongJump {
 
     fn optimal_jump_vector(sim: &mut Sim, me: usize, target: [f64; 3]) -> Option<[f64; 3]> {
         let mut angles = ALLOWED_ANGLES.to_vec();
-        // RANDOM: `Util.shuffledCopy` swaps from the end, so this order of the draws matters.
+        // `Util.shuffledCopy` swaps from the end, so this order of the draws matters.
         let r = &mut sim.entities[me].random;
         for k in (2..=angles.len()).rev() {
             let j = r.next_int(k as i32) as usize;
@@ -652,20 +652,20 @@ impl MobKind for Breeze {
 
     fn tick_pre(&self, sim: &mut Sim, i: usize) {
         if matches!(pose(sim, i), BreezePose::Shooting | BreezePose::Inhaling | BreezePose::Standing) {
-            // RANDOM: `emitGroundParticles(1 + this.getRandom().nextInt(1))`. A bound of 1 still
+            // `emitGroundParticles(1 + this.getRandom().nextInt(1))`. A bound of 1 still
             // draws.
             sim.entities[i].random.next_int(1);
         }
         let st = ext(sim, i).sound_tick;
         let st = if st == 0 {
-            // RANDOM: `nextIntBetweenInclusive(1, 80)`.
+            // `nextIntBetweenInclusive(1, 80)`.
             sim.entities[i].random.next_int(80) + 1
         } else {
             st - 1
         };
         ext_mut(sim, i).sound_tick = st;
         if st == 0 {
-            // RANDOM: `playWhirlSound` draws the pitch and then the volume.
+            // `playWhirlSound` draws the pitch and then the volume.
             let r = &mut sim.entities[i].random;
             r.next_float();
             r.next_float();

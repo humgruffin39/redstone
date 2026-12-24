@@ -97,7 +97,7 @@ impl Sim {
             "cooldown" => {
                 self.set_block(pos, self.with_phase(s, "inactive"), flag::ALL);
                 if !self.waterlogged(s) {
-                    // RANDOM: `level.getRandom().nextFloat() * 0.2F + 0.8F`, the pitch of the
+                    // `level.getRandom().nextFloat() * 0.2F + 0.8F`, the pitch of the
                     // sound.
                     self.random.next_float();
                 }
@@ -128,7 +128,7 @@ impl Sim {
         }
         self.game_event_at(GameEvent::SculkSensorTendrilsClicking, pos, Context::source(source));
         if !self.waterlogged(s) {
-            // RANDOM: `level.getRandom().nextFloat() * 0.2F + 0.8F`, the pitch of the sound.
+            // `level.getRandom().nextFloat() * 0.2F + 0.8F`, the pitch of the sound.
             self.random.next_float();
         }
     }
@@ -170,7 +170,7 @@ impl Sim {
         // `trySummonWarden`.
         let summoned = warning >= 4 && self.try_spawn_mob(&SpawnMob::warden(pos)).is_some();
         if !summoned && (1..=4).contains(&warning) {
-            // RANDOM: `Mth.randomBetweenInclusive(level.getRandom(), -10, 10)` for x, y and z in
+            // `Mth.randomBetweenInclusive(level.getRandom(), -10, 10)` for x, y and z in
             // `playWardenReplySound`.
             for _ in 0..3 {
                 self.random.next_int(21);
@@ -355,7 +355,7 @@ impl Sim {
             self.set_block(p, self.p.data.with(s, "bloom", "true"), flag::ALL);
             let block = self.block(s);
             self.schedule(p, block, 8, priority::NORMAL);
-            // RANDOM: `0.6F + random.nextFloat() * 0.4F`, the pitch of the bloom sound.
+            // `0.6F + random.nextFloat() * 0.4F`, the pitch of the bloom sound.
             self.random.next_float();
         }
     }

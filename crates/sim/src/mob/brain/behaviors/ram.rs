@@ -206,7 +206,7 @@ impl RamTarget {
 
     fn finish_ram(&self, sim: &mut Sim, me: usize) {
         let (lo, hi) = (self.rammer.time_between_rams)(sim, me);
-        // RANDOM: this draws from the level's generator, not the mob's.
+        // This draws from the level's generator, not the mob's.
         let cooldown = super::idle::sample(&mut sim.random, lo, hi);
         let b = sim.brain_mut(me);
         b.set(Memory::RamCooldownTicks, MemoryValue::Int(cooldown));

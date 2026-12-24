@@ -209,7 +209,7 @@ fn activate(sim: &mut Sim, i: usize, player: usize) {
     let uid = sim.entities[player].uid;
     sim.brain_mut(i).set(Memory::AttackTarget, MemoryValue::Entity(uid));
     sim.mob_game_event(i, GameEvent::EntityAction);
-    // RANDOM: `makeSound` draws a voice pitch.
+    // `makeSound` draws a voice pitch.
     sim.voice_pitch(i);
     ext_mut(sim, i).active = true;
 }
@@ -217,7 +217,7 @@ fn activate(sim: &mut Sim, i: usize, player: usize) {
 fn deactivate(sim: &mut Sim, i: usize) {
     sim.brain_mut(i).erase(Memory::AttackTarget);
     sim.mob_game_event(i, GameEvent::EntityAction);
-    // RANDOM: `makeSound` draws a voice pitch.
+    // `makeSound` draws a voice pitch.
     sim.voice_pitch(i);
     ext_mut(sim, i).active = false;
 }
@@ -234,7 +234,7 @@ fn stop_in_place(sim: &mut Sim, i: usize) {
 }
 
 fn tear_down(sim: &mut Sim, i: usize) {
-    // RANDOM: `makeSound` draws a voice pitch.
+    // `makeSound` draws a voice pitch.
     sim.voice_pitch(i);
     sim.remove_entity(i);
 }
@@ -242,7 +242,7 @@ fn tear_down(sim: &mut Sim, i: usize) {
 fn death_effects(sim: &mut Sim, i: usize, src: &DamageSource) {
     blame(sim, i, src);
     sim.living_die(i, src);
-    // RANDOM: `makeSound` draws a voice pitch.
+    // `makeSound` draws a voice pitch.
     sim.voice_pitch(i);
 }
 
@@ -423,7 +423,7 @@ impl MobKind for Creaking {
             if !now {
                 stop_in_place(sim, i);
             }
-            // RANDOM: `makeSound` draws a voice pitch.
+            // `makeSound` draws a voice pitch.
             sim.voice_pitch(i);
         }
         ext_mut(sim, i).can_move = now;
@@ -473,7 +473,7 @@ impl MobKind for Creaking {
             if player.is_some() {
                 sim.heart_creaking_hurt(home);
             }
-            // RANDOM: `playHurtSound` draws a voice pitch.
+            // `playHurtSound` draws a voice pitch.
             sim.voice_pitch(i);
         }
         true
@@ -690,11 +690,11 @@ impl Sim {
         let uid = self.entities[g].uid;
         self.heart(be).creaking = Some((uid, true));
         self.heart_changed(be);
-        // RANDOM: `makeSound` draws a voice pitch.
+        // `makeSound` draws a voice pitch.
         self.voice_pitch(g);
     }
 
-    /// RANDOM: the particles are not simulated, but their draws come from the level's generator.
+    /// The particles are not simulated, but their draws come from the level's generator.
     fn heart_emit_particles(&mut self, _pos: Pos, be: u64, count: i32, _towards_creaking: bool) {
         if self.heart_protector(be).is_none() {
             return;

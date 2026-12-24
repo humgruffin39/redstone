@@ -351,7 +351,7 @@ impl Sim {
         let uid = self.summon_mob("ender_dragon", to, &MobOptions { reason: None, ..Default::default() })?;
         self.dragon_set_in_fight(uid);
         self.dragon_set_phase(uid, DragonPhase::HoldingPattern);
-        // RANDOM: the yaw.
+        // The yaw.
         let yaw = self.random.next_float() * 360.0;
         if let Some(l) = self.living_by_id_mut(uid) {
             l.y_rot = yaw;
