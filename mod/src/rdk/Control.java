@@ -55,7 +55,9 @@ final class Control implements Runnable {
 
     @Override
     public void run() {
-        try (ServerSocket listener = new ServerSocket(port, 1, InetAddress.getLoopbackAddress())) {
+        // Fabric's downloaded launcher sets `java.net.preferIPv6Addresses`, which can make `getLoopbackAddress` ::1.
+        byte[] loopback = {127, 0, 0, 1};
+        try (ServerSocket listener = new ServerSocket(port, 1, InetAddress.getByAddress(loopback))) {
             Rdk.LOG.info("rdk listening on {}", port);
             while (true) {
                 try (Socket socket = listener.accept()) {
