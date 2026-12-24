@@ -342,7 +342,6 @@ const COPIED: &[(&str, &str)] = &[
     ("HoneyBlock", "fallOn"),
     ("IcicleBlock", "fallOn"),
     ("PointedDripstoneBlock", "fallOn"),
-    ("IcicleBlock", "fallOn"),
     ("PowderSnowBlock", "fallOn"),
     ("SlimeBlock", "fallOn"),
     ("TurtleEggBlock", "fallOn stepOn"),
@@ -433,7 +432,7 @@ const COPIED: &[(&str, &str)] = &[
     ("MossyCarpetBlock", "getStateForPlacement setPlacedBy"),
     ("MovingPistonBlock", "useWithoutItem"),
     ("MultifaceBlock", "canBeReplaced getStateForPlacement"),
-    ("PathBlock", "canSurvive getStateForPlacement"),
+    ("PathBlock", "getStateForPlacement"),
     ("PitcherCropBlock", "canBeReplaced getStateForPlacement setPlacedBy"),
     ("PotentSulfurBlock", "getStateForPlacement"),
     ("RespawnAnchorBlock", "useWithoutItem"),
@@ -548,7 +547,7 @@ const COPIED: &[(&str, &str)] = &[
     ("HopperBlock", "useWithoutItem"),
     ("IceBlock", "playerDestroy"),
     ("JigsawBlock", "useWithoutItem"),
-    ("JukeboxBlock", "setPlacedBy useItemOn"),
+    ("JukeboxBlock", "useItemOn"),
     ("LecternBlock", "useItemOn useWithoutItem"),
     ("LoomBlock", "useWithoutItem"),
     ("MovingPistonBlock", "destroy"),
@@ -679,7 +678,7 @@ pub fn entity_lines(data: &GameData) -> Vec<(String, Copy)> {
         .collect()
 }
 
-/// Entries of the copied list that the game's blocks do not have: a misspelt or renamed one would
+/// Entries of the copied list that come twice or that the game's blocks do not have: a misspelt or renamed one would
 /// hide a method as copied.
 pub fn stale_entries(data: &GameData) -> Vec<String> {
     let mut have = std::collections::HashSet::new();
@@ -691,10 +690,11 @@ pub fn stale_entries(data: &GameData) -> Vec<String> {
         }
     }
     let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for (c, ms) in COPIED {
         for m in ms.split_whitespace() {
             let m = m.trim_start_matches('~');
-            if !have.contains(&(c.to_string(), m.to_string())) {
+            if !have.contains(&(c.to_string(), m.to_string())) || !seen.insert((c, m)) {
                 out.push(format!("{c}.{m}"));
             }
         }
