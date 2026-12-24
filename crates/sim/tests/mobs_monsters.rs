@@ -180,7 +180,7 @@ fn a_big_slime_splits_when_it_dies() {
         assert_eq!(t.sim.cube_size_by_id(*kid), Some(2));
         assert_eq!(t.health(*kid), 4.0);
         let yaw = r.next_float() * 360.0;
-        let l = t.sim.living_by_id(*kid).unwrap();
+        assert_eq!(t.sim.living_by_id(*kid).unwrap().y_rot_o, yaw);
         // The child has already ticked once since it started at `(i % 2 - 0.5F) * width / 2` and
         // `(i / 2 - 0.5F) * width / 2`, so the check is not exact.
         let off = 0.52f32 * 4.0 / 2.0;
@@ -189,7 +189,6 @@ fn a_big_slime_splits_when_it_dies() {
         let p = t.pos(*kid);
         assert!((p[0] - (at[0] + xd as f64)).abs() < 0.5, "kid {k} at {p:?}");
         assert!((p[2] - (at[2] + zd as f64)).abs() < 0.5, "kid {k} at {p:?}");
-        let _ = (l, yaw);
     }
 }
 

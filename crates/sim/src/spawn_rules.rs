@@ -497,3 +497,22 @@ impl Sim {
         pos.y < self.dimension_type().sea_level + 4 && self.below_has_tag(pos, "minecraft:sand") && self.is_bright_enough_to_spawn(pos)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The `isValidSpawn` of `Blocks`.
+    #[test]
+    fn brittle_ice_takes_polar_bears_and_honey_nothing() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");
+        let text = std::fs::read_to_string(path).unwrap_or_else(|_| panic!("no game data at {path}"));
+        let data = std::sync::Arc::new(rdk_core::data::GameData::from_json(&text).expect("game data"));
+        let sim = Sim::new(data.clone(), crate::Rules::detect(&data));
+        for (floor, bear, zombie) in [("stone", true, true), ("brittle_ice", true, false), ("honey_block", false, false)] {
+            let s = data.id_of(&rdk_core::BlockState::parse(floor).unwrap()).unwrap();
+            let allowed = ["minecraft:polar_bear", "minecraft:zombie"].map(|id| sim.is_valid_spawn(s, id));
+            assert_eq!(allowed, [bear, zombie], "{floor}");
+        }
+    }
+}

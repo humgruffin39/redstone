@@ -143,7 +143,7 @@ pub struct Living {
     /// The `_o` fields hold the values of the previous tick.
     pub y_rot: f32,
     pub x_rot: f32,
-    pub(crate) y_rot_o: f32,
+    pub y_rot_o: f32,
     pub(crate) x_rot_o: f32,
     pub y_body_rot: f32,
     pub(crate) y_body_rot_o: f32,

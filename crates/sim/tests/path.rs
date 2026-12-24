@@ -461,8 +461,15 @@ fn a_mob_that_reaches_a_node_is_not_stuck() {
 
 #[test]
 fn evaluators_differ_only_in_their_kind() {
-    let e = NodeEvaluator::new(EvaluatorKind::Walk);
-    assert!(e.can_pass_doors && !e.can_open_doors && !e.can_float && !e.can_walk_over_fences);
+    for kind in [
+        EvaluatorKind::Walk,
+        EvaluatorKind::Amphibious { prefers_shallow_swimming: true, frog: false },
+        EvaluatorKind::Swim { allow_breaching: true },
+        EvaluatorKind::Fly,
+    ] {
+        let e = NodeEvaluator::new(kind);
+        assert!(e.can_pass_doors && !e.can_open_doors && !e.can_float && !e.can_walk_over_fences, "{e:?}");
+    }
 }
 
 /// `recomputePath` calls `createPath(targetPos, reachRange)`, which `GroundPathNavigation`

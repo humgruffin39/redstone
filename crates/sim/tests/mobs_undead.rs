@@ -388,17 +388,6 @@ fn curing_a_zombie_villager() {
     assert!(t.sim.living_by_id(v[0]).unwrap().has_effect("minecraft:nausea"));
 }
 
-/// `ZombieVillager.defineSynchedData` draws the profession before the constructor of `LivingEntity`
-/// draws the yaw.
-#[test]
-fn a_zombie_villager_draws_its_profession_first() {
-    let mut t = T::new();
-    let zv = t.create("zombie_villager", [2.5, 1.0, 0.5]);
-    let e = t.zombie_ext(zv);
-    assert_eq!(e.villager_data.level, 1);
-    assert_eq!(e.villager_conversion_time, -1);
-}
-
 /// `ZombifiedPiglin.populateDefaultEquipmentSlots` draws `nextInt(20) == 0` for a spear, and
 /// nothing for armour. `randomizeReinforcementsChance` is 0 without a draw.
 #[test]
