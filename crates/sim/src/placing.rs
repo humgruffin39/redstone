@@ -544,6 +544,7 @@ impl Sim {
         let (at, s) = self.place_for_click(item_block, wall, click)?;
         // `getStateForPlacement` draws before `canPlace` finds something in the way.
         let s = self.placement_draws(s, at);
+        self.path_push(item_block, s, at);
         if !self.unobstructed(s, at) {
             return None;
         }
@@ -566,6 +567,7 @@ impl Sim {
         let Some(ctx) = self.update_placement_context(item_block, ctx) else { return false };
         let Some(s) = self.placement_state_for(item_block, wall, &ctx) else { return false };
         let s = self.placement_draws(s, ctx.pos);
+        self.path_push(item_block, s, ctx.pos);
         self.unobstructed(s, ctx.pos) && self.place_state_by(item_block, ctx.pos, s, Some(held), None).is_some()
     }
 }

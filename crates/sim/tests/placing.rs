@@ -359,6 +359,20 @@ fn a_path_under_a_block_turns_to_dirt_and_plants_take_a_body() {
     assert_eq!(t.prop((6, 1, 0), "face"), "floor");
 }
 
+/// `PathBlock.getStateForPlacement` calls `pushEntitiesUp` before `BlockItem.canPlace` looks for
+/// entities. A cow is 1.4 tall, so it reaches the sixteenth that dirt adds to a path.
+#[test]
+fn a_path_that_turns_to_dirt_lifts_who_stands_there() {
+    for (above, block, at) in [("stone", "dirt", 2.0), ("air", "air", 1.0)] {
+        let mut t = T::new();
+        t.put((0, 2, 0), above);
+        let cow = t.sim.summon_mob("minecraft:cow", [0.5, 1.0, 0.5], &Default::default()).unwrap();
+        t.click("dirt_path", (0, 0, 0), Dir::Up, Dir::Down);
+        assert_eq!(t.name((0, 1, 0)), block);
+        assert_eq!(t.sim.entities().iter().find(|e| e.uid == cow).unwrap().pos[1], at);
+    }
+}
+
 #[test]
 fn a_dragon_egg_teleports_onto_something_near_by() {
     let mut t = T::new();

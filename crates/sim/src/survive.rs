@@ -605,6 +605,9 @@ impl Sim {
             let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
             let slab = [x, y + old_top, z, x + 1.0, y + new_top, z + 1.0];
             for i in self.entities_in(&slab, |_| true) {
+                if self.is_spectator(i) {
+                    continue;
+                }
                 // `Shapes.collide` down by up to a block, from a block higher.
                 let b = self.entities[i].aabb();
                 let down = slab[4] - (b[1] + 1.0);

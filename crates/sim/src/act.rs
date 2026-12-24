@@ -272,13 +272,17 @@ impl Sim {
         self.place_state_by(item_block, pos, s, held, Some(self.actor_source()))
     }
 
+    /// `PathBlock.getStateForPlacement` pushes entities up when it turns to dirt, before `canPlace`
+    /// looks for them.
+    pub(crate) fn path_push(&mut self, item_block: u32, s: StateId, pos: Pos) {
+        let path = self.p.default_of(item_block);
+        if self.p.info(path).declarer("getStateForPlacement") == Some("PathBlock") && self.block(s) != item_block {
+            self.push_entities_up(path, s, pos);
+        }
+    }
+
     /// `by` is `None` when no player places it.
     pub(crate) fn place_state_by(&mut self, item_block: u32, pos: Pos, s: StateId, held: Option<&Stack>, by: Option<Source>) -> Option<StateId> {
-        let item_base = self.p.default_of(item_block);
-        // `PathBlock.getStateForPlacement` lifts entities out of the way when it turns to dirt.
-        if self.p.info(item_base).declarer("getStateForPlacement") == Some("PathBlock") && self.block(s) != item_block {
-            self.push_entities_up(item_base, s, pos);
-        }
         // `DoubleHighBlockItem.placeBlock`.
         if self.double_high_item(item_block) {
             let above = pos.above();
@@ -340,6 +344,7 @@ impl Sim {
         let (_, s) = self.best_click(pos, want)?;
         let s = self.placement_draws(s, pos);
         let item_block = self.item_block(self.block(id));
+        self.path_push(item_block, s, pos);
         let first = self.place_state(item_block, pos, s, None)?;
         let matches = |sim: &Sim, s: StateId| want.matches(&sim.p.data.to_state(s));
         let mut now = first;

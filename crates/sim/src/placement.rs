@@ -489,7 +489,6 @@ impl Sim {
             }
             "FarmlandBlock" | "PathBlock" => {
                 if !self.can_survive(base, pos) {
-                    // For a path, the game also pushes up the entities in the way.
                     let field = self.p.info(base).fields.get("baseBlock").and_then(|v| v.as_str());
                     let to = if class == "PathBlock" { None } else { field };
                     self.default_by_id(to.unwrap_or("minecraft:dirt"))?
