@@ -1,8 +1,3 @@
-//! Villagers (`Villager`, `AbstractVillager`, `VillagerGoalPackages`): their data (type,
-//! profession, level), brain, inventory, food, gossip, trades and golem calls.
-//!
-//! Trading with a player is in `merchant`.
-
 mod behaviors;
 mod codec;
 mod gossip;
@@ -46,17 +41,13 @@ use rdk_core::Pos;
 use rdk_core::data::flags;
 use std::any::Any;
 
-/// An activity's behaviors by priority.
 type Package = Vec<(i32, Box<dyn BehaviorControl>)>;
 
-/// An activity's memory requirements.
 type Conditions = Vec<(Memory, MemoryStatus)>;
 
-/// `Villager.SPEED_MODIFIER` as the packages get it.
 const SPEED: f32 = 0.5;
 
-/// The `VILLAGER_FOOD` component's nutrition, hard-coded from `Items`: bread 4, carrot, potato
-/// and beetroot 1.
+/// The nutrition of the `VILLAGER_FOOD` component in `Items`.
 pub fn villager_food(id: &str) -> Option<i32> {
     match id {
         "minecraft:bread" => Some(4),
@@ -65,31 +56,25 @@ pub fn villager_food(id: &str) -> Option<i32> {
     }
 }
 
-/// The `minecraft:villager` type.
 #[derive(Debug)]
 pub struct Villager;
 
-/// What a `Villager` keeps beyond `Mob`.
 #[derive(Clone, Debug)]
 pub struct VillagerExt {
     pub data: VillagerData,
-    /// `DATA_VILLAGER_DATA_FINALIZED`.
     pub finalized: bool,
     pub food_level: i32,
     pub gossips: GossipContainer,
     pub last_gossip_time: i64,
     pub last_gossip_decay_time: i64,
-    /// `villagerXp`.
     pub xp: i32,
     pub last_restock_game_time: i64,
     pub restocks_today: i32,
     pub last_restock_check_day: i64,
-    /// `inventory`, a `SimpleContainer(8)`.
     pub inventory: crate::mob::container::SimpleContainer,
-    /// `offers`: `None` until first asked for.
+    /// `None` until first asked for.
     pub offers: Option<Vec<MerchantOffer>>,
     pub unhappy_counter: i32,
-    /// `tradingPlayer` and `lastTradedPlayer`, by entity id.
     pub trading_player: Option<u64>,
     pub last_traded_player: Option<u64>,
 }
@@ -129,7 +114,6 @@ fn can_breed(sim: &mut Sim, i: usize) -> bool {
     sim.villager_can_breed(i)
 }
 
-/// `getFullLookBehavior`.
 fn full_look(sim: &mut Sim) -> (i32, Box<dyn BehaviorControl>) {
     let mut list: Vec<(Box<dyn BehaviorControl>, i32)> = vec![
         (set_entity_look_target(LookFilter::Type("minecraft:cat"), 8.0), 8),
@@ -150,7 +134,6 @@ fn full_look(sim: &mut Sim) -> (i32, Box<dyn BehaviorControl>) {
     (5, run_one(sim, Vec::new(), list).boxed())
 }
 
-/// `getMinimalLookBehavior`.
 fn minimal_look(sim: &mut Sim) -> (i32, Box<dyn BehaviorControl>) {
     let list: Vec<(Box<dyn BehaviorControl>, i32)> = vec![
         (set_entity_look_target(LookFilter::Type("minecraft:villager"), 8.0), 2),
@@ -160,7 +143,6 @@ fn minimal_look(sim: &mut Sim) -> (i32, Box<dyn BehaviorControl>) {
     (5, run_one(sim, Vec::new(), list).boxed())
 }
 
-/// A gate that runs one of `TradeWithVillager` or `VillagerMakeLove`, erasing `erase` after.
 fn ordered_gate(sim: &mut Sim, erase: Memory, b: Box<dyn BehaviorControl>) -> Box<dyn BehaviorControl> {
     GateBehavior::new(sim, Vec::new(), vec![erase], OrderPolicy::Ordered, RunningPolicy::RunOne, vec![(b, 1)]).boxed()
 }
@@ -173,13 +155,11 @@ fn acquirable_job_site(sim: &Sim, i: usize, t: PoiType) -> bool {
     sim.villager_profession(i).acquirable_job_site(t)
 }
 
-/// `validateBedPoi`: a free bed villagers can sleep on.
 fn validate_bed_poi(sim: &Sim, pos: Pos) -> bool {
     let s = sim.get(pos);
     sim.p.info(s).has_tag("minecraft:villagers_can_sleep_on_bed") && sim.p.data.get(s, "occupied") != Some("true")
 }
 
-/// `VillagerGoalPackages.getCorePackage(profession, speedModifier)`.
 fn core_package(profession: Profession) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     let mut out = Vec::from([
         (0, swim(0.8)),
@@ -227,7 +207,6 @@ fn core_package(profession: Profession) -> Vec<(i32, Box<dyn BehaviorControl>)> 
     out
 }
 
-/// `getWorkPackage(profession, speedModifier)`.
 fn work_package(sim: &mut Sim, profession: Profession) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     let farmer = profession == Profession::Farmer;
     let work = run_one(
@@ -253,7 +232,6 @@ fn work_package(sim: &mut Sim, profession: Profession) -> Vec<(i32, Box<dyn Beha
     ]
 }
 
-/// `getPlayPackage(speedModifier)`.
 fn play_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     let look = full_look(sim);
     let play = run_one(
@@ -277,7 +255,6 @@ fn play_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     ]
 }
 
-/// `getRestPackage(speedModifier)`.
 fn rest_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     let wander = run_one(
         sim,
@@ -299,7 +276,6 @@ fn rest_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     ]
 }
 
-/// `getMeetPackage(speedModifier)`.
 fn meet_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     let gate = trigger_one_shuffled(
         sim,
@@ -319,7 +295,6 @@ fn meet_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     ]
 }
 
-/// `getIdlePackage(speedModifier)`.
 fn idle_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     let idle = run_one(
         sim,
@@ -348,7 +323,6 @@ fn idle_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     ]
 }
 
-/// `getPanicPackage(speedModifier)`.
 fn panic_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     let run = SPEED * 1.5;
     vec![
@@ -360,7 +334,6 @@ fn panic_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     ]
 }
 
-/// `getPreRaidPackage(speedModifier)`.
 fn pre_raid_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     let gate = trigger_one_shuffled(
         sim,
@@ -377,7 +350,6 @@ fn pre_raid_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     ]
 }
 
-/// `getRaidPackage(speedModifier)`.
 fn raid_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     let outside = trigger_one_shuffled(
         sim,
@@ -392,7 +364,6 @@ fn raid_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     ]
 }
 
-/// `getHidePackage(speedModifier)`.
 fn hide_package(sim: &mut Sim) -> Vec<(i32, Box<dyn BehaviorControl>)> {
     vec![(0, set_hidden_state(15, 3)), (1, locate_hiding_place(32, SPEED * 1.25, 2)), minimal_look(sim)]
 }
@@ -402,10 +373,8 @@ fn secondary_poi(sim: &Sim, i: usize) -> &'static [&'static str] {
 }
 
 impl Sim {
-    /// `Villager.BRAIN_PROVIDER.makeBrain` and `registerBrainGoals` up to its schedule: the
-    /// activities for the villager's profession and age (each `RunOne` and gate seeding its own
-    /// generator), then the sensors in order, each drawing its start delay from the villager's
-    /// generator.
+    /// The order of the sensors must be the game's, as each draws its start delay from the
+    /// villager's generator.
     fn villager_make_brain(&mut self, i: usize) -> Brain {
         let profession = self.villager_profession(i);
         let baby = self.living(i).is_baby();
@@ -449,14 +418,11 @@ impl Sim {
         b
     }
 
-    /// `Villager.refreshBrain`: stops the old brain, makes a new one with its memories, and
-    /// follows the schedule.
     pub fn villager_refresh_brain(&mut self, i: usize) {
         self.brain_rebuild(i, |s, i| s.villager_make_brain(i));
         self.brain_update_activity_from_schedule(i);
     }
 
-    /// The villager state of mob `i`, if it is a villager.
     pub fn villager_ext(&self, i: usize) -> Option<&VillagerExt> {
         if !self.is_living(i) || self.living(i).mob.is_none() {
             return None;
@@ -464,12 +430,10 @@ impl Sim {
         self.mob_ext::<VillagerExt>(i)
     }
 
-    /// The villager state of mob `i` to change; panics if it is not a villager.
     pub fn villager_ext_mut(&mut self, i: usize) -> &mut VillagerExt {
         self.mob_ext_mut::<VillagerExt>(i).expect("not a villager")
     }
 
-    /// `getVillagerData`, the default for a mob that is not (yet) a villager.
     pub fn villager_data(&self, i: usize) -> VillagerData {
         self.villager_ext(i).map_or_else(VillagerData::default, |e| e.data)
     }
@@ -478,12 +442,10 @@ impl Sim {
         self.villager_data(i).profession
     }
 
-    /// `getVillagerXp`.
     pub fn villager_xp(&self, i: usize) -> i32 {
         self.villager_ext(i).map_or(0, |e| e.xp)
     }
 
-    /// `setVillagerData`: a new profession forgets the offers.
     pub fn villager_set_data(&mut self, i: usize, data: VillagerData) {
         let e = self.villager_ext_mut(i);
         if e.data.profession != data.profession {
@@ -492,14 +454,11 @@ impl Sim {
         e.data = data;
     }
 
-    /// `setVillagerData(getVillagerData().withProfession(p))`.
     pub fn villager_set_profession(&mut self, i: usize, p: Profession) {
         let d = VillagerData { profession: p, ..self.villager_data(i) };
         self.villager_set_data(i, d);
     }
 
-    /// `releasePoi(memory)`: frees the remembered point of interest if it is of the memory's
-    /// kind.
     pub fn villager_release_poi(&mut self, i: usize, memory: Memory) {
         let Some(pos) = self.brain_of(i).and_then(|b| b.get_pos(memory)) else { return };
         let Some(t) = self.poi_type_at(pos) else { return };
@@ -515,21 +474,18 @@ impl Sim {
         }
     }
 
-    /// `releaseAllPois`.
     fn villager_release_all_pois(&mut self, i: usize) {
         for m in [Memory::Home, Memory::JobSite, Memory::PotentialJobSite, Memory::MeetingPoint] {
             self.villager_release_poi(i, m);
         }
     }
 
-    /// `wantsToSpawnGolem(timestamp)`: slept within a day and no golem seen lately.
     pub fn villager_wants_to_spawn_golem(&self, i: usize) -> bool {
         let Some(b) = self.brain_of(i) else { return false };
         let t = self.time as i64;
         b.get_long(Memory::LastSlept).is_some_and(|s| t - s < 24000) && !b.has_memory(Memory::GolemDetectedRecently)
     }
 
-    /// `spawnGolemIfNeeded(level, timestamp, villagersNeededToAgree)`.
     pub fn villager_spawn_golem_if_needed(&mut self, i: usize, _time: i64, needed: usize) {
         if !self.villager_wants_to_spawn_golem(i) {
             return;
@@ -549,15 +505,12 @@ impl Sim {
         }
     }
 
-    /// `SpawnUtil.trySpawnMob(IRON_GOLEM, MOB_SUMMONED, level, start, 10, 8, 6,
-    /// LEGACY_IRON_GOLEM, false)`.
     pub fn try_spawn_iron_golem(&mut self, start: Pos) -> Option<usize> {
         let g = self.try_spawn_mob(&crate::mob::spawn_util::SpawnMob::iron_golem(start))?;
         self.note(start, "villagers summon an iron golem");
         Some(g)
     }
 
-    /// `SpawnUtil.Strategy.LEGACY_IRON_GOLEM.canSpawnOn`.
     pub(crate) fn legacy_iron_golem_can_spawn_on(&self, s: rdk_core::data::StateId, above: rdk_core::data::StateId) -> bool {
         const EXCLUDED: [&str; 12] = [
             "minecraft:cobweb",
@@ -585,12 +538,12 @@ impl Sim {
         above_ok && (self.p.has_flag(s, flags::SOLID) || info.id == "minecraft:powder_snow")
     }
 
-    /// `NaturalSpawner.isValidEmptySpawnBlock` for an iron golem.
     fn valid_empty_spawn_block_for_golem(&self, pos: Pos, ignore_fluid: bool) -> bool {
         let s = self.get(pos);
         let info = self.p.info(s);
         let full = self.full_collision_at(pos);
-        // `EntityType.isBlockDangerous`: an iron golem is not fire immune.
+        // An iron golem is not fire immune, so fire is dangerous to it
+        // (`EntityType.isBlockDangerous`).
         let dangerous = crate::path::is_burning(self, s)
             || ["minecraft:wither_rose", "minecraft:sweet_berry_bush", "minecraft:cactus", "minecraft:powder_snow"]
                 .contains(&info.id.as_str());
@@ -601,7 +554,6 @@ impl Sim {
             && !dangerous
     }
 
-    /// `IronGolem.checkSpawnObstruction`.
     pub(crate) fn iron_golem_spawn_unobstructed(&self, g: usize) -> bool {
         let pos = self.entities[g].block_pos();
         let below = pos.below();
@@ -620,8 +572,7 @@ impl Sim {
         self.entity_unobstructed(g)
     }
 
-    /// `isUnobstructed(entity)`: no other entity that blocks building (living entities and the
-    /// vehicles and blocks the simulator has) meets its box.
+    /// Only entities that block building count.
     pub(crate) fn entity_unobstructed(&self, g: usize) -> bool {
         let bb = self.entities[g].aabb();
         !self.entities.iter().enumerate().any(|(k, e)| {
@@ -640,8 +591,6 @@ impl Sim {
         })
     }
 
-    /// `gossip(level, target, timestamp)`: at most once a minute for either, takes up to ten
-    /// gossips from the other and calls for a golem if five villagers about want one.
     pub fn villager_gossip(&mut self, i: usize, j: usize, time: i64) {
         let (Some(a), Some(b)) = (self.villager_ext(i), self.villager_ext(j)) else { return };
         let free = |last: i64| time < last || time >= last + 1200;
@@ -650,7 +599,6 @@ impl Sim {
         }
         let source = b.gossips.clone();
         let mut mine = a.gossips.clone();
-        // RANDOM: `transferFrom(target.gossips, this.random, 10)`: the villager's generator.
         let heard = mine.transfer_from(&source, &mut self.entities[i].random, 10);
         self.villager_ext_mut(i).gossips = mine;
         self.villager_ext_mut(i).last_gossip_time = time;
@@ -661,38 +609,31 @@ impl Sim {
         }
     }
 
-    /// `getPlayerReputation(player)`.
     pub fn villager_reputation(&self, i: usize, target: u64) -> i32 {
         self.villager_ext(i).map_or(0, |e| e.gossips.reputation(target, |_| true))
     }
-
-    // The inventory (`SimpleContainer`).
 
     pub fn villager_slot(&self, i: usize, k: usize) -> Option<&Stack> {
         self.villager_ext(i)?.inventory.slot(k)
     }
 
-    /// Takes `n` from slot `k`, emptying it at zero.
     pub fn villager_shrink_slot(&mut self, i: usize, k: usize, n: i32) {
         self.villager_ext_mut(i).inventory.shrink(k, n);
     }
 
-    /// `countItem`.
     pub fn villager_count_item(&self, i: usize, id: &str) -> i32 {
         self.villager_ext(i).map_or(0, |e| e.inventory.count_item(id))
     }
 
-    /// `removeItemType(item, count)`: from the first slots on.
     pub fn villager_remove_item_type(&mut self, i: usize, id: &str, count: i32) {
         self.villager_ext_mut(i).inventory.remove_item_type(id, count);
     }
 
-    /// `canAddItem`.
     pub fn villager_can_add_item(&self, i: usize, st: &Stack) -> bool {
         self.villager_ext(i).is_some_and(|e| e.inventory.can_add_item(st))
     }
 
-    /// `addItem`: returns what did not fit.
+    /// Returns what did not fit.
     pub fn villager_add_item(&mut self, i: usize, st: Stack) -> Option<Stack> {
         self.villager_ext_mut(i).inventory.add_item(st)
     }
@@ -704,30 +645,25 @@ impl Sim {
             .sum()
     }
 
-    /// `hasExcessFood`.
     pub fn villager_has_excess_food(&self, i: usize) -> bool {
         self.villager_food_points(i) >= 24
     }
 
-    /// `wantsMoreFood`.
     pub fn villager_wants_more_food(&self, i: usize) -> bool {
         self.villager_food_points(i) < 12
     }
 
-    /// `hasFarmSeeds`.
     pub fn villager_has_farm_seeds(&self, i: usize) -> bool {
         (0..8).filter_map(|k| self.villager_slot(i, k)).any(|s| {
             crate::mob::goals::item_in_tag(self, s, "minecraft:villager_plantable_seeds")
         })
     }
 
-    /// `Villager.canBreed`.
     pub fn villager_can_breed(&self, i: usize) -> bool {
         let Some(e) = self.villager_ext(i) else { return false };
         e.food_level + self.villager_food_points(i) >= 12 && !self.is_sleeping(i) && self.mob(i).age == 0
     }
 
-    /// `eatAndDigestFood`: `eatUntilFull`, then digests 12.
     pub fn villager_eat_and_digest_food(&mut self, i: usize) {
         if self.villager_ext(i).is_none() {
             return;
@@ -753,14 +689,10 @@ impl Sim {
         self.villager_ext_mut(i).food_level -= 12;
     }
 
-    /// `BehaviorUtils.throwItem(entity, stack, targetPos)`: from just below its eyes, at 0.3
-    /// blocks a tick toward the target, picked up after 10 ticks.
     pub fn villager_throw_item(&mut self, i: usize, st: Stack, target: [f64; 3]) {
         self.behavior_throw_item(i, st, target);
     }
 
-    /// `TradeWithVillager.throwHalfStack`: the first stack of the items over half full (or 24)
-    /// gives half (or the rest over 24) to `target`.
     pub fn villager_throw_half_stack(&mut self, i: usize, items: impl Fn(&str) -> bool, target: usize) {
         for k in 0..8 {
             let Some(s) = self.villager_slot(i, k) else { continue };
@@ -783,11 +715,7 @@ impl Sim {
         }
     }
 
-    /// `VillagerMakeLove.breed`: the child (from `getBreedOffspring`), both parents set to
-    /// 6000, the child to -24000 where the first parent stands.
     pub fn villager_breed(&mut self, i: usize, j: usize) -> Option<usize> {
-        // `getBreedOffspring`.
-        // RANDOM: `this.random.nextDouble()`: the type from the biome, this or the partner.
         let roll = self.entities[i].random.next_double();
         let kind = if roll < 0.5 {
             VillagerType::by_biome(&self.rules.biome_id)
@@ -806,17 +734,14 @@ impl Sim {
         self.mob_set_age(i, 6000);
         self.mob_set_age(j, 6000);
         self.mob_set_age(c, -24000);
-        // `snapTo(source.getX(), getY(), getZ(), 0, 0)`.
         let l = self.living_mut(c);
         l.y_rot = 0.0;
         l.y_rot_o = 0.0;
         l.x_rot = 0.0;
         l.x_rot_o = 0.0;
-        // Entity event 12, hearts, only for clients.
         Some(c)
     }
 
-    /// `getOffers`: made on first asking (`updateTrades`).
     pub fn villager_offers(&mut self, i: usize) -> Vec<MerchantOffer> {
         if self.villager_ext(i).is_none() {
             return Vec::new();
@@ -828,7 +753,6 @@ impl Sim {
         self.villager_ext(i).and_then(|e| e.offers.clone()).unwrap_or_default()
     }
 
-    /// `updateTrades`: the trade set of the profession's level.
     pub fn villager_update_trades(&mut self, i: usize) {
         let d = self.villager_data(i);
         let Some(set) = d.profession.trades(d.level) else { return };
@@ -843,7 +767,6 @@ impl Sim {
         self.villager_ext_mut(i).offers.as_mut().expect("made")
     }
 
-    /// `shouldRestock(level)`.
     pub fn villager_should_restock(&mut self, i: usize) -> bool {
         let game_time = self.time as i64;
         let current_day = self.clock().div_euclid(24000);
@@ -862,8 +785,6 @@ impl Sim {
         allowed && self.villager_offers(i).iter().any(|o| o.needs_restock())
     }
 
-    /// `catchUpDemand`: the restocks missed out of the day's two fill the offers up once, and
-    /// each lowers the demand.
     fn villager_catch_up_demand(&mut self, i: usize) {
         let missed = 2 - self.villager_ext(i).map_or(0, |e| e.restocks_today);
         if missed > 0 {
@@ -879,7 +800,6 @@ impl Sim {
         self.villager_prices_changed(i, None);
     }
 
-    /// `restock`.
     pub fn villager_restock(&mut self, i: usize) {
         for o in self.villager_offers_mut(i).iter_mut() {
             o.update_demand();
@@ -894,18 +814,13 @@ impl Sim {
         e.restocks_today += 1;
     }
 
-    /// `playWorkSound`: the pitch is drawn when the profession has a work sound.
     pub fn villager_play_work_sound(&mut self, i: usize) {
         if self.villager_profession(i).has_work_sound() {
-            // RANDOM: `getVoicePitch()`: two floats from the villager's generator.
             self.voice_pitch(i);
         }
     }
 
-    /// `rewardTradeXp(offer)` for a trade that has been made: three to six experience, more on
-    /// levelling up.
     pub fn villager_reward_trade_xp(&mut self, i: usize, offer: &MerchantOffer) {
-        // RANDOM: `3 + this.random.nextInt(4)`.
         let mut pop = 3 + self.entities[i].random.next_int(4);
         self.villager_ext_mut(i).xp += offer.xp;
         let d = self.villager_data(i);
@@ -928,7 +843,6 @@ impl Sim {
 impl MobKind for Villager {
     fn make_brain(&self, sim: &mut Sim, i: usize) -> Option<Brain> {
         let mut b = sim.villager_make_brain(i);
-        // `registerBrainGoals`: `updateActivityFromSchedule`.
         let pos = sim.entities[i].block_pos();
         let scheduled = b.schedule().map_or(Activity::Idle, |s| sim.scheduled_activity(s, pos));
         b.update_activity_from_schedule(sim.time as i64, scheduled);
@@ -939,8 +853,6 @@ impl MobKind for Villager {
         Some(Box::new(VillagerExt::default()))
     }
 
-    /// `AbstractVillager`'s and `Villager`'s constructors: fire paths cost, the navigation
-    /// opens doors, floats and wants paths of 48; it picks up loot.
     fn construct(&self, sim: &mut Sim, i: usize) {
         let m = sim.mob_mut(i);
         m.set_malus(crate::path::PathType::FireInNeighbor, 16.0);
@@ -954,8 +866,6 @@ impl MobKind for Villager {
         }
     }
 
-    /// `Villager.finalizeSpawn`: a bred villager loses its profession; the type comes from the
-    /// biome unless already set; then `Mob.finalizeSpawn`.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         if reason == SpawnReason::Breeding {
             sim.villager_set_profession(i, Profession::None);
@@ -968,8 +878,6 @@ impl MobKind for Villager {
         sim.mob_finalize_spawn(i, reason);
     }
 
-    /// `Villager.thunderHit`: off peaceful, a struck villager becomes a witch, kept for good, and
-    /// lets go of its points of interest; on peaceful, `Entity.thunderHit`.
     fn thunder_hit(&self, sim: &mut Sim, i: usize, _bolt: u64) -> bool {
         if sim.difficulty_id() == 0 {
             return false;
@@ -980,26 +888,22 @@ impl MobKind for Villager {
         kind.finalize_spawn(sim, w, SpawnReason::Conversion);
         sim.mob_mut(w).persistent = true;
         sim.villager_release_all_pois(i);
-        // `AbstractVillager.die`.
         sim.villager_stop_trading(i);
         sim.mob_finish_conversion(from, to);
         true
     }
 
-    /// `Villager.customServerAiStep`: the brain, then one tick in a hundred (from the
-    /// villager's generator) a raid check, which only makes it sweat for clients.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
         sim.brain_tick(i);
         if !sim.is_living(i) || sim.villager_ext(i).is_none() {
             return;
         }
         if let Some(player) = sim.villager_ext_mut(i).last_traded_player.take() {
-            // `ReputationEventType.TRADE`.
             sim.villager_ext_mut(i).gossips.add(player, GossipType::Trading, 2);
             sim.villager_prices_changed(i, Some(player));
         }
         if !sim.mob(i).no_ai {
-            // RANDOM: `this.random.nextInt(100) == 0`, before `getRaidAt`.
+            // The raid check only makes it sweat on clients, but the draw is made anyway.
             sim.entities[i].random.next_int(100);
         }
         if sim.villager_ext(i).is_some_and(|e| e.offers.as_ref().is_none_or(Vec::is_empty)) {
@@ -1007,7 +911,6 @@ impl MobKind for Villager {
         }
     }
 
-    /// `Villager.tick` after `super.tick`: the unhappy counter, and gossip decays once a day.
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         if !sim.is_living(i) || sim.villager_ext(i).is_none() {
             return;
@@ -1025,23 +928,18 @@ impl MobKind for Villager {
         }
     }
 
-    /// `getAmbientSound`: none while asleep.
     fn has_ambient_sound(&self, sim: &Sim, i: usize) -> bool {
         !sim.is_sleeping(i)
     }
 
-    /// `Villager.removeWhenFarAway`: never.
     fn removes_when_far_away(&self, _sim: &Sim, _i: usize, _dist_sqr: f64) -> bool {
         false
     }
 
-    /// `Villager.BABY_DIMENSIONS`.
     fn baby_dims(&self) -> Option<(f32, f32, f32)> {
         Some((0.49, 0.98, 0.63))
     }
 
-    /// `Villager.wantsToPickUp`: what villagers pick up, food, or what the profession asks
-    /// for, if it fits.
     fn wants_to_pick_up(&self, sim: &Sim, i: usize, stack: &Stack) -> bool {
         let wanted = crate::mob::goals::item_in_tag(sim, stack, "minecraft:villager_picks_up")
             || villager_food(&stack.item).is_some()
@@ -1049,7 +947,6 @@ impl MobKind for Villager {
         wanted && sim.villager_can_add_item(i, stack)
     }
 
-    /// `InventoryCarrier.pickUpItem`.
     fn pick_up_item(&self, sim: &mut Sim, i: usize, item: usize) {
         let EntityKind::Item { stack, .. } = &sim.entities[item].kind else { return };
         let stack = stack.clone();
@@ -1066,20 +963,17 @@ impl MobKind for Villager {
         }
     }
 
-    /// `Villager.ageBoundaryReached`: a new brain for the new age.
     fn age_boundary_reached(&self, sim: &mut Sim, i: usize) {
         if sim.brain_of(i).is_some() && sim.villager_ext(i).is_some() {
             sim.villager_refresh_brain(i);
         }
     }
 
-    /// `Villager.readAdditionalSaveData`: a new brain (after `AgeableMob`'s `setAge`, which
-    /// `summon_mob` has run).
+    /// `summon_mob` has already set the age, which the new brain depends on.
     fn loaded(&self, sim: &mut Sim, i: usize) {
         sim.villager_refresh_brain(i);
     }
 
-    /// `Villager.startSleeping`: remembers when, and stops walking.
     fn started_sleeping(&self, sim: &mut Sim, i: usize) {
         let t = sim.time as i64;
         if let Some(b) = sim.brain_of_mut(i) {
@@ -1089,7 +983,6 @@ impl MobKind for Villager {
         }
     }
 
-    /// `Villager.stopSleeping`: remembers when it woke.
     fn stopped_sleeping(&self, sim: &mut Sim, i: usize) {
         let t = sim.time as i64;
         if let Some(b) = sim.brain_of_mut(i) {
@@ -1097,7 +990,7 @@ impl MobKind for Villager {
         }
     }
 
-    /// `Villager.setLastHurtByMob`: the attacker gets a minor negative gossip of 25.
+    /// `Villager.setLastHurtByMob`.
     fn after_actually_hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, _damage: f32) {
         if let Some(by) = src.causing
             && !src.is("minecraft:no_anger")
@@ -1108,8 +1001,6 @@ impl MobKind for Villager {
         }
     }
 
-    /// `Villager.die`: witnesses hear of the murderer (a major negative gossip of 25), then
-    /// it gives up its points of interest.
     fn died(&self, sim: &mut Sim, i: usize, src: &DamageSource) {
         if let Some(by) = src.causing {
             for w in sim.visible_find_all(i, |s, j| s.villager_ext(j).is_some()) {

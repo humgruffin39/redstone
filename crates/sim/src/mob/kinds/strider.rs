@@ -1,8 +1,3 @@
-//! `Strider`: a goal-driven animal that walks on lava sources, heads for lava, shivers and
-//! slows off warm blocks, breeds on warped fungus, takes a saddle, is boosted by a warped
-//! fungus on a stick (`ItemBasedSteering`), and may spawn carrying a zombified piglin or a baby
-//! strider.
-
 use super::ZombieGroupData;
 use crate::Sim;
 use crate::fluids::FluidKind;
@@ -19,12 +14,9 @@ use crate::world::Stack;
 use rdk_core::Pos;
 use std::any::Any;
 
-/// `minecraft:strider`.
 #[derive(Debug)]
 pub struct Strider;
 
-/// What a `Strider` keeps: `DATA_SUFFOCATING` and its `ItemBasedSteering` (`boosting`,
-/// `boostTime` and `DATA_BOOST_TIME`, the boost's length).
 #[derive(Clone, Debug, Default)]
 pub struct StriderExt {
     pub suffocating: bool,
@@ -50,14 +42,12 @@ fn ext_mut(sim: &mut Sim, i: usize) -> &mut StriderExt {
     sim.mob_ext_mut::<StriderExt>(i).expect("a strider")
 }
 
-/// `SUFFOCATING_MODIFIER`: -0.34 of the base speed.
 const SUFFOCATING: &str = "minecraft:suffocating";
 
 fn tempt_items(sim: &Sim, s: &Stack) -> bool {
     item_in_tag(sim, s, "minecraft:strider_tempt_items")
 }
 
-/// `isInLava`.
 fn in_lava(sim: &Sim, i: usize) -> bool {
     sim.entities[i].in_lava > 0.0
 }
@@ -70,7 +60,6 @@ fn is_strider(sim: &Sim, j: usize) -> bool {
     sim.is_living(j) && sim.living(j).id == "minecraft:strider"
 }
 
-/// `Strider.setSuffocating`: the flag and the speed penalty.
 fn set_suffocating(sim: &mut Sim, i: usize, flag: bool) {
     ext_mut(sim, i).suffocating = flag;
     let a = &mut sim.living_mut(i).attributes;
@@ -84,14 +73,11 @@ fn set_suffocating(sim: &mut Sim, i: usize, flag: bool) {
     }
 }
 
-/// `StriderGoToLavaGoal`: out of lava, walks to the nearest lava with room to stand above it,
-/// recalculating the path every 20 ticks.
 #[derive(Clone, Debug)]
 struct StriderGoToLavaGoal {
     base: MoveToBlock,
 }
 
-/// `isValidTarget`: lava under a block a mob can walk through.
 fn lava_target(sim: &Sim, p: Pos) -> bool {
     sim.id_is(sim.get(p), "minecraft:lava")
         && crate::path::is_pathfindable(sim, sim.get(p.above()), crate::path::PathComputationType::Land)
@@ -120,8 +106,7 @@ impl Goal for StriderGoToLavaGoal {
         true
     }
 
-    /// `MoveToBlockGoal.tick` with `getMoveToTarget` the lava itself and
-    /// `shouldRecalculatePath` every 20.
+    /// Like `MoveToBlockGoal.tick`, but toward the lava itself and recalculating every 20 ticks.
     fn tick(&mut self, sim: &mut Sim, me: usize) {
         let target = self.base.block_pos;
         if !super::farm_util::closer_to_center_than(target, sim.entities[me].pos, self.base.accepted_distance) {
@@ -139,17 +124,14 @@ impl Goal for StriderGoToLavaGoal {
 }
 
 impl MobKind for Strider {
-    /// `Strider.nextStep`.
     fn next_step(&self, sim: &Sim, i: usize) -> f32 {
         sim.entities[i].move_dist + 0.6
     }
 
-    /// `Strider.canUseSlot`: the saddle only alive and grown.
     fn can_use_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
         slot != Slot::Saddle || sim.is_alive(i) && !sim.living(i).is_baby()
     }
 
-    /// `Strider.canDispenserEquipIntoSlot`: the saddle, else as `Mob`.
     fn can_dispenser_equip_into_slot(&self, sim: &Sim, i: usize, slot: Slot) -> bool {
         slot == Slot::Saddle || self.can_pick_up_loot(sim, i)
     }
@@ -158,7 +140,6 @@ impl MobKind for Strider {
         true
     }
 
-    /// `Strider.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let g = &mut sim.mob_mut(i).goals;
         g.add(1, PanicGoal::new(1.65));
@@ -176,7 +157,6 @@ impl MobKind for Strider {
         Some(Box::new(StriderExt::default()))
     }
 
-    /// The constructor's path costs: no water, lava and fire as open ground.
     fn construct(&self, sim: &mut Sim, i: usize) {
         let m = sim.mob_mut(i);
         m.set_malus(crate::path::PathType::Water, -1.0);
@@ -209,7 +189,6 @@ impl MobKind for Strider {
         Some((0.45, 0.85, 0.4375))
     }
 
-    /// `getWalkTargetValue`: lava is best; anywhere else is out of the question once in lava.
     fn walk_target_value(&self, sim: &Sim, i: usize, pos: Pos) -> f32 {
         if is_lava(sim, pos) {
             10.0
@@ -220,12 +199,10 @@ impl MobKind for Strider {
         }
     }
 
-    /// `canAddPassenger`: one rider, and not with its eyes in lava.
     fn can_add_passenger(&self, sim: &Sim, i: usize, _passenger: usize) -> bool {
         sim.entities[i].passengers.is_empty() && !sim.entities[i].eye_in_lava
     }
 
-    /// `checkFallDamage`: in lava the fall is forgotten.
     fn check_fall_damage(&self, sim: &mut Sim, i: usize) -> bool {
         if in_lava(sim, i) {
             sim.entities[i].fall_distance = 0.0;
@@ -234,12 +211,8 @@ impl MobKind for Strider {
         false
     }
 
-    /// `Strider.tick` before `super.tick()`: a happy sound now and then while tempted, else a
-    /// retreating one while panicking (each a drawn pitch), then whether it is off warm blocks.
     fn tick_pre(&self, sim: &mut Sim, i: usize) {
         let tempted = sim.mob(i).goals.is_running("TemptGoal");
-        // RANDOM: `this.random.nextInt(140) == 0` while tempted; failing that,
-        // `nextInt(60) == 0` while panicking; then `makeSound`.
         let happy = tempted && sim.entities[i].random.next_int(140) == 0;
         let sound = happy
             || sim.mob(i).goals.is_running("PanicGoal") && sim.entities[i].random.next_int(60) == 0;
@@ -259,8 +232,6 @@ impl MobKind for Strider {
         }
     }
 
-    /// `Strider.tick` after `super.tick()`: `floatStrider`. On a lava surface with no lava above
-    /// it stands; sunk deeper, it rises.
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         if !in_lava(sim, i) {
             return;
@@ -275,26 +246,20 @@ impl MobKind for Strider {
         }
     }
 
-    /// `Strider.finalizeSpawn`: an adult may carry a zombified piglin (1 in 30, monsters
-    /// spawning) with a warped fungus on a stick, saddling the strider, or else a baby strider
-    /// (1 in 10), all from the level's generator.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         if sim.living(i).is_baby() {
             sim.mob_finalize_spawn(i, reason);
             return;
         }
         let uid = sim.entities[i].uid;
-        // RANDOM: `random.nextInt(30) == 0` on `level.getRandom()`, then (when monsters spawn)
-        // the jockey; else `random.nextInt(10) == 0`.
         let piglin = sim.random.next_int(30) == 0 && sim.spawning_monsters();
         if piglin && sim.difficulty_id() == 0 {
-            // `EntityType.create` gives no zombified piglin on peaceful: no draw, and the group
-            // data stays what it was.
+            // `EntityType.create` makes no zombified piglin on peaceful, so there is no draw and
+            // the group data stays as it was.
             sim.mob_finalize_spawn(i, reason);
             return;
         }
         if piglin {
-            // RANDOM: `Zombie.getSpawnAsBabyOdds(random)`: `random.nextFloat() < 0.05F`.
             let baby = sim.random.next_float() < 0.05;
             let group = ZombieGroupData { is_baby: baby, can_spawn_jockey: false };
             if let Some(j) = spawn_jockey(sim, i, "minecraft:zombified_piglin", |sim, j| {
@@ -314,16 +279,13 @@ impl MobKind for Strider {
                 kind.finalize_spawn(sim, j, SpawnReason::Jockey);
             });
         }
-        // `AgeableMobGroupData(0.5F)`, or `(0.0F)` with a jockey, made anew for every strider: its
-        // size is 0, so none is a baby.
+        // The game makes a new `AgeableMobGroupData` for every strider. Its size is 0, so none
+        // becomes a baby.
         let i = sim.index_of(uid).expect("the strider");
         sim.start_group(GroupData::new(GroupKind::Ageable, Some(0.5)));
         sim.mob_finalize_spawn(i, reason);
     }
 
-    /// `Strider.mobInteract`: with no food in hand, a saddled strider with no rider takes the
-    /// player on (not when sneaking); else `Animal`'s feeding, with an eating sound pitch drawn
-    /// from its generator; else a saddle goes on.
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         let held = sim.living(player).item(hand).cloned();
         let food = held.as_ref().is_some_and(|s| self.is_food(sim, s));
@@ -335,14 +297,13 @@ impl MobKind for Strider {
         }
         if sim.animal_mob_interact(i, player, hand) {
             if food && !sim.living(i).silent {
-                // RANDOM: `1.0F + (this.random.nextFloat() - this.random.nextFloat()) * 0.2F`.
+                // The pitch of the eating sound.
                 let r = &mut sim.entities[i].random;
                 r.next_float();
                 r.next_float();
             }
             return true;
         }
-        // `isEquippableInSlot(stack, SADDLE)`, then `Equippable.equipOnTarget`.
         if held.as_ref().is_some_and(|s| s.item == "minecraft:saddle") {
             let uid = sim.entities[i].uid;
             if sim.saddle_strider(uid) {
@@ -353,8 +314,6 @@ impl MobKind for Strider {
         false
     }
 
-    /// `getControllingPassenger`: a player riding the saddle with a warped fungus on a stick in
-    /// either hand.
     fn controlling_player(&self, sim: &Sim, i: usize) -> Option<usize> {
         if !sim.has_valid_equippable_item_for_slot(i, Slot::Saddle) {
             return None;
@@ -366,8 +325,7 @@ impl MobKind for Strider {
         (sim.is_player(p) && holds).then_some(p)
     }
 
-    /// `travelRidden` on the server: `tickRidden` turns it the rider's way and runs the boost
-    /// down; the rider's client moves it, so here it stands still.
+    /// The rider's client moves it, so here it only turns and runs the boost down.
     fn travel_ridden(&self, sim: &mut Sim, i: usize, player: usize) {
         let (y, x) = (sim.living(player).y_rot, sim.living(player).x_rot * 0.5);
         let l = sim.living_mut(i);
@@ -376,7 +334,6 @@ impl MobKind for Strider {
         l.y_rot_o = l.y_rot;
         l.y_body_rot = l.y_rot;
         l.y_head_rot = l.y_rot;
-        // `ItemBasedSteering.tickBoost`.
         let e = ext_mut(sim, i);
         if e.boosting {
             let t = e.boost_time;
@@ -391,9 +348,6 @@ impl MobKind for Strider {
         sim.note(p, "a strider a player rides moves as the player's client steers it, which the simulator does not have");
     }
 
-    /// `Strider.getDismountLocationForPassenger`: the first floor beside it, in five directions
-    /// around the rider's facing and down past its feet, that is not lava and where the rider
-    /// fits; else on top of it.
     fn dismount_location(&self, sim: &mut Sim, i: usize, passenger: usize) -> Option<[f64; 3]> {
         let e = &sim.entities[i];
         let (w, pw) = (e.size().0 as f64, sim.entities[passenger].size().0 as f64);
@@ -433,8 +387,6 @@ impl MobKind for Strider {
     }
 }
 
-/// `Strider.spawnJockey`: the rider is made where the strider is, facing its way, finalized by
-/// `finalize`, and gets on.
 fn spawn_jockey(sim: &mut Sim, i: usize, id: &str, finalize: impl FnOnce(&mut Sim, usize)) -> Option<usize> {
     let at = sim.entities[i].pos;
     let uid = sim.entities[i].uid;
@@ -456,8 +408,6 @@ fn spawn_jockey(sim: &mut Sim, i: usize, id: &str, finalize: impl FnOnce(&mut Si
 }
 
 impl Sim {
-    /// A player puts a saddle on strider `uid` (`Equippable.equipOnTarget`): only a living adult
-    /// with no saddle takes it, as a guaranteed drop. Returns whether it did.
     pub fn saddle_strider(&mut self, uid: u64) -> bool {
         let Some(i) = self.index_of(uid).filter(|&i| self.is_mob(i)) else { return false };
         if self.mob_ext::<StriderExt>(i).is_none() {
@@ -472,15 +422,11 @@ impl Sim {
         true
     }
 
-    /// `Strider.boost`, as a rider's warped fungus on a stick does: unless already boosting, a
-    /// boost whose length is drawn. Returns whether it started one.
     pub fn strider_boost(&mut self, uid: u64) -> bool {
         let Some(i) = self.index_of(uid).filter(|&i| self.is_mob(i)) else { return false };
         if self.mob_ext::<StriderExt>(i).is_none_or(|e| e.boosting) {
             return false;
         }
-        // RANDOM: `ItemBasedSteering.boost`: `random.nextIntBetweenInclusive(140, 700)`, on the
-        // strider's generator.
         let total = self.entities[i].random.next_int_between(140, 700);
         let e = ext_mut(self, i);
         e.boosting = true;
@@ -489,7 +435,6 @@ impl Sim {
         true
     }
 
-    /// Whether a strider is cold (`isSuffocating`), for tests.
     pub fn strider_suffocating(&self, uid: u64) -> Option<bool> {
         let i = self.index_of(uid)?;
         self.mob_ext::<StriderExt>(i).map(|e| e.suffocating)

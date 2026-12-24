@@ -1,6 +1,3 @@
-//! `Silverfish`: a small monster that hunts players, calls the silverfish hidden in infested
-//! blocks around it when hurt, and hides in stone when it has nothing to do.
-
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::DamageSource;
@@ -13,7 +10,6 @@ use crate::mob::util::{adjusted_tick_delay, reduced_tick_delay};
 use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions};
 use rdk_core::{Dir, Pos};
 
-/// `minecraft:silverfish`.
 #[derive(Debug)]
 pub struct Silverfish;
 
@@ -29,20 +25,16 @@ const HOSTS: &[&str] = &[
 ];
 
 impl Sim {
-    /// `InfestedBlock.isCompatibleHostBlock`.
     pub(crate) fn is_infestable_host(&self, s: rdk_core::data::StateId) -> bool {
         HOSTS.contains(&self.p.info(s).id.as_str())
     }
 
-    /// `InfestedBlock.infestedStateByHost`.
     fn infested_state_by_host(&self, s: rdk_core::data::StateId) -> Option<rdk_core::data::StateId> {
         let id = self.p.info(s).id.trim_start_matches("minecraft:").to_string();
         let block = self.p.data.block_index(&format!("minecraft:infested_{id}"))?;
         Some(self.with_properties_of(block, s))
     }
 
-    /// `InfestedBlock.spawnInfestation`: a silverfish, made as by `EntityType.create` (no
-    /// `finalizeSpawn`), placed in the middle of the block facing south.
     pub(crate) fn spawn_infestation(&mut self, pos: Pos) {
         let at = [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5];
         let opts = MobOptions { reason: None, ..Default::default() };
@@ -59,7 +51,6 @@ impl Sim {
 }
 
 impl MobKind for Silverfish {
-    /// `Silverfish.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);
         let m = sim.mob_mut(i);
@@ -72,14 +63,11 @@ impl MobKind for Silverfish {
         m.targets.add(2, NearestAttackableTargetGoal::new(EntityFilter::Player, true));
     }
 
-    /// `Silverfish.hurtServer`: damage from an entity (or of `#always_triggers_silverfish`) sets
-    /// the friends goal going.
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
         if sim.living_invulnerable_to(i, src) {
             return false;
         }
         if src.causing.is_some() || src.is("minecraft:always_triggers_silverfish") {
-            // `SilverfishWakeUpFriendsGoal.notifyHurt`.
             let e = ext_mut(sim, i);
             if e.look_for_friends == 0 {
                 e.look_for_friends = adjusted_tick_delay(false, 20);
@@ -92,20 +80,17 @@ impl MobKind for Silverfish {
         Some(Box::new(SilverfishExt::default()))
     }
 
-    /// `Silverfish.tick`: the body follows the yaw before anything else.
     fn tick_pre(&self, sim: &mut Sim, i: usize) {
         let l = sim.living_mut(i);
         l.y_body_rot = l.y_rot;
     }
 
-    /// `Silverfish.getWalkTargetValue`: stone it could hide in is best.
     fn walk_target_value(&self, sim: &Sim, i: usize, pos: Pos) -> f32 {
         if sim.is_infestable_host(sim.get(pos.below())) { 10.0 } else { sim.default_walk_target_value(i, pos) }
     }
 }
 
-/// What a silverfish keeps: `SilverfishWakeUpFriendsGoal.lookForFriends`, which a hurt from
-/// inside its own goals sets too.
+/// Kept here and not in the goal, as a hurt from inside the mob's own goals sets it too.
 #[derive(Clone, Debug, Default)]
 pub struct SilverfishExt {
     pub look_for_friends: i32,
@@ -124,11 +109,10 @@ fn ext_mut(sim: &mut Sim, i: usize) -> &mut SilverfishExt {
     sim.mob_ext_mut::<SilverfishExt>(i).expect("a silverfish")
 }
 
-/// `Silverfish.SilverfishWakeUpFriendsGoal`.
 #[derive(Clone, Debug)]
 pub struct WakeUpFriendsGoal;
 
-/// The offsets `SilverfishWakeUpFriendsGoal.tick` tries along one axis: 0, 1, -1, 2, -2...
+/// The order the game tries offsets in along one axis: 0, 1, -1, 2, -2...
 fn spiral(max: i32) -> Vec<i32> {
     let mut out = Vec::new();
     let mut o = 0;
@@ -170,7 +154,6 @@ impl Goal for WakeUpFriendsGoal {
                             let ns = sim.with_properties_of(host, s);
                             sim.set_block(p, ns, 3);
                         }
-                        // RANDOM: `random.nextBoolean()`: stop here half the time.
                         if sim.entities[me].random.next_bool() {
                             return;
                         }
@@ -181,8 +164,6 @@ impl Goal for WakeUpFriendsGoal {
     }
 }
 
-/// `Silverfish.SilverfishMergeWithStoneGoal`: a `RandomStrollGoal` (interval 10) that, now and
-/// then with nothing to chase, crawls into the stone block beside it.
 #[derive(Clone, Debug)]
 pub struct MergeWithStoneGoal {
     stroll: RandomStrollGoal,
@@ -212,9 +193,7 @@ impl Goal for MergeWithStoneGoal {
         if sim.mob_target(me).is_some() || !sim.mob_nav_done(me) {
             return false;
         }
-        // RANDOM: `random.nextInt(reducedTickDelay(10)) == 0`, only with mob griefing on.
         if sim.rule_on("mob_griefing", true) && sim.entities[me].random.next_int(reduced_tick_delay(10)) == 0 {
-            // RANDOM: `Direction.getRandom(random)`: `random.nextInt(6)` over `Direction.values()`.
             let d = Dir::ALL[sim.entities[me].random.next_int(6) as usize];
             self.selected = Some(d);
             let p = MergeWithStoneGoal::target_pos(sim, me, d);
@@ -243,7 +222,6 @@ impl Goal for MergeWithStoneGoal {
             && let Some(ns) = sim.infested_state_by_host(s)
         {
             sim.set_block(p, ns, 3);
-            // `spawnAnim` only shows particles on clients; `discard`.
             sim.remove_entity(me);
         }
     }

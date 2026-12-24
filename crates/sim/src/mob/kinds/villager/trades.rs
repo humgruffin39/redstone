@@ -1,19 +1,13 @@
-//! Trades: `MerchantOffer`, `VillagerTrade.getOffer`, `TradeSet` and
-//! `AbstractVillager.addOffersFromTradeSet`, read from the game's `villager_trade` and
-//! `trade_set` registries as the bench mod dumps them.
-//!
-//! A trade set's draws come from its random sequence (`trade_set/<profession>/level_<n>`) through
-//! the loot context the game builds, with the merchant as `THIS_ENTITY`: the amount, the trades
-//! drawn, their conditions, the item functions on what they give (enchantments, dyes, potions,
-//! stew effects, exploration maps) and their numbers, in the game's order.
+//! A trade set's draws come from its own random sequence, `trade_set/<profession>/level_<n>`, in
+//! the game's order: the amount, the trades, their conditions, the item functions and their
+//! numbers.
 
 use crate::Sim;
 use crate::loot::LootParams;
 use crate::world::Stack;
 use serde_json::Value;
 
-/// `ItemCost`: the item a trade wants, how many, and the components it must have exactly (as
-/// SNBT).
+/// `components` are those the item must have exactly, as SNBT.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ItemCost {
     pub item: String,
@@ -21,10 +15,8 @@ pub struct ItemCost {
     pub components: Option<String>,
 }
 
-/// `MerchantOffer`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MerchantOffer {
-    /// `baseCostA`.
     pub cost_a: ItemCost,
     pub cost_b: Option<ItemCost>,
     pub result: Stack,
@@ -35,39 +27,33 @@ pub struct MerchantOffer {
     pub demand: i32,
     pub price_multiplier: f32,
     pub xp: i32,
-    /// The trade it came from.
+    /// The key of the trade it came from, or empty when loaded from saved data.
     pub trade: &'static str,
 }
 
 impl MerchantOffer {
-    /// `getModifiedCostCount(baseCostA)`, given the item's stack size.
     pub fn modified_cost_count(&self, max_stack: i32) -> i32 {
         let base = self.cost_a.count;
         let demand_diff = 0.max((base as f32 * self.demand as f32 * self.price_multiplier).floor() as i32);
         (base + demand_diff + self.special_price_diff).clamp(1, max_stack)
     }
 
-    /// `updateDemand`.
     pub fn update_demand(&mut self) {
         self.demand = self.demand + self.uses - (self.max_uses - self.uses);
     }
 
-    /// `resetUses`.
     pub fn reset_uses(&mut self) {
         self.uses = 0;
     }
 
-    /// `increaseUses`.
     pub fn increase_uses(&mut self) {
         self.uses += 1;
     }
 
-    /// `isOutOfStock`.
     pub fn is_out_of_stock(&self) -> bool {
         self.uses >= self.max_uses
     }
 
-    /// `needsRestock`.
     pub fn needs_restock(&self) -> bool {
         self.uses > 0
     }
@@ -78,8 +64,6 @@ impl Sim {
         self.p.data.item(id).map_or(64, |i| i.max_stack as i32)
     }
 
-    /// `TradeCost.toItemCost(lootContext, additionalCost)`: the count drawn, plus the extra cost,
-    /// within nothing and the item's stack size.
     fn trade_cost(&mut self, v: &Value, add: i32, cx: &mut crate::loot::Ctx) -> ItemCost {
         let item = v.get("id").and_then(Value::as_str).unwrap_or("minecraft:air").to_string();
         let n = v.get("count").map_or(1, |c| self.context_int(c, cx));
@@ -91,7 +75,6 @@ impl Sim {
         ItemCost { item, count, components }
     }
 
-    /// `VillagerTrade.getOffer(lootContext)`.
     fn trade_offer(&mut self, key: &str, t: &Value, cx: &mut crate::loot::Ctx) -> Option<MerchantOffer> {
         if let Some(c) = t.get("merchant_predicate")
             && !self.context_test(c, cx)
@@ -159,13 +142,9 @@ impl Sim {
         })
     }
 
-    /// `AbstractVillager.addOffersFromTradeSet` for merchant `i`: the set's amount, then trades
-    /// drawn from it (`addOffersFromItemListings`, or `...WithoutDuplicates`, which takes each
-    /// drawn trade out) until it has that many or runs out.
     pub fn add_offers_from_trade_set(&mut self, offers: &mut Vec<MerchantOffer>, set: &str, i: usize) {
         let p = self.p.clone();
         let Some(def) = p.data.trade_sets.get(set) else {
-            // `LOGGER.debug("Missing expected trade set {}")`.
             return;
         };
         let pos = self.entities[i].pos;
@@ -178,7 +157,6 @@ impl Sim {
         let duplicates = def.get("allow_duplicates").and_then(Value::as_bool).unwrap_or(false);
         let mut found = 0;
         while found < amount && !potential.is_empty() {
-            // RANDOM: `lootContext.getRandom().nextInt(size)`.
             let k = self.context_next_int(&mut cx, potential.len() as i32) as usize;
             let key = if duplicates { potential[k].clone() } else { potential.remove(k) };
             let offer = match p.data.villager_trades.get(&key) {
@@ -203,7 +181,6 @@ impl Sim {
         self.loot_context_done(cx, at, &what);
     }
 
-    /// A stack of `count` of `id`.
     pub(crate) fn villager_stack(&self, id: &str, count: i32) -> Stack {
         Stack { item: id.to_string(), count: count.max(0) as u32, max: self.item_max_stack(id) as u32, components: None }
     }

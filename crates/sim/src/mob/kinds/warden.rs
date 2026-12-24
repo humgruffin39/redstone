@@ -1,12 +1,5 @@
-//! `Warden`, with `WardenAi`, `AngerManagement`, its behaviors (`Emerging`, `Digging`,
-//! `ForceUnmount`, `Roar`, `SetRoarTarget`, `SetWardenLookTarget`, `Sniffing`, `TryToSniff`,
-//! `SonicBoom`) and `WardenEntitySensor`: a blind mob that hears vibrations within 16 blocks,
-//! grows angry at whoever made them, sniffs out the nearest player or mob, roars at whoever it
-//! is angry enough at, then fights it with its fists and, from afar, a sonic boom. With no one
-//! to fight for a minute it digs back down and is gone. A shrieker summons one, which emerges.
-//!
-//! The player the simulator acts as is not an entity: a vibration it makes sets off the
-//! warden's draws, but the anger at it is not kept.
+//! The player the simulator acts as is not an entity. A vibration it makes sets off the warden's
+//! draws, but the anger at it is not kept.
 
 use super::fish::refresh_dimensions;
 use crate::Sim;
@@ -28,33 +21,22 @@ use crate::vibration::{Context, GameEvent, Source, VibrationInfo};
 use rdk_core::Pos;
 use std::any::Any;
 
-/// `WardenAi.DIGGING_DURATION`.
 const DIGGING_DURATION: i32 = 100;
-/// `WardenAi.EMERGE_DURATION`: `Mth.ceil(133.59999F)`.
 pub const EMERGE_DURATION: i32 = 134;
-/// `WardenAi.ROAR_DURATION`.
 const ROAR_DURATION: i32 = 84;
-/// `WardenAi.SNIFFING_DURATION`: `Mth.ceil(83.2F)`.
 const SNIFFING_DURATION: i32 = 84;
-/// `WardenAi.DIGGING_COOLDOWN`.
 const DIGGING_COOLDOWN: i64 = 1200;
-/// `WardenAi.DISTURBANCE_LOCATION_EXPIRY_TIME`.
 const DISTURBANCE_EXPIRY: i64 = 100;
-/// `SonicBoom.DURATION` and `TICKS_BEFORE_PLAYING_SOUND`.
 const SONIC_BOOM_DURATION: i32 = 60;
 const SONIC_BOOM_SOUND_DELAY: i64 = 34;
-/// `AngerManagement.MAX_ANGER`.
 const MAX_ANGER: i32 = 150;
-/// `AngerLevel.AGITATED` and `ANGRY`: their minimum anger.
 const AGITATED: i32 = 40;
 const ANGRY: i32 = 80;
-/// `Warden.DEFAULT_ANGER` and `PROJECTILE_ANGER`.
 const DEFAULT_ANGER: i32 = 35;
 const PROJECTILE_ANGER: i32 = 10;
-/// `EntityAttachment.WARDEN_CHEST`: where the sonic boom leaves from, above the feet.
+/// Where the sonic boom leaves from, above the feet (`EntityAttachment.WARDEN_CHEST`).
 const CHEST_HEIGHT: f64 = 1.6;
 
-/// The warden's `Pose`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WardenPose {
     #[default]
@@ -65,7 +47,6 @@ pub enum WardenPose {
     Sniffing,
 }
 
-/// `AngerLevel`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AngerLevel {
     Calm,
@@ -74,7 +55,6 @@ pub enum AngerLevel {
 }
 
 impl AngerLevel {
-    /// `AngerLevel.byAnger`.
     pub fn by_anger(anger: i32) -> AngerLevel {
         if anger >= ANGRY {
             AngerLevel::Angry
@@ -86,18 +66,14 @@ impl AngerLevel {
     }
 }
 
-/// The warden's own state: its pose and its `AngerManagement`. No suspect is ever unloaded, so
-/// only saved data gives it anger by UUID.
 #[derive(Clone, Debug, Default)]
 pub struct WardenExt {
     pub pose: WardenPose,
-    /// `suspects`, sorted: angry ones first, then players, then by anger.
+    /// Sorted with angry ones first, then players, then by anger.
     pub suspects: Vec<u64>,
-    /// `angerBySuspect`.
     pub anger: Vec<(u64, i32)>,
-    /// `highestAnger`.
     pub highest: i32,
-    /// `angerByUuid`, at those not yet found in the level, and `conversionDelay`.
+    /// Anger at those not yet found in the level, which only saved data gives.
     pub by_uuid: Vec<(u64, i32)>,
     pub conversion_delay: i32,
 }
@@ -129,7 +105,6 @@ fn pose(sim: &Sim, i: usize) -> WardenPose {
     ext(sim, i).pose
 }
 
-/// `setPose`: a new pose refreshes the dimensions.
 fn set_pose(sim: &mut Sim, i: usize, p: WardenPose) {
     if pose(sim, i) == p {
         return;
@@ -139,7 +114,6 @@ fn set_pose(sim: &mut Sim, i: usize, p: WardenPose) {
     refresh_dimensions(sim, i, old);
 }
 
-/// `isDiggingOrEmerging`.
 fn digging_or_emerging(sim: &Sim, i: usize) -> bool {
     matches!(pose(sim, i), WardenPose::Digging | WardenPose::Emerging)
 }
@@ -151,13 +125,10 @@ fn digging_or_emerging_state(m: &MobState) -> bool {
         .is_some_and(|w| matches!(w.pose, WardenPose::Digging | WardenPose::Emerging))
 }
 
-/// `isDeadOrDying`.
 fn dead_or_dying(sim: &Sim, i: usize) -> bool {
     sim.living(i).health <= 0.0
 }
 
-/// `canTargetEntity`: a living entity, not a creative or spectating player, no ally, armor
-/// stand or warden, not invulnerable, not dying and inside the world border.
 fn can_target(sim: &Sim, i: usize, j: usize) -> bool {
     if !sim.entities[j].alive || !sim.is_living(j) {
         return false;
@@ -173,27 +144,21 @@ fn can_target(sim: &Sim, i: usize, j: usize) -> bool {
         && sim.world_border().contains_box(&sim.entities[j].aabb())
 }
 
-/// `canTargetEntity` of the entity with id `uid`, which is none if it is gone.
 fn can_target_uid(sim: &Sim, i: usize, uid: u64) -> bool {
     sim.index_of(uid).is_some_and(|j| can_target(sim, i, j))
 }
 
-/// `Entity.closerThan(other, distanceXZ, distanceY)`.
 fn closer_than_xz_y(sim: &Sim, i: usize, j: usize, xz: f64, y: f64) -> bool {
     let (a, b) = (sim.entities[i].pos, sim.entities[j].pos);
     let (dx, dy, dz) = (b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     dx * dx + dz * dz < xz * xz && dy * dy < y * y
 }
 
-/// `Entity.closerThan(other, distance)`.
 fn closer_than(sim: &Sim, i: usize, j: usize, d: f64) -> bool {
     sim.dist_sqr_between(i, j) < d * d
 }
 
-// `AngerManagement`.
-
-/// `sortAndUpdateHighestAnger`: a stable sort, whose comparisons leave the highest anger of any
-/// two suspects compared, which is every one of two or more.
+/// The sort must be stable, like the game's.
 fn sort_suspects(sim: &mut Sim, i: usize) {
     let w = ext(sim, i);
     let mut suspects = w.suspects.clone();
@@ -218,9 +183,6 @@ fn sort_suspects(sim: &mut Sim, i: usize) {
     w.highest = highest;
 }
 
-/// `AngerManagement.tick`: each suspect's anger falls by one; those at one or less, gone or no
-/// longer a target are forgotten. Every other time those known by UUID that are in the level
-/// become suspects (`convertFromUuids`).
 fn anger_tick(sim: &mut Sim, i: usize) {
     let by_uuid = std::mem::take(&mut ext_mut(sim, i).by_uuid);
     let (found, away): (Vec<_>, Vec<_>) = by_uuid.into_iter().partition(|a| sim.index_of(a.0).is_some());
@@ -259,7 +221,6 @@ fn anger_tick(sim: &mut Sim, i: usize) {
     sort_suspects(sim, i);
 }
 
-/// `AngerManagement.increaseAnger`: up to 150; the anger now.
 fn increase_anger(sim: &mut Sim, i: usize, uid: u64, by: i32) -> i32 {
     let w = ext_mut(sim, i);
     let now = match w.anger.iter_mut().find(|a| a.0 == uid) {
@@ -280,7 +241,6 @@ fn increase_anger(sim: &mut Sim, i: usize, uid: u64, by: i32) -> i32 {
 }
 
 impl Sim {
-    /// `AngerManagement`'s constructor from saved data: anger at UUIDs, none twice.
     pub(crate) fn load_warden_anger(&mut self, i: usize, anger: Vec<(u64, i32)>) {
         let w = ext_mut(self, i);
         (w.suspects, w.anger, w.by_uuid, w.highest, w.conversion_delay) = (vec![], vec![], vec![], 0, 0);
@@ -290,8 +250,8 @@ impl Sim {
                 None => w.by_uuid.push((u, a)),
             }
         }
-        // RANDOM: `Mth.randomBetweenInclusive(threadLocal, 0, 2)`: 0 and 1 find them in the first
-        // `AngerManagement.tick`, 2 in the second.
+        // The game draws `conversionDelay` from 0 to 2 with a thread-local generator. 0 and 1 find
+        // them in the first `AngerManagement.tick`, and 2 in the second.
         if !ext(self, i).by_uuid.is_empty() {
             let p = self.entities[i].block_pos();
             self.chance(p, "a loaded warden finds those it is angry at a second sooner or later");
@@ -299,7 +259,6 @@ impl Sim {
     }
 }
 
-/// `clearAnger`.
 fn clear_anger(sim: &mut Sim, i: usize, uid: u64) {
     let w = ext_mut(sim, i);
     w.anger.retain(|a| a.0 != uid);
@@ -307,12 +266,10 @@ fn clear_anger(sim: &mut Sim, i: usize, uid: u64) {
     sort_suspects(sim, i);
 }
 
-/// `getActiveEntity`: the first suspect it can target.
 fn active_entity(sim: &Sim, i: usize) -> Option<usize> {
     ext(sim, i).suspects.iter().filter_map(|&u| sim.index_of(u)).find(|&j| can_target(sim, i, j))
 }
 
-/// `getActiveAnger(getTarget())`: at the attack target, else the highest.
 fn active_anger(sim: &Sim, i: usize) -> i32 {
     match sim.brain_of(i).and_then(|b| b.get_entity(Memory::AttackTarget)) {
         Some(t) => ext(sim, i).anger_of(t),
@@ -320,25 +277,20 @@ fn active_anger(sim: &Sim, i: usize) -> i32 {
     }
 }
 
-/// `getAngerLevel`.
 fn anger_level(sim: &Sim, i: usize) -> AngerLevel {
     AngerLevel::by_anger(active_anger(sim, i))
 }
 
-/// `getEntityAngryAt`.
 fn entity_angry_at(sim: &Sim, i: usize) -> Option<usize> {
     if anger_level(sim, i) == AngerLevel::Angry { active_entity(sim, i) } else { None }
 }
 
-/// `playListeningSound`: not while roaring.
 fn play_listening_sound(sim: &mut Sim, i: usize) {
     if pose(sim, i) != WardenPose::Roaring {
-        // RANDOM: `getVoicePitch()`.
         sim.voice_pitch(i);
     }
 }
 
-/// `increaseAngerAt(entity, amount, playSound)`.
 fn increase_anger_at(sim: &mut Sim, i: usize, target: Option<usize>, amount: i32, play_sound: bool) {
     let Some(j) = target else { return };
     if sim.mob(i).no_ai || !can_target(sim, i, j) {
@@ -356,8 +308,7 @@ fn increase_anger_at(sim: &mut Sim, i: usize, target: Option<usize>, amount: i32
     }
 }
 
-/// `increaseAngerAt` for the player the simulator acts as, which is not an entity: what it
-/// draws and sets, without the anger.
+/// `increaseAngerAt` without the anger, as the player the simulator acts as is not an entity.
 fn increase_anger_at_hand_player(sim: &mut Sim, i: usize, play_sound: bool) {
     if sim.mob(i).no_ai || sim.player.creative {
         return;
@@ -370,17 +321,13 @@ fn increase_anger_at_hand_player(sim: &mut Sim, i: usize, play_sound: bool) {
     }
 }
 
-// `WardenAi`.
-
-/// `WardenAi.setDigCooldown`: a cooldown already running starts over.
+/// Only a cooldown that is already running starts over.
 fn set_dig_cooldown(sim: &mut Sim, i: usize) {
     if sim.brain_of(i).is_some_and(|b| b.has_memory(Memory::DigCooldown)) {
         sim.brain_mut(i).set_with_expiry(Memory::DigCooldown, MemoryValue::Unit, DIGGING_COOLDOWN);
     }
 }
 
-/// `WardenAi.setDisturbanceLocation`: inside the world border, unless it is angry at someone or
-/// fighting.
 fn set_disturbance_location(sim: &mut Sim, i: usize, pos: Pos) {
     if !sim.world_border().contains_block(pos) || entity_angry_at(sim, i).is_some() || sim.brain(i).has_memory(Memory::AttackTarget) {
         return;
@@ -393,7 +340,6 @@ fn set_disturbance_location(sim: &mut Sim, i: usize, pos: Pos) {
     b.erase(Memory::WalkTarget);
 }
 
-/// `Warden.setAttackTarget`.
 fn set_attack_target(sim: &mut Sim, i: usize, j: usize) {
     let uid = sim.entities[j].uid;
     let b = sim.brain_mut(i);
@@ -403,12 +349,10 @@ fn set_attack_target(sim: &mut Sim, i: usize, j: usize) {
     set_sonic_boom_cooldown(sim, i, 200);
 }
 
-/// `SonicBoom.setCooldown`.
 fn set_sonic_boom_cooldown(sim: &mut Sim, i: usize, ticks: i64) {
     sim.brain_mut(i).set_with_expiry(Memory::SonicBoomCooldown, MemoryValue::Unit, ticks);
 }
 
-/// `Warden.applyDarknessAround`.
 pub(crate) fn apply_darkness_around(sim: &mut Sim, source: Option<usize>, at: [f64; 3], radius: f64) {
     let mut darkness = EffectInstance::new("minecraft:darkness", 260, 0);
     darkness.ambient = false;
@@ -416,7 +360,6 @@ pub(crate) fn apply_darkness_around(sim: &mut Sim, source: Option<usize>, at: [f
     sim.add_effect_to_players_around(source, at, radius, &darkness, 200);
 }
 
-/// `Emerging`.
 #[derive(Clone, Debug)]
 struct Emerging;
 
@@ -440,7 +383,6 @@ impl Task for Emerging {
     }
 }
 
-/// `ForceUnmount`.
 #[derive(Clone, Debug)]
 struct ForceUnmount;
 
@@ -453,7 +395,6 @@ impl Task for ForceUnmount {
         sim.entities[me].vehicle.is_some()
     }
 
-    /// `unRide`.
     fn start(&mut self, sim: &mut Sim, me: usize, _time: i64) {
         if !sim.entities[me].passengers.is_empty() {
             sim.eject_passengers(me);
@@ -464,7 +405,6 @@ impl Task for ForceUnmount {
     }
 }
 
-/// `Digging`: it sinks into the ground and is gone.
 #[derive(Clone, Debug)]
 struct Digging;
 
@@ -502,7 +442,6 @@ impl Task for Digging {
     }
 }
 
-/// `Roar`: it faces whoever it is angry at, roars, then attacks it.
 #[derive(Clone, Debug)]
 struct Roar;
 
@@ -549,7 +488,6 @@ impl Task for Roar {
     }
 }
 
-/// `Sniffing`: when done, it grows angry at the nearest player or mob close by, or goes to see.
 #[derive(Clone, Debug)]
 struct Sniffing;
 
@@ -581,8 +519,6 @@ impl Task for Sniffing {
     }
 }
 
-/// `SonicBoom`: charges for 34 ticks, then strikes its target within 15 across and 20 up or
-/// down through anything, for 10 and a push.
 #[derive(Clone, Debug)]
 struct SonicBoom;
 
@@ -629,7 +565,6 @@ impl Task for SonicBoom {
         let eye = [e.pos[0], e.pos[1] + e.eye_height() as f64, e.pos[2]];
         let d = [eye[0] - source[0], eye[1] - source[1], eye[2] - source[2]];
         let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-        // `Vec3.normalize`: none below 1.0E-5.
         let n = if len < 1.0e-5 { [0.0; 3] } else { [d[0] / len, d[1] / len, d[2] / len] };
         let uid = sim.entities[me].uid;
         let src = DamageSource { kind: "minecraft:sonic_boom", direct: Some(uid), causing: Some(uid), at: None };
@@ -645,7 +580,6 @@ impl Task for SonicBoom {
     }
 }
 
-/// `SetWardenLookTarget`: at whoever it will roar at, else where it heard something.
 #[derive(Clone, Debug)]
 struct SetWardenLookTarget;
 
@@ -678,7 +612,6 @@ impl Trigger for SetWardenLookTarget {
     }
 }
 
-/// `SetRoarTarget.create(Warden::getEntityAngryAt)`.
 #[derive(Clone, Debug)]
 struct SetRoarTarget;
 
@@ -709,8 +642,6 @@ impl Trigger for SetRoarTarget {
     }
 }
 
-/// `TryToSniff`: with someone about and nothing heard, it sniffs, then waits 100 to 200 ticks
-/// to sniff again.
 #[derive(Clone, Debug)]
 struct TryToSniff;
 
@@ -740,7 +671,6 @@ impl Trigger for TryToSniff {
         if !sim.brain(me).check_all(&conds) {
             return false;
         }
-        // RANDOM: `UniformInt.of(100, 200).sample(level.getRandom())`.
         let cooldown = 100 + sim.random.next_int(101) as i64;
         let b = sim.brain_mut(me);
         b.set(Memory::IsSniffing, MemoryValue::Unit);
@@ -751,7 +681,6 @@ impl Trigger for TryToSniff {
     }
 }
 
-/// `WardenAi.DIG_COOLDOWN_SETTER`: while fighting, a running dig cooldown starts over.
 #[derive(Clone, Debug)]
 struct DigCooldownSetter;
 
@@ -773,8 +702,6 @@ impl Trigger for DigCooldownSetter {
     }
 }
 
-/// `WardenEntitySensor`: the nearest living entities, and of those it can target the nearest
-/// player, else the nearest other.
 #[derive(Clone, Debug, Default)]
 struct WardenEntitySensor;
 
@@ -809,7 +736,6 @@ impl Sensor for WardenEntitySensor {
     }
 }
 
-/// `WardenAi.onTargetInvalid`: a target it can no longer target is forgiven.
 fn on_target_invalid(sim: &mut Sim, me: usize, target: Option<usize>) {
     let uid = sim.brain(me).get_entity(Memory::AttackTarget);
     if let Some(u) = uid
@@ -820,7 +746,6 @@ fn on_target_invalid(sim: &mut Sim, me: usize, target: Option<usize>) {
     set_dig_cooldown(sim, me);
 }
 
-/// `Warden`.
 #[derive(Debug)]
 pub struct Warden;
 
@@ -829,8 +754,6 @@ impl MobKind for Warden {
         Some(Box::new(WardenExt::default()))
     }
 
-    /// The constructor: it floats, its path finder counts only distance across, and the
-    /// maluses.
     fn construct(&self, sim: &mut Sim, i: usize) {
         if let Some(n) = sim.mob_mut(i).nav.as_mut() {
             n.set_can_float(true);
@@ -1001,7 +924,6 @@ impl MobKind for Warden {
         Some(b)
     }
 
-    /// `finalizeSpawn`: it digs no sooner than a minute on; summoned by a shrieker, it emerges.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         sim.brain_mut(i).set_with_expiry(Memory::DigCooldown, MemoryValue::Unit, DIGGING_COOLDOWN);
         if reason == SpawnReason::Triggered {
@@ -1011,7 +933,6 @@ impl MobKind for Warden {
         sim.mob_finalize_spawn(i, reason);
     }
 
-    /// `tick` before `super.tick()`: the vibration ticker, and no digging while it must stay.
     fn tick_pre(&self, sim: &mut Sim, i: usize) {
         sim.entity_vibration_tick(i);
         if sim.entities[i].alive && (sim.mob(i).persistent || sim.mob_requires_custom_persistence(i)) {
@@ -1019,8 +940,6 @@ impl MobKind for Warden {
         }
     }
 
-    /// `customServerAiStep`: the brain; darkness on the players about every six seconds; the
-    /// anger falls each second; then the activity.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
         sim.brain_tick(i);
         if !sim.entities[i].alive {
@@ -1053,8 +972,6 @@ impl MobKind for Warden {
         can_target(sim, i, target)
     }
 
-    /// `hurtServer`: whoever hurt it angers it, and if near or striking directly becomes its
-    /// target when it has none.
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
         let hurt = sim.living_hurt_server(i, src, amount);
         if !sim.entities[i].alive || sim.mob(i).no_ai || digging_or_emerging(sim, i) {
@@ -1072,15 +989,12 @@ impl MobKind for Warden {
         hurt
     }
 
-    /// `doHurtTarget`: the impact sound's pitch, and no sonic boom for two seconds.
     fn do_hurt_target(&self, sim: &mut Sim, i: usize, target: usize) -> bool {
-        // RANDOM: `getVoicePitch()`.
         sim.voice_pitch(i);
         set_sonic_boom_cooldown(sim, i, 40);
         sim.mob_do_hurt_target_default(i, target)
     }
 
-    /// `doPush`: being touched angers it, once a second.
     fn do_push(&self, sim: &mut Sim, i: usize, other: usize) {
         if sim.mob(i).no_ai || sim.brain(i).has_memory(Memory::TouchCooldown) {
             return;
@@ -1119,35 +1033,29 @@ impl MobKind for Warden {
         sim.entities[i].move_dist + 0.55
     }
 
-    /// `getAmbientSound`: none while roaring, digging or emerging.
     fn has_ambient_sound(&self, sim: &Sim, i: usize) -> bool {
         !matches!(pose(sim, i), WardenPose::Roaring | WardenPose::Digging | WardenPose::Emerging)
     }
 
-    /// `getDefaultDimensions`: one block tall while digging or emerging.
     fn dims(&self, m: &MobState, base: (f32, f32, f32)) -> (f32, f32, f32) {
         if digging_or_emerging_state(m) { (base.0, 1.0, 0.85) } else { base }
     }
 
-    /// Those of digging and emerging are `EntityDimensions.fixed`.
+    /// These are `EntityDimensions.fixed` in the game.
     fn dims_fixed(&self, m: &MobState) -> bool {
         digging_or_emerging_state(m)
     }
 
-    /// Its `VibrationUser`: within 16.
     fn vibration_radius(&self) -> Option<i32> {
         Some(16)
     }
 
-    /// `#minecraft:warden_can_listen`: the vibrations but flapping, shrieks and sensors'
-    /// clicking.
+    /// `#minecraft:warden_can_listen`.
     fn listens_to(&self, event: GameEvent) -> bool {
         event.is_vibration() && event != GameEvent::Flap
             || matches!(event, GameEvent::Shriek | GameEvent::SculkSensorTendrilsClicking)
     }
 
-    /// `canReceiveVibration`: not with no AI, dying, cooling down, digging or emerging; not from
-    /// beyond the world border; and not from a living entity it cannot target.
     fn can_receive_vibration(&self, sim: &Sim, i: usize, at: Pos, _event: GameEvent, ctx: Context) -> bool {
         if sim.mob(i).no_ai
             || dead_or_dying(sim, i)
@@ -1169,18 +1077,14 @@ impl MobKind for Warden {
         }
     }
 
-    /// `onReceiveVibration`: a two-second cooldown; anger at whoever made it, or at the owner
-    /// of the projectile that did (more if it shot twice in five seconds); and unless it is
-    /// angry, it goes to see.
     fn on_receive_vibration(&self, sim: &mut Sim, i: usize, at: Pos, info: VibrationInfo, _distance: f32) {
         if dead_or_dying(sim, i) {
             return;
         }
         sim.brain_mut(i).set_with_expiry(Memory::VibrationCooldown, MemoryValue::Unit, 40);
-        // RANDOM: `getVoicePitch()` for the tendrils' clicks.
         sim.voice_pitch(i);
         let source = match info.source {
-            // `getLastDamagingEntity` of what broke.
+            // For something that broke, this is its `getLastDamagingEntity`.
             Some(Source::Entity(u) | Source::Broken { by: Some(u), .. }) => sim.index_of(u),
             _ => None,
         };
@@ -1214,26 +1118,22 @@ impl MobKind for Warden {
 }
 
 impl Sim {
-    /// A warden's pose, by its id.
     pub fn warden_pose(&self, uid: u64) -> Option<WardenPose> {
         let i = self.index_of(uid)?;
         self.mob_ext::<WardenExt>(i).map(|w| w.pose)
     }
 
-    /// A warden's anger at the entity with id `at`, by its id.
     pub fn warden_anger(&self, uid: u64, at: u64) -> Option<i32> {
         let i = self.index_of(uid)?;
         self.mob_ext::<WardenExt>(i).map(|w| w.anger_of(at))
     }
 
-    /// A warden's `getAngerLevel`, by its id.
     pub fn warden_anger_level(&self, uid: u64) -> Option<AngerLevel> {
         let i = self.index_of(uid)?;
         self.mob_ext::<WardenExt>(i)?;
         Some(anger_level(self, i))
     }
 
-    /// Whether any warden's box meets `area` (`getEntitiesOfClass(Warden.class, area)`).
     pub(crate) fn warden_in(&self, area: &Aabb) -> bool {
         self.entities.iter().any(|e| {
             e.alive

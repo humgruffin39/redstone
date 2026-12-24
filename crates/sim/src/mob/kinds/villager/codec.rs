@@ -1,6 +1,3 @@
-//! `VillagerData.CODEC`, `MerchantOffers.CODEC` and `GossipContainer.CODEC`: what villagers,
-//! zombie villagers and wandering traders save.
-
 use super::{GossipContainer, GossipType, ItemCost, MerchantOffer, Profession, VillagerData, VillagerType};
 use crate::Sim;
 use crate::load::{Input, Map};
@@ -8,7 +5,6 @@ use crate::mob::container::SimpleContainer;
 use crate::saved::flag;
 use rdk_core::nbt::{Nbt, from_snbt, to_snbt};
 
-/// `VillagerData.CODEC` to write.
 pub(crate) fn villager_data_nbt(d: &VillagerData) -> Nbt {
     Nbt::Compound(Map::from([
         ("type".to_string(), Nbt::String(format!("minecraft:{}", d.kind.name()))),
@@ -17,7 +13,6 @@ pub(crate) fn villager_data_nbt(d: &VillagerData) -> Nbt {
     ]))
 }
 
-/// `VillagerData.CODEC` to read: plains, no profession and level 1 where a field is missing.
 fn villager_data(v: &Nbt) -> Option<VillagerData> {
     let Nbt::Compound(m) = v else { return None };
     let input = Input(m);
@@ -28,7 +23,6 @@ fn villager_data(v: &Nbt) -> Option<VillagerData> {
     })
 }
 
-/// `ItemCost.CODEC` to write.
 fn cost_nbt(c: &ItemCost) -> Nbt {
     let mut m = Map::from([
         ("id".to_string(), Nbt::String(c.item.clone())),
@@ -40,7 +34,6 @@ fn cost_nbt(c: &ItemCost) -> Nbt {
     Nbt::Compound(m)
 }
 
-/// `ItemCost.CODEC` to read.
 fn cost(v: &Nbt) -> Option<ItemCost> {
     let Nbt::Compound(m) = v else { return None };
     let input = Input(m);
@@ -52,7 +45,6 @@ fn cost(v: &Nbt) -> Option<ItemCost> {
     })
 }
 
-/// `MerchantOffers.CODEC` to write: a field at its default is left out.
 pub(crate) fn offers_nbt(offers: &[MerchantOffer]) -> Nbt {
     let one = |o: &MerchantOffer| {
         let mut m = Map::from([
@@ -86,13 +78,11 @@ pub(crate) fn offers_nbt(offers: &[MerchantOffer]) -> Nbt {
     Nbt::Compound(m)
 }
 
-/// `SimpleContainer.storeAsItemList`: the stacks without their slots.
 pub(crate) fn inventory_nbt(inventory: &SimpleContainer) -> Nbt {
     Nbt::List(inventory.items.iter().flatten().filter(|s| s.count > 0).map(crate::held::stack_to_nbt).collect())
 }
 
 impl Sim {
-    /// `MerchantOffers.CODEC` to read; an offer that does not parse is dropped.
     pub(crate) fn offers_from_nbt(&self, v: &Nbt) -> Option<Vec<MerchantOffer>> {
         let Nbt::Compound(m) = v else { return None };
         let one = |v: &Nbt| {
@@ -118,7 +108,6 @@ impl Sim {
         })
     }
 
-    /// `GossipContainer.CODEC` to write.
     pub(crate) fn gossips_nbt(&self, gossips: &GossipContainer) -> Nbt {
         let one = |(target, kind, value): (u64, GossipType, i32)| {
             Nbt::Compound(Map::from([
@@ -130,7 +119,6 @@ impl Sim {
         Nbt::List(gossips.entries().into_iter().map(one).collect())
     }
 
-    /// `GossipContainer.CODEC` to read: the values as they are, whatever the type's maximum.
     pub(crate) fn gossips_from_nbt(&self, v: &Nbt) -> Option<GossipContainer> {
         let Nbt::List(l) = v else { return None };
         let mut gossips = GossipContainer::default();
@@ -146,8 +134,7 @@ impl Sim {
         Some(gossips)
     }
 
-    /// `InventoryCarrier.readInventoryFromTag` into a container of `size`: the stacks are added
-    /// one by one, so those of a kind join. `None` without the key, which changes nothing.
+    /// The stacks are added one by one, so those of a kind join. `None` without the key.
     pub(crate) fn inventory_from_nbt(&self, input: &Input, size: usize) -> Option<SimpleContainer> {
         let Nbt::List(l) = input.0.get("Inventory")? else { return None };
         let mut inventory = SimpleContainer::new(size);
@@ -157,9 +144,8 @@ impl Sim {
         Some(inventory)
     }
 
-    /// The `VillagerData` that `Villager` and `ZombieVillager.readAdditionalSaveData` set, which
-    /// is then final; `None` when the tag settles nothing. `or` gives it for a tag that calls it
-    /// final but holds none.
+    /// `None` when the tag settles nothing. `or` gives the data for a tag that calls it final but
+    /// holds none.
     pub(crate) fn villager_data_from_nbt(
         &mut self,
         input: &Input,

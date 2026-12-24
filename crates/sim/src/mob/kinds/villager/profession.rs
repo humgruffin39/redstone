@@ -1,8 +1,6 @@
-//! `VillagerProfession`, `VillagerType` and `VillagerData`, hard-coded from their registries.
-
 use crate::poi::PoiType;
 
-/// `VillagerProfession`, in registry order (`BuiltInRegistries.VILLAGER_PROFESSION`).
+/// In the order of `BuiltInRegistries.VILLAGER_PROFESSION`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Profession {
     None,
@@ -23,7 +21,6 @@ pub enum Profession {
 }
 
 impl Profession {
-    /// Every profession, in registry order.
     pub const ALL: [Profession; 15] = [
         Profession::None,
         Profession::Armorer,
@@ -42,7 +39,6 @@ impl Profession {
         Profession::Weaponsmith,
     ];
 
-    /// The registry key's path.
     pub fn name(self) -> &'static str {
         match self {
             Profession::None => "none",
@@ -63,13 +59,11 @@ impl Profession {
         }
     }
 
-    /// The profession named `name` (`minecraft:` optional).
     pub fn parse(name: &str) -> Option<Profession> {
         let n = name.trim_start_matches("minecraft:");
         Profession::ALL.into_iter().find(|p| p.name() == n)
     }
 
-    /// The point of interest type of a profession with a job site.
     pub fn job_site(self) -> Option<PoiType> {
         Some(match self {
             Profession::None | Profession::Nitwit => return None,
@@ -89,13 +83,10 @@ impl Profession {
         })
     }
 
-    /// `heldJobSite().test(poiType)`: `PoiType.NONE` (nothing) for none and nitwit.
     pub fn held_job_site(self, t: PoiType) -> bool {
         self.job_site() == Some(t)
     }
 
-    /// `acquirableJobSite().test(poiType)`: any acquirable job site for none, nothing for a
-    /// nitwit.
     pub fn acquirable_job_site(self, t: PoiType) -> bool {
         match self {
             Profession::None => t.is_acquirable_job_site(),
@@ -103,7 +94,6 @@ impl Profession {
         }
     }
 
-    /// `requestedItems`.
     pub fn requested_items(self) -> &'static [&'static str] {
         match self {
             Profession::Farmer => &["minecraft:wheat", "minecraft:wheat_seeds", "minecraft:beetroot_seeds", "minecraft:bone_meal"],
@@ -111,7 +101,6 @@ impl Profession {
         }
     }
 
-    /// `secondaryPoi`.
     pub fn secondary_poi(self) -> &'static [&'static str] {
         match self {
             Profession::Farmer => &["minecraft:farmland"],
@@ -119,19 +108,16 @@ impl Profession {
         }
     }
 
-    /// `workSound`: whether it has one (`playWorkSound` draws the pitch only then).
     pub fn has_work_sound(self) -> bool {
         self.job_site().is_some()
     }
 
-    /// `getTrades(level)`: the trade set's key, as `minecraft:farmer/level_1`.
     pub fn trades(self, level: i32) -> Option<String> {
         self.job_site()?;
         (1..=5).contains(&level).then(|| format!("minecraft:{}/level_{level}", self.name()))
     }
 }
 
-/// `VillagerType`, in registry order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VillagerType {
     Desert,
@@ -144,7 +130,6 @@ pub enum VillagerType {
 }
 
 impl VillagerType {
-    /// The registry key's path.
     pub fn name(self) -> &'static str {
         match self {
             VillagerType::Desert => "desert",
@@ -157,7 +142,6 @@ impl VillagerType {
         }
     }
 
-    /// The type named `name` (`minecraft:` optional).
     pub fn parse(name: &str) -> Option<VillagerType> {
         let n = name.trim_start_matches("minecraft:");
         [
@@ -173,7 +157,6 @@ impl VillagerType {
         .find(|t| t.name() == n)
     }
 
-    /// `VillagerType.byBiome`: the type for biome `id`, plains for any other.
     pub fn by_biome(id: &str) -> VillagerType {
         match id.trim_start_matches("minecraft:") {
             "badlands" | "desert" | "eroded_badlands" | "wooded_badlands" => VillagerType::Desert,
@@ -199,7 +182,7 @@ mod type_tests {
     }
 }
 
-/// `VillagerData`: type, profession and level (1 to 5).
+/// `level` is 1 to 5.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VillagerData {
     pub kind: VillagerType,
@@ -207,28 +190,23 @@ pub struct VillagerData {
     pub level: i32,
 }
 
-/// `VillagerData.NEXT_LEVEL_XP_THRESHOLDS`.
 const NEXT_LEVEL_XP_THRESHOLDS: [i32; 5] = [0, 10, 70, 150, 250];
 
 impl Default for VillagerData {
-    /// `Villager.createDefaultVillagerData`: plains, none, level 1.
     fn default() -> VillagerData {
         VillagerData { kind: VillagerType::Plains, profession: Profession::None, level: 1 }
     }
 }
 
 impl VillagerData {
-    /// `canLevelUp(level)`.
     pub fn can_level_up(level: i32) -> bool {
         (1..5).contains(&level)
     }
 
-    /// `getMinXpPerLevel(level)`.
     pub fn min_xp_per_level(level: i32) -> i32 {
         if Self::can_level_up(level) { NEXT_LEVEL_XP_THRESHOLDS[level as usize - 1] } else { 0 }
     }
 
-    /// `getMaxXpPerLevel(level)`.
     pub fn max_xp_per_level(level: i32) -> i32 {
         if Self::can_level_up(level) { NEXT_LEVEL_XP_THRESHOLDS[level as usize] } else { 0 }
     }

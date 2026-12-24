@@ -1,14 +1,3 @@
-//! The behaviors only villagers use (`net.minecraft.world.entity.ai.behavior`):
-//! `VillagerPanicTrigger`, `ReactToBell`, `SetRaidStatus`, `ResetRaidStatus`,
-//! `PoiCompetitorScan`, `LookAndFollowTradingPlayerSink`, `GoToPotentialJobSite`,
-//! `YieldJobSite`, `AssignProfessionFromJobSite`, `ResetProfession`,
-//! `SetWalkTargetFromBlockMemory`, `WorkAtPoi`, `WorkAtComposter`, `HarvestFarmland`,
-//! `UseBonemeal`, `ShowTradesToPlayer`, `GiveGiftToHero`, `TradeWithVillager`,
-//! `VillagerMakeLove`, `VillagerCalmDown`, `RingBell`, `SocializeAtBell`, `JumpOnBed`,
-//! `PlayTagWithOtherKids`, `CelebrateVillagersSurvivedRaid`, and the raid gates of
-//! `VillagerGoalPackages`.
-//!
-
 use super::Profession;
 use crate::Sim;
 use crate::living::Slot;
@@ -31,27 +20,21 @@ fn is_villager(sim: &Sim, j: usize) -> bool {
 }
 
 impl Sim {
-    /// `BehaviorUtils.setWalkAndLookTargetMemories(entity, BlockPos, speed, closeEnough)`.
     pub fn brain_set_walk_and_look_target_block(&mut self, i: usize, pos: Pos, speed: f32, close_enough: i32) {
         let b = self.brain_mut(i);
         b.set(Memory::LookTarget, MemoryValue::Look(PositionTracker::block(pos)));
         b.set(Memory::WalkTarget, walk_to_block(pos, speed, close_enough));
     }
 
-    /// `BehaviorUtils.targetIsValid(brain, memory, type)`: the remembered entity is of the type,
-    /// alive and visible.
     pub fn brain_target_is_valid(&mut self, me: usize, m: Memory, type_id: &str) -> bool {
         let Some(j) = self.brain(me).get_entity(m).and_then(|u| self.index_of(u)) else { return false };
         self.is_living(j) && self.living(j).id == type_id && self.is_alive(j) && self.brain_entity_is_visible(me, j)
     }
 }
 
-/// `VillagerPanicTrigger`: hurt or with a hostile about, drops what it was doing and panics,
-/// calling for a golem every 100 ticks.
 #[derive(Clone, Debug)]
 pub struct VillagerPanicTrigger;
 
-/// `new VillagerPanicTrigger()`.
 pub fn villager_panic_trigger() -> Box<dyn BehaviorControl> {
     Behavior::with_default_duration(VillagerPanicTrigger, Vec::new()).boxed()
 }
@@ -90,7 +73,6 @@ impl Task for VillagerPanicTrigger {
     }
 }
 
-/// `ReactToBell`: on hearing the bell with no raid about, hides.
 #[derive(Clone, Debug)]
 pub struct ReactToBell;
 
@@ -114,8 +96,6 @@ impl Trigger for ReactToBell {
     }
 }
 
-/// `SetRaidStatus`: one tick in 20 looks for a raid, and gets ready for its next wave or takes
-/// part in the one there is.
 #[derive(Clone, Debug)]
 pub struct SetRaidStatus;
 
@@ -129,7 +109,6 @@ impl Trigger for SetRaidStatus {
     }
 
     fn trigger(&mut self, sim: &mut Sim, me: usize, _time: i64) -> bool {
-        // RANDOM: `level.getRandom().nextInt(20) != 0`.
         if sim.random.next_int(20) != 0 {
             return false;
         }
@@ -144,7 +123,6 @@ impl Trigger for SetRaidStatus {
     }
 }
 
-/// `ResetRaidStatus`: one tick in 20, with no raid or a lost one, goes back to idling on its schedule.
 #[derive(Clone, Debug)]
 pub struct ResetRaidStatus;
 
@@ -158,7 +136,6 @@ impl Trigger for ResetRaidStatus {
     }
 
     fn trigger(&mut self, sim: &mut Sim, me: usize, _time: i64) -> bool {
-        // RANDOM: `level.getRandom().nextInt(20) != 0`.
         if sim.random.next_int(20) != 0 {
             return false;
         }
@@ -170,9 +147,7 @@ impl Trigger for ResetRaidStatus {
     }
 }
 
-/// `BehaviorBuilder.sequence(triggerIf(raid...), then)`: a behavior of the raid package, run only
-/// while the raid about is won (`raidExistsAndNotVictory`, whatever its name says) or still going
-/// on (`raidExistsAndActive`).
+/// Despite its name, the game's `raidExistsAndNotVictory` passes only a raid that is won.
 #[derive(Clone, Debug)]
 pub struct RaidGate {
     pub won: bool,
@@ -201,17 +176,14 @@ impl Trigger for RaidGate {
     }
 }
 
-/// `DyeColor.getFireworkColor` of each dye, by its id.
+/// `DyeColor.getFireworkColor`, by dye id.
 const FIREWORK_COLORS: [i32; 16] = [
     15790320, 15435844, 12801229, 6719955, 14602026, 4312372, 14188952, 4408131, 11250603, 2651799, 8073150, 2437522,
     5320730, 3887386, 11743532, 1973019,
 ];
 
-/// `CelebrateVillagersSurvivedRaid`: under the open sky after a won raid, cheers and lets off
-/// fireworks until the raid is over for good.
 #[derive(Clone, Debug, Default)]
 pub struct CelebrateVillagersSurvivedRaid {
-    /// `currentRaid`, by the simulator's key.
     raid: Option<usize>,
 }
 
@@ -236,13 +208,10 @@ impl Task for CelebrateVillagersSurvivedRaid {
     }
 
     fn tick(&mut self, sim: &mut Sim, me: usize, _time: i64) {
-        // RANDOM: `random.nextInt(100) == 0`, from the villager's generator, then the cheer's
-        // pitch, which `makeSound` draws for a silent one too.
+        // The cheer's pitch is drawn for a silent villager too.
         if sim.entities[me].random.next_int(100) == 0 {
             sim.voice_pitch(me);
         }
-        // RANDOM: `random.nextInt(200) == 0`, then for the rocket a color (`nextInt(16)`) and
-        // its flight duration (`nextInt(3)`).
         if sim.entities[me].random.next_int(200) != 0 {
             return;
         }
@@ -265,8 +234,6 @@ impl Task for CelebrateVillagersSurvivedRaid {
     }
 }
 
-/// `PoiCompetitorScan`: of the villagers about with the same job site (and the profession for
-/// it), only the most experienced keeps it.
 #[derive(Clone, Debug)]
 pub struct PoiCompetitorScan;
 
@@ -296,7 +263,6 @@ impl Trigger for PoiCompetitorScan {
                 if !competes {
                     continue;
                 }
-                // `selectWinner(first, second)`.
                 let (w, loser) =
                     if sim.villager_xp(winner) > sim.villager_xp(j) { (winner, j) } else { (j, winner) };
                 sim.brain_mut(loser).erase(Memory::JobSite);
@@ -307,7 +273,6 @@ impl Trigger for PoiCompetitorScan {
     }
 }
 
-/// `LookAndFollowTradingPlayerSink`: follows the player trading with it.
 #[derive(Clone, Debug)]
 pub struct LookAndFollowTradingPlayerSink {
     pub speed: f32,
@@ -360,20 +325,16 @@ impl LookAndFollowTradingPlayerSink {
     }
 }
 
-/// `new LookAndFollowTradingPlayerSink(speedModifier)`: never times out.
 pub fn look_and_follow_trading_player_sink(speed: f32) -> Box<dyn BehaviorControl> {
     let entry = vec![(Memory::WalkTarget, MemoryStatus::Registered), (Memory::LookTarget, MemoryStatus::Registered)];
     Behavior::new(LookAndFollowTradingPlayerSink { speed }, entry, i32::MAX, i32::MAX).boxed()
 }
 
-/// `GoToPotentialJobSite`: while idling, working or playing, walks to the job site it has
-/// claimed; on stopping, gives it up.
 #[derive(Clone, Debug)]
 pub struct GoToPotentialJobSite {
     pub speed: f32,
 }
 
-/// `new GoToPotentialJobSite(speedModifier)`: up to 1200 ticks.
 pub fn go_to_potential_job_site(speed: f32) -> Box<dyn BehaviorControl> {
     let entry = vec![(Memory::PotentialJobSite, MemoryStatus::ValuePresent)];
     Behavior::new(GoToPotentialJobSite { speed }, entry, 1200, 1200).boxed()
@@ -410,15 +371,12 @@ impl Task for GoToPotentialJobSite {
     }
 }
 
-/// `YieldJobSite`: an unemployed adult hands the job site it is heading for to a villager about
-/// of the matching profession that wants it and can reach it.
 #[derive(Clone, Debug)]
 pub struct YieldJobSite {
     pub speed: f32,
 }
 
 impl YieldJobSite {
-    /// `nearbyWantsJobsite`.
     fn nearby_wants_jobsite(sim: &mut Sim, t: PoiType, j: usize, pos: Pos) -> bool {
         let Some(b) = sim.brain_of(j) else { return false };
         if b.has_memory(Memory::PotentialJobSite) {
@@ -429,7 +387,6 @@ impl YieldJobSite {
             return false;
         }
         match job {
-            // `canReachPos`.
             None => sim
                 .with_nav(j, |s, nav, pm, r| nav.create_path(s, pm, r, pos, t.valid_range()))
                 .is_some_and(|p| p.can_reach()),
@@ -484,9 +441,6 @@ impl Trigger for YieldJobSite {
     }
 }
 
-/// `AssignProfessionFromJobSite`: within 2 of the job site it was heading for, takes it, and if
-/// unemployed takes the first profession (in registry order) that holds it, rebuilding its
-/// brain.
 #[derive(Clone, Debug)]
 pub struct AssignProfessionFromJobSite;
 
@@ -510,7 +464,6 @@ impl Trigger for AssignProfessionFromJobSite {
         let b = sim.brain_mut(me);
         b.erase(Memory::PotentialJobSite);
         b.set(Memory::JobSite, MemoryValue::Pos(pos));
-        // Entity event 14, happy particles, which only clients show.
         if sim.villager_profession(me) != Profession::None {
             return true;
         }
@@ -524,7 +477,6 @@ impl Trigger for AssignProfessionFromJobSite {
     }
 }
 
-/// `ResetProfession`: with no job site, a villager that never traded loses its profession.
 #[derive(Clone, Debug)]
 pub struct ResetProfession;
 
@@ -553,8 +505,6 @@ impl Trigger for ResetProfession {
     }
 }
 
-/// `SetWalkTargetFromBlockMemory`: walks toward a remembered point, by random steps toward it
-/// when far; gives it up when it cannot reach it for too long or finds no step in 1000 tries.
 #[derive(Clone, Debug)]
 pub struct SetWalkTargetFromBlockMemory {
     pub memory: Memory,
@@ -564,8 +514,6 @@ pub struct SetWalkTargetFromBlockMemory {
     pub too_long_unreachable: i64,
 }
 
-/// `SetWalkTargetFromBlockMemory.create(memoryType, speedModifier, closeEnoughDist,
-/// tooFarDistance, tooLongUnreachableDuration)`.
 pub fn set_walk_target_from_block_memory(
     memory: Memory,
     speed: f32,
@@ -609,8 +557,6 @@ impl Trigger for SetWalkTargetFromBlockMemory {
                 let mut tries = 0;
                 while towards.is_none_or(|t| containing(t[0], t[1], t[2]).manhattan(sim.entities[me].block_pos()) > self.too_far)
                 {
-                    // RANDOM: `DefaultRandomPos.getPosTowards(body, 15, 7, atBottomCenterOf(target),
-                    // PI / 2)`, from the mob's generator.
                     towards = sim.mob_default_random_pos_towards(
                         me,
                         15,
@@ -639,16 +585,12 @@ impl Trigger for SetWalkTargetFromBlockMemory {
     }
 }
 
-/// `WorkAtPoi` and `WorkAtComposter`: at its job site, now and then (one try in two every 300
-/// ticks), works: looks at it, plays the work sound, uses it (a farmer bakes bread and fills
-/// the composter) and restocks if it should.
 #[derive(Clone, Debug, Default)]
 pub struct WorkAtPoi {
     pub composter: bool,
     last_check: i64,
 }
 
-/// `new WorkAtPoi()`, or `new WorkAtComposter()` for a farmer.
 pub fn work_at_poi(composter: bool) -> Box<dyn BehaviorControl> {
     let entry = vec![(Memory::JobSite, MemoryStatus::ValuePresent), (Memory::LookTarget, MemoryStatus::Registered)];
     Behavior::with_default_duration(WorkAtPoi { composter, last_check: 0 }, entry).boxed()
@@ -666,7 +608,6 @@ impl Task for WorkAtPoi {
         if now - self.last_check < 300 {
             return false;
         }
-        // RANDOM: `level.getRandom().nextInt(2) != 0`.
         if sim.random.next_int(2) != 0 {
             return false;
         }
@@ -695,7 +636,6 @@ impl Task for WorkAtPoi {
 }
 
 impl WorkAtPoi {
-    /// `WorkAtComposter.useWorkstation`.
     fn use_composter(sim: &mut Sim, me: usize) {
         let Some(pos) = sim.brain(me).get_pos(Memory::JobSite) else { return };
         if !sim.id_is(sim.get(pos), "minecraft:composter") {
@@ -705,7 +645,6 @@ impl WorkAtPoi {
         Self::compost_items(sim, me, pos);
     }
 
-    /// `makeBread`: up to three bread from the wheat it has, while it has 36 bread or fewer.
     fn make_bread(sim: &mut Sim, me: usize) {
         if sim.villager_count_item(me, "minecraft:bread") > 36 {
             return;
@@ -718,19 +657,14 @@ impl WorkAtPoi {
         sim.villager_remove_item_type(me, "minecraft:wheat", bread * 3);
         let stack = sim.villager_stack("minecraft:bread", bread);
         if let Some(rest) = sim.villager_add_item(me, stack) {
-            // `spawnAtLocation(level, stack, 0.5F)`.
             let p = sim.entities[me].pos;
             sim.spawn_item([p[0], p[1] + 0.5, p[2]], rest, 10);
         }
     }
 
-    /// `compostItems`: empties a full composter, then puts in seeds beyond ten of each kind, up
-    /// to twenty, from the last slot back, until it is ready.
     fn compost_items(sim: &mut Sim, me: usize, pos: Pos) {
         let level = |sim: &Sim| sim.p.data.get(sim.get(pos), "level").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
         if level(sim) == 8 {
-            // `ComposterBlock.extractProduce`.
-            // RANDOM: `offsetRandomXZ(level.getRandom(), 0.7F)`: two floats.
             let x = (sim.random.next_float() - 0.5) * 0.7f32;
             let z = (sim.random.next_float() - 0.5) * 0.7f32;
             let at = [pos.x as f64 + 0.5 + x as f64, pos.y as f64 + 1.01, pos.z as f64 + 0.5 + z as f64];
@@ -756,14 +690,12 @@ impl WorkAtPoi {
             if to_use > 0 {
                 total -= to_use;
                 for _ in 0..to_use {
-                    // `ComposterBlock.insertItem`.
                     let compostable = sim.p.data.item(&st.item).is_some_and(|i| i.compost.is_some());
                     if level(sim) < 7 && compostable {
                         sim.composter_add_layer(pos, &st.item, Some(crate::vibration::Source::Entity(sim.entities[me].uid)));
                         sim.villager_shrink_slot(me, slot, 1);
                     }
                     if level(sim) == 7 {
-                        // Level event 1500, the fill particles, only for clients.
                         return;
                     }
                 }
@@ -772,7 +704,7 @@ impl WorkAtPoi {
     }
 }
 
-/// Whether the crop at `s` is fully grown (`CropBlock.isMaxAge`).
+/// `None` for a block that is not a crop.
 fn crop_is_max_age(sim: &Sim, s: rdk_core::data::StateId) -> Option<bool> {
     let info = sim.p.info(s);
     if !info.is_a("CropBlock") {
@@ -783,8 +715,6 @@ fn crop_is_max_age(sim: &Sim, s: rdk_core::data::StateId) -> Option<bool> {
     Some(age >= max)
 }
 
-/// `HarvestFarmland`: a farmer breaks ripe crops and sows empty farmland around it with seeds
-/// from its inventory.
 #[derive(Clone, Debug, Default)]
 pub struct HarvestFarmland {
     above_farmland: Option<Pos>,
@@ -793,7 +723,6 @@ pub struct HarvestFarmland {
     valid: Vec<Pos>,
 }
 
-/// `new HarvestFarmland()`.
 pub fn harvest_farmland() -> Box<dyn BehaviorControl> {
     let entry = vec![
         (Memory::LookTarget, MemoryStatus::ValueAbsent),
@@ -813,7 +742,6 @@ impl HarvestFarmland {
         if self.valid.is_empty() {
             return None;
         }
-        // RANDOM: `level.getRandom().nextInt(this.validFarmlandAroundVillager.size())`.
         Some(self.valid[sim.random.next_int(self.valid.len() as i32) as usize])
     }
 
@@ -880,7 +808,6 @@ impl Task for HarvestFarmland {
             let farmland_below = sim.p.info(sim.get(p.below())).is_a("FarmlandBlock");
             let uid = sim.entities[me].uid;
             if crop_is_max_age(sim, s) == Some(true) {
-                // `level.destroyBlock(pos, true, body)`.
                 sim.destroy_block_by(p, true, Some(Source::Entity(uid)), 512);
             }
             if sim.is_air(s) && farmland_below && sim.villager_has_farm_seeds(me) {
@@ -894,7 +821,6 @@ impl Task for HarvestFarmland {
                     let place = sim.p.default_of(b);
                     sim.set_block(p, place, crate::level::flag::ALL);
                     sim.game_event_at(GameEvent::BlockPlace, p, Context::of(Some(Source::Entity(uid)), Some(place)));
-                    // The planting sound has a fixed pitch.
                     sim.villager_shrink_slot(me, slot, 1);
                     break;
                 }
@@ -914,7 +840,6 @@ impl Task for HarvestFarmland {
     }
 }
 
-/// `UseBonemeal`: a villager with bone meal grows the unripe crops around it.
 #[derive(Clone, Debug, Default)]
 pub struct UseBonemeal {
     next_work_cycle_time: i64,
@@ -923,14 +848,12 @@ pub struct UseBonemeal {
     crop_pos: Option<Pos>,
 }
 
-/// `new UseBonemeal()`.
 pub fn use_bonemeal() -> Box<dyn BehaviorControl> {
     let entry = vec![(Memory::LookTarget, MemoryStatus::ValueAbsent), (Memory::WalkTarget, MemoryStatus::ValueAbsent)];
     Behavior::with_default_duration(UseBonemeal::default(), entry).boxed()
 }
 
 impl UseBonemeal {
-    /// `pickNextTarget`: one of the unripe crops around, each as likely (reservoir sampling).
     fn pick_next_target(sim: &mut Sim, me: usize) -> Option<Pos> {
         let b = sim.entities[me].block_pos();
         let mut result = None;
@@ -941,7 +864,7 @@ impl UseBonemeal {
                     let p = Pos::new(b.x + x, b.y + y, b.z + z);
                     if crop_is_max_age(sim, sim.get(p)) == Some(false) {
                         count += 1;
-                        // RANDOM: `random.nextInt(++count) == 0` on `level.getRandom()`.
+                        // The game draws once for each unripe crop.
                         if sim.random.next_int(count) == 0 {
                             result = Some(p);
                         }
@@ -1004,9 +927,7 @@ impl Task for UseBonemeal {
             if let Some(slot) = slot
                 && sim.grow_crop(target)
             {
-                // `BoneMealItem.growCrop` uses one up.
                 sim.villager_shrink_slot(me, slot, 1);
-                // Level event 1505, the particles, only for clients.
                 self.crop_pos = UseBonemeal::pick_next_target(sim, me);
                 self.set_current_crop_as_target(sim, me);
                 self.next_work_cycle_time = time + 40;
@@ -1016,8 +937,6 @@ impl Task for UseBonemeal {
     }
 }
 
-/// `ShowTradesToPlayer`: holds up, in turn, the results of its offers that the player looking
-/// at it could pay for with what they hold.
 #[derive(Clone, Debug, Default)]
 pub struct ShowTradesToPlayer {
     player_item: Option<Option<String>>,
@@ -1027,7 +946,6 @@ pub struct ShowTradesToPlayer {
     look_time: i32,
 }
 
-/// `new ShowTradesToPlayer(minDuration, maxDuration)`.
 pub fn show_trades_to_player(min: i32, max: i32) -> Box<dyn BehaviorControl> {
     let entry = vec![(Memory::InteractionTarget, MemoryStatus::ValuePresent)];
     Behavior::new(ShowTradesToPlayer::default(), entry, min, max).boxed()
@@ -1080,7 +998,6 @@ impl Task for ShowTradesToPlayer {
 
     fn tick(&mut self, sim: &mut Sim, me: usize, _time: i64) {
         let Some(t) = Self::look_at_target(sim, me) else { return };
-        // `findItemsToDisplay`.
         let held = sim.living(t).item(Slot::MainHand).map(|s| s.item.clone());
         let changed = self.player_item.as_ref() != Some(&held);
         if changed {
@@ -1089,7 +1006,6 @@ impl Task for ShowTradesToPlayer {
         }
         if changed && let Some(h) = &held {
             for o in sim.villager_offers(me) {
-                // `ItemStack.isSameItem` with either cost.
                 let pays = o.cost_a.item == *h || o.cost_b.as_ref().is_some_and(|b| b.item == *h);
                 if !o.is_out_of_stock() && pays {
                     self.display.push(o.result.clone());
@@ -1102,7 +1018,6 @@ impl Task for ShowTradesToPlayer {
             }
         }
         if !self.display.is_empty() {
-            // `displayCyclingItems`.
             if self.display.len() >= 2 {
                 self.cycle_counter += 1;
                 if self.cycle_counter >= 40 {
@@ -1129,8 +1044,6 @@ impl Task for ShowTradesToPlayer {
     }
 }
 
-/// `GiveGiftToHero`: throws a gift from its profession's loot table to a visible Hero of the
-/// Village, then waits 600 to 6600 ticks.
 #[derive(Clone, Debug)]
 pub struct GiveGiftToHero {
     time_until_next_gift: i32,
@@ -1138,7 +1051,6 @@ pub struct GiveGiftToHero {
     time_since_start: i64,
 }
 
-/// `new GiveGiftToHero(timeout)`.
 pub fn give_gift_to_hero(timeout: i32) -> Box<dyn BehaviorControl> {
     let entry = vec![
         (Memory::WalkTarget, MemoryStatus::Registered),
@@ -1156,7 +1068,6 @@ impl GiveGiftToHero {
         sim.living(p).has_effect("minecraft:hero_of_the_village").then_some(p)
     }
 
-    /// `getLootTableToThrow`.
     fn loot_table(sim: &Sim, me: usize) -> String {
         if sim.living(me).is_baby() {
             return "minecraft:gameplay/hero_of_the_village/baby_gift".into();
@@ -1207,7 +1118,6 @@ impl Task for GiveGiftToHero {
         };
         if near {
             if time - self.time_since_start > 20 {
-                // `dropFromGiftLootTable`: each stack thrown at the hero.
                 let table = GiveGiftToHero::loot_table(sim, me);
                 let at = sim.entities[me].pos;
                 let params = crate::loot::LootParams {
@@ -1229,7 +1139,6 @@ impl Task for GiveGiftToHero {
     }
 
     fn stop(&mut self, sim: &mut Sim, me: usize, _time: i64) {
-        // RANDOM: `600 + level.getRandom().nextInt(6001)`.
         self.time_until_next_gift = 600 + sim.random.next_int(6001);
         let b = sim.brain_mut(me);
         b.erase(Memory::InteractionTarget);
@@ -1238,14 +1147,11 @@ impl Task for GiveGiftToHero {
     }
 }
 
-/// `TradeWithVillager`: near the villager it is interacting with, gossips and throws it half a
-/// stack of spare food, wheat (a farmer) or what the other's profession asks for.
 #[derive(Clone, Debug, Default)]
 pub struct TradeWithVillager {
     trades: Vec<&'static str>,
 }
 
-/// `new TradeWithVillager()`.
 pub fn trade_with_villager() -> Box<dyn BehaviorControl> {
     let entry = vec![
         (Memory::InteractionTarget, MemoryStatus::ValuePresent),
@@ -1270,8 +1176,7 @@ impl Task for TradeWithVillager {
     fn start(&mut self, sim: &mut Sim, me: usize, _time: i64) {
         let Some(t) = sim.brain(me).get_entity(Memory::InteractionTarget).and_then(|u| sim.index_of(u)) else { return };
         sim.brain_lock_gaze_and_walk_to_each_other(me, t, 0.5, 2);
-        // `figureOutWhatIAmWillingToTrade`: a `HashSet<Item>`, whose order matters only to
-        // `contains`.
+        // The game's `HashSet` is only used for `contains`, so its order does not matter.
         let mine = sim.villager_profession(me).requested_items();
         self.trades =
             sim.villager_profession(t).requested_items().iter().copied().filter(|i| !mine.contains(i)).collect();
@@ -1303,14 +1208,11 @@ impl Task for TradeWithVillager {
     }
 }
 
-/// `VillagerMakeLove`: two villagers that can breed walk together for 275 to 324 ticks, then
-/// have a child if a free bed is reachable, which becomes its home.
 #[derive(Clone, Debug, Default)]
 pub struct VillagerMakeLove {
     birth_timestamp: i64,
 }
 
-/// `new VillagerMakeLove()`: up to 350 ticks.
 pub fn villager_make_love() -> Box<dyn BehaviorControl> {
     let entry = vec![
         (Memory::BreedTarget, MemoryStatus::ValuePresent),
@@ -1324,7 +1226,6 @@ impl VillagerMakeLove {
         sim.brain(me).get_entity(Memory::BreedTarget).and_then(|u| sim.index_of(u))
     }
 
-    /// `isBreedingPossible`.
     fn possible(sim: &mut Sim, me: usize) -> bool {
         let Some(t) = Self::partner(sim, me) else { return false };
         if !is_villager(sim, t) {
@@ -1335,9 +1236,7 @@ impl VillagerMakeLove {
             && sim.villager_can_breed(t)
     }
 
-    /// `tryToGiveBirth`.
     fn try_to_give_birth(sim: &mut Sim, me: usize, t: usize) {
-        // `takeVacantBed`: the first home in range the villager can path to.
         let center = sim.entities[me].block_pos();
         let bed = sim.poi_take(
             |p| p == PoiType::Home,
@@ -1349,7 +1248,6 @@ impl VillagerMakeLove {
             48,
         );
         let Some(bed) = bed else {
-            // Entity event 13, angry particles, for both: only clients show them.
             return;
         };
         match sim.villager_breed(me, t) {
@@ -1377,8 +1275,6 @@ impl Task for VillagerMakeLove {
     fn start(&mut self, sim: &mut Sim, me: usize, time: i64) {
         let Some(t) = Self::partner(sim, me) else { return };
         sim.brain_lock_gaze_and_walk_to_each_other(me, t, 0.5, 2);
-        // Entity event 18 for both, which only clients show.
-        // RANDOM: `275 + body.getRandom().nextInt(50)`.
         let d = 275 + sim.entities[me].random.next_int(50);
         self.birth_timestamp = time + d as i64;
     }
@@ -1394,7 +1290,7 @@ impl Task for VillagerMakeLove {
             sim.villager_eat_and_digest_food(t);
             Self::try_to_give_birth(sim, me, t);
         } else {
-            // RANDOM: `body.getRandom().nextInt(35) == 0`: hearts (entity event 12) for clients.
+            // The draw is for hearts, which only clients show.
             sim.entities[me].random.next_int(35);
         }
     }
@@ -1404,8 +1300,6 @@ impl Task for VillagerMakeLove {
     }
 }
 
-/// `VillagerCalmDown`: no longer hurt, with no hostile about and its attacker 6 or more blocks
-/// off, forgets the hurt and goes back to its schedule.
 #[derive(Clone, Debug)]
 pub struct VillagerCalmDown;
 
@@ -1438,7 +1332,6 @@ impl Trigger for VillagerCalmDown {
     }
 }
 
-/// `RingBell`: before a raid, one tick in 20 rings the meeting point's bell from within 3.
 #[derive(Clone, Debug)]
 pub struct RingBell;
 
@@ -1453,7 +1346,6 @@ impl Trigger for RingBell {
 
     fn trigger(&mut self, sim: &mut Sim, me: usize, _time: i64) -> bool {
         let Some(pos) = sim.brain(me).get_pos(Memory::MeetingPoint) else { return false };
-        // RANDOM: `level.getRandom().nextFloat() <= 0.95F`.
         if sim.random.next_float() <= 0.95 {
             return false;
         }
@@ -1467,8 +1359,6 @@ impl Trigger for RingBell {
     }
 }
 
-/// `SocializeAtBell`: at the meeting point, very rarely walks up to a villager within 32
-/// squared.
 #[derive(Clone, Debug)]
 pub struct SocializeAtBell;
 
@@ -1497,14 +1387,12 @@ impl Trigger for SocializeAtBell {
         if !ok {
             return false;
         }
-        // RANDOM: `level.getRandom().nextInt(100) == 0`.
         if sim.random.next_int(100) != 0 {
             return false;
         }
         if !closer_to_center(meeting, sim.entities[me].pos, 4.0) {
             return false;
         }
-        // `NearestVisibleLivingEntities.contains(predicate)`.
         if sim.visible_find_closest(me, |s, j| is_villager(s, j)).is_none() {
             return false;
         }
@@ -1522,7 +1410,6 @@ impl Trigger for SocializeAtBell {
     }
 }
 
-/// `JumpOnBed`: a child walks to the nearest bed and jumps on it three to six times.
 #[derive(Clone, Debug)]
 pub struct JumpOnBed {
     pub speed: f32,
@@ -1532,7 +1419,6 @@ pub struct JumpOnBed {
     remaining_cooldown: i32,
 }
 
-/// `new JumpOnBed(speedModifier)`.
 pub fn jump_on_bed(speed: f32) -> Box<dyn BehaviorControl> {
     let entry = vec![(Memory::NearestBed, MemoryStatus::ValuePresent), (Memory::WalkTarget, MemoryStatus::ValueAbsent)];
     let t = JumpOnBed { speed, target_bed: None, remaining_time_to_reach_bed: 0, remaining_jumps: 0, remaining_cooldown: 0 };
@@ -1576,7 +1462,6 @@ impl Task for JumpOnBed {
         if let Some(bed) = sim.brain(me).get_pos(Memory::NearestBed) {
             self.target_bed = Some(bed);
             self.remaining_time_to_reach_bed = 100;
-            // RANDOM: `3 + level.getRandom().nextInt(4)`.
             self.remaining_jumps = 3 + sim.random.next_int(4);
             self.remaining_cooldown = 0;
             sim.brain_mut(me).set(Memory::WalkTarget, walk_to_block(bed, self.speed, 0));
@@ -1603,8 +1488,6 @@ impl Task for JumpOnBed {
     }
 }
 
-/// `PlayTagWithOtherKids`: one tick in ten, a child chases another (one being chased by up to
-/// five, or any), or runs off to a spot in the village when chased.
 #[derive(Clone, Debug)]
 pub struct PlayTagWithOtherKids;
 
@@ -1643,15 +1526,14 @@ impl Trigger for PlayTagWithOtherKids {
         if !ok {
             return false;
         }
-        // RANDOM: `level.getRandom().nextInt(10) != 0`.
         if sim.random.next_int(10) != 0 {
             return false;
         }
         let friends = entities(sim, me, Memory::VisibleVillagerBabies);
         let my_uid = sim.entities[me].uid;
         if !friends.iter().any(|&f| Self::chasing(sim, f) == Some(my_uid)) {
-            // `findSomeoneBeingChased`: a `HashMap<LivingEntity, Integer>` sorted by count; ties
-            // keep the map's order, which the simulator takes as first chased.
+            // The game sorts a `HashMap` by count, and ties keep the map's order. The simulator
+            // does not know that order, so it takes the first one chased.
             let mut chased: Vec<(u64, i32)> = Vec::new();
             for &f in &friends {
                 if let Some(t) = Self::chasing(sim, f) {
@@ -1672,7 +1554,6 @@ impl Trigger for PlayTagWithOtherKids {
             }
         } else {
             for _ in 0..10 {
-                // RANDOM: `LandRandomPos.getPos(me, 20, 8)`, from the mob's generator.
                 if let Some(p) = sim.mob_land_random_pos(me, 20, 8)
                     && sim.poi_is_village(containing(p[0], p[1], p[2]))
                 {

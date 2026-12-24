@@ -1,6 +1,3 @@
-//! `SpellcasterIllager`, `Evoker` and `Illusioner`: illagers that cast spells, the evoker's fangs,
-//! vexes and wololo, the illusioner's mirror images and blindness, and its bow.
-
 use super::illager::illager_ally;
 use super::raider::{
     illager_can_attack,
@@ -22,15 +19,12 @@ use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, SpawnReason};
 use crate::vibration::{Context, GameEvent, Source};
 use rdk_core::{Dir, Pos};
 
-/// `minecraft:evoker`.
 #[derive(Debug)]
 pub struct Evoker;
 
-/// `minecraft:illusioner`.
 #[derive(Debug)]
 pub struct Illusioner;
 
-/// `SpellcasterIllager.IllagerSpell` ids.
 pub mod spell {
     pub const NONE: i32 = 0;
     pub const SUMMON_VEX: i32 = 1;
@@ -40,17 +34,15 @@ pub mod spell {
     pub const BLINDNESS: i32 = 5;
 }
 
-/// `DyeColor.BLUE` and `DyeColor.RED`.
+/// `DyeColor` ids.
 const BLUE: i32 = 11;
 const RED: i32 = 14;
 
 impl Sim {
-    /// `SpellcasterIllager.isCastingSpell` on the server.
     pub fn spellcaster_is_casting(&self, i: usize) -> bool {
         self.raider(i).is_some_and(|r| r.spell_ticks > 0)
     }
 
-    /// `SpellcasterIllager.setIsCastingSpell`.
     fn spellcaster_set_spell(&mut self, i: usize, spell: i32) {
         if let Some(r) = self.raider_mut(i) {
             r.spell = spell;
@@ -58,7 +50,6 @@ impl Sim {
     }
 }
 
-/// `SpellcasterIllager.customServerAiStep`, after `Mob`'s: the casting time runs down.
 fn spellcaster_server_ai_step(sim: &mut Sim, i: usize) {
     if let Some(r) = sim.raider_mut(i)
         && r.spell_ticks > 0
@@ -67,8 +58,6 @@ fn spellcaster_server_ai_step(sim: &mut Sim, i: usize) {
     }
 }
 
-/// `SpellcasterIllager.SpellcasterCastingSpellGoal` (and `Evoker.EvokerCastingSpellGoal`, which
-/// also looks at its wololo sheep): while a spell is cast the illager stands and stares.
 #[derive(Clone, Debug)]
 pub struct SpellcasterCastingSpellGoal {
     pub evoker: bool,
@@ -105,28 +94,20 @@ impl Goal for SpellcasterCastingSpellGoal {
     }
 }
 
-/// Which spell a [`SpellcasterUseSpellGoal`] casts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spell {
-    /// `Evoker.EvokerSummonSpellGoal`.
     SummonVex,
-    /// `Evoker.EvokerAttackSpellGoal`.
     Fangs,
-    /// `Evoker.EvokerWololoSpellGoal`.
     Wololo,
-    /// `Illusioner.IllusionerMirrorSpellGoal`.
     Mirror,
-    /// `Illusioner.IllusionerBlindnessSpellGoal`.
     Blindness,
 }
 
 impl Spell {
-    /// `getCastWarmupTime`.
     fn warmup(self) -> i32 {
         if self == Spell::Wololo { 40 } else { 20 }
     }
 
-    /// `getCastingTime`.
     fn casting_time(self) -> i32 {
         match self {
             Spell::SummonVex => 100,
@@ -136,7 +117,6 @@ impl Spell {
         }
     }
 
-    /// `getCastingInterval`.
     fn interval(self) -> i32 {
         match self {
             Spell::SummonVex | Spell::Mirror => 340,
@@ -146,7 +126,6 @@ impl Spell {
         }
     }
 
-    /// `getSpell`.
     fn id(self) -> i32 {
         match self {
             Spell::SummonVex => spell::SUMMON_VEX,
@@ -158,16 +137,12 @@ impl Spell {
     }
 }
 
-/// `SpellcasterIllager.SpellcasterUseSpellGoal` and its spells: with a living target (the
-/// wololo with none) and no spell going, at its interval it starts a spell that takes effect
-/// after the warm-up.
 #[derive(Clone, Debug)]
 pub struct SpellcasterUseSpellGoal {
     pub spell: Spell,
-    /// `attackWarmupDelay` and `nextAttackTickCount`.
     pub warmup: i32,
     pub next_attack_tick: i64,
-    /// `IllusionerBlindnessSpellGoal.lastTargetId`, by entity id.
+    /// The uid of the last target blinded, which is not blinded twice in a row.
     pub last_target: Option<u64>,
 }
 
@@ -176,7 +151,6 @@ impl SpellcasterUseSpellGoal {
         SpellcasterUseSpellGoal { spell, warmup: 0, next_attack_tick: 0, last_target: None }
     }
 
-    /// `SpellcasterUseSpellGoal.canUse`.
     fn base_can_use(&self, sim: &Sim, me: usize) -> bool {
         let Some(t) = sim.mob_target(me) else { return false };
         if !sim.is_alive(t) {
@@ -185,7 +159,6 @@ impl SpellcasterUseSpellGoal {
         !sim.spellcaster_is_casting(me) && sim.entities[me].ticks as i64 >= self.next_attack_tick
     }
 
-    /// `EvokerSummonSpellGoal.canUse`: fewer vexes about than `nextInt(8) + 1`.
     fn summon_can_use(&self, sim: &mut Sim, me: usize) -> bool {
         if !self.base_can_use(sim, me) {
             return false;
@@ -193,11 +166,9 @@ impl SpellcasterUseSpellGoal {
         let t = Targeting::non_combat().range(16.0).ignore_line_of_sight().ignore_invisibility_testing();
         let area = inflate(&sim.entities[me].aabb(), 16.0, 16.0, 16.0);
         let vexes = sim.nearby_targeted(EntityFilter::Type("minecraft:vex"), &t, me, &area).len() as i32;
-        // RANDOM: `Evoker.this.random.nextInt(8) + 1 > vexes`.
         sim.entities[me].random.next_int(8) + 1 > vexes
     }
 
-    /// `EvokerWololoSpellGoal.canUse`: with no target, picks a blue sheep within 16.
     fn wololo_can_use(&self, sim: &mut Sim, me: usize) -> bool {
         if sim.mob_target(me).is_some()
             || sim.spellcaster_is_casting(me)
@@ -213,7 +184,6 @@ impl SpellcasterUseSpellGoal {
         if sheep.is_empty() {
             return false;
         }
-        // RANDOM: `Evoker.this.random.nextInt(entities.size())`.
         let k = sim.entities[me].random.next_int(sheep.len() as i32) as usize;
         let uid = sim.entities[sheep[k]].uid;
         if let Some(r) = sim.raider_mut(me) {
@@ -222,7 +192,6 @@ impl SpellcasterUseSpellGoal {
         true
     }
 
-    /// `IllusionerBlindnessSpellGoal.canUse`: a new target, on a local difficulty over normal.
     fn blindness_can_use(&self, sim: &mut Sim, me: usize) -> bool {
         if !self.base_can_use(sim, me) {
             return false;
@@ -232,11 +201,10 @@ impl SpellcasterUseSpellGoal {
             return false;
         }
         let p = sim.entities[me].block_pos();
-        // `isHarderThan(Difficulty.NORMAL.ordinal())`.
+        // The ordinal of `Difficulty.NORMAL`.
         sim.effective_difficulty(p) > 2.0
     }
 
-    /// `performSpellCasting`.
     fn perform(&mut self, sim: &mut Sim, me: usize) {
         match self.spell {
             Spell::SummonVex => evoker_summon_vexes(sim, me),
@@ -290,8 +258,6 @@ impl Goal for SpellcasterUseSpellGoal {
 
     fn start(&mut self, sim: &mut Sim, me: usize) {
         if self.spell == Spell::Blindness {
-            // `IllusionerBlindnessSpellGoal.start` after `super.start()`; the order changes
-            // nothing.
             self.last_target = sim.mob_target(me).map(|t| sim.entities[t].uid);
         }
         self.warmup = adjusted_tick_delay(false, self.spell.warmup());
@@ -300,7 +266,6 @@ impl Goal for SpellcasterUseSpellGoal {
         if let Some(r) = sim.raider_mut(me) {
             r.spell_ticks = self.spell.casting_time();
         }
-        // The prepare sound draws nothing (pitch 1).
         sim.spellcaster_set_spell(me, self.spell.id());
     }
 
@@ -316,30 +281,25 @@ impl Goal for SpellcasterUseSpellGoal {
         self.warmup -= 1;
         if self.warmup == 0 {
             self.perform(sim, me);
-            // The casting sound draws nothing (pitch 1).
         }
     }
 }
 
-/// `EvokerSummonSpellGoal.performSpellCasting`: three vexes within two blocks, a block up.
 fn evoker_summon_vexes(sim: &mut Sim, me: usize) {
     let base = sim.entities[me].block_pos();
     let owner = sim.entities[me].uid;
     for _ in 0..3 {
         let r = &mut sim.entities[me].random;
-        // RANDOM: `-2 + Evoker.this.random.nextInt(5)` for x, then for z.
         let dx = -2 + r.next_int(5);
         let dz = -2 + r.next_int(5);
         let pos = Pos::new(base.x + dx, base.y + 1, base.z + dz);
         let at = [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5];
         let mut opts = MobOptions { reason: Some(SpawnReason::MobSummoned), ..Default::default() };
         opts.living.y_rot = Some(0.0);
-        // `EntityTypes.VEX.create`, `snapTo(pos, 0, 0)`, `finalizeSpawn(MOB_SUMMONED)`.
         let vex = sim.summon_mob("minecraft:vex", at, &opts);
         if let Some(vex) = vex {
             sim.vex_set_owner(vex, Some(owner));
             sim.vex_set_bound_origin(vex, Some(pos));
-            // RANDOM: `20 * (30 + Evoker.this.random.nextInt(90))`, the vex's `setLimitedLife`.
             let life = 20 * (30 + sim.entities[me].random.next_int(90));
             sim.vex_set_limited_life(vex, life);
             if let Some(j) = sim.index_of(vex) {
@@ -350,8 +310,6 @@ fn evoker_summon_vexes(sim: &mut Sim, me: usize) {
     }
 }
 
-/// `EvokerAttackSpellGoal.performSpellCasting`: close by, two rings of fangs around the evoker;
-/// further off, a line of sixteen toward the target.
 fn evoker_fangs(sim: &mut Sim, me: usize) {
     let Some(t) = sim.mob_target(me) else { return };
     let (tp, mp) = (sim.entities[t].pos, sim.entities[me].pos);
@@ -379,8 +337,6 @@ fn evoker_fangs(sim: &mut Sim, me: usize) {
     }
 }
 
-/// `EvokerAttackSpellGoal.createSpellEntity`: fangs on the first block down from `maxY` with a
-/// sturdy top, to a block below `minY`, standing on whatever collision shape is there.
 #[allow(clippy::too_many_arguments)]
 fn create_spell_entity(sim: &mut Sim, me: usize, x: f64, z: f64, min_y: f64, max_y: f64, angle: f32, delay: i32) {
     let mut pos = crate::path::containing(x, max_y, z);
@@ -407,14 +363,11 @@ fn create_spell_entity(sim: &mut Sim, me: usize, x: f64, z: f64, min_y: f64, max
     if success {
         let at = [x, pos.y as f64 + top, z];
         let owner = sim.entities[me].uid;
-        // OWNER: `new EvokerFangs(..., Evoker.this)` keeps the evoker as owner.
         sim.summon_evoker_fangs_by(at, angle, delay, owner);
         sim.game_event(GameEvent::EntityPlace, at, Context::source(Some(Source::Entity(owner))));
     }
 }
 
-/// `SpellcasterIllager.registerGoals` (`Raider`'s), then the evoker's and illusioner's shared
-/// targets: hurt-by with alerts, players and villagers remembered unseen for 300 ticks.
 fn spellcaster_targets(sim: &mut Sim, i: usize, golem_unseen: i32) {
     let mut player = NearestAttackableTargetGoal::new(EntityFilter::Player, true);
     player.base.unseen_memory_ticks = 300;
@@ -430,7 +383,6 @@ fn spellcaster_targets(sim: &mut Sim, i: usize, golem_unseen: i32) {
 }
 
 impl MobKind for Evoker {
-    /// `Evoker.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         register_raider_goals(sim, i);
         let float = FloatGoal::new(sim, i);
@@ -468,15 +420,12 @@ impl MobKind for Evoker {
         illager_can_attack(sim, target)
     }
 
-    /// `Evoker.considersEntityAsAlly`: itself, other illagers, and vexes it (or an ally)
-    /// summoned.
     fn considers_entity_as_ally(&self, sim: &Sim, i: usize, other: usize) -> bool {
         other == i
             || illager_ally(sim, i, other)
             || sim.vex_owner(other).and_then(|_| sim.root_owner(other)).is_some_and(|owner| owner == i || sim.same_team(i, owner) || illager_ally(sim, i, owner))
     }
 
-    /// `Raider.die`, before `LivingEntity`'s.
     fn died(&self, sim: &mut Sim, i: usize, src: &DamageSource) {
         sim.raid_raider_died(i, src.causing);
     }
@@ -503,7 +452,6 @@ impl MobKind for Evoker {
 }
 
 impl MobKind for Illusioner {
-    /// `Illusioner.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         register_raider_goals(sim, i);
         let float = FloatGoal::new(sim, i);
@@ -524,7 +472,7 @@ impl MobKind for Illusioner {
         super::raider::new_raider_ext()
     }
 
-    /// `Illusioner.finalizeSpawn`: a bow (no enchanting draws), then `Raider`'s.
+    /// The bow is set directly, as the game draws no enchantments for it.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         let bow = sim.stack_of("minecraft:bow");
         sim.living_mut(i).equipment[Slot::MainHand as usize] = Some(bow);
@@ -547,7 +495,6 @@ impl MobKind for Illusioner {
         illager_ally(sim, i, other)
     }
 
-    /// `Raider.die`, before `LivingEntity`'s.
     fn died(&self, sim: &mut Sim, i: usize, src: &DamageSource) {
         sim.raid_raider_died(i, src.causing);
     }
@@ -572,7 +519,6 @@ impl MobKind for Illusioner {
         raider_hurt(sim, i, src, amount)
     }
 
-    /// `Illusioner.performRangedAttack`: the same bow shot as `AbstractSkeleton`'s.
     fn perform_ranged_attack(&self, sim: &mut Sim, i: usize, target: usize, power: f32) {
         sim.mob_bow_attack(i, target, power);
     }

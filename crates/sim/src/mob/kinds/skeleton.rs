@@ -1,7 +1,3 @@
-//! `AbstractSkeleton` and its types `Skeleton`, `Stray`, `Bogged`, `Parched` and
-//! `WitherSkeleton`: the bow or the sword by what is in hand, the arrows each type tips, a
-//! skeleton freezing into a stray in powder snow, and shearing a bogged.
-
 use super::zombie::{ConversionTracker, turtle_baby_on_land};
 use crate::Sim;
 use crate::goal_basics;
@@ -16,7 +12,6 @@ use crate::path::PathType;
 use crate::world::Stack;
 use std::any::Any;
 
-/// Which skeleton a mob is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Variant {
     Skeleton,
@@ -26,24 +21,18 @@ enum Variant {
     WitherSkeleton,
 }
 
-/// `minecraft:skeleton`.
 #[derive(Debug)]
 pub struct Skeleton;
-/// `minecraft:stray`.
 #[derive(Debug)]
 pub struct Stray;
-/// `minecraft:bogged`.
 #[derive(Debug)]
 pub struct Bogged;
-/// `minecraft:parched`.
 #[derive(Debug)]
 pub struct Parched;
-/// `minecraft:wither_skeleton`.
 #[derive(Debug)]
 pub struct WitherSkeleton;
 
-/// What a skeleton keeps: a skeleton's `freezingTracker` (`FreezingTime`,
-/// `StrayConversionTime`) and whether a bogged is sheared.
+/// Only a plain skeleton uses `freezing`, and only a bogged uses `sheared`.
 #[derive(Clone, Debug, Default)]
 pub struct SkeletonExt {
     pub freezing: ConversionTracker,
@@ -77,7 +66,7 @@ fn variant(sim: &Sim, i: usize) -> Variant {
     }
 }
 
-/// `getHardAttackInterval` and `getAttackInterval`.
+/// The interval on hard, then on the other difficulties.
 fn attack_intervals(v: Variant) -> (i32, i32) {
     match v {
         Variant::Bogged | Variant::Parched => (50, 70),
@@ -85,8 +74,6 @@ fn attack_intervals(v: Variant) -> (i32, i32) {
     }
 }
 
-/// `AbstractSkeleton.meleeGoal`: a [`MeleeAttackGoal`] at 1.2 that raises the arms while it
-/// runs.
 #[derive(Clone, Debug)]
 pub struct SkeletonMeleeGoal {
     pub base: MeleeAttackGoal,
@@ -120,28 +107,24 @@ impl Goal for SkeletonMeleeGoal {
     }
 }
 
-/// Takes goal `T` out of the goal selector as it is after `removeGoal` (stopped if it ran),
-/// to be put back later as the same object.
+/// Removes goal `T` and returns it stopped, to be put back later as the same object.
 fn take_goal<T: Goal + Clone>(sim: &mut Sim, i: usize, name: &str) -> Option<T> {
     let found = sim.mob(i).goals.goals.iter().find(|g| g.goal.name() == name && g.goal.as_any().is::<T>());
     let (mut goal, running) = found.map(|g| (g.goal.as_any().downcast_ref::<T>().cloned(), g.running))?;
     sim.remove_goals(i, Selector::Goals, |g| g.name() == name && g.as_any().is::<T>());
     if running && let Some(g) = goal.as_mut() {
-        // `removeGoal` stopped it; this copy was taken before.
+        // `remove_goals` stopped the original, but this copy was taken before.
         g.stop(sim, i);
     }
     goal
 }
 
 impl Sim {
-    /// `AbstractSkeleton.reassessWeaponGoal`: the bow goal at priority 4 with the type's
-    /// interval for a skeleton with a bow in its weapon hand, the melee goal otherwise.
     pub fn skeleton_reassess_weapon_goal(&mut self, i: usize) {
         let melee = take_goal::<SkeletonMeleeGoal>(self, i, "MeleeAttackGoal")
             .unwrap_or(SkeletonMeleeGoal { base: MeleeAttackGoal::new(1.2, false) });
         let bow = take_goal::<RangedBowAttackGoal>(self, i, "RangedBowAttackGoal")
             .unwrap_or_else(|| RangedBowAttackGoal::new(1.0, 20, 15.0));
-        // `ProjectileUtil.getWeaponHoldingHand(this, Items.BOW)`.
         let l = self.living(i);
         let hand = if l.item(Slot::MainHand).is_some_and(|s| s.item == "minecraft:bow") { Slot::MainHand } else { Slot::OffHand };
         if l.item(hand).is_some_and(|s| s.item == "minecraft:bow") {
@@ -154,8 +137,6 @@ impl Sim {
         }
     }
 
-    /// `Bogged.shear` of a bogged `readyForShearing` (not sheared, alive): the mushrooms from
-    /// the `shearing/bogged` table drop at its height, and it is sheared.
     fn shear_bogged(&mut self, i: usize, tool: Option<Stack>) -> bool {
         if variant(self, i) != Variant::Bogged || ext(self, i).sheared {
             return false;
@@ -178,8 +159,6 @@ impl Sim {
         true
     }
 
-    /// The skeleton's freezing `ConversionTracker.tick`: in powder snow 140 ticks, then 300
-    /// more, and it turns into a stray, but not in freeze immune gear.
     fn skeleton_freezing_tick(&mut self, i: usize) {
         if !self.is_alive(i) || self.mob(i).no_ai {
             return;
@@ -195,7 +174,7 @@ impl Sim {
     }
 }
 
-/// `AbstractSkeleton.registerGoals`, with `WitherSkeleton`'s piglin target first.
+/// `WitherSkeleton` adds its piglin target before `super.registerGoals()`.
 fn register_goals(v: Variant, sim: &mut Sim, i: usize) {
     let m = sim.mob_mut(i);
     if v == Variant::WitherSkeleton {
@@ -216,12 +195,10 @@ fn register_goals(v: Variant, sim: &mut Sim, i: usize) {
     );
 }
 
-/// `AbstractSkeleton.finalizeSpawn` with the type's parts.
 fn finalize_spawn(v: Variant, sim: &mut Sim, i: usize, reason: SpawnReason) {
     let pos = sim.entities[i].block_pos();
     let diff = sim.current_difficulty_at(pos);
     sim.mob_finalize_spawn(i, reason);
-    // `populateDefaultEquipmentSlots`.
     if v == Variant::WitherSkeleton {
         let st = sim.stack_of("minecraft:stone_sword");
         sim.mob_set_item_slot(i, Slot::MainHand, Some(st));
@@ -232,7 +209,6 @@ fn finalize_spawn(v: Variant, sim: &mut Sim, i: usize, reason: SpawnReason) {
         sim.mob_populate_default_enchantments(i, &diff);
     }
     sim.skeleton_reassess_weapon_goal(i);
-    // RANDOM: `random.nextFloat() < 0.55F * difficulty.getSpecialMultiplier()`.
     let loot = sim.random.next_float() < 0.55 * diff.special_multiplier();
     sim.mob_mut(i).can_pick_up_loot = loot;
     if sim.living(i).item(Slot::Head).is_none() {
@@ -245,9 +221,6 @@ fn finalize_spawn(v: Variant, sim: &mut Sim, i: usize, reason: SpawnReason) {
     }
 }
 
-/// `AbstractSkeleton.performRangedAttack` with the type's `getArrow`: the shared bow shot,
-/// where a stray, bogged or parched adds its effect to a plain `Arrow` and a wither skeleton
-/// sets the arrow alight.
 fn perform_ranged_attack(v: Variant, sim: &mut Sim, i: usize, target: usize, power: f32) {
     sim.mob_bow_attack_with(i, target, power, |sim, k| {
         let effect = match v {
@@ -260,7 +233,6 @@ fn perform_ranged_attack(v: Variant, sim: &mut Sim, i: usize, target: usize, pow
             sim.arrow_add_effect(k, id, duration);
         }
         if v == Variant::WitherSkeleton {
-            // `igniteForSeconds(100.0F)`.
             sim.ignite(k, 2000);
         }
     });
@@ -269,7 +241,6 @@ fn perform_ranged_attack(v: Variant, sim: &mut Sim, i: usize, target: usize, pow
 macro_rules! skeleton_kind {
     ($t:ty, $v:expr) => {
         impl MobKind for $t {
-            /// `Bogged.mobInteract`: shears take its mushrooms.
             fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
                 $v == Variant::Bogged && sim.player_shears_mob(i, player, hand)
             }
@@ -282,8 +253,7 @@ macro_rules! skeleton_kind {
                 register_goals($v, sim, i);
             }
 
-            /// `AbstractSkeleton`'s constructor reassesses the weapon goal after
-            /// `registerGoals`; `WitherSkeleton`'s keeps off lava.
+            /// `AbstractSkeleton`'s constructor reassesses the weapon goal after `registerGoals`.
             fn construct(&self, sim: &mut Sim, i: usize) {
                 sim.skeleton_reassess_weapon_goal(i);
                 if $v == Variant::WitherSkeleton {

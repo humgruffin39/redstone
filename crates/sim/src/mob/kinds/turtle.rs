@@ -1,7 +1,3 @@
-//! `Turtle`: an amphibious animal with a home beach (where it spawned). It swims out to travel,
-//! panics toward water, follows seagrass, and when bred carries an egg home and lays it in the
-//! sand. A baby drops a scute when it grows up.
-
 use super::farm_util::{closer_to_center_than, drop_gift};
 use crate::Sim;
 use crate::goal_basics;
@@ -18,12 +14,9 @@ use crate::world::Stack;
 use rdk_core::Pos;
 use std::any::Any;
 
-/// `minecraft:turtle`.
 #[derive(Debug)]
 pub struct Turtle;
 
-/// What a `Turtle` keeps: `homePos`, `travelPos`, `goingHome`, `HAS_EGG`, `LAYING_EGG` and
-/// `layEggCounter`.
 #[derive(Clone, Debug)]
 pub struct TurtleExt {
     pub home_pos: Pos,
@@ -51,45 +44,37 @@ fn ext_mut(sim: &mut Sim, i: usize) -> &mut TurtleExt {
     sim.mob_ext_mut::<TurtleExt>(i).expect("a turtle")
 }
 
-/// `i -> i.is(ItemTags.TURTLE_FOOD)`.
 fn turtle_food(sim: &Sim, s: &Stack) -> bool {
     item_in_tag(sim, s, "minecraft:turtle_food")
 }
 
-/// `TurtleEggBlock.isSand`.
 fn is_sand(sim: &Sim, p: Pos) -> bool {
     sim.p.info(sim.get(p)).has_tag("minecraft:sand")
 }
 
-/// `TurtleEggBlock.onSand`: sand below.
 fn on_sand(sim: &Sim, p: Pos) -> bool {
     is_sand(sim, p.below())
 }
 
-/// `setLayingEgg`.
 fn set_laying_egg(sim: &mut Sim, i: usize, on: bool) {
     let e = ext_mut(sim, i);
     e.lay_egg_counter = if on { 1 } else { 0 };
     e.laying_egg = on;
 }
 
-/// `homePos.closerToCenterThan(turtle.position(), distance)`.
 fn home_within(sim: &Sim, i: usize, distance: f64) -> bool {
     closer_to_center_than(ext(sim, i).home_pos, sim.entities[i].pos, distance)
 }
 
-/// `Vec3.atBottomCenterOf(pos)`.
 fn bottom_center(p: Pos) -> [f64; 3] {
     [p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5]
 }
 
 impl MobKind for Turtle {
-    /// `Turtle.canFallInLove`: not with an egg to lay.
     fn can_fall_in_love(&self, sim: &Sim, i: usize) -> bool {
         sim.mob(i).in_love <= 0 && !ext(sim, i).has_egg
     }
 
-    /// `Turtle.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let g = &mut sim.mob_mut(i).goals;
         g.add(0, TurtlePanicGoal { base: PanicGoal::new(1.2) });
@@ -125,7 +110,6 @@ impl MobKind for Turtle {
         }))
     }
 
-    /// `Turtle`'s constructor: water is free to path through, doors are not paths.
     fn construct(&self, sim: &mut Sim, i: usize) {
         let m = sim.mob_mut(i);
         m.set_malus(PathType::Water, 0.0);
@@ -134,7 +118,6 @@ impl MobKind for Turtle {
         m.set_malus(PathType::DoorOpen, -1.0);
     }
 
-    /// `Turtle.finalizeSpawn`: home is where it spawns.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         let p = sim.entities[i].block_pos();
         ext_mut(sim, i).home_pos = p;
@@ -153,7 +136,6 @@ impl MobKind for Turtle {
         200
     }
 
-    /// `getAmbientSound`: only an adult on land, on the ground, has one.
     fn has_ambient_sound(&self, sim: &Sim, i: usize) -> bool {
         !sim.is_in_water(i) && sim.entities[i].on_ground && !sim.living(i).is_baby()
     }
@@ -162,12 +144,10 @@ impl MobKind for Turtle {
         false
     }
 
-    /// `Turtle.nextStep`: a step sound every 0.15 blocks walked.
     fn next_step(&self, sim: &Sim, i: usize) -> f32 {
         sim.entities[i].move_dist + 0.15
     }
 
-    /// `Turtle.getWalkTargetValue`: water (unless going home) and sand are worth 10.
     fn walk_target_value(&self, sim: &Sim, i: usize, pos: Pos) -> f32 {
         let water = sim.fluid_at(pos).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water);
         if !ext(sim, i).going_home && water || on_sand(sim, pos) {
@@ -177,35 +157,28 @@ impl MobKind for Turtle {
         }
     }
 
-    /// `TurtlePathNavigation.isStableDestination`: while travelling, only water. (The
-    /// navigation is made before the turtle's state is.)
+    /// The navigation is made before the turtle's state, which may be missing here.
     fn stable_destination_in_water(&self, sim: &Sim, i: usize) -> bool {
         sim.mob_ext::<TurtleExt>(i).is_some_and(|e| e.travel_pos.is_some())
     }
 
-    /// `Turtle.aiStep` after `super.aiStep()`: digging, every fifth tick of laying an egg on
-    /// sand, makes an `entity_action` vibration.
     fn ai_step_post(&self, sim: &mut Sim, i: usize) {
         let e = ext(sim, i);
         if sim.is_alive(i) && e.laying_egg && e.lay_egg_counter >= 1 && e.lay_egg_counter % 5 == 0 {
             let pos = sim.entities[i].block_pos();
             if on_sand(sim, pos) {
-                // Level event 2001, the digging particles, is for clients.
                 sim.mob_game_event(i, GameEvent::EntityAction);
             }
         }
     }
 
-    /// `Turtle.ageBoundaryReached`: a turtle growing up drops a scute.
     fn age_boundary_reached(&self, sim: &mut Sim, i: usize) {
         if !sim.living(i).is_baby() && sim.rule_on("mob_drops", true) {
             drop_gift(sim, i, "minecraft:gameplay/turtle_grow");
         }
     }
 
-    /// `TurtleMoveControl.tick`.
     fn custom_move_tick(&self, sim: &mut Sim, i: usize) {
-        // `updateSpeed`.
         if sim.is_in_water(i) {
             sim.entities[i].vel[1] += 0.005;
             let speed = sim.living(i).speed;
@@ -243,8 +216,6 @@ impl MobKind for Turtle {
         }
     }
 
-    /// `Turtle.travelInWater`: it swims on its own terms, sinking slowly unless it has a target
-    /// or is going home and is near it.
     fn travel_in_water(&self, sim: &mut Sim, i: usize, input: [f64; 3]) -> bool {
         sim.move_relative(i, 0.1, input);
         let v = sim.entities[i].vel;
@@ -260,14 +231,12 @@ impl MobKind for Turtle {
         true
     }
 
-    /// `Turtle.thunderHit`: lightning kills it outright.
     fn thunder_hit(&self, sim: &mut Sim, i: usize, _bolt: u64) -> bool {
         sim.hurt(i, "minecraft:lightning_bolt", f32::MAX);
         true
     }
 
-    /// `Turtle.getBreedOffspring`: a new turtle (which only `spawnChildFromBreeding` would ask
-    /// for; a turtle's breeding lays an egg instead).
+    /// Only `spawnChildFromBreeding` would call this, and a turtle's breeding lays an egg instead.
     fn breed_offspring(&self, sim: &mut Sim, i: usize, _partner: usize) -> Option<usize> {
         let at = sim.entities[i].pos;
         let uid = sim.summon_mob("minecraft:turtle", at, &MobOptions { reason: None, ..Default::default() })?;
@@ -275,8 +244,7 @@ impl MobKind for Turtle {
     }
 }
 
-/// `Turtle.TurtlePanicGoal`: a `PanicGoal` that looks for water within 7 blocks first, burning
-/// or not.
+/// Unlike `PanicGoal`, it looks for water whether it burns or not.
 #[derive(Clone, Debug)]
 struct TurtlePanicGoal {
     base: PanicGoal,
@@ -317,8 +285,6 @@ impl Goal for TurtlePanicGoal {
     }
 }
 
-/// `Turtle.TurtleBreedGoal`: `BreedGoal`, but breeding gives the turtle an egg to lay instead of
-/// a baby.
 #[derive(Clone, Debug)]
 struct TurtleBreedGoal {
     partner: Option<u64>,
@@ -327,7 +293,6 @@ struct TurtleBreedGoal {
 }
 
 impl TurtleBreedGoal {
-    /// `BreedGoal.getFreePartner`.
     fn free_partner(sim: &mut Sim, me: usize) -> Option<usize> {
         let t = Targeting::non_combat().range(8.0).ignore_line_of_sight();
         let area = inflate(&sim.entities[me].aabb(), 8.0, 8.0, 8.0);
@@ -343,8 +308,6 @@ impl TurtleBreedGoal {
         partner
     }
 
-    /// `TurtleBreedGoal.breed`: the turtle has an egg; both wait 6000 ticks and forget their
-    /// love; an experience orb worth a drawn amount drops.
     fn breed(sim: &mut Sim, me: usize, partner: usize) {
         sim.award_animals_bred(me, partner);
         ext_mut(sim, me).has_egg = true;
@@ -353,7 +316,6 @@ impl TurtleBreedGoal {
         sim.mob_mut(me).in_love = 0;
         sim.mob_mut(partner).in_love = 0;
         if sim.rule_on("mob_drops", true) {
-            // RANDOM: `random.nextInt(7) + 1` on the turtle's generator, for the orb.
             let xp = sim.entities[me].random.next_int(7) + 1;
             let at = sim.entities[me].pos;
             sim.new_orb(at, [0.0; 3], xp);
@@ -371,7 +333,6 @@ impl Goal for TurtleBreedGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // `super.canUse() && !this.turtle.hasEgg()`.
         if !sim.animal_in_love(me) {
             return false;
         }
@@ -402,15 +363,12 @@ impl Goal for TurtleBreedGoal {
     }
 }
 
-/// `Turtle.TurtleLayEggGoal`: a `MoveToBlockGoal` (16 blocks) to sand with air above, near
-/// home, where it digs for 200 ticks and lays one to four eggs.
 #[derive(Clone, Debug)]
 struct TurtleLayEggGoal {
     base: MoveToBlock,
 }
 
 impl TurtleLayEggGoal {
-    /// `isValidTarget`: sand with nothing above.
     fn valid(sim: &Sim, p: Pos) -> bool {
         sim.p.is_air(sim.get(p.above())) && is_sand(sim, p)
     }
@@ -449,12 +407,11 @@ impl Goal for TurtleLayEggGoal {
         if ext(sim, me).lay_egg_counter < 1 {
             set_laying_egg(sim, me, true);
         } else if ext(sim, me).lay_egg_counter > adjusted_tick_delay(true, 200) {
-            // RANDOM: `0.9F + level.getRandom().nextFloat() * 0.2F` for the sound's pitch.
+            // The pitch of the sound.
             if !sim.living(me).silent {
                 sim.random.next_float();
             }
             let egg_pos = self.base.block_pos.above();
-            // RANDOM: `this.turtle.random.nextInt(4) + 1` eggs.
             let eggs = sim.entities[me].random.next_int(4) + 1;
             if let Some(egg) = sim.default_by_id("minecraft:turtle_egg") {
                 let egg = sim.with_prop(egg, "eggs", &eggs.to_string());
@@ -474,8 +431,6 @@ impl Goal for TurtleLayEggGoal {
     }
 }
 
-/// `Turtle.TurtleGoToWaterGoal`: a `MoveToBlockGoal` (24 blocks, from a layer down) to water,
-/// for a turtle on land with nowhere else to be.
 #[derive(Clone, Debug)]
 struct TurtleGoToWaterGoal {
     base: MoveToBlock,
@@ -483,7 +438,6 @@ struct TurtleGoToWaterGoal {
 }
 
 impl TurtleGoToWaterGoal {
-    /// `isValidTarget`: water.
     fn valid(sim: &Sim, p: Pos) -> bool {
         sim.id_is(sim.get(p), "minecraft:water")
     }
@@ -521,7 +475,7 @@ impl Goal for TurtleGoToWaterGoal {
         true
     }
 
-    /// `MoveToBlockGoal.tick` with `shouldRecalculatePath` every 160 ticks away.
+    /// Like `MoveToBlockGoal.tick`, but recalculating every 160 ticks.
     fn tick(&mut self, sim: &mut Sim, me: usize) {
         let target = self.base.block_pos.above();
         if !closer_to_center_than(target, sim.entities[me].pos, 1.0) {
@@ -538,7 +492,6 @@ impl Goal for TurtleGoToWaterGoal {
     }
 }
 
-/// `Turtle.TurtleGoHomeGoal`: an adult with an egg (or now and then, far from home) heads home.
 #[derive(Clone, Debug)]
 struct TurtleGoHomeGoal {
     speed_modifier: f64,
@@ -560,7 +513,6 @@ impl Goal for TurtleGoHomeGoal {
         if ext(sim, me).has_egg {
             return true;
         }
-        // RANDOM: `this.turtle.getRandom().nextInt(reducedTickDelay(700)) != 0`.
         if sim.entities[me].random.next_int(reduced_tick_delay(700)) != 0 {
             return false;
         }
@@ -609,7 +561,6 @@ impl Goal for TurtleGoHomeGoal {
     }
 }
 
-/// `Turtle.TurtleTravelGoal`: in water, it picks a spot up to 512 blocks away and swims there.
 #[derive(Clone, Debug)]
 struct TurtleTravelGoal {
     speed_modifier: f64,
@@ -630,8 +581,6 @@ impl Goal for TurtleTravelGoal {
 
     fn start(&mut self, sim: &mut Sim, me: usize) {
         let r = &mut sim.entities[me].random;
-        // RANDOM: `random.nextInt(1025) - 512`, `random.nextInt(9) - 4`, `random.nextInt(1025) -
-        // 512`, in that order.
         let xt = r.next_int(1025) - 512;
         let mut yt = r.next_int(9) - 4;
         let zt = r.next_int(1025) - 512;
@@ -655,7 +604,6 @@ impl Goal for TurtleTravelGoal {
             if next.is_none() {
                 next = sim.mob_default_random_pos_towards(me, 8, 7, to, std::f32::consts::PI as f64 / 2.0);
             }
-            // Nor where a chunk within 34 blocks is not loaded.
             let whole = |n: &[f64; 3]| {
                 let (x, z) = (n[0].floor() as i32, n[2].floor() as i32);
                 sim.has_chunks_at(Pos::new(x - 34, 0, z - 34), Pos::new(x + 34, 0, z + 34))
@@ -679,7 +627,6 @@ impl Goal for TurtleTravelGoal {
     }
 }
 
-/// `Turtle.TurtleRandomStrollGoal`: strolls only on land, with nowhere else to be.
 #[derive(Clone, Debug)]
 struct TurtleRandomStrollGoal {
     base: RandomStrollGoal,
@@ -715,14 +662,13 @@ impl Goal for TurtleRandomStrollGoal {
 }
 
 impl Sim {
-    /// A turtle's state: home, whether it has an egg, is laying it, and is going home.
+    /// Its home, then whether it has an egg, is laying it and is going home.
     pub fn turtle_state(&self, uid: u64) -> Option<(Pos, bool, bool, bool)> {
         let i = self.index_of(uid).filter(|&i| self.is_mob(i))?;
         let e = self.mob_ext::<TurtleExt>(i)?;
         Some((e.home_pos, e.has_egg, e.laying_egg, e.going_home))
     }
 
-    /// Sets a turtle's home and whether it carries an egg, as its NBT would.
     pub fn set_turtle_home(&mut self, uid: u64, home: Pos, has_egg: bool) -> bool {
         let Some(i) = self.index_of(uid).filter(|&i| self.is_mob(i)) else { return false };
         match self.mob_ext_mut::<TurtleExt>(i) {
@@ -740,8 +686,6 @@ impl Sim {
 mod tests {
     use super::*;
 
-    /// `TurtleLayEggGoal.tick`: the level draws the pitch of the sound, but not for a silent
-    /// turtle.
     #[test]
     fn a_silent_turtle_draws_nothing_for_its_sound() {
         for silent in [false, true] {

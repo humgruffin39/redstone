@@ -1,7 +1,3 @@
-//! `Squid` and `GlowSquid`: water creatures that push themselves along by a drawn movement
-//! vector each stroke of their tentacles, flee what hurt them, squirt ink when hurt (thirty
-//! particles, each with three draws), and choke out of water.
-
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::DamageSource;
@@ -11,16 +7,13 @@ use crate::mob::{MobExt, MobKind};
 use std::any::Any;
 use std::f32::consts::PI;
 
-/// `minecraft:squid`.
 #[derive(Debug)]
 pub struct Squid;
 
-/// `minecraft:glow_squid`.
 #[derive(Debug)]
 pub struct GlowSquid;
 
-/// A squid's fields: its tentacles' stroke, its swimming vector and its body's tilt, and a glow
-/// squid's `DATA_DARK_TICKS_REMAINING`.
+/// Only a glow squid uses `dark_ticks`.
 #[derive(Clone, Debug)]
 pub struct SquidExt {
     pub x_body_rot: f32,
@@ -50,36 +43,29 @@ impl Sim {
         self.mob_ext_mut::<SquidExt>(i).expect("a squid")
     }
 
-    /// The squid with id `uid`'s movement vector.
     pub fn squid_movement_vector(&self, uid: u64) -> Option<[f64; 3]> {
         let i = self.index_of(uid)?;
         self.mob_ext::<SquidExt>(i).map(|s| s.movement_vector)
     }
 
-    /// `GlowSquid.getDarkTicksRemaining` of the glow squid with id `uid`.
     pub fn glow_squid_dark_ticks(&self, uid: u64) -> Option<i32> {
         let i = self.index_of(uid)?;
         self.mob_ext::<SquidExt>(i).map(|s| s.dark_ticks)
     }
 
-    /// `1.0F / (random.nextFloat() + 1.0F) * 0.2F`.
     fn squid_draw_tentacle_speed(&mut self, i: usize) -> f32 {
-        // RANDOM: `1.0F / (this.random.nextFloat() + 1.0F) * 0.2F`.
         1.0 / (self.entities[i].random.next_float() + 1.0) * 0.2
     }
 
-    /// `Squid.aiStep` after `super.aiStep()`.
     fn squid_ai_step(&mut self, i: usize) {
         let s = self.squid_mut(i);
         s.tentacle_movement += s.tentacle_speed;
         if s.tentacle_movement as f64 > std::f64::consts::PI * 2.0 {
             s.tentacle_movement -= (std::f64::consts::PI * 2.0) as f32;
-            // RANDOM: `this.random.nextInt(10) == 0`.
             if self.entities[i].random.next_int(10) == 0 {
                 let speed = self.squid_draw_tentacle_speed(i);
                 self.squid_mut(i).tentacle_speed = speed;
             }
-            // Entity event 19 resets the clients' stroke.
         }
         if self.is_in_water(i) {
             let s = self.squid(i).clone();
@@ -111,7 +97,6 @@ impl Sim {
             if let Some(e) = self.living(i).effect("minecraft:levitation") {
                 yd = 0.05 * (e.amplifier + 1) as f64;
             } else {
-                // `getGravity`: `getDefaultGravity` is 0.08 unless it has no gravity.
                 yd -= if self.living(i).no_gravity { 0.0 } else { 0.08 };
             }
             let drag = self.air_drag(i);
@@ -121,14 +106,11 @@ impl Sim {
         }
     }
 
-    /// `Squid.spawnInk`: the squirt's pitch, then thirty ink particles' directions and spreads.
     fn squid_spawn_ink(&mut self, i: usize) {
-        // RANDOM: `makeSound(getSquirtSound())`: `getVoicePitch()`.
         self.voice_pitch(i);
         let r = &mut self.entities[i].random;
         for _ in 0..30 {
-            // RANDOM: `this.random.nextFloat() * 0.6 - 0.3` for x, then for z, then
-            // `inkPosOffsetScale + this.random.nextFloat() * 2.0F`.
+            // Each ink particle draws its direction, then its spread.
             r.next_float();
             r.next_float();
             r.next_float();
@@ -136,7 +118,6 @@ impl Sim {
     }
 }
 
-/// `AgeableWaterCreature.handleAirSupply`: out of water it runs out of breath, then chokes.
 fn handle_air_supply(sim: &mut Sim, i: usize, air_before: i32) {
     if sim.entities[i].alive && sim.living(i).health > 0.0 && !sim.is_in_water(i) {
         sim.living_mut(i).air = air_before - 1;
@@ -152,15 +133,12 @@ fn handle_air_supply(sim: &mut Sim, i: usize, air_before: i32) {
 macro_rules! squid_kind {
     ($kind:ident, $glow:expr) => {
         impl MobKind for $kind {
-            /// `Squid.registerGoals`.
             fn register_goals(&self, sim: &mut Sim, i: usize) {
                 let m = sim.mob_mut(i);
                 m.goals.add(0, SquidRandomMovementGoal);
                 m.goals.add(1, SquidFleeGoal { flee_ticks: 0 });
             }
 
-            /// `AgeableWaterCreature`'s constructor (water costs nothing) and `Squid`'s, which
-            /// draws the tentacles' speed.
             fn construct(&self, sim: &mut Sim, i: usize) {
                 sim.mob_mut(i).set_malus(crate::path::PathType::Water, 0.0);
                 let speed = sim.squid_draw_tentacle_speed(i);
@@ -179,12 +157,10 @@ macro_rules! squid_kind {
                 }))
             }
 
-            /// `AgeableWaterCreature.getAmbientSoundInterval`.
             fn ambient_sound_interval(&self, _sim: &Sim, _i: usize) -> i32 {
                 120
             }
 
-            /// `Squid.BABY_DIMENSIONS`.
             fn baby_dims(&self) -> Option<(f32, f32, f32)> {
                 Some((0.5, 0.5, 0.37))
             }
@@ -193,7 +169,6 @@ macro_rules! squid_kind {
                 false
             }
 
-            /// `MovementEmission.EVENTS`: game events but no sounds, so no pitch draws.
             fn movement_emission(&self) -> (bool, bool) {
                 (false, true)
             }
@@ -202,14 +177,12 @@ macro_rules! squid_kind {
                 handle_air_supply(sim, i, air_before);
             }
 
-            /// `Squid.travel`: it only moves by its velocity.
             fn travel(&self, sim: &mut Sim, i: usize, _input: [f64; 3]) -> bool {
                 let v = sim.entities[i].vel;
                 sim.entity_move(i, v);
                 true
             }
 
-            /// `Squid.aiStep` (and `GlowSquid.aiStep`) after `super.aiStep()`.
             fn ai_step_post(&self, sim: &mut Sim, i: usize) {
                 sim.squid_ai_step(i);
                 if $glow {
@@ -217,19 +190,15 @@ macro_rules! squid_kind {
                     if s.dark_ticks > 0 {
                         s.dark_ticks -= 1;
                     }
-                    // `addParticle(GLOW, getRandomX(0.6), getRandomY(), getRandomZ(0.6), ...)`:
-                    // the server draws the arguments.
+                    // The server draws the arguments of the glow particle, though only clients show
+                    // it.
                     let r = &mut sim.entities[i].random;
-                    // RANDOM: `getRandomX(0.6)`: `random.nextDouble()`; `getRandomY()`:
-                    // `random.nextDouble()`; `getRandomZ(0.6)`: `random.nextDouble()`.
                     r.next_double();
                     r.next_double();
                     r.next_double();
                 }
             }
 
-            /// `Squid.hurtServer` (and `GlowSquid`'s, which darkens first): ink when a mob hurt
-            /// it.
             fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
                 let hurt = if sim.living_hurt_server(i, src, amount) && sim.living(i).last_hurt_by_mob.is_some() {
                     sim.squid_spawn_ink(i);
@@ -249,7 +218,6 @@ macro_rules! squid_kind {
 squid_kind!(Squid, false);
 squid_kind!(GlowSquid, true);
 
-/// `Squid.SquidRandomMovementGoal`: a new direction now and then, or none when it has idled.
 #[derive(Clone, Debug)]
 pub struct SquidRandomMovementGoal;
 
@@ -269,7 +237,7 @@ impl Goal for SquidRandomMovementGoal {
             sim.squid_mut(me).movement_vector = [0.0; 3];
             return;
         }
-        // RANDOM: `this.squid.getRandom().nextInt(reducedTickDelay(50)) == 0`, drawn first.
+        // The draw is made even when another condition already holds.
         let pick = sim.entities[me].random.next_int(reduced_tick_delay(50)) == 0;
         let has = {
             let v = sim.squid(me).movement_vector;
@@ -277,9 +245,7 @@ impl Goal for SquidRandomMovementGoal {
         };
         if pick || !sim.entities[me].was_touching_water || !has {
             let r = &mut sim.entities[me].random;
-            // RANDOM: `this.squid.getRandom().nextFloat() * (float) (Math.PI * 2)`.
             let angle = r.next_float() * (std::f64::consts::PI * 2.0) as f32;
-            // RANDOM: `-0.1F + this.squid.getRandom().nextFloat() * 0.2F`.
             let y = -0.1f32 + r.next_float() * 0.2;
             let v = [(cos(angle as f64) * 0.2) as f64, y as f64, (sin(angle as f64) * 0.2) as f64];
             sim.squid_mut(me).movement_vector = v;
@@ -287,7 +253,6 @@ impl Goal for SquidRandomMovementGoal {
     }
 }
 
-/// `Squid.SquidFleeGoal`: in water, away from what hurt it within ten blocks.
 #[derive(Clone, Debug)]
 pub struct SquidFleeGoal {
     flee_ticks: i32,
@@ -330,7 +295,7 @@ impl Goal for SquidFleeGoal {
         if water || air {
             let length = (flee[0] * flee[0] + flee[1] * flee[1] + flee[2] * flee[2]).sqrt();
             if length > 0.0 {
-                // `fleeTo.normalize()` is called and its result dropped, so the vector keeps its
+                // The game calls `fleeTo.normalize()` but drops its result, so the vector keeps its
                 // length.
                 let mut avoid = 3.0;
                 if length > 5.0 {
@@ -345,6 +310,5 @@ impl Goal for SquidFleeGoal {
             }
             sim.squid_mut(me).movement_vector = [flee[0] / 20.0, flee[1] / 20.0, flee[2] / 20.0];
         }
-        // Every tenth tick a bubble, a particle the server does not draw for.
     }
 }

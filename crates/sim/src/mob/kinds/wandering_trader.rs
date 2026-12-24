@@ -1,7 +1,3 @@
-//! `WanderingTrader` (an `AbstractVillager` run by goals): it trades, flees illagers and zombies,
-//! drinks invisibility at night and milk by day, wanders toward a target, and leaves when its
-//! despawn delay runs out.
-
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::{DamageSource, EffectInstance, Slot};
@@ -15,22 +11,18 @@ use crate::path::{PathType, closer_to_center_than};
 use rdk_core::Pos;
 use std::any::Any;
 
-/// `minecraft:wandering_trader`.
 #[derive(Debug)]
 pub struct WanderingTrader;
 
-/// What a wandering trader keeps.
 #[derive(Clone, Debug, Default)]
 pub struct TraderExt {
-    /// `AbstractVillager.tradingPlayer`, by entity id.
     pub trading_player: Option<u64>,
-    /// `despawnDelay`: 0 never despawns.
+    /// 0 never despawns.
     pub despawn_delay: i32,
-    /// `wanderTarget`.
     pub wander_target: Option<Pos>,
-    /// `offers`: `None` until first asked for.
+    /// `None` until first asked for.
     pub offers: Option<Vec<crate::mob::kinds::villager::MerchantOffer>>,
-    /// `AbstractVillager.inventory`, once saved data has filled it: a trader picks nothing up.
+    /// Only saved data fills it, as a trader picks nothing up.
     pub inventory: crate::mob::container::SimpleContainer,
 }
 
@@ -44,12 +36,10 @@ impl MobExt for TraderExt {
 }
 
 impl Sim {
-    /// The wandering trader state of the mob with id `uid`.
     pub fn trader_by_id(&self, uid: u64) -> Option<&TraderExt> {
         self.mob_ext::<TraderExt>(self.index_of(uid)?)
     }
 
-    /// `WanderingTrader.setDespawnDelay`, as `WanderingTraderSpawner` sets it (48000).
     pub fn trader_set_despawn_delay(&mut self, uid: u64, ticks: i32) {
         let Some(i) = self.index_of(uid) else { return };
         if let Some(t) = self.mob_ext_mut::<TraderExt>(i) {
@@ -57,7 +47,6 @@ impl Sim {
         }
     }
 
-    /// `WanderingTrader.setWanderTarget`, as the spawner sets it.
     pub fn trader_set_wander_target(&mut self, uid: u64, at: Option<Pos>) {
         let Some(i) = self.index_of(uid) else { return };
         if let Some(t) = self.mob_ext_mut::<TraderExt>(i) {
@@ -65,8 +54,6 @@ impl Sim {
         }
     }
 
-    /// `getOffers` of the wandering trader with id `uid`: made on first asking
-    /// (`updateTrades`).
     pub fn trader_offers(&mut self, uid: u64) -> Vec<crate::mob::kinds::villager::MerchantOffer> {
         let Some(i) = self.index_of(uid) else { return Vec::new() };
         let Some(t) = self.mob_ext::<TraderExt>(i) else { return Vec::new() };
@@ -76,7 +63,6 @@ impl Sim {
         self.mob_ext::<TraderExt>(i).and_then(|t| t.offers.clone()).unwrap_or_default()
     }
 
-    /// `WanderingTrader.updateTrades`: what it buys, then its uncommon and common trades.
     fn trader_update_trades(&mut self, i: usize) {
         let mut offers = Vec::new();
         for set in ["minecraft:wandering_trader/buying", "minecraft:wandering_trader/uncommon", "minecraft:wandering_trader/common"] {
@@ -87,9 +73,6 @@ impl Sim {
         }
     }
 
-    /// `WanderingTrader.mobInteract` by player `player` without a villager spawn egg: an adult,
-    /// living trader that is not trading starts trading with the player, if it has any offers.
-    /// Whether it started.
     pub fn trader_interact(&mut self, uid: u64, player: u64) -> bool {
         let Some(i) = self.index_of(uid) else { return false };
         if !self.is_alive(i) || self.living(i).is_baby() {
@@ -98,7 +81,6 @@ impl Sim {
         if self.mob_ext::<TraderExt>(i).is_none_or(|t| t.trading_player.is_some()) {
             return false;
         }
-        // `getOffers().isEmpty()`: consumed, but no trading.
         if self.trader_offers(uid).is_empty() {
             return false;
         }
@@ -111,7 +93,6 @@ impl Sim {
         true
     }
 
-    /// `AbstractVillager.setTradingPlayer(null)`: the trading screen closes.
     pub fn trader_stop_trading(&mut self, uid: u64) {
         let Some(i) = self.index_of(uid) else { return };
         if let Some(t) = self.mob_ext_mut::<TraderExt>(i) {
@@ -120,8 +101,6 @@ impl Sim {
     }
 }
 
-/// `WanderingTrader.WanderToPositionGoal`: toward the wander target, ten blocks at a time,
-/// until within `stopDistance` of it.
 #[derive(Clone, Debug)]
 pub struct WanderToPositionGoal {
     pub stop_distance: f64,
@@ -171,13 +150,11 @@ impl Goal for WanderToPositionGoal {
     }
 }
 
-/// Whether the trader is invisible (`isInvisible`, from its invisibility effect).
 fn invisible(sim: &Sim, i: usize) -> bool {
     sim.living(i).has_effect("minecraft:invisibility")
 }
 
 impl MobKind for WanderingTrader {
-    /// `WanderingTrader.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);
         let mut invisibility = sim.stack_of("minecraft:potion");
@@ -185,7 +162,6 @@ impl MobKind for WanderingTrader {
         let milk = sim.stack_of("minecraft:milk_bucket");
         let m = sim.mob_mut(i);
         m.goals.add(0, float);
-        // `isDarkOutside`: no fixed time, and not bright outside.
         m.goals.add(
             0,
             UseItemGoal::new(invisibility, true, |sim, e| {
@@ -211,7 +187,6 @@ impl MobKind for WanderingTrader {
         m.goals.add(10, LookAtPlayerGoal::new(EntityFilter::Class("Mob"), 8.0));
     }
 
-    /// `AbstractVillager`'s constructor: fire nearby costs 16, fire itself is out.
     fn construct(&self, sim: &mut Sim, i: usize) {
         let m = sim.mob_mut(i);
         m.set_malus(PathType::FireInNeighbor, 16.0);
@@ -222,14 +197,12 @@ impl MobKind for WanderingTrader {
         Some(Box::new(TraderExt::default()))
     }
 
-    /// `AbstractVillager.finalizeSpawn`: `AgeableMobGroupData(false)` spawns no baby, so
-    /// `AgeableMob.finalizeSpawn` draws nothing before `Mob`'s.
+    /// `AgeableMobGroupData(false)` makes no baby, so nothing is drawn before `Mob.finalizeSpawn`.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         sim.default_group(None);
         sim.mob_finalize_spawn(i, reason);
     }
 
-    /// `WanderingTrader.aiStep` after `Mob`'s: `maybeDespawn`.
     fn ai_step_post(&self, sim: &mut Sim, i: usize) {
         let Some(t) = sim.mob_ext_mut::<TraderExt>(i) else { return };
         if t.despawn_delay > 0 && t.trading_player.is_none() {
@@ -240,7 +213,7 @@ impl MobKind for WanderingTrader {
         }
     }
 
-    /// `WanderingTrader.mobInteract`. A click on one that has nothing to offer is used too.
+    /// A click is used even when the trader has nothing to offer.
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         let egg = sim.living(player).item(hand).is_some_and(|s| s.item == "minecraft:villager_spawn_egg");
         if egg || sim.living(i).is_baby() || self.trading_player(sim, i).is_some() {
@@ -261,12 +234,11 @@ impl MobKind for WanderingTrader {
         }
     }
 
-    /// `WanderingTrader.removeWhenFarAway`: never.
     fn removes_when_far_away(&self, _sim: &Sim, _i: usize, _dist_sqr: f64) -> bool {
         false
     }
 
-    /// `AbstractVillager.die`: the trade ends (`stopTrading`) as the trader dies.
+    /// `AbstractVillager.die` ends the trade.
     fn on_actually_hurt(&self, sim: &mut Sim, i: usize, _src: &DamageSource, _damage: f32) {
         if sim.living(i).health <= 0.0
             && let Some(t) = sim.mob_ext_mut::<TraderExt>(i)
@@ -275,18 +247,14 @@ impl MobKind for WanderingTrader {
         }
     }
 
-    /// The potion of invisibility (`PotionContents.onConsume`: invisibility for 3600 ticks) or
-    /// the milk (`ClearAllStatusEffectsConsumeEffect`), after `Consumable.onConsume`'s
-    /// `emitParticlesAndSounds`, which draws even for a drink.
     fn finish_using_item(&self, sim: &mut Sim, i: usize) -> bool {
         let Some(u) = sim.living(i).using.clone() else { return false };
         if sim.living(i).item(u.hand).is_none_or(|h| h.item != u.item.item) {
             return false;
         }
         let r = &mut sim.entities[i].random;
-        // RANDOM: `random.nextBoolean()` (the eating volume), `random.triangle(1.0F, 0.2F)` (two
-        // `nextFloat()`s, the eating pitch) and `Mth.randomBetween(random, 0.9F, 1.0F)` (the
-        // drinking pitch), in `Consumable.emitParticlesAndSounds`.
+        // `Consumable.emitParticlesAndSounds` draws the eating volume, the eating pitch (two
+        // floats) and the drinking pitch, even for a drink.
         r.next_bool();
         r.next_float();
         r.next_float();
@@ -301,7 +269,7 @@ impl MobKind for WanderingTrader {
             _ => {}
         }
         sim.entity_event(i, crate::vibration::GameEvent::Drink, None);
-        // `stack.consume(1, user)` leaves an empty hand, which `UseItemGoal.stop` clears anyway.
+        // The game leaves an empty stack here, which `UseItemGoal.stop` clears anyway.
         sim.living_mut(i).equipment[Slot::MainHand as usize] = None;
         true
     }

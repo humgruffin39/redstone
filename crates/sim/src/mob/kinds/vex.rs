@@ -1,7 +1,3 @@
-//! `Vex`: a small flying monster that passes through blocks, drifts about the place it is bound
-//! to, takes its owner's target, and charges at its target to stab it. Summoned by an evoker it
-//! lives only so long, starving a point a second after that.
-
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::{DamageSource, Slot};
@@ -12,12 +8,9 @@ use crate::mob::util::{atan2, reduced_tick_delay};
 use crate::mob::{EntityFilter, MobExt, MobKind, MoveKind, Operation, SpawnReason};
 use rdk_core::Pos;
 
-/// `minecraft:vex`.
 #[derive(Debug)]
 pub struct Vex;
 
-/// What a vex keeps: its owner (`owner`, by entity id), `boundOrigin`, `hasLimitedLife`,
-/// `limitedLifeTicks`, and whether it is charging (`DATA_FLAGS_ID`'s `FLAG_IS_CHARGING`).
 #[derive(Clone, Debug, Default)]
 pub struct VexExt {
     pub owner: Option<u64>,
@@ -45,21 +38,18 @@ impl Sim {
         self.mob_ext_mut::<VexExt>(i).expect("a vex")
     }
 
-    /// `Vex.setOwner`: the vex `vex` takes the mob `owner`'s target as its own.
     pub fn vex_set_owner(&mut self, vex: u64, owner: Option<u64>) {
         if let Some(i) = self.index_of(vex) {
             self.vex_mut(i).owner = owner;
         }
     }
 
-    /// `Vex.setBoundOrigin`: the place it drifts about.
     pub fn vex_set_bound_origin(&mut self, vex: u64, at: Option<Pos>) {
         if let Some(i) = self.index_of(vex) {
             self.vex_mut(i).bound_origin = at;
         }
     }
 
-    /// `Vex.setLimitedLife`: it starves once `ticks` have passed.
     pub fn vex_set_limited_life(&mut self, vex: u64, ticks: i32) {
         if let Some(i) = self.index_of(vex) {
             let v = self.vex_mut(i);
@@ -68,34 +58,29 @@ impl Sim {
         }
     }
 
-    /// What the vex `vex` keeps.
     pub fn vex_state(&self, vex: u64) -> Option<VexExt> {
         let i = self.index_of(vex).filter(|&i| self.is_mob(i))?;
         self.mob_ext::<VexExt>(i).cloned()
     }
 
-    /// `Vex.isCharging`.
     pub fn vex_charging(&self, vex: u64) -> bool {
         self.index_of(vex).is_some_and(|i| self.vex(i).charging)
     }
 
-    /// `OwnableEntity.getOwner` of a vex, as an index; none for anything else.
     pub(crate) fn vex_owner(&self, i: usize) -> Option<usize> {
         self.vex_owner_id(i).and_then(|u| self.index_of(u)).filter(|&j| self.is_living(j))
     }
 
-    /// The id of the same, which may be of another level.
+    /// The owner may be in another level.
     pub(crate) fn vex_owner_id(&self, i: usize) -> Option<u64> {
         if !self.is_mob(i) {
             return None;
         }
         self.mob_ext::<VexExt>(i)?.owner
     }
-    // `DifficultyInstance.getSpecialMultiplier` is `Sim::special_multiplier` (mob/classes.rs).
 }
 
 impl MobKind for Vex {
-    /// `Vex.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);
         let m = sim.mob_mut(i);
@@ -117,8 +102,6 @@ impl MobKind for Vex {
         Some(Box::new(VexExt::default()))
     }
 
-    /// `Vex.finalizeSpawn`: an iron sword that never drops, a chance to enchant it, then
-    /// `Mob`'s.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         let sword = sim.stack_of("minecraft:iron_sword");
         let m = sim.mob_mut(i);
@@ -126,21 +109,17 @@ impl MobKind for Vex {
         sim.living_mut(i).equipment[Slot::MainHand as usize] = Some(sword);
         let at = sim.entities[i].block_pos();
         let special = sim.special_multiplier(at);
-        // RANDOM: `enchantSpawnedWeapon`: `random.nextFloat() < 0.25F * getSpecialMultiplier()` on
-        // `level.getRandom()`; the armor slots are empty and draw nothing.
+        // The armour slots are empty and draw nothing.
         if sim.random.next_float() < 0.25 * special {
             sim.mob_enchant_from_provider(i, Slot::MainHand, "minecraft:mob_spawn_equipment", special, crate::enchant::Rng::Level);
         }
         sim.mob_finalize_spawn(i, reason);
     }
 
-    /// `Vex.tick` before `super.tick()`: it passes through blocks while it ticks.
     fn tick_pre(&self, sim: &mut Sim, i: usize) {
         sim.entities[i].no_physics = true;
     }
 
-    /// `Vex.tick` after `super.tick()`: solid again, never falling, and starving when its time
-    /// is up.
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         sim.entities[i].no_physics = false;
         sim.living_mut(i).no_gravity = true;
@@ -154,8 +133,6 @@ impl MobKind for Vex {
         }
     }
 
-    /// `Vex.VexMoveControl.tick`: speeds toward the wanted place, slowing to a stop once within
-    /// its own size, facing the way it goes or its target.
     fn custom_move_tick(&self, sim: &mut Sim, i: usize) {
         let mc = sim.mob(i).move_control.clone();
         if mc.operation != Operation::MoveTo {
@@ -165,7 +142,6 @@ impl MobKind for Vex {
         let d = [mc.wanted[0] - p[0], mc.wanted[1] - p[1], mc.wanted[2] - p[2]];
         let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
         let b = sim.entities[i].aabb();
-        // `AABB.getSize`: the mean of its sides.
         let size = ((b[3] - b[0]) + (b[4] - b[1]) + (b[5] - b[2])) / 3.0;
         if len < size {
             sim.mob_mut(i).move_control.operation = Operation::Wait;
@@ -192,18 +168,15 @@ impl MobKind for Vex {
         l.y_body_rot = yaw;
     }
 
-    /// `Vex.getLightLevelDependentMagicValue`.
     fn light_value(&self) -> Option<f32> {
         Some(1.0)
     }
 }
 
-/// `Vex.VexChargeAttackGoal`.
 #[derive(Clone, Debug)]
 pub struct ChargeAttackGoal;
 
 impl ChargeAttackGoal {
-    /// `moveControl.setWantedPosition` at the target's eyes, at full speed.
     fn aim(sim: &mut Sim, me: usize, t: usize) {
         let e = &sim.entities[t];
         let eye = [e.pos[0], e.pos[1] + e.eye_height() as f64, e.pos[2]];
@@ -223,7 +196,6 @@ impl Goal for ChargeAttackGoal {
         if !sim.is_alive(t) || sim.mob(me).move_control.has_wanted() {
             return false;
         }
-        // RANDOM: `Vex.this.random.nextInt(reducedTickDelay(7)) == 0`.
         if sim.entities[me].random.next_int(reduced_tick_delay(7)) != 0 {
             return false;
         }
@@ -241,7 +213,6 @@ impl Goal for ChargeAttackGoal {
             ChargeAttackGoal::aim(sim, me, t);
         }
         sim.vex_mut(me).charging = true;
-        // The charge sound draws nothing.
     }
 
     fn stop(&mut self, sim: &mut Sim, me: usize) {
@@ -263,7 +234,6 @@ impl Goal for ChargeAttackGoal {
     }
 }
 
-/// `Vex.VexRandomMoveGoal`: now and then, off toward an empty block near its bound origin.
 #[derive(Clone, Debug)]
 pub struct RandomMoveGoal;
 
@@ -275,8 +245,6 @@ impl Goal for RandomMoveGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // RANDOM: `Vex.this.random.nextInt(reducedTickDelay(7)) == 0`, unless it already has
-        // somewhere to go.
         !sim.mob(me).move_control.has_wanted() && sim.entities[me].random.next_int(reduced_tick_delay(7)) == 0
     }
 
@@ -288,8 +256,6 @@ impl Goal for RandomMoveGoal {
         let origin = sim.vex(me).bound_origin.unwrap_or_else(|| sim.entities[me].block_pos());
         for _ in 0..3 {
             let r = &mut sim.entities[me].random;
-            // RANDOM: `boundOrigin.offset(random.nextInt(15) - 7, random.nextInt(11) - 5,
-            // random.nextInt(15) - 7)`.
             let dx = r.next_int(15) - 7;
             let dy = r.next_int(11) - 5;
             let dz = r.next_int(15) - 7;
@@ -308,7 +274,6 @@ impl Goal for RandomMoveGoal {
     }
 }
 
-/// `Vex.VexCopyOwnerTargetGoal`: takes its owner's target.
 #[derive(Clone, Debug)]
 pub struct CopyOwnerTargetGoal {
     pub base: TargetGoal,
@@ -322,10 +287,8 @@ impl Goal for CopyOwnerTargetGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // `getOwner() instanceof Targeting owner && owner.getTarget() != null`.
         let Some(owner) = sim.vex_owner(me).filter(|&o| sim.is_mob(o)) else { return false };
         let Some(t) = sim.mob_target(owner) else { return false };
-        // `copyOwnerTargeting`: not for combat, ignoring line of sight and invisibility.
         let cond = Targeting::non_combat().ignore_line_of_sight().ignore_invisibility_testing();
         self.base.can_attack(sim, me, Some(t), &cond)
     }

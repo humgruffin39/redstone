@@ -1,6 +1,3 @@
-//! `Witch`: a raider that throws harmful splash potions at players and drinks potions to save
-//! itself.
-
 use super::raider::{raider_finalize_spawn, raider_ai_step, raider_hurt, raider_loot_data, raider_pick_up_item,
     raider_removes_when_far_away, raider_requires_custom_persistence, register_raider_goals};
 use crate::Sim;
@@ -15,22 +12,18 @@ use crate::projectile::Throwable;
 use crate::vibration::GameEvent;
 use crate::world::Stack;
 
-/// `minecraft:witch`.
 #[derive(Debug)]
 pub struct Witch;
 
-/// `Witch.SPEED_MODIFIER_DRINKING`.
 const DRINKING: &str = "minecraft:drinking";
 
-/// A potion item (`PotionContents.createItemStack`) of `potion`.
 fn potion_stack(sim: &Sim, item: &str, potion: &str) -> Stack {
     let mut st = sim.stack_of(item);
     st.components = Some(format!("{{\"minecraft:potion_contents\":{{potion:\"{potion}\"}}}}"));
     st
 }
 
-/// The effects of the potions a witch drinks (`Potions`), hard-coded from the game's registry:
-/// `(effect, duration)`, all at amplifier 0.
+/// `(effect, duration)`, hard-coded from `Potions`, all at amplifier 0.
 fn drink_effects(potion: &str) -> Option<(&'static str, i32)> {
     Some(match potion {
         "minecraft:water_breathing" => ("minecraft:water_breathing", 3600),
@@ -41,7 +34,7 @@ fn drink_effects(potion: &str) -> Option<(&'static str, i32)> {
     })
 }
 
-/// The `potion` id of a stack's `potion_contents`, as [`potion_stack`] writes it.
+/// Reads only the format that [`potion_stack`] writes.
 fn potion_id(st: &Stack) -> Option<String> {
     let c = st.components.as_deref()?;
     let k = c.find("potion:\"")? + 8;
@@ -49,13 +42,12 @@ fn potion_id(st: &Stack) -> Option<String> {
     Some(c[k..k + end].to_string())
 }
 
-/// `LivingEntity.getLastDamageSource`: kept for 40 ticks.
+/// `LivingEntity.getLastDamageSource` is kept for 40 ticks.
 fn last_damage_kind(sim: &Sim, i: usize) -> Option<String> {
     let (kind, at) = sim.living(i).last_damage.clone()?;
     (sim.time.saturating_sub(at) <= 40).then_some(kind)
 }
 
-/// `Witch.aiStep` of a living witch, before `Raider`'s.
 fn witch_ai_step(sim: &mut Sim, i: usize) {
     let cooldown = {
         let t = &mut sim.mob_mut(i).targets;
@@ -100,9 +92,8 @@ fn witch_ai_step(sim: &mut Sim, i: usize) {
             !l.has_effect("minecraft:speed"),
         );
         let r = &mut sim.entities[i].random;
-        // RANDOM: the chain of `this.random.nextFloat()`s, each drawn only when the ones
-        // before failed: `< 0.15F` water breathing (eyes in water), `< 0.15F` fire
-        // resistance (burning), `< 0.05F` healing (hurt), `< 0.5F` swiftness (target far).
+        // Each step draws its float before its other conditions are checked, and only when the
+        // steps before it failed.
         let potion = if r.next_float() < 0.15 && eye_in_water && no_breathing {
             Some("minecraft:water_breathing")
         } else if r.next_float() < 0.15 && fire && no_fire_res {
@@ -118,24 +109,23 @@ fn witch_ai_step(sim: &mut Sim, i: usize) {
             let st = potion_stack(sim, "minecraft:potion", potion);
             sim.mob_set_item_slot(i, Slot::MainHand, Some(st));
             if let Some(r) = sim.raider_mut(i) {
-                // `getUseDuration` of a potion: 32 ticks.
+                // `getUseDuration` of a potion.
                 r.using_time = 32;
                 r.drinking = true;
             }
             if !sim.living(i).silent {
-                // RANDOM: `0.8F + this.random.nextFloat() * 0.4F`, the drink sound's pitch.
+                // The pitch of the drink sound.
                 sim.entities[i].random.next_float();
             }
             let m = Modifier { id: DRINKING.to_string(), amount: -0.25, op: Operation::AddValue };
             sim.living_mut(i).attributes.add_modifier("minecraft:movement_speed", m);
         }
     }
-    // RANDOM: `this.random.nextFloat() < 7.5E-4F`, the witch particles' entity event.
+    // The draw for the entity event of the witch particles.
     sim.entities[i].random.next_float();
 }
 
 impl MobKind for Witch {
-    /// `Witch.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         register_raider_goals(sim, i);
         let heal: crate::mob::sensing::TargetSelector = |sim, me, t| {
@@ -157,14 +147,10 @@ impl MobKind for Witch {
         super::raider::new_raider_ext()
     }
 
-    /// `Raider.finalizeSpawn`: a witch never leads, and only joins raids unless it spawned
-    /// naturally.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
         raider_finalize_spawn(sim, i, reason, false);
     }
 
-    /// `Witch.aiStep` before `Raider`'s: the heal goal's cooldown, finishing or starting a
-    /// drink, and the rare particles.
     fn ai_step_pre(&self, sim: &mut Sim, i: usize) {
         if sim.is_alive(i) {
             witch_ai_step(sim, i);
@@ -172,7 +158,6 @@ impl MobKind for Witch {
         raider_ai_step(sim, i);
     }
 
-    /// `Witch.getDamageAfterMagicAbsorb`: nothing from itself, 15% of `#witch_resistant_to`.
     fn damage_after_magic_absorb(&self, sim: &Sim, i: usize, src: &DamageSource, damage: f32) -> f32 {
         let mut damage = damage;
         if src.causing == Some(sim.entities[i].uid) {
@@ -184,8 +169,6 @@ impl MobKind for Witch {
         damage
     }
 
-    /// `Witch.performRangedAttack`: a splash potion picked for the target, thrown where it is
-    /// headed.
     fn perform_ranged_attack(&self, sim: &mut Sim, i: usize, target: usize, _power: f32) {
         if sim.raider(i).is_some_and(|r| r.drinking) {
             return;
@@ -205,26 +188,22 @@ impl MobKind for Witch {
         } else if t.health >= 8.0 && !t.has_effect("minecraft:poison") {
             potion = "minecraft:poison";
         } else if dist <= 3.0 && !t.has_effect("minecraft:weakness") {
-            // RANDOM: `this.random.nextFloat() < 0.25F`, asked last.
             if sim.entities[i].random.next_float() < 0.25 {
                 potion = "minecraft:weakness";
             }
         }
         let stack = potion_stack(sim, "minecraft:splash_potion", potion);
-        // `new ThrownSplashPotion(level, witch, stack)`: at its eyes less 0.1.
         let at = [mp[0], sim.eye_y(i) - 0.1f32 as f64, mp[2]];
         let j = sim.add_entity(EntityKind::Thrown { what: Throwable::SplashPotion, stack }, at, [0.0; 3]);
         sim.set_projectile_owner(j, Some(i));
         let power = if dist <= 2.0 { 0.45 } else { 0.75 };
-        // `Witch.rangedAttackUncertainty` is 8.
         sim.shoot(j, [xd, yd + dist * 0.2, zd], power, 8.0);
         if !sim.living(i).silent {
-            // RANDOM: `0.8F + this.random.nextFloat() * 0.4F`, the throw sound's pitch.
+            // The pitch of the throw sound.
             sim.entities[i].random.next_float();
         }
     }
 
-    /// `Raider.die`, before `LivingEntity`'s.
     fn died(&self, sim: &mut Sim, i: usize, src: &DamageSource) {
         sim.raid_raider_died(i, src.causing);
     }
@@ -251,7 +230,6 @@ impl MobKind for Witch {
 }
 
 impl Sim {
-    /// Whether the witch is drinking (`isDrinkingPotion`), and what it holds.
     pub fn witch_drinking(&self, uid: u64) -> Option<(bool, Option<Stack>)> {
         let i = self.index_of(uid)?;
         let r = self.raider(i)?;

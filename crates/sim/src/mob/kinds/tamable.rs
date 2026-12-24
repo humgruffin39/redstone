@@ -1,7 +1,3 @@
-//! What `TamableAnimal` adds that more than one tame type shares: taming, feeding, the panic
-//! goal that teleports to the owner, and `canAttack`. The goals of tame animals are in
-//! `goals/tame.rs`.
-
 use crate::Sim;
 use crate::goal_basics;
 use crate::living::Slot;
@@ -9,7 +5,7 @@ use crate::mob::goal::{Flags, Goal};
 use crate::mob::goals::PanicGoal;
 use crate::world::Stack;
 
-/// `FoodProperties.nutrition` of the foods tame animals eat (`Foods`), by item id.
+/// The `FoodProperties.nutrition` of the foods tame animals eat.
 pub(crate) fn food_nutrition(item: &str) -> Option<i32> {
     Some(match item.trim_start_matches("minecraft:") {
         "apple" | "chorus_fruit" | "enchanted_golden_apple" | "golden_apple" | "rotten_flesh" => 4,
@@ -27,43 +23,34 @@ pub(crate) fn food_nutrition(item: &str) -> Option<i32> {
 }
 
 impl Sim {
-    /// `TamableAnimal.tame(player)`: tame (`setTame(true, true)`, whose side effects the
-    /// caller applies) and owned by the player.
+    /// The caller applies the side effects of `setTame(true, true)`.
     pub(crate) fn tamable_tame(&mut self, i: usize, player: usize) {
         let uid = self.entities[player].uid;
         self.mob_mut(i).owner = Some(uid);
     }
 
-    /// `TamableAnimal.isOwnedBy(entity)`.
     pub fn tamable_is_owned_by(&self, i: usize, j: usize) -> bool {
         self.mob(i).owner == Some(self.entities[j].uid)
     }
 
-    /// `TamableAnimal.setOrderedToSit`.
     pub fn tamable_set_ordered_to_sit(&mut self, i: usize, sit: bool) {
         self.mob_mut(i).ordered_to_sit = sit;
     }
 
-    /// `TamableAnimal.feed(player, hand, stack, healingFactor, defaultHeal)`: the item is used up
-    /// and the animal heals by the food's nutrition times the factor (or the default).
     pub(crate) fn tamable_feed(&mut self, i: usize, player: usize, hand: Slot, st: &Stack, factor: f32, default: f32) {
         self.use_player_item(player, hand);
         let heal = food_nutrition(&st.item).map_or(default, |n| factor * n as f32);
         self.living_heal(i, heal);
     }
 
-    /// `TamableAnimal.canAttack`: never its owner.
     pub(crate) fn tamable_can_attack(&self, i: usize, target: usize) -> bool {
         !self.tamable_is_owned_by(i, target)
     }
 
-    /// `TamableAnimal.spawnTamingParticles`, run on the server by the types that call it there
-    /// (an ocelot learning to trust): seven particles, each drawing three speeds and a place.
+    /// The draws of `TamableAnimal.spawnTamingParticles`, for the types that call it on the server.
     pub(crate) fn tamable_taming_particles(&mut self, i: usize) {
         for _ in 0..7 {
             let r = &mut self.entities[i].random;
-            // RANDOM: `this.random.nextGaussian() * 0.02` three times, then `getRandomX(1.0)`,
-            // `getRandomY()`, `getRandomZ(1.0)`.
             r.next_gaussian();
             r.next_gaussian();
             r.next_gaussian();
@@ -72,15 +59,12 @@ impl Sim {
     }
 }
 
-/// `TamableAnimal.TamableAnimalPanicGoal`: a [`PanicGoal`] that first teleports to an owner
-/// 12 blocks away or more, when the animal may move to it.
 #[derive(Clone, Debug)]
 pub struct TamableAnimalPanicGoal {
     pub base: PanicGoal,
 }
 
 impl TamableAnimalPanicGoal {
-    /// `new TamableAnimalPanicGoal(speedModifier, panicCausingDamageTypes)`.
     pub fn new(speed_modifier: f64, causes: &'static str) -> TamableAnimalPanicGoal {
         TamableAnimalPanicGoal { base: PanicGoal::with_causes(speed_modifier, causes) }
     }

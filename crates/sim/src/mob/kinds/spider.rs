@@ -1,7 +1,3 @@
-//! `Spider` and `CaveSpider`: monsters that climb walls they bump into, leap at their target,
-//! give up the hunt in the light, cannot be poisoned and walk through cobwebs; a cave spider's
-//! bite poisons.
-
 use crate::Sim;
 use crate::living::EffectInstance;
 use crate::mob::group::{GroupData, GroupKind};
@@ -14,15 +10,12 @@ use crate::mob::{EntityFilter, MobExt, MobKind, MobOptions, SpawnReason};
 use crate::path::NavKind;
 use std::any::Any;
 
-/// `minecraft:spider`.
 #[derive(Debug)]
 pub struct Spider;
 
-/// `minecraft:cave_spider`.
 #[derive(Debug)]
 pub struct CaveSpider;
 
-/// A spider's `DATA_FLAGS_ID`: whether it climbs.
 #[derive(Clone, Debug)]
 pub struct SpiderExt {
     pub climbing: bool,
@@ -38,17 +31,13 @@ impl MobExt for SpiderExt {
 }
 
 impl Sim {
-    /// `Spider.isClimbing` of the spider with id `uid`.
     pub fn spider_climbing(&self, uid: u64) -> Option<bool> {
         let i = self.index_of(uid)?;
         self.mob_ext::<SpiderExt>(i).map(|s| s.climbing)
     }
 
-    /// `Spider.finalizeSpawn` after `Mob`'s: one in a hundred brings a skeleton rider, and on
-    /// hard a few get a lasting effect.
     fn spider_finalize_spawn(&mut self, i: usize, reason: SpawnReason) {
         self.mob_finalize_spawn(i, reason);
-        // RANDOM: `random.nextInt(100) == 0` on `level.getRandom()`.
         if self.random.next_int(100) == 0 {
             let (at, y_rot) = (self.entities[i].pos, self.living(i).y_rot);
             let mut opts = MobOptions { reason: Some(reason), ..MobOptions::default() };
@@ -58,7 +47,6 @@ impl Sim {
                 self.start_riding(uid, me);
             }
         }
-        // `SpiderEffectsGroupData`: with no group data given, a new one.
         if let Some(GroupKind::Spider(effect)) = self.group_data().map(|g| g.kind) {
             if let Some(effect) = effect {
                 self.living_add_effect(i, EffectInstance::new(effect, -1, 0));
@@ -69,10 +57,7 @@ impl Sim {
         if self.difficulty_id() == 3 {
             let p = self.entities[i].block_pos();
             let special = self.special_multiplier(p);
-            // RANDOM: `random.nextFloat() < 0.1F * difficulty.getSpecialMultiplier()` on
-            // `level.getRandom()`.
             if self.random.next_float() < 0.1 * special {
-                // RANDOM: `setRandomEffect`: `random.nextInt(5)`.
                 let effect = match self.random.next_int(5) {
                     0 | 1 => "minecraft:speed",
                     2 => "minecraft:strength",
@@ -86,7 +71,6 @@ impl Sim {
     }
 }
 
-/// `!((Armadillo) entity).isScared()`.
 fn armadillo_not_scared(sim: &Sim, j: usize) -> bool {
     !super::armadillo::is_scared(sim, j)
 }
@@ -94,7 +78,6 @@ fn armadillo_not_scared(sim: &Sim, j: usize) -> bool {
 macro_rules! spider_kind {
     ($kind:ident, $cave:expr) => {
         impl MobKind for $kind {
-            /// `Spider.registerGoals`.
             fn register_goals(&self, sim: &mut Sim, i: usize) {
                 let float = FloatGoal::new(sim, i);
                 let m = sim.mob_mut(i);
@@ -131,7 +114,6 @@ macro_rules! spider_kind {
                 NavKind::WallClimber
             }
 
-            /// `Spider.tick`: it climbs while it runs into a wall.
             fn tick_post(&self, sim: &mut Sim, i: usize) {
                 let hit = sim.entities[i].horizontal_collision;
                 if let Some(s) = sim.mob_ext_mut::<SpiderExt>(i) {
@@ -143,14 +125,13 @@ macro_rules! spider_kind {
                 Some(m.ext.as_ref().and_then(|e| e.as_any().downcast_ref::<SpiderExt>()).is_some_and(|s| s.climbing))
             }
 
-            /// `Spider.finalizeSpawn`; a cave spider's returns at once, drawing nothing.
+            /// `CaveSpider.finalizeSpawn` does not call `super`, so it draws nothing.
             fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
                 if !$cave {
                     sim.spider_finalize_spawn(i, reason);
                 }
             }
 
-            /// `CaveSpider.doHurtTarget`: poison for 7 seconds on normal, 15 on hard.
             fn do_hurt_target(&self, sim: &mut Sim, i: usize, target: usize) -> bool {
                 if !sim.mob_do_hurt_target_default(i, target) {
                     return false;
@@ -174,8 +155,6 @@ macro_rules! spider_kind {
 spider_kind!(Spider, false);
 spider_kind!(CaveSpider, true);
 
-/// `Spider.SpiderAttackGoal`: a `MeleeAttackGoal(1.0, true)` that does not start with a rider
-/// and may drop its target in the light.
 #[derive(Clone, Debug)]
 pub struct SpiderAttackGoal(pub MeleeAttackGoal);
 
@@ -197,7 +176,6 @@ impl Goal for SpiderAttackGoal {
     }
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         let br = sim.entity_light_magic_value(me);
-        // RANDOM: `this.mob.getRandom().nextInt(100) == 0`, only when bright.
         if br >= 0.5 && sim.entities[me].random.next_int(100) == 0 {
             sim.mob_set_target(me, None);
             return false;
@@ -218,8 +196,6 @@ impl Goal for SpiderAttackGoal {
     }
 }
 
-/// `Spider.SpiderTargetGoal`: a `NearestAttackableTargetGoal(mob, class, true)` only in the
-/// dark.
 #[derive(Clone, Debug)]
 pub struct SpiderTargetGoal(pub NearestAttackableTargetGoal);
 

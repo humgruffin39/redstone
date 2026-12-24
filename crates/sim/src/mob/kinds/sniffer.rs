@@ -1,8 +1,3 @@
-//! `Sniffer` and `SnifferAi`: a large brain-driven animal that wanders, follows its food,
-//! breeds by laying an egg, and now and then sniffs the air, walks to a diggable block it picked
-//! and digs there, dropping a torchflower seed or a pitcher pod. It remembers where it dug and
-//! rests for eight minutes after each dig.
-
 use super::fish::refresh_dimensions;
 use crate::Sim;
 use crate::entity::EntityKind;
@@ -27,11 +22,9 @@ use crate::world::Stack;
 use rdk_core::Pos;
 use std::any::Any;
 
-/// `minecraft:sniffer`.
 #[derive(Debug)]
 pub struct Sniffer;
 
-/// `Sniffer.State`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SnifferState {
     Idling,
@@ -43,7 +36,6 @@ pub enum SnifferState {
     Rising,
 }
 
-/// A sniffer's own state: `DATA_STATE` and `DATA_DROP_SEED_AT_TICK`.
 #[derive(Clone, Debug)]
 pub struct SnifferExt {
     pub state: SnifferState,
@@ -59,14 +51,11 @@ impl MobExt for SnifferExt {
     }
 }
 
-/// `DIGGING_DIMENSIONS`: the type's width, its height less `DIGGING_BB_HEIGHT_OFFSET`, and an
-/// eye height of 0.81.
+/// The width, height and eye height; 0.4 is `DIGGING_BB_HEIGHT_OFFSET`.
 const DIGGING_DIMS: (f32, f32, f32) = (1.9, 1.75 - 0.4, 0.81);
 
-/// `SNIFFER_BABY_START_AGE`.
 const BABY_START_AGE: i32 = -48000;
 
-/// `DIGGING_DROP_SEED_OFFSET_TICKS`.
 const DROP_SEED_OFFSET: i64 = 120;
 
 fn ext(sim: &Sim, i: usize) -> &SnifferExt {
@@ -81,7 +70,6 @@ fn state(sim: &Sim, i: usize) -> SnifferState {
     ext(sim, i).state
 }
 
-/// `setState`: the synched data, whose change refreshes the dimensions.
 fn set_state(sim: &mut Sim, i: usize, s: SnifferState) {
     if state(sim, i) == s {
         return;
@@ -91,7 +79,6 @@ fn set_state(sim: &mut Sim, i: usize, s: SnifferState) {
     refresh_dimensions(sim, i, old);
 }
 
-/// `transitionTo`. The sounds draw nothing; `onDiggingStart` sets the tick the seed drops on.
 fn transition_to(sim: &mut Sim, i: usize, s: SnifferState) {
     set_state(sim, i, s);
     if s == SnifferState::Digging {
@@ -100,12 +87,10 @@ fn transition_to(sim: &mut Sim, i: usize, s: SnifferState) {
     }
 }
 
-/// `isTempted`.
 fn is_tempted(sim: &Sim, i: usize) -> bool {
     sim.brain_of(i).is_some_and(|b| b.has_memory(Memory::TemptingPlayer))
 }
 
-/// `canSniff`.
 fn can_sniff(sim: &Sim, i: usize) -> bool {
     !is_tempted(sim, i)
         && !sim.is_panicking(i)
@@ -116,7 +101,7 @@ fn can_sniff(sim: &Sim, i: usize) -> bool {
         && sim.mob(i).leash_holder.is_none()
 }
 
-/// `getForward`: `Vec3.directionFromRotation(xRot, yRot)`.
+/// `Vec3.directionFromRotation(xRot, yRot)`.
 fn forward(sim: &Sim, i: usize) -> [f64; 3] {
     let l = sim.living(i);
     let rad = std::f32::consts::PI / 180.0;
@@ -127,7 +112,6 @@ fn forward(sim: &Sim, i: usize) -> [f64; 3] {
     [(y_sin * x_cos) as f64, x_sin as f64, (y_cos * x_cos) as f64]
 }
 
-/// `getHeadBlock`: 2.25 blocks ahead of it, a little above its feet.
 fn head_block(sim: &Sim, i: usize) -> Pos {
     let p = sim.entities[i].pos;
     let f = forward(sim, i);
@@ -135,19 +119,16 @@ fn head_block(sim: &Sim, i: usize) -> Pos {
     Pos::new(head[0].floor() as i32, (p[1] + 0.2f32 as f64).floor() as i32, head[2].floor() as i32)
 }
 
-/// `getExploredPositions`.
 fn explored(sim: &Sim, i: usize) -> Vec<Pos> {
     sim.brain_of(i).and_then(|b| b.get_positions(Memory::SnifferExploredPositions)).cloned().unwrap_or_default()
 }
 
-/// `storeExploredPosition`: the newest first, keeping 21.
 fn store_explored(sim: &mut Sim, i: usize, pos: Pos) {
     let mut list: Vec<Pos> = explored(sim, i).into_iter().take(20).collect();
     list.insert(0, pos);
     sim.brain_mut(i).set(Memory::SnifferExploredPositions, MemoryValue::Positions(list));
 }
 
-/// `canDig(BlockPos)`: a diggable block it has not dug, with a path that reaches it.
 fn can_dig_at(sim: &mut Sim, i: usize, pos: Pos) -> bool {
     let s = sim.get(pos);
     if !sim.has_tag_of(s, "minecraft:sniffer_diggable_block") || explored(sim, i).contains(&pos) {
@@ -156,7 +137,6 @@ fn can_dig_at(sim: &mut Sim, i: usize, pos: Pos) -> bool {
     sim.with_nav(i, |s, nav, pm, r| nav.create_path(s, pm, r, pos, 1)).is_some_and(|p| p.can_reach())
 }
 
-/// `canDig()`.
 fn can_dig(sim: &mut Sim, i: usize) -> bool {
     if sim.is_panicking(i)
         || is_tempted(sim, i)
@@ -171,11 +151,8 @@ fn can_dig(sim: &mut Sim, i: usize) -> bool {
     can_dig_at(sim, i, below)
 }
 
-/// `calculateDigPosition`: the first of five random land spots, ever farther, inside the
-/// world border whose block below it could dig.
 fn calculate_dig_position(sim: &mut Sim, i: usize) -> Option<Pos> {
     for idx in 0..5 {
-        // RANDOM: `LandRandomPos.getPos(this, 10 + 2 * idx, 3)`, from its own generator.
         let Some(p) = sim.mob_land_random_pos(i, 10 + 2 * idx, 3) else { continue };
         let spot = Pos::new(p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32);
         let below = spot.below();
@@ -186,7 +163,6 @@ fn calculate_dig_position(sim: &mut Sim, i: usize) -> Option<Pos> {
     None
 }
 
-/// `SnifferAi.resetSniffing`.
 fn reset_sniffing(sim: &mut Sim, i: usize) {
     let b = sim.brain_mut(i);
     b.erase(Memory::SnifferDigging);
@@ -194,7 +170,6 @@ fn reset_sniffing(sim: &mut Sim, i: usize) {
     transition_to(sim, i, SnifferState::Idling);
 }
 
-/// `SnifferAi.Digging`.
 #[derive(Clone, Debug)]
 struct Digging;
 
@@ -226,7 +201,6 @@ impl Task for Digging {
     }
 }
 
-/// `SnifferAi.FeelingHappy`.
 #[derive(Clone, Debug)]
 struct FeelingHappy;
 
@@ -249,7 +223,6 @@ impl Task for FeelingHappy {
     }
 }
 
-/// `SnifferAi.FinishedDigging`.
 #[derive(Clone, Debug)]
 struct FinishedDigging;
 
@@ -268,7 +241,6 @@ impl Task for FinishedDigging {
 
     fn stop_timed(&mut self, sim: &mut Sim, me: usize, _time: i64, timed_out: bool) {
         transition_to(sim, me, SnifferState::Idling);
-        // `onDiggingComplete(finished)`: it remembers where it stands (`getOnPos`).
         if timed_out {
             let on = sim.on_pos(me, 1.0e-5f32 as f64);
             store_explored(sim, me, on);
@@ -279,7 +251,6 @@ impl Task for FinishedDigging {
     }
 }
 
-/// `SnifferAi.Scenting`.
 #[derive(Clone, Debug)]
 struct Scenting;
 
@@ -305,7 +276,6 @@ impl Task for Scenting {
     }
 }
 
-/// `SnifferAi.Searching`: walks to the spot it sniffed out.
 #[derive(Clone, Debug)]
 struct Searching;
 
@@ -346,7 +316,6 @@ impl Task for Searching {
     }
 }
 
-/// `SnifferAi.Sniffing`: sniffs the air, then picks where to dig.
 #[derive(Clone, Debug)]
 struct Sniffing;
 
@@ -382,7 +351,6 @@ impl Task for Sniffing {
     }
 }
 
-/// `dropSeed`: on the tick set when digging began, the `sniffer_digging` gift at its head.
 fn drop_seed(sim: &mut Sim, i: usize) {
     if ext(sim, i).drop_seed_at_tick != sim.entities[i].ticks as i64 {
         return;
@@ -392,13 +360,10 @@ fn drop_seed(sim: &mut Sim, i: usize) {
     let params = LootParams { origin: sim.entities[i].block_pos(), state: None, ..params };
     let drops = sim.loot_table("minecraft:gameplay/sniffer_digging", &params);
     for st in drops {
-        // `new ItemEntity(level, head.getX(), head.getY(), head.getZ(), itemStack)`, with the
-        // default pickup delay.
         sim.spawn_item([head.x as f64, head.y as f64, head.z as f64], st, 10);
     }
 }
 
-/// `TemptingSensor.forAnimal`: `#sniffer_food`.
 fn sniffer_food(sim: &Sim, stack: &Stack) -> bool {
     item_in_tag(sim, stack, "minecraft:sniffer_food")
 }
@@ -408,8 +373,6 @@ impl MobKind for Sniffer {
         Some(Box::new(SnifferExt { state: SnifferState::Idling, drop_seed_at_tick: 0 }))
     }
 
-    /// `Sniffer`'s constructor: the navigation floats, and water, powder snow and harmful
-    /// blocks are closed to it.
     fn construct(&self, sim: &mut Sim, i: usize) {
         let m = sim.mob_mut(i);
         if let Some(n) = m.nav.as_mut() {
@@ -420,7 +383,7 @@ impl MobKind for Sniffer {
         m.set_malus(PathType::DamageCautious, -1.0);
     }
 
-    /// `onPathfindingStart`: on fire or in water, water costs nothing while it searches.
+    /// `Sniffer.onPathfindingStart`.
     fn water_free_while_pathing(&self, sim: &Sim, i: usize) -> bool {
         sim.on_fire(i) || sim.is_in_water(i)
     }
@@ -535,8 +498,6 @@ impl MobKind for Sniffer {
         sim.brain_mut(i).set_active_activity_to_first_valid(&[Activity::Dig, Activity::Sniff, Activity::Idle]);
     }
 
-    /// `Sniffer.tick` before `super.tick()`: while digging, a game event at its head every ten
-    /// ticks, and the seed on its tick. The particles and sounds are the client's.
     fn tick_pre(&self, sim: &mut Sim, i: usize) {
         if state(sim, i) != SnifferState::Digging {
             return;
@@ -549,7 +510,6 @@ impl MobKind for Sniffer {
         drop_seed(sim, i);
     }
 
-    /// `jumpFromGround`, then a push forward when it stands still while it means to move.
     fn after_jump_from_ground(&self, sim: &mut Sim, i: usize) {
         if sim.mob(i).move_control.speed_modifier > 0.0 {
             let v = sim.entities[i].vel;
@@ -559,7 +519,6 @@ impl MobKind for Sniffer {
         }
     }
 
-    /// `getDefaultDimensions`: lower while digging.
     fn dims(&self, m: &MobState, base: (f32, f32, f32)) -> (f32, f32, f32) {
         let digging = m
             .ext
@@ -585,13 +544,12 @@ impl MobKind for Sniffer {
         sniffer_food(sim, stack)
     }
 
-    /// `playEatingSound`: its pitch from the level's generator.
     fn play_eating_sound(&self, sim: &mut Sim, _i: usize) {
-        // RANDOM: `Mth.randomBetween(level.getRandom(), 0.8F, 1.2F)`.
+        // The pitch of the sound.
         sim.random.next_float();
     }
 
-    /// `Sniffer.mobInteract`: `Animal`'s, and food eaten plays the eating sound once more.
+    /// The eating sound plays once more after `Animal`'s own.
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         let food = sim.living(player).item(hand).is_some_and(|s| sniffer_food(sim, s));
         if sim.animal_mob_interact(i, player, hand) {
@@ -603,7 +561,6 @@ impl MobKind for Sniffer {
         false
     }
 
-    /// `canMate`: both idle, scenting or happy.
     fn can_mate(&self, sim: &Sim, i: usize, partner: usize) -> bool {
         let calm = |j: usize| {
             sim.mob_ext::<SnifferExt>(j).is_some_and(|e| {
@@ -613,10 +570,9 @@ impl MobKind for Sniffer {
         calm(i) && calm(partner) && sim.animal_can_mate_default(i, partner)
     }
 
-    /// `spawnChildFromBreeding`: an egg item where it stands, rather than a child.
     fn spawn_child_from_breeding(&self, sim: &mut Sim, i: usize, partner: usize) -> bool {
-        // `new ItemEntity(level, x, y, z, stack)`: its id and generator now, with that
-        // generator's draws; it is added after the parents' breeding finishes.
+        // `new ItemEntity` takes its id and makes its draws now, but the item is added only after
+        // the parents' breeding finishes.
         let at = sim.entities[i].pos;
         let uid = sim.new_entity_id();
         let mut r = sim.new_entity_random();
@@ -625,8 +581,7 @@ impl MobKind for Sniffer {
         let vx = r.next_double() * 0.2 - 0.1;
         let vz = r.next_double() * 0.2 - 0.1;
         sim.animal_finalize_spawn_child_from_breeding(i, partner);
-        // RANDOM: `(this.random.nextFloat() - this.random.nextFloat()) * 0.2F + 0.5F` for the
-        // plop's pitch.
+        // The pitch of the plop sound.
         let me = &mut sim.entities[i].random;
         me.next_float();
         me.next_float();
@@ -637,7 +592,7 @@ impl MobKind for Sniffer {
         true
     }
 
-    /// `die`: back to idling (its size with it) first.
+    /// Idling gives it back its full size before it dies.
     fn died(&self, sim: &mut Sim, i: usize, _src: &DamageSource) {
         transition_to(sim, i, SnifferState::Idling);
     }
@@ -662,21 +617,17 @@ fn sniffing_entry() -> Vec<(Memory, MemoryStatus)> {
 }
 
 impl Sim {
-    /// A sniffer's state and the positions it has dug, for tests and readouts.
     pub fn sniffer_state(&self, i: usize) -> Option<(SnifferState, Vec<Pos>)> {
         let e = self.mob_ext::<SnifferExt>(i)?;
         Some((e.state, explored(self, i)))
     }
 
-    /// `SnifferEggBlock.tick` once it is ready: a baby sniffer at the block's center, facing a
-    /// drawn way.
     pub(crate) fn hatch_sniffer(&mut self, pos: Pos) {
         let at = [pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5];
         let opts = crate::mob::MobOptions { reason: None, ..Default::default() };
         let Some(uid) = self.summon_mob("minecraft:sniffer", at, &opts) else { return };
         let Some(i) = self.index_of(uid) else { return };
         self.mob_set_baby(i, true);
-        // RANDOM: `Mth.wrapDegrees(level.getRandom().nextFloat() * 360.0F)`.
         let y_rot = wrap_degrees(self.random.next_float() * 360.0);
         self.set_entity_pos(i, at);
         self.entities[i].old_pos = at;
@@ -689,7 +640,6 @@ impl Sim {
     }
 }
 
-/// `Mth.wrapDegrees(float)`.
 fn wrap_degrees(a: f32) -> f32 {
     let mut w = a % 360.0;
     if w >= 180.0 {

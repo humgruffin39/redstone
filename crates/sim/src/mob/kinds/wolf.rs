@@ -1,8 +1,3 @@
-//! `Wolf`: a tame-able, neutral animal. Wild wolves hunt sheep, rabbits, foxes, baby turtles
-//! and skeletons, and keep away from strong llamas; a bone may tame one (a callable
-//! [`Sim::interact_mob`]), after which it sits when told, follows and defends its owner, wears
-//! wolf armor and a dyed collar, and breeds. A wet wolf shakes itself dry.
-
 use super::tamable::TamableAnimalPanicGoal;
 use crate::Sim;
 use crate::goal_basics;
@@ -22,16 +17,12 @@ use crate::vibration::GameEvent;
 use crate::world::Stack;
 use std::any::Any;
 
-/// `Wolf`'s own state.
 #[derive(Clone, Debug)]
 pub struct WolfExt {
-    /// `DATA_INTERESTED_ID`, which `BegGoal` sets.
     pub interested: bool,
-    /// `DATA_COLLAR_COLOR`, as a dye color name (`red` by default).
+    /// The name of a dye colour.
     pub collar: String,
-    /// The variant, as a `wolf_variant` id.
     pub variant: &'static str,
-    /// The sound variant, as a `wolf_sound_variant` id.
     pub sound_variant: &'static str,
     pub is_wet: bool,
     pub is_shaking: bool,
@@ -71,12 +62,11 @@ fn ext_mut(sim: &mut Sim, i: usize) -> &mut WolfExt {
     sim.mob_ext_mut::<WolfExt>(i).expect("a wolf")
 }
 
-/// The wolf state of mob `uid`, if it is a wolf.
 pub fn wolf_ext(sim: &Sim, uid: u64) -> Option<&WolfExt> {
     sim.index_of(uid).filter(|&i| sim.is_mob(i)).and_then(|i| sim.mob_ext::<WolfExt>(i))
 }
 
-/// The `wolf_sound_variant` registry in id order, as `Registry.getRandom` sees it.
+/// The `wolf_sound_variant` registry in id order, as `Registry.getRandom` draws from it.
 pub(crate) const WOLF_SOUND_VARIANTS: [&str; 7] = [
     "minecraft:angry",
     "minecraft:big",
@@ -87,33 +77,26 @@ pub(crate) const WOLF_SOUND_VARIANTS: [&str; 7] = [
     "minecraft:sad",
 ];
 
-/// `minecraft:wolf`.
 #[derive(Debug)]
 pub struct Wolf;
 
-/// `Wolf.PREY_SELECTOR`: sheep, rabbits and foxes.
 fn prey(sim: &Sim, _me: Option<usize>, t: usize) -> bool {
     matches!(sim.living(t).id.as_str(), "minecraft:sheep" | "minecraft:rabbit" | "minecraft:fox")
 }
 
-/// `Turtle.BABY_ON_LAND_SELECTOR`.
 pub(crate) fn baby_turtle_on_land(sim: &Sim, _me: Option<usize>, t: usize) -> bool {
     sim.is_mob(t) && sim.mob(t).is_baby() && !sim.is_in_water(t)
 }
 
-/// `this::isAngryAt`.
 fn angry_at(sim: &Sim, me: Option<usize>, t: usize) -> bool {
     me.is_some_and(|me| sim.neutral_angry_at(me, t))
 }
 
-/// The dye color of a dye item (`DataComponents.DYE`), by its id.
 pub(crate) fn dye_color(st: &Stack) -> Option<&str> {
     st.item.strip_prefix("minecraft:")?.strip_suffix("_dye")
 }
 
-/// `DyeColor.getMixedColor`: the color the crafting recipes make of the two dyes, else one of
-/// them by a draw from the level's generator. The two-dye recipes are hard-coded from the
-/// game's recipe data.
+/// `DyeColor.getMixedColor`, with the two-dye recipes hard-coded from the game's recipe data.
 pub(crate) fn mixed_color(sim: &mut Sim, a: &str, b: &str) -> String {
     let mix = |x: &str, y: &str| a == x && b == y || a == y && b == x;
     let made = if mix("red", "white") {
@@ -135,15 +118,14 @@ pub(crate) fn mixed_color(sim: &mut Sim, a: &str, b: &str) -> String {
     } else if mix("purple", "pink") {
         "magenta"
     } else {
-        // RANDOM: `level.getRandom().nextBoolean() ? dyeColor1 : dyeColor2`.
         return if sim.random.next_bool() { a } else { b }.to_string();
     };
     made.to_string()
 }
 
 impl Sim {
-    /// `Wolf.applyTamingSideEffects`: 40 health when tame, 8 when not. More health than that is
-    /// cut at the end of its next tick (`refreshDirtyAttributes`), not here.
+    /// Health over the new maximum is cut at the end of the next tick (`refreshDirtyAttributes`),
+    /// not here.
     pub(crate) fn wolf_taming_side_effects(&mut self, i: usize) {
         let tame = self.is_tame(i);
         let l = self.living_mut(i);
@@ -155,9 +137,7 @@ impl Sim {
         }
     }
 
-    /// `Wolf.tryToTame`: one bone in three tames the wolf, which then sits.
     fn wolf_try_to_tame(&mut self, i: usize, player: usize) {
-        // RANDOM: `this.random.nextInt(3) == 0`.
         if self.entities[i].random.next_int(3) == 0 {
             self.tamable_tame(i, player);
             self.wolf_taming_side_effects(i);
@@ -165,10 +145,8 @@ impl Sim {
             self.mob_set_target(i, None);
             self.tamable_set_ordered_to_sit(i, true);
         }
-        // `broadcastEntityEvent(7 or 6)`: the client draws the heart or smoke particles.
     }
 
-    /// `Wolf.canArmorAbsorb`: wolf armor on, and damage that does not bypass it.
     fn wolf_can_armor_absorb(&self, i: usize, src: &DamageSource) -> bool {
         self.living(i).item(Slot::Body).is_some_and(|s| s.item == "minecraft:wolf_armor")
             && !src.is("minecraft:bypasses_wolf_armor")
@@ -176,7 +154,6 @@ impl Sim {
 }
 
 impl MobKind for Wolf {
-    /// `Wolf.registerGoals`.
     fn register_goals(&self, sim: &mut Sim, i: usize) {
         let float = FloatGoal::new(sim, i);
         let g = &mut sim.mob_mut(i).goals;
@@ -206,7 +183,6 @@ impl MobKind for Wolf {
         t.add(8, ResetUniversalAngerTargetGoal::new(true));
     }
 
-    /// The constructor: `setTame(false, false)` and powder snow avoided.
     fn construct(&self, sim: &mut Sim, i: usize) {
         let m = sim.mob_mut(i);
         m.set_malus(PathType::PowderSnow, -1.0);
@@ -217,10 +193,7 @@ impl MobKind for Wolf {
         Some(Box::new(WolfExt::default()))
     }
 
-    /// `Wolf.finalizeSpawn`: the variant for the place, then a sound variant, both from the
-    /// level's generator, then `AgeableMob`'s.
     fn finalize_spawn(&self, sim: &mut Sim, i: usize, reason: SpawnReason) {
-        // A wolf of a pack takes the pack's variant.
         let v = match sim.group_data().map(|g| g.kind) {
             Some(GroupKind::Wolf(v)) => v,
             _ => {
@@ -230,8 +203,6 @@ impl MobKind for Wolf {
                 v
             }
         };
-        // RANDOM: `WolfSoundVariants.pickRandomSoundVariant`: `registry.getRandom(random)`, a
-        // `nextInt(7)` over the sound variants in id order.
         let s = sim.random.next_int(7) as usize;
         let e = ext_mut(sim, i);
         e.variant = v;
@@ -239,18 +210,14 @@ impl MobKind for Wolf {
         sim.mob_finalize_spawn(i, reason);
     }
 
-    /// `playAmbientSound` with `Wolf.getAmbientSound`: a growl when angry, else a draw between
-    /// panting (or whining) and the plain sound.
     fn play_ambient_sound(&self, sim: &mut Sim, i: usize) {
         if !sim.neutral_is_angry(i) {
-            // RANDOM: `this.random.nextInt(3) == 0`.
+            // This draw chooses between panting (or whining) and the plain sound.
             sim.entities[i].random.next_int(3);
         }
         sim.voice_pitch(i);
     }
 
-    /// `Wolf.aiStep` after `super.aiStep()`: a wet wolf on the ground that is not going
-    /// anywhere starts shaking; then `updatePersistentAnger(level, true)`.
     fn ai_step_post(&self, sim: &mut Sim, i: usize) {
         let e = ext(sim, i);
         if e.is_wet && !e.is_shaking && sim.mob_nav_done(i) && sim.entities[i].on_ground {
@@ -262,17 +229,14 @@ impl MobKind for Wolf {
         sim.neutral_update_persistent_anger(i, true);
     }
 
-    /// `Wolf.tick` after `super.tick()`: the wet wolf's shake, its sound and its drops of water.
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         if !sim.is_alive(i) {
             return;
         }
-        // `interestedAngle` only turns the head on the client.
         if sim.is_in_water_or_rain(i) {
             let e = ext_mut(sim, i);
             e.is_wet = true;
             if e.is_shaking {
-                // `cancelShake`, with entity event 56.
                 e.is_shaking = false;
                 e.shake_anim = 0.0;
                 e.shake_anim_o = 0.0;
@@ -283,8 +247,7 @@ impl MobKind for Wolf {
             return;
         }
         if ext(sim, i).shake_anim == 0.0 {
-            // RANDOM: `(this.random.nextFloat() - this.random.nextFloat()) * 0.2F + 1.0F`, the
-            // shake sound's pitch.
+            // The pitch of the shake sound.
             let r = &mut sim.entities[i].random;
             r.next_float();
             r.next_float();
@@ -304,20 +267,17 @@ impl MobKind for Wolf {
             let count = (sin(((anim - 0.4) * std::f32::consts::PI) as f64) * 7.0) as i32;
             for _ in 0..count {
                 let r = &mut sim.entities[i].random;
-                // RANDOM: `(this.random.nextFloat() * 2.0F - 1.0F) * this.getBbWidth() * 0.5F`
-                // for x, then for z: a splash particle's place.
+                // The x and z of a splash particle.
                 r.next_float();
                 r.next_float();
             }
         }
     }
 
-    /// `Wolf.getMaxHeadXRot`: 20 while sitting.
     fn max_head_x_rot(&self, sim: &Sim, i: usize) -> f32 {
         if sim.mob(i).sitting { 20.0 } else { 40.0 }
     }
 
-    /// `Wolf.hurtServer`: being hurt makes it stand.
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
         if sim.living_invulnerable_to(i, src) {
             return false;
@@ -326,14 +286,12 @@ impl MobKind for Wolf {
         sim.living_hurt_server(i, src, amount)
     }
 
-    /// `Wolf.actuallyHurt`: wolf armor takes the damage instead, wearing by its ceiling.
     fn replaces_actually_hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, damage: f32) -> bool {
         if !sim.wolf_can_armor_absorb(i, src) {
             return false;
         }
         let Some(mut st) = sim.living(i).item(Slot::Body).cloned() else { return false };
         let max = sim.max_damage(&st);
-        // `hurtAndBreak(Mth.ceil(damage), this, BODY)`: through its enchantments first.
         let at = sim.entities[i].pos;
         let change = if crate::mob::equipment::damageable(sim, &st) && damage.ceil() as i32 > 0 {
             sim.ench_durability_change(&st, damage.ceil() as i32, at)
@@ -351,11 +309,9 @@ impl MobKind for Wolf {
             sim.set_damage_value(&mut st, d);
             sim.living_mut(i).equipment[Slot::Body as usize] = Some(st);
         }
-        // The crack sound and scute particles when it cracks further draw nothing here.
         true
     }
 
-    /// `Wolf.mobInteract`.
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         let st = sim.living(player).item(hand).cloned();
         let owned = sim.tamable_is_owned_by(i, player);
@@ -377,7 +333,6 @@ impl MobKind for Wolf {
                     && owned
                     && !baby
                 {
-                    // `setItemSlotAndDropWhenKilled(BODY, copyWithCount(1))`.
                     sim.living_mut(i).equipment[Slot::Body as usize] = Some(Stack { count: 1, ..s.clone() });
                     sim.use_player_item(player, hand);
                     return true;
@@ -390,7 +345,7 @@ impl MobKind for Wolf {
                     && sim.damage_value(&a) > 0
                     && item_in_tag(sim, s, "minecraft:repairs_wolf_armor")
                 {
-                    // `itemStack.shrink(1)`, even in creative.
+                    // The game uses one up even in creative.
                     let l = sim.living_mut(player);
                     if let Some(h) = l.equipment[hand as usize].as_mut() {
                         h.count -= 1;
@@ -437,27 +392,20 @@ impl MobKind for Wolf {
         sim.tamable_can_attack(i, target)
     }
 
-    /// `Wolf.startPersistentAngerTimer`: `PERSISTENT_ANGER_TIME.sample(random)`.
     fn start_persistent_anger_timer(&self, sim: &mut Sim, i: usize) {
-        // RANDOM: `TimeUtil.rangeOfSeconds(20, 39).sample(this.random)`:
-        // `nextInt(780 - 400 + 1) + 400`.
         let t = sim.entities[i].random.next_int_between(400, 780);
         sim.neutral_set_time_to_remain_angry(i, t as i64);
     }
 
-    /// `Wolf.BABY_DIMENSIONS`.
     fn baby_dims(&self) -> Option<(f32, f32, f32)> {
         Some((0.3, 0.425, 0.34375))
     }
 
-    /// `Wolf.getBreedOffspring`: a new wolf taking either parent's variant, the owner and a
-    /// mixed collar from a tame parent, and a sound variant drawn by this parent.
     fn breed_offspring(&self, sim: &mut Sim, i: usize, partner: usize) -> Option<usize> {
         let at = sim.entities[i].pos;
         let opts = MobOptions { reason: None, ..Default::default() };
         let uid = sim.summon_mob("minecraft:wolf", at, &opts)?;
         let c = sim.index_of(uid)?;
-        // RANDOM: `this.random.nextBoolean()`: this parent's variant, or the partner's.
         let v = if sim.entities[i].random.next_bool() { ext(sim, i).variant } else { ext(sim, partner).variant };
         ext_mut(sim, c).variant = v;
         if sim.is_tame(i) {
@@ -467,19 +415,15 @@ impl MobKind for Wolf {
             let mixed = mixed_color(sim, &a, &b);
             ext_mut(sim, c).collar = mixed;
         }
-        // RANDOM: `WolfSoundVariants.pickRandomSoundVariant(registryAccess, this.random)`:
-        // `nextInt(7)` from this parent's generator.
         let s = sim.entities[i].random.next_int(7) as usize;
         ext_mut(sim, c).sound_variant = WOLF_SOUND_VARIANTS[s];
         Some(c)
     }
 
-    /// `Wolf.setIsInterested`.
     fn set_interested(&self, sim: &mut Sim, i: usize, interested: bool) {
         ext_mut(sim, i).interested = interested;
     }
 
-    /// `Wolf.canMate`: both tame, the partner not sitting, both in love.
     fn can_mate(&self, sim: &Sim, i: usize, partner: usize) -> bool {
         partner != i
             && sim.is_tame(i)
@@ -491,7 +435,6 @@ impl MobKind for Wolf {
             && sim.animal_in_love(partner)
     }
 
-    /// `Wolf.wantsToAttack`.
     fn wants_to_attack(&self, sim: &Sim, _i: usize, target: usize, owner: usize) -> bool {
         let id = sim.living(target).id.as_str();
         if matches!(id, "minecraft:creeper" | "minecraft:ghast" | "minecraft:armor_stand") {
@@ -510,8 +453,6 @@ impl MobKind for Wolf {
     }
 }
 
-/// `Wolf.WolfAvoidEntityGoal`: an [`AvoidEntityGoal`] for llamas, which a wild wolf flees only
-/// when the llama is strong enough by a draw, and which clears the wolf's target.
 #[derive(Clone, Debug)]
 pub struct WolfAvoidEntityGoal {
     pub base: AvoidEntityGoal,
@@ -532,9 +473,7 @@ impl Goal for WolfAvoidEntityGoal {
         if !sim.entity_is_class(j, "Llama") || sim.is_tame(me) {
             return false;
         }
-        // `avoidLlama`: `llama.getStrength() >= Wolf.this.random.nextInt(5)`.
         let strength = sim.mob_kind(j).llama_strength(sim, j);
-        // RANDOM: `Wolf.this.random.nextInt(5)`.
         strength >= sim.entities[me].random.next_int(5)
     }
 
