@@ -277,7 +277,6 @@ pub(crate) enum TriState {
 }
 
 impl TriState {
-    #[allow(dead_code)]
     pub(crate) fn to_boolean(self, default_value: bool) -> bool {
         match self {
             TriState::True => true,

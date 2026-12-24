@@ -1,5 +1,5 @@
 use rdk_core::data::{GameData, StateId};
-use rdk_core::{BlockState, Dir, Pos};
+use rdk_core::{BlockState, Pos};
 use rdk_sim::world::Stack;
 use rdk_sim::{BoatStatus, EntityKind, Rules, Sim};
 use std::sync::{Arc, OnceLock};
@@ -227,7 +227,6 @@ fn a_dispenser_puts_a_boat_on_the_water_and_throws_it_onto_land() {
     t.sim.run(4);
     assert!(t.boats().is_empty());
     assert_eq!(t.items("minecraft:spruce_boat"), 1);
-    let _ = Dir::East;
 }
 
 /// `AbstractBoat.getAirDrag` is 1, so slime gives a boat back four fifths of its speed with nothing

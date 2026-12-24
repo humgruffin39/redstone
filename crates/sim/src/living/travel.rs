@@ -598,9 +598,9 @@ impl Sim {
         if e.move_dist > e.next_step && !self.p.is_air(support_state) {
             let only_effect = support == effect_pos;
             let effect_state = self.get(effect_pos);
-            let mut produced = self.step_effects(i, effect_pos, effect_state, sounds, only_effect, moved);
+            let mut produced = self.step_effects(i, effect_state, sounds, only_effect, moved);
             if !only_effect {
-                produced |= self.step_effects(i, support, support_state, false, events, moved);
+                produced |= self.step_effects(i, support_state, false, events, moved);
             }
             if produced {
                 let next = self.next_step(i);
@@ -644,7 +644,6 @@ impl Sim {
     fn step_effects(
         &mut self,
         i: usize,
-        pos: Pos,
         s: rdk_core::data::StateId,
         sound: bool,
         vibrate: bool,
@@ -678,7 +677,6 @@ impl Sim {
             let at = self.entities[i].pos;
             self.game_event(GameEvent::Step, at, Context::of(Some(Source::Entity(uid)), Some(s)));
         }
-        let _ = pos;
         true
     }
 }

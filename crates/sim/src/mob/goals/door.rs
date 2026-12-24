@@ -231,7 +231,7 @@ impl Goal for BreakDoorGoal {
         self.base.tick(sim, me);
         // The draw decides on a sound (level event 1019) and an arm swing, which draw
         // nothing more.
-        let _ = sim.entities[me].random.next_int(20) == 0;
+        sim.entities[me].random.next_int(20);
         self.break_time += 1;
         // `destroyBlockProgress` only tells clients how far along the door is.
         let progress = (self.break_time as f32 / self.door_break_time() as f32 * 10.0) as i32;

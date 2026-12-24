@@ -688,10 +688,6 @@ impl Sim {
         }
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn touches(&self, i: usize, b: &crate::entity::Aabb) -> bool {
-        intersects(&self.entities[i].aabb(), b)
-    }
 }
 
 fn gear_modifiers(item: &str, slot: Slot) -> Vec<(String, String, f64, String)> {

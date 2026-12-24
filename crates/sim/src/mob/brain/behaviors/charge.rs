@@ -92,7 +92,7 @@ impl Task for ChargeAttack {
         sim.has_line_of_sight(me, t) && !sim.brain(me).has_memory(Memory::ChargeCooldownTicks)
     }
 
-    fn start(&mut self, sim: &mut Sim, me: usize, time: i64) {
+    fn start(&mut self, sim: &mut Sim, me: usize, _time: i64) {
         self.start_position = sim.entities[me].pos;
         let Some(t) = sim.brain_entity(me, Memory::AttackTarget) else { return };
         let (a, b) = (sim.entities[t].pos, sim.entities[me].pos);
@@ -101,8 +101,6 @@ impl Task for ChargeAttack {
         let n = if len < 1.0e-5 { [0.0; 3] } else { [d[0] / len, d[1] / len, d[2] / len] };
         let s = self.speed as f64;
         self.charge_velocity = [n[0] * s, n[1] * s, n[2] * s];
-        // The game plays the charge sound here if the mob can still charge.
-        let _ = self.can_still_use(sim, me, time);
     }
 
     fn tick(&mut self, sim: &mut Sim, me: usize, time: i64) {

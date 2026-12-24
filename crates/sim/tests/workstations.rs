@@ -711,7 +711,7 @@ fn a_stonecutter_offers_the_games_recipes_in_order() {
 #[test]
 fn a_smithing_table_makes_the_games_upgrades_and_trims() {
     let Some(d) = real() else { return };
-    let mut smith = |template: &str, base: &str, own: Option<&str>, addition: &str| {
+    let smith = |template: &str, base: &str, own: Option<&str>, addition: &str| {
         let mut sim = sim_with(d.clone());
         let p = open(&mut sim, "smithing_table", false, &[(template, 1), (base, 1), (addition, 1)]);
         if let Some(own) = own {

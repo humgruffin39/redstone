@@ -96,7 +96,7 @@ fn a_player_owned_arrow_may_be_picked_up() {
 fn a_projectile_passes_its_owner_until_it_has_left() {
     let mut t = T::new();
     let owner = t.still("minecraft:cow", [0.0, 1.0, 0.0]);
-    let other = t.still("minecraft:cow", [8.0, 1.0, 0.0]);
+    t.still("minecraft:cow", [8.0, 1.0, 0.0]);
     let ball = t.stack_of("minecraft:snowball");
     let owned = t.sim.summon_projectile(ball.clone(), [-1.0, 1.5, 0.0], [1.0, 0.0, 0.0], Some(owner)).unwrap();
     let free = t.sim.summon_projectile(ball, [7.0, 1.5, 0.0], [1.0, 0.0, 0.0], None).unwrap();
@@ -104,7 +104,6 @@ fn a_projectile_passes_its_owner_until_it_has_left() {
     assert!(t.alive(owned), "a snowball does not hit its owner");
     assert_eq!(t.sim.left_owner(owned), Some(false));
     assert!(!t.alive(free), "a snowball with no owner hits the cow");
-    let _ = other;
 }
 
 impl T {

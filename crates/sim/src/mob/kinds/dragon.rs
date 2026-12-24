@@ -1434,7 +1434,7 @@ impl MobKind for EnderDragon {
         let mut parts = Vec::with_capacity(8);
         for (name, width, height) in PARTS {
             let id = sim.new_entity_id();
-            let _ = sim.new_entity_random();
+            sim.new_entity_random();
             parts.push(Part { name, width, height, id, pos: [0.0; 3], old: [0.0; 3] });
         }
         sim.dragon_mut(i).parts = parts;

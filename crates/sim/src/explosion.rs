@@ -15,7 +15,6 @@ use rdk_core::data::{StateId, flags};
 use rdk_core::{Dir, Pos};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[allow(dead_code)]
 pub(crate) enum Interaction {
     None,
     Block,
@@ -41,7 +40,6 @@ impl BlockInteraction {
 /// Without one, an explosion with a source entity asks that entity, and one without uses the plain
 /// `ExplosionDamageCalculator`.
 #[derive(Clone, Copy, PartialEq, Debug)]
-#[allow(dead_code)]
 pub(crate) enum Calculator {
     /// `PrimedTnt.USED_PORTAL_DAMAGE_CALCULATOR`: nether portal blocks neither resist nor break.
     UsedPortal,

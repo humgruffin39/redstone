@@ -97,10 +97,6 @@ impl T {
         n
     }
 
-    fn noted(&self, part: &str) -> bool {
-        self.sim.notes().iter().any(|n| n.what.contains(part))
-    }
-
     fn run_until(&mut self, max: u32, mut f: impl FnMut(&T) -> bool) -> Option<u32> {
         for tick in 0..max {
             self.sim.run(1);

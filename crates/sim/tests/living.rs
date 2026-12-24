@@ -1,7 +1,7 @@
 use rdk_core::data::{GameData, StateId};
 use rdk_core::{BlockState, Pos};
 use rdk_sim::world::Stack;
-use rdk_sim::{EntityKind, LivingOptions, Rules, Sim, Slot};
+use rdk_sim::{LivingOptions, Rules, Sim, Slot};
 use std::sync::{Arc, OnceLock};
 
 fn data() -> Arc<GameData> {
@@ -335,7 +335,6 @@ fn a_crowd_past_the_cramming_limit_hurts() {
     let ids: Vec<u64> = (0..30).map(|_| t.summon("mannequin", [0.5, 1.0, 0.5], LivingOptions::default())).collect();
     t.sim.run(40);
     assert!(ids.iter().any(|&id| t.sim.living_by_id(id).is_none_or(|l| l.health < 20.0)), "nobody was crammed");
-    let _ = EntityKind::Item { stack: t.stack("minecraft:stone"), age: 0, pickup_delay: 0 };
 }
 
 /// `LivingEntity.canFreeze`.

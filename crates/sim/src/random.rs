@@ -4,7 +4,6 @@
 
 /// `LegacyRandomSource`, the 48-bit linear congruential generator of Java.
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub struct LegacyRandom {
     seed: i64,
     next_gaussian: Option<f64>,
@@ -14,7 +13,6 @@ const MULTIPLIER: i64 = 25214903917;
 const INCREMENT: i64 = 11;
 const MASK: i64 = (1 << 48) - 1;
 
-#[allow(dead_code)]
 impl LegacyRandom {
     pub fn new(seed: i64) -> LegacyRandom {
         LegacyRandom { seed: (seed ^ MULTIPLIER) & MASK, next_gaussian: None }
@@ -211,22 +209,18 @@ impl Xoroshiro {
         if min >= max { min } else { self.next_int(max - min + 1) + min }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn next_bool(&mut self) -> bool {
         self.next_long() & 1 != 0
     }
 
-    #[allow(dead_code)]
     fn next_bits(&mut self, bits: u32) -> i64 {
         ((self.next_long() as u64) >> (64 - bits)) as i64
     }
 
-    #[allow(dead_code)]
     pub(crate) fn next_float(&mut self) -> f32 {
         self.next_bits(24) as f32 * 5.9604645E-8f32
     }
 
-    #[allow(dead_code)]
     pub(crate) fn next_double(&mut self) -> f64 {
         self.next_bits(53) as f64 * 1.110223E-16f32 as f64
     }
