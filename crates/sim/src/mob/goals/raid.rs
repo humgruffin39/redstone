@@ -1,6 +1,3 @@
-//! Goals of raiders: `PathfindToRaidGoal`, and the target goals
-//! `NearestAttackableWitchTargetGoal` and `NearestHealableRaiderTargetGoal`.
-
 use super::NearestAttackableTargetGoal;
 use crate::Sim;
 use crate::goal_basics;
@@ -8,8 +5,6 @@ use crate::mob::goal::{Flags, Goal};
 use crate::mob::sensing::{EntityFilter, TargetSelector, inflate};
 use crate::mob::util::reduced_tick_delay;
 
-/// `PathfindToRaidGoal`: a raider in an active raid without a target heads for the raid's
-/// center and recruits raiders near it.
 #[derive(Clone, Debug, Default)]
 pub struct PathfindToRaidGoal {
     recruitment_tick: u32,
@@ -41,7 +36,7 @@ impl Goal for PathfindToRaidGoal {
         let Some(k) = active_raid(sim, me) else { return };
         if sim.entities[me].ticks > self.recruitment_tick {
             self.recruitment_tick = sim.entities[me].ticks + 20;
-            // `recruitNearby(raid)`: the raiders within 16 with no active raid join this one.
+            // `recruitNearby`.
             let area = inflate(&sim.entities[me].aabb(), 16.0, 16.0, 16.0);
             for j in sim.living_in(&area, EntityFilter::Class("Raider")) {
                 if active_raid(sim, j).is_none() && sim.can_join_raid(j) {
@@ -53,8 +48,6 @@ impl Goal for PathfindToRaidGoal {
         if !sim.mob_is_path_finding(me) {
             let c = sim.raid(k).center;
             let center = [c.x as f64 + 0.5, c.y as f64, c.z as f64 + 0.5];
-            // RANDOM: `DefaultRandomPos.getPosTowards(this.mob, 15, 4, center, PI / 2)`, from the
-            // mob's generator.
             let to = sim.mob_default_random_pos_towards(me, 15, 4, center, std::f32::consts::FRAC_PI_2 as f64);
             if let Some(to) = to {
                 sim.mob_move_to(me, to, 1.0);
@@ -63,12 +56,11 @@ impl Goal for PathfindToRaidGoal {
     }
 }
 
-/// `getCurrentRaid` of a raider whose raid is active.
 fn active_raid(sim: &Sim, i: usize) -> Option<usize> {
     sim.raider(i)?.raid.filter(|&k| sim.raid(k).active)
 }
 
-/// `NearestAttackableWitchTargetGoal`: a [`NearestAttackableTargetGoal`] a witch can turn off.
+/// A [`NearestAttackableTargetGoal`] that a witch can turn off.
 #[derive(Clone, Debug)]
 pub struct NearestAttackableWitchTargetGoal {
     pub base: NearestAttackableTargetGoal,
@@ -76,8 +68,6 @@ pub struct NearestAttackableWitchTargetGoal {
 }
 
 impl NearestAttackableWitchTargetGoal {
-    /// `new NearestAttackableWitchTargetGoal(raider, targetType, randomInterval, mustSee,
-    /// mustReach, selector)`.
     pub fn new(
         target_type: EntityFilter,
         random_interval: i32,
@@ -91,7 +81,6 @@ impl NearestAttackableWitchTargetGoal {
         }
     }
 
-    /// `setCanAttack`.
     pub fn set_can_attack(&mut self, can_attack: bool) {
         self.can_attack = can_attack;
     }
@@ -121,8 +110,6 @@ impl Goal for NearestAttackableWitchTargetGoal {
     }
 }
 
-/// `NearestHealableRaiderTargetGoal`: in an active raid, half the time, a raider to heal, then
-/// waits 200 ticks.
 #[derive(Clone, Debug)]
 pub struct NearestHealableRaiderTargetGoal {
     pub base: NearestAttackableTargetGoal,
@@ -130,8 +117,6 @@ pub struct NearestHealableRaiderTargetGoal {
 }
 
 impl NearestHealableRaiderTargetGoal {
-    /// `new NearestHealableRaiderTargetGoal(raider, targetType, mustSee, selector)`: interval
-    /// 500.
     pub fn new(target_type: EntityFilter, must_see: bool, selector: Option<TargetSelector>) -> Self {
         NearestHealableRaiderTargetGoal {
             base: NearestAttackableTargetGoal::with(target_type, 500, must_see, false, selector),
@@ -139,12 +124,10 @@ impl NearestHealableRaiderTargetGoal {
         }
     }
 
-    /// `getCooldown`.
     pub fn cooldown(&self) -> i32 {
         self.cooldown
     }
 
-    /// `decrementCooldown`.
     pub fn decrement_cooldown(&mut self) {
         self.cooldown -= 1;
     }
@@ -158,7 +141,7 @@ impl Goal for NearestHealableRaiderTargetGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // RANDOM: `!this.mob.getRandom().nextBoolean()`, only once the cooldown is over.
+        // RANDOM: this draws only once the cooldown is over.
         if self.cooldown > 0 || !sim.entities[me].random.next_bool() {
             return false;
         }

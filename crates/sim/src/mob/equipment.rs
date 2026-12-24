@@ -1,9 +1,3 @@
-//! What `Mob` does with its equipment and what spawning reads: `DifficultyInstance`,
-//! `populateDefaultEquipmentSlots` and its enchantments, drop chances, dropping equipment on
-//! death (`dropCustomDeathLoot`), picking up loot (`pickUpItem`, `equipItemIfPossible`), the sun
-//! wearing a helmet down (`hurtAndBreak`), and turning into another type (`convertTo`,
-//! `ConversionType.SINGLE`).
-
 use crate::Sim;
 use crate::enchant::Rng;
 use crate::entity::EntityKind;
@@ -13,19 +7,16 @@ use crate::world::Stack;
 use rdk_core::Pos;
 use rdk_core::nbt::{Nbt, from_snbt, to_snbt};
 
-/// `DimensionType.MOON_BRIGHTNESS_PER_PHASE`.
 const MOON_BRIGHTNESS: [f32; 8] = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75];
 
-/// `DifficultyInstance`: the world's difficulty and the effective one at a place.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DifficultyInstance {
-    /// `Difficulty.getId` of the base difficulty.
+    /// `Difficulty.getId`, 0 (peaceful) to 3 (hard).
     pub base: i32,
     pub effective: f32,
 }
 
 impl DifficultyInstance {
-    /// `new DifficultyInstance(base, totalGameTime, localGameTime, moonBrightness)`.
     pub fn new(base: i32, total_time: i64, local_time: i64, moon_brightness: f32) -> DifficultyInstance {
         // `calculateDifficulty`.
         let effective = if base == 0 {
@@ -47,7 +38,6 @@ impl DifficultyInstance {
         DifficultyInstance { base, effective }
     }
 
-    /// `getSpecialMultiplier`.
     pub fn special_multiplier(&self) -> f32 {
         if self.effective < 2.0 {
             0.0
@@ -59,7 +49,6 @@ impl DifficultyInstance {
     }
 }
 
-/// `Mob.getEquipmentForSlot(slot, type)`.
 fn equipment_for_slot(slot: Slot, kind: i32) -> Option<&'static str> {
     let material = match kind {
         0 => "leather",
@@ -107,7 +96,6 @@ fn equipment_for_slot(slot: Slot, kind: i32) -> Option<&'static str> {
     all.iter().copied().find(|s| *s == want)
 }
 
-/// The item's components as a compound.
 pub(crate) fn components(st: &Stack) -> std::collections::HashMap<String, Nbt> {
     match st.components.as_deref().map(from_snbt) {
         Some(Ok(Nbt::Compound(m))) => m.into_iter().collect(),
@@ -119,13 +107,11 @@ fn set_components(st: &mut Stack, comps: std::collections::HashMap<String, Nbt>)
     st.components = if comps.is_empty() { None } else { Some(to_snbt(&Nbt::Compound(comps.into_iter().collect()))) };
 }
 
-/// The `DAMAGE` component of a stack, 0 with none: `getDamageValue` of one no more worn than it
-/// can be.
+/// Not limited to the most damage the item can take; [`Sim::damage_value`] is.
 pub fn damage_value(st: &Stack) -> i32 {
     components(st).get("minecraft:damage").and_then(crate::spawner::nbt_int).unwrap_or(0)
 }
 
-/// The number of enchantments on a stack, for `canReplaceEqualItem`.
 fn enchantment_count(st: &Stack) -> usize {
     match components(st).get("minecraft:enchantments") {
         Some(Nbt::Compound(m)) => m.len(),
@@ -133,25 +119,21 @@ fn enchantment_count(st: &Stack) -> usize {
     }
 }
 
-/// `ItemStack.isDamageableItem`: it has a most damage and a damage, its own or its item's, and is
-/// not unbreakable.
+/// A key starting with `!` marks a component removed from the item's defaults.
 pub(crate) fn damageable(sim: &Sim, st: &Stack) -> bool {
     let c = components(st);
     let wears = sim.p.data.item(&st.item).is_some_and(|i| i.max_damage > 0) && !c.contains_key("!minecraft:damage");
     sim.max_damage(st) > 0 && (wears || c.contains_key("minecraft:damage")) && !c.contains_key("minecraft:unbreakable")
 }
 
-/// The slot an item's `EQUIPPABLE` component names, from the gear table; `None` for an item
-/// without one.
 pub(crate) fn equippable_slot(item: &str) -> Option<Slot> {
     crate::living::tables::GEAR.iter().find(|g| g.item == item).and_then(|g| Slot::parse(g.slot)).filter(|_| {
-        // Items the table lists only for their modifiers have no `EQUIPPABLE`.
+        // The table lists these only for their modifiers; they have no `EQUIPPABLE`.
         !matches!(item, "minecraft:trident" | "minecraft:mace")
     })
 }
 
 impl Sim {
-    /// `ItemStack.getMaxDamage`: the stack's own `MAX_DAMAGE`, or its item's.
     pub(crate) fn max_damage(&self, st: &Stack) -> i32 {
         let c = components(st);
         match c.get("minecraft:max_damage").and_then(crate::spawner::nbt_int) {
@@ -161,13 +143,11 @@ impl Sim {
         }
     }
 
-    /// `ItemStack.getDamageValue`: never more than the most.
     pub(crate) fn damage_value(&self, st: &Stack) -> i32 {
         damage_value(st).clamp(0, self.max_damage(st))
     }
 
-    /// `ItemStack.setDamageValue`. The item's own value, 0 for one that wears, is no component of
-    /// the stack.
+    /// The item's default value (0 for one that wears) is not stored as a component.
     pub(crate) fn set_damage_value(&self, st: &mut Stack, damage: i32) {
         let damage = damage.clamp(0, self.max_damage(st));
         let mut c = components(st);
@@ -180,8 +160,8 @@ impl Sim {
         set_components(st, c);
     }
 
-    /// `Equippable.canBeEquippedBy`: the entity types an item's `allowedEntities` names, hard-coded
-    /// from `Items` and `Equippable`; any type for the rest.
+    /// `Equippable.canBeEquippedBy`, hard-coded from the `allowedEntities` in `Items` and
+    /// `Equippable`.
     pub(crate) fn equippable_allows(&self, st: &Stack, i: usize) -> bool {
         let id = st.item.as_str();
         let ty = self.living(i).id.as_str();
@@ -203,9 +183,8 @@ impl Sim {
         }
     }
 
-    /// `canUseSlot`: an armor stand has no body or saddle slot and none it has disabled
-    /// (`isDisabled`: by its bits, and the hands unless it shows its arms); a mob as its type
-    /// says; anything else uses every slot.
+    /// An armour stand has no body or saddle slot, and `isDisabled` counts its hands unless it
+    /// shows its arms.
     pub(crate) fn living_can_use_slot(&self, i: usize, slot: Slot) -> bool {
         if let Some(a) = &self.living(i).armor_stand {
             // `EquipmentSlot.getFilterBit(0)`.
@@ -229,7 +208,6 @@ impl Sim {
         true
     }
 
-    /// `Mob.hasValidEquippableItemForSlot`: a saddle or harness must fit the slot and the mob.
     pub(crate) fn has_valid_equippable_item_for_slot(&self, i: usize, slot: Slot) -> bool {
         let Some(st) = self.living(i).item(slot) else { return false };
         self.living_can_use_slot(i, slot)
@@ -239,14 +217,11 @@ impl Sim {
             }
     }
 
-    /// `LivingEntity.canEquipWithDispenser`: an entity alive and not watching takes an
-    /// equippable item into its slot when it can use that slot, the item may go on its type,
-    /// the slot is empty, and `canDispenserEquipIntoSlot` lets it.
     pub(crate) fn can_equip_with_dispenser(&self, i: usize, st: &Stack) -> bool {
         if !self.is_alive(i) || self.is_spectator(i) {
             return false;
         }
-        // Every `Equippable` the game makes is `dispensable`.
+        // Every `Equippable` in the game is `dispensable`.
         let Some(slot) = equippable_slot(&st.item) else { return false };
         if !self.living_can_use_slot(i, slot) || !self.equippable_allows(st, i) {
             return false;
@@ -255,8 +230,6 @@ impl Sim {
         empty && (!self.is_mob(i) || self.mob_kind(i).can_dispenser_equip_into_slot(self, i, slot))
     }
 
-    /// `ServerLevel.getCurrentDifficultyAt(pos)`: the overworld clock, the chunk's inhabited
-    /// time and the moon.
     pub fn current_difficulty_at(&self, pos: Pos) -> DifficultyInstance {
         let clock = self.clock();
         let (local, moon) = if self.has_chunk_at(pos) {
@@ -267,27 +240,24 @@ impl Sim {
         DifficultyInstance::new(self.difficulty_id(), clock, local, moon)
     }
 
-    /// `ServerLevel.getMoonBrightness`: by the phase the overworld's `moon` timeline holds (phase
-    /// `n` from tick `24000 * n` of an eight-day period), or the full moon the attribute
-    /// `MOON_PHASE` is in a dimension without that timeline.
+    /// The phase comes from the overworld's `moon` timeline, 24000 ticks each. A dimension without
+    /// that timeline has the default `MOON_PHASE`, the full moon.
     pub fn moon_brightness(&self) -> f32 {
         let overworld = self.dimension() == crate::Dimension::Overworld;
         MOON_BRIGHTNESS[if overworld { (self.clock().rem_euclid(24000 * 8) / 24000) as usize } else { 0 }]
     }
 
-    /// `ChunkAccess.getInhabitedTime`: how many ticks a player has been near the chunk.
+    /// In ticks a player has been near the chunk.
     pub fn inhabited_time(&self, cx: i32, cz: i32) -> i64 {
         self.inhabited.get(&(cx, cz)).copied().unwrap_or(0)
     }
 
-    /// `ChunkAccess.setInhabitedTime`, as a saved chunk's `InhabitedTime` loads.
     pub fn set_inhabited_time(&mut self, cx: i32, cz: i32, ticks: i64) {
         self.inhabited.insert((cx, cz), ticks);
     }
 
-    /// `ServerChunkCache.tickSpawningChunk`'s `incrementInhabitedTime`, for every chunk whose
-    /// middle is within 128 blocks of a player who is no spectator
-    /// (`ChunkMap.playerIsCloseEnoughForSpawning`).
+    /// `ServerChunkCache.tickSpawningChunk`: counts chunks whose centre is within 128 blocks of a
+    /// player (`ChunkMap.playerIsCloseEnoughForSpawning`).
     pub(crate) fn count_inhabited_time(&mut self) {
         let players: Vec<[f64; 3]> = (0..self.entities.len())
             .filter(|&j| self.entities[j].alive && self.is_player(j) && !self.is_spectator(j))
@@ -296,7 +266,7 @@ impl Sim {
         let mut near = std::collections::BTreeSet::new();
         for p in players {
             let (cx, cz) = ((p[0].floor() as i32) >> 4, (p[2].floor() as i32) >> 4);
-            // `naturalSpawnChunkCounter`: chunks up to 8 away.
+            // `naturalSpawnChunkCounter` takes chunks up to 8 away.
             for x in cx - 8..=cx + 8 {
                 for z in cz - 8..=cz + 8 {
                     let (dx, dz) = ((x * 16 + 8) as f64 - p[0], (z * 16 + 8) as f64 - p[2]);
@@ -311,24 +281,21 @@ impl Sim {
         }
     }
 
-    /// `getRemainingFireTicks` of entity `uid`; 0 for one that is gone.
+    /// 0 for an entity that is gone.
     pub fn entity_fire(&self, uid: u64) -> i32 {
         self.index_of(uid).map_or(0, |i| self.entities[i].fire)
     }
 
-    /// `Mob.setDropChance`.
     pub fn mob_set_drop_chance(&mut self, i: usize, slot: Slot, chance: f32) {
         self.mob_mut(i).drop_chances[slot as usize] = chance;
     }
 
-    /// `Mob.setGuaranteedDrop`: `DropChances.PRESERVE_ITEM_DROP_CHANCE`.
+    /// `DropChances.PRESERVE_ITEM_DROP_CHANCE` is 2.
     pub fn mob_set_guaranteed_drop(&mut self, i: usize, slot: Slot) {
         self.mob_set_drop_chance(i, slot, 2.0);
     }
 
-    /// `Mob.equip(EquipmentTable)`: the stacks a spawn data's `equipment` table gives go on, each
-    /// in the slot `resolveSlot` finds while that slot is not yet filled by the table. A slot of
-    /// `slot_drop_chances`, or every slot for one number, takes its drop chance.
+    /// `slot_drop_chances` is a compound by slot, or one number for every slot.
     pub(crate) fn mob_equip(&mut self, i: usize, table: Option<&Nbt>) {
         let Some(Nbt::Compound(table)) = table else { return };
         let Some(Nbt::String(id)) = table.get("loot_table") else { return };
@@ -338,7 +305,6 @@ impl Sim {
             Nbt::Compound(m) => crate::load::number(m.get(slot.name())?),
             all => crate::load::number(all),
         };
-        // `createEquipmentParams`.
         let params = crate::loot::LootParams {
             entity: true,
             this: Some(i),
@@ -361,7 +327,7 @@ impl Sim {
             if filled.contains(&slot) {
                 continue;
             }
-            // `EquipmentSlot.limit`: one of anything but what is held.
+            // `EquipmentSlot.limit`: every slot but the hands holds one item.
             let count = if matches!(slot, Slot::MainHand | Slot::OffHand) { st.count } else { 1 };
             self.mob_set_item_slot(i, slot, Some(Stack { count, ..st }));
             if let Some(chance) = chance(slot) {
@@ -371,7 +337,6 @@ impl Sim {
         }
     }
 
-    /// `setItemSlot` and `onEquipItem`, then what the type's own `setItemSlot` adds.
     pub fn mob_set_item_slot(&mut self, i: usize, slot: Slot, stack: Option<Stack>) {
         let old = std::mem::replace(&mut self.living_mut(i).equipment[slot as usize], stack.clone());
         self.living_on_equip_item(i, slot, old.as_ref(), stack.as_ref());
@@ -379,7 +344,6 @@ impl Sim {
         kind.on_equip_item(self, i, slot);
     }
 
-    /// `LivingEntity.setItemSlot` for any living entity: a mob's type may add to it.
     pub(crate) fn living_set_item_slot(&mut self, i: usize, slot: Slot, stack: Option<Stack>) {
         if self.is_mob(i) {
             self.mob_set_item_slot(i, slot, stack);
@@ -389,11 +353,7 @@ impl Sim {
         self.living_on_equip_item(i, slot, old.as_ref(), stack.as_ref());
     }
 
-    /// `LivingEntity.onEquipItem`: once past its first tick, a new item (by kind and
-    /// components) plays its equip sound when it is equippable in that slot, whose seed is
-    /// drawn from the entity's generator unless it is silent, and makes an `equip` game event
-    /// (`unequip` for an item that is not equippable or none); a player makes one only for
-    /// armor. A spectator does neither.
+    /// Nothing happens on the entity's first tick. A player makes the game event only for armour.
     pub(crate) fn living_on_equip_item(&mut self, i: usize, slot: Slot, old: Option<&Stack>, new: Option<&Stack>) {
         let (old, new) = (old.filter(|s| s.count > 0), new.filter(|s| s.count > 0));
         let same = match (old, new) {
@@ -406,7 +366,7 @@ impl Sim {
         }
         let own = new.and_then(|s| equippable_slot(&s.item));
         if !self.living(i).silent && own == Some(slot) {
-            // RANDOM: `playSeededSound(..., this.random.nextLong())`.
+            // RANDOM: the draw is the seed of the equip sound.
             self.entities[i].random.next_long();
         }
         let player = self.player_state(i).is_some();
@@ -416,15 +376,11 @@ impl Sim {
         }
     }
 
-    /// `Mob.populateDefaultEquipmentSlots`: now and then armor of a drawn material, the head
-    /// first, from `random` (the level's in `finalizeSpawn`).
+    /// RANDOM: the draws come from the level's generator, as `finalizeSpawn` passes it.
     pub fn mob_populate_default_armor(&mut self, i: usize, diff: &DifficultyInstance) {
-        // RANDOM: `random.nextFloat() < 0.15F * difficulty.getSpecialMultiplier()`.
         if self.random.next_float() < 0.15 * diff.special_multiplier() {
-            // RANDOM: `random.nextInt(3)`.
             let mut kind = self.random.next_int(3);
             for _ in 1..=3 {
-                // RANDOM: `random.nextFloat() < 0.1087F`, three times.
                 if self.random.next_float() < 0.1087 {
                     kind += 1;
                 }
@@ -432,7 +388,6 @@ impl Sim {
             let partial = if self.difficulty_id() == 3 { 0.1 } else { 0.25 };
             let mut first = true;
             for slot in [Slot::Head, Slot::Chest, Slot::Legs, Slot::Feet] {
-                // RANDOM: `random.nextFloat() < partialChance`, after the first slot.
                 if !first && self.random.next_float() < partial {
                     break;
                 }
@@ -446,8 +401,6 @@ impl Sim {
         }
     }
 
-    /// `Mob.populateDefaultEquipmentEnchantments`: `enchantSpawnedWeapon` (a quarter of the
-    /// special multiplier), then `enchantSpawnedArmor` for feet, legs, chest and head (half).
     pub fn mob_populate_default_enchantments(&mut self, i: usize, diff: &DifficultyInstance) {
         self.mob_enchant_spawned(i, Slot::MainHand, 0.25, diff);
         for slot in [Slot::Feet, Slot::Legs, Slot::Chest, Slot::Head] {
@@ -455,19 +408,16 @@ impl Sim {
         }
     }
 
-    /// `Mob.enchantSpawnedEquipment`.
     fn mob_enchant_spawned(&mut self, i: usize, slot: Slot, chance: f32, diff: &DifficultyInstance) {
         if self.living(i).item(slot).is_none() {
             return;
         }
-        // RANDOM: `random.nextFloat() < chance * difficulty.getSpecialMultiplier()`.
         if self.random.next_float() < chance * diff.special_multiplier() {
             self.mob_enchant_from_provider(i, slot, "minecraft:mob_spawn_equipment", diff.special_multiplier(), Rng::Level);
         }
     }
 
-    /// `EnchantmentHelper.enchantItemFromProvider` on the item in `slot`, then `setItemSlot`
-    /// with the same stack (no equip sound: it is the same item).
+    /// Sets the slot directly, because the item is the same and makes no equip sound.
     pub(crate) fn mob_enchant_from_provider(&mut self, i: usize, slot: Slot, provider: &str, special: f32, r: Rng) {
         let Some(mut st) = self.living(i).item(slot).cloned() else { return };
         let p = self.entities[i].block_pos();
@@ -475,9 +425,8 @@ impl Sim {
         self.living_mut(i).equipment[slot as usize] = Some(st);
     }
 
-    /// `Mob.dropCustomDeathLoot`: each piece of equipment with a drop chance drops if the kill
-    /// was a player's or the piece is kept (chance over 1), on a draw; a piece that is not kept
-    /// comes off worn by a drawn amount.
+    /// `Mob.dropCustomDeathLoot`: a chance over 1 means the piece is kept, so it drops whoever the
+    /// killer is and does not come off worn.
     pub(crate) fn mob_drop_custom_death_loot(&mut self, i: usize, src: &DamageSource, killed_by_player: bool) {
         for slot in Slot::ALL {
             let chance = self.mob(i).drop_chances[slot as usize];
@@ -485,34 +434,31 @@ impl Sim {
                 continue;
             }
             let preserve = chance > 1.0;
-            // `processEquipmentDropChance` with the living killer (looting).
             let chance = match src.causing.and_then(|u| self.met(u)).filter(|&by| self.is_living(by)) {
                 Some(by) => self.ench_equipment_drop_chance(by, src, chance),
                 None => chance,
             };
             let Some(mut st) = self.living(i).item(slot).cloned().filter(|s| s.count > 0) else { continue };
-            // `PREVENT_EQUIPMENT_DROP` (curse of vanishing).
             if self.ench_has(&st, "minecraft:prevent_equipment_drop") {
                 continue;
             }
             if !(killed_by_player || preserve) {
                 continue;
             }
-            // RANDOM: `this.random.nextFloat() < dropChance`.
             if self.entities[i].random.next_float() >= chance {
                 continue;
             }
             if !preserve && damageable(self, &st) {
                 let max = self.max_damage(&st);
                 let r = &mut self.entities[i].random;
-                // RANDOM: `random.nextInt(1 + random.nextInt(Math.max(max - 3, 1)))`, inner first.
+                // RANDOM: the inner `nextInt` draws first.
                 let inner = r.next_int((max - 3).max(1));
                 let worn = r.next_int(1 + inner);
                 self.set_damage_value(&mut st, max - worn);
             }
             let at = self.entities[i].pos;
             self.mob_spawn_at_location(i, st, 0.0);
-            // `setItemSlot(slot, EMPTY)`: `onEquipItem` sends out `unequip`.
+            // `setItemSlot(slot, EMPTY)` sends `unequip`.
             self.living_mut(i).equipment[slot as usize] = None;
             let uid = self.entities[i].uid;
             let ctx = crate::vibration::Context::of(Some(crate::vibration::Source::Entity(uid)), None);
@@ -520,10 +466,7 @@ impl Sim {
         }
     }
 
-    /// `ItemStack.hurtAndBreak(amount, level, null, onBreak)` of an item no one holds, as a
-    /// dispenser's shears or brush: the change goes through its enchantments
-    /// (`processDurabilityChange`, unbreaking), its damage goes up, at most to its most, and at
-    /// its most it breaks (one fewer).
+    /// `ItemStack.hurtAndBreak` of an item no entity holds, such as a dispenser's shears or brush.
     pub(crate) fn hurt_and_break_unowned(&mut self, st: &mut Stack, amount: i32, at: Pos) {
         if !damageable(self, st) || amount <= 0 {
             return;
@@ -541,8 +484,6 @@ impl Sim {
         }
     }
 
-    /// `LivingEntity.onEquippedItemBroken`: `stopLocationBasedEffects` of the broken item, its
-    /// attribute modifiers off, then its enchantments' active effects.
     pub(crate) fn equipped_item_broken(&mut self, i: usize, slot: Slot, broken: &Stack) {
         for (attr, id, _, _) in self.item_modifiers(broken, slot) {
             self.living_mut(i).attributes.remove_modifier(&attr, &id);
@@ -554,9 +495,7 @@ impl Sim {
         self.award_stat(i, "broken", &broken.item, 1);
     }
 
-    /// `ItemStack.hurtAndBreak(amount, owner, slot)` of a mob's own equipment: the change goes
-    /// through its enchantments (unbreaking draws on the level's generator); at its most damage
-    /// it breaks, and a broken item stops its location based enchantment effects.
+    /// `ItemStack.hurtAndBreak` of a mob's own equipment.
     pub(crate) fn mob_hurt_equipment(&mut self, i: usize, slot: Slot, amount: i32) {
         let Some(mut st) = self.living(i).item(slot).cloned() else { return };
         if !damageable(self, &st) || amount <= 0 {
@@ -571,8 +510,6 @@ impl Sim {
         let d = (self.damage_value(&st) + amount).clamp(0, max);
         self.set_damage_value(&mut st, d);
         if d >= max {
-            // `isBroken`: the stack shrinks; `onEquippedItemBroken` tells clients and stops the
-            // broken item's modifiers and location based enchantment effects.
             let broken = st.clone();
             self.equipped_item_broken(i, slot, &broken);
             st.count -= 1;
@@ -583,8 +520,6 @@ impl Sim {
         }
     }
 
-    /// `Mob.pickUpItem`: the item goes on if it can (`equipItemIfPossible`), and the item
-    /// entity keeps what is left.
     pub(crate) fn mob_pick_up_item_default(&mut self, i: usize, item: usize) {
         let EntityKind::Item { stack, .. } = &self.entities[item].kind else { return };
         let stack = stack.clone();
@@ -600,12 +535,9 @@ impl Sim {
         }
     }
 
-    /// `Mob.equipItemIfPossible`: the item's slot (the main hand for one without one), taking
-    /// the place of what is there if better; what was there may drop, on a draw.
     pub fn mob_equip_item_if_possible(&mut self, i: usize, stack: Stack) -> Option<Stack> {
         let own = equippable_slot(&stack.item);
-        // `getEquipmentSlotForItem` and `isEquippableInSlot`: the body and saddle slots take
-        // only items made for other types (`Equippable.allowedEntities`).
+        // `Equippable.allowedEntities`: items for the body and saddle slots fit only other types.
         let mut slot = own.unwrap_or(Slot::MainHand);
         if matches!(slot, Slot::Body | Slot::Saddle) {
             return None;
@@ -626,12 +558,11 @@ impl Sim {
         }
         let chance = self.mob(i).drop_chances[slot as usize];
         if let Some(c) = current {
-            // RANDOM: `Math.max(this.random.nextFloat() - 0.1F, 0.0F) < dropChance`.
             if (self.entities[i].random.next_float() - 0.1).max(0.0) < chance {
                 self.mob_spawn_at_location(i, c, 0.0);
             }
         }
-        // `EquipmentSlot.limit`: one in an armor slot.
+        // `EquipmentSlot.limit`: one in an armour slot.
         let mut to_equip = stack;
         if slot.is_armor() {
             to_equip.count = to_equip.count.min(1);
@@ -642,10 +573,9 @@ impl Sim {
         Some(to_equip)
     }
 
-    /// `Mob.canReplaceCurrentItem` with the type's preferred weapons.
     pub fn mob_can_replace_current_item(&self, i: usize, new: &Stack, current: &Stack, slot: Slot) -> bool {
-        // `getApproximateAttributeWith`: the mob's base value of the attribute (nothing if it
-        // has none) with the stack's modifiers in the slot.
+        // `getApproximateAttributeWith`: the base value of the mob, not its current one, with the
+        // modifiers of the stack.
         let attr = |st: &Stack, a: &str| -> f64 {
             let attrs = &self.living(i).attributes;
             let base = if attrs.has(a) { attrs.base(a) } else { 0.0 };
@@ -683,7 +613,6 @@ impl Sim {
         if n != o { n > o } else { self.can_replace_equal_item(new, current) }
     }
 
-    /// `Mob.canReplaceEqualItem`: more enchantments, then less damage, then a custom name.
     fn can_replace_equal_item(&self, new: &Stack, current: &Stack) -> bool {
         let (n, c) = (enchantment_count(new), enchantment_count(current));
         if n != c {
@@ -696,10 +625,8 @@ impl Sim {
         components(new).contains_key("minecraft:custom_name") && !components(current).contains_key("minecraft:custom_name")
     }
 
-    /// `Mob.convertTo(type, ConversionParams.single(this, keepEquipment, preserveCanPickUpLoot),
-    /// reason, ...)` up to `afterConversion`: makes the new mob (its constructor's draws), takes
-    /// this one's place, riders, vehicle, equipment and the rest (`ConversionType.SINGLE`), and
-    /// returns its index; the caller finishes it and then calls [`Sim::mob_finish_conversion`].
+    /// `Mob.convertTo` with `ConversionType.SINGLE`, up to `afterConversion`. Returns the index of
+    /// the new mob; the caller finishes it and then calls [`Sim::mob_finish_conversion`].
     pub fn mob_convert_to(&mut self, i: usize, id: &str, keep_equipment: bool, preserve_loot: bool) -> Option<usize> {
         if !self.entities[i].alive {
             return None;
@@ -710,7 +637,6 @@ impl Sim {
         let uid = self.summon_mob(id, at, &opts)?;
         let i = self.index_of(from_uid)?;
         let t = self.index_of(uid)?;
-        // `copyPosition` and the speed.
         let (yr, xr) = (self.living(i).y_rot, self.living(i).x_rot);
         self.entities[t].old_pos = self.entities[i].old_pos;
         self.entities[t].vel = self.entities[i].vel;
@@ -733,8 +659,6 @@ impl Sim {
         }
         if keep_equipment {
             for slot in Slot::ALL {
-                // `setItemSlot(slot, item.copyAndClear())`, which a skeleton reassesses its
-                // weapon goal on.
                 if let Some(st) = self.living_mut(i).equipment[slot as usize].take().filter(|s| s.count > 0) {
                     let chance = self.mob(i).drop_chances[slot as usize];
                     self.mob_set_item_slot(t, slot, Some(st));
@@ -743,7 +667,7 @@ impl Sim {
             }
         }
         self.entities[t].fall_distance = self.entities[i].fall_distance;
-        // The new mob does not burn: `setSharedFlagOnFire` only shows it so until its next tick.
+        // The new mob does not burn: `setSharedFlagOnFire` shows fire only until its next tick.
         let (hurt_time, body) = (self.living(i).hurt_time, self.living(i).y_body_rot);
         self.living_mut(t).last_hurt_by_player_time = self.living(i).last_hurt_by_player_time;
         self.living_mut(t).hurt_time = hurt_time;
@@ -812,8 +736,7 @@ impl Sim {
         Some(t)
     }
 
-    /// The end of `convertTo`: the new mob joins the level (here it already has: it goes
-    /// last), and the old one is discarded.
+    /// The game adds the new mob to the level here, so it moves to the end of the list.
     pub fn mob_finish_conversion(&mut self, from_uid: u64, to_uid: u64) {
         if let Some(t) = self.index_of(to_uid) {
             let e = self.entities.remove(t);
@@ -824,8 +747,8 @@ impl Sim {
         }
     }
 
-    /// Puts the entities a mob's `finalizeSpawn` added to the level (from index `first_new`
-    /// on) before the mob, as the game adds the mob itself only after `finalizeSpawn`.
+    /// Moves the entities added by `finalizeSpawn` (from index `first_new` on) before the mob,
+    /// because the game adds the mob itself only after `finalizeSpawn`.
     pub(crate) fn mob_spawned_after(&mut self, uid: u64, first_new: usize) {
         let Some(i) = self.index_of(uid) else { return };
         if i >= first_new || first_new >= self.entities.len() {
@@ -838,7 +761,7 @@ impl Sim {
         }
     }
 
-    /// `Entity.spawnAtLocation(level, stack, yOffset)`, which drops no broken item.
+    /// Drops nothing for a broken item.
     pub(crate) fn mob_spawn_at_location(&mut self, i: usize, stack: Stack, y_offset: f32) {
         if self.is_broken(&stack) {
             return;

@@ -1,5 +1,3 @@
-//! Goals of keeping away: `AvoidEntityGoal`, `FleeSunGoal`, `RestrictSunGoal`.
-
 use super::{LivingTest, bright_outside, no_creative_or_spectator};
 use crate::Sim;
 use crate::goal_basics;
@@ -9,32 +7,24 @@ use crate::mob::sensing::{EntityFilter, Targeting, inflate};
 use crate::mob::util::dist_sqr;
 use crate::path::{NavKind, Path};
 
-/// `AvoidEntityGoal`: when an entity of a class it fears comes within `max_dist`, runs to a
-/// place away from it, walking, and sprinting while it is within 7 blocks.
 #[derive(Clone, Debug)]
 pub struct AvoidEntityGoal {
     pub walk_speed_modifier: f64,
     pub sprint_speed_modifier: f64,
-    /// `toAvoid`, by entity id.
+    /// By entity id.
     pub to_avoid: Option<u64>,
     pub max_dist: f32,
     path: Option<Path>,
     pub avoid_class: EntityFilter,
-    /// `avoidPredicate`.
     pub avoid_predicate: LivingTest,
-    /// `predicateOnAvoidEntity`.
     pub predicate_on_avoid_entity: LivingTest,
 }
 
 impl AvoidEntityGoal {
-    /// `new AvoidEntityGoal(mob, avoidClass, maxDist, walkSpeedModifier, sprintSpeedModifier)`:
-    /// creative and spectator players are not feared (`EntitySelector.NO_CREATIVE_OR_SPECTATOR`).
     pub fn new(avoid_class: EntityFilter, max_dist: f32, walk: f64, sprint: f64) -> AvoidEntityGoal {
         AvoidEntityGoal::with(avoid_class, |_, _| true, max_dist, walk, sprint, no_creative_or_spectator)
     }
 
-    /// `new AvoidEntityGoal(mob, avoidClass, avoidPredicate, maxDist, walkSpeedModifier,
-    /// sprintSpeedModifier, predicateOnAvoidEntity)`.
     pub fn with(
         avoid_class: EntityFilter,
         avoid_predicate: LivingTest,
@@ -55,8 +45,6 @@ impl AvoidEntityGoal {
         }
     }
 
-    /// `new AvoidEntityGoal(mob, avoidClass, maxDist, walkSpeedModifier, sprintSpeedModifier,
-    /// predicateOnAvoidEntity)`.
     pub fn with_predicate(
         avoid_class: EntityFilter,
         max_dist: f32,
@@ -78,8 +66,8 @@ impl Goal for AvoidEntityGoal {
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         let d = self.max_dist as f64;
         let area = inflate(&sim.entities[me].aabb(), d, 3.0, d);
-        // `avoidEntityTargeting`: for combat within `maxDist`, its selector both predicates. The
-        // predicates read nothing the other tests change, so they are applied first here.
+        // The game runs both predicates inside `avoidEntityTargeting`. They read nothing the other
+        // tests change, so they can run first here.
         let (a, b) = (self.predicate_on_avoid_entity, self.avoid_predicate);
         let list: Vec<usize> =
             sim.living_in(&area, self.avoid_class).into_iter().filter(|&j| a(sim, j) && b(sim, j)).collect();
@@ -118,7 +106,6 @@ impl Goal for AvoidEntityGoal {
     }
 }
 
-/// `FleeSunGoal`: a mob burning in the sun walks to a shaded place where it would rather be.
 #[derive(Clone, Debug)]
 pub struct FleeSunGoal {
     wanted: [f64; 3],
@@ -130,7 +117,6 @@ impl FleeSunGoal {
         FleeSunGoal { wanted: [0.0; 3], speed_modifier }
     }
 
-    /// `setWantedPos`.
     pub fn set_wanted_pos(&mut self, sim: &mut Sim, me: usize) -> bool {
         match FleeSunGoal::hide_pos(sim, me) {
             Some(p) => {
@@ -141,13 +127,11 @@ impl FleeSunGoal {
         }
     }
 
-    /// `getHidePos`: ten tries within 10 blocks across and 3 up or down for a place out of the
-    /// sky the mob likes less than nothing.
+    /// `getHidePos`.
     pub fn hide_pos(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
         let pos = sim.entities[me].block_pos();
         for _ in 0..10 {
             let r = &mut sim.entities[me].random;
-            // RANDOM: `random.nextInt(20) - 10`, `random.nextInt(6) - 3`, `random.nextInt(20) - 10`.
             let x = r.next_int(20) - 10;
             let y = r.next_int(6) - 3;
             let z = r.next_int(20) - 10;
@@ -189,8 +173,6 @@ impl Goal for FleeSunGoal {
     }
 }
 
-/// `RestrictSunGoal`: by day, a mob with nothing on its head keeps its paths out of the sun
-/// (`GroundPathNavigation.setAvoidSun`).
 #[derive(Clone, Debug, Default)]
 pub struct RestrictSunGoal;
 

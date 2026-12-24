@@ -1,11 +1,6 @@
-//! `Sensor` and the sensors the ported brains use: `NearestLivingEntitySensor`, `HurtBySensor`,
-//! `TemptingSensor`, `AdultSensor` and `MobSensor`; and the tests
-//! `NearestVisibleLivingEntities` puts the entities it holds to.
-//!
-//! `Sensor`'s targeting conditions are static, shared by every sensor in the game: each sensor,
-//! when it ticks, sets their range to its own mob's follow range. A
-//! `NearestVisibleLivingEntities` tests an entity the first time it is asked about it, with the
-//! range as it is then, which may be another mob's, even one that is gone by now.
+//! The targeting conditions of `Sensor` are static in the game: each sensor sets their range to the
+//! follow range of its own mob when it ticks. `NearestVisibleLivingEntities` tests an entity when
+//! first asked about it, so the range may come from another mob, even one that is gone.
 
 use super::memory::{HurtBy, Memory, MemoryValue, NearestVisible};
 use crate::Sim;
@@ -14,26 +9,20 @@ use crate::mob::sensing::{EntityFilter, Targeting, inflate};
 use crate::world::Stack;
 use std::fmt::Debug;
 
-/// `Sensor.DEFAULT_TARGETING_RANGE`.
 pub(crate) const DEFAULT_TARGETING_RANGE: f64 = 16.0;
 
-/// `Sensor.DEFAULT_SCAN_RATE`.
 pub const DEFAULT_SCAN_RATE: i32 = 20;
 
-/// `Sensor`: what a sensor does when its time comes.
 pub trait Sensor: Send + Debug + SensorClone {
-    /// The class name, for debugging.
     fn name(&self) -> &'static str;
 
-    /// `scanRate`.
     fn scan_rate(&self) -> i32 {
         DEFAULT_SCAN_RATE
     }
 
-    /// `requires`: the memories it sets, which the brain registers.
+    /// The memories it sets, which the brain registers.
     fn requires(&self) -> Vec<Memory>;
 
-    /// `doTick`.
     fn do_tick(&mut self, sim: &mut Sim, me: usize);
 }
 
@@ -53,7 +42,6 @@ impl Clone for Box<dyn Sensor> {
     }
 }
 
-/// A sensor in a brain, with its `scanRate` and `timeToTick`.
 #[derive(Clone, Debug)]
 pub struct SensorSlot {
     pub scan_rate: i32,
@@ -62,8 +50,6 @@ pub struct SensorSlot {
 }
 
 impl SensorSlot {
-    /// `Sensor.tick`: every `scanRate` ticks, ranges the shared targeting conditions to the
-    /// mob's follow range and senses.
     pub fn tick(&mut self, sim: &mut Sim, me: usize) {
         self.time_to_tick -= 1;
         if self.time_to_tick <= 0 {
@@ -75,19 +61,16 @@ impl SensorSlot {
 }
 
 impl Sim {
-    /// `Sensor.updateTargetingConditionRanges`.
     pub(crate) fn update_targeting_condition_ranges(&mut self, me: usize) {
         self.sensor_range = self.living(me).attributes.value("minecraft:follow_range");
     }
 
-    /// The range `Sensor`'s shared targeting conditions have now: the follow range of the mob
-    /// whose sensor ranged them last, or [`DEFAULT_TARGETING_RANGE`] if none has yet.
+    /// The follow range of the mob whose sensor ticked last, or [`DEFAULT_TARGETING_RANGE`] if none
+    /// has yet.
     pub fn sensor_targeting_range(&self) -> f64 {
         self.sensor_range
     }
 
-    /// `Sensor.isEntityTargetable`: `TARGET_CONDITIONS`, or without testing invisibility for the
-    /// mob's attack target.
     pub fn sensor_entity_targetable(&mut self, me: usize, j: usize) -> bool {
         let uid = self.entities[j].uid;
         let attacking =
@@ -99,8 +82,7 @@ impl Sim {
         self.targeting_test(&t, Some(me), j)
     }
 
-    /// `NearestVisibleLivingEntities.lineOfSightTest` of mob `me`'s memory for entity `uid`:
-    /// tested the first time, then remembered with the memory. False with no such memory.
+    /// `NearestVisibleLivingEntities.lineOfSightTest`: the first result is cached with the memory.
     pub fn visible_test(&mut self, me: usize, uid: u64) -> bool {
         match self.brain_of(me).and_then(|b| b.get(Memory::NearestVisibleLivingEntities)) {
             Some(MemoryValue::Visible(v)) => {
@@ -124,7 +106,7 @@ impl Sim {
         r
     }
 
-    /// The entities of mob `me`'s `NEAREST_VISIBLE_LIVING_ENTITIES`, nearest first.
+    /// Nearest first.
     pub fn visible_entities(&self, me: usize) -> Option<Vec<u64>> {
         match self.brain_of(me)?.get(Memory::NearestVisibleLivingEntities)? {
             MemoryValue::Visible(v) => Some(v.entities.clone()),
@@ -132,9 +114,8 @@ impl Sim {
         }
     }
 
-    /// `NearestVisibleLivingEntities.findClosest(filter)`: the first entity passing the filter
-    /// and then the line of sight test, in that order. An entity that is gone cannot pass the
-    /// test, so it is skipped without the filter.
+    /// The filter runs before the line of sight test. An entity that is gone cannot pass that test,
+    /// so it is skipped without the filter.
     pub fn visible_find_closest(
         &mut self,
         me: usize,
@@ -149,13 +130,11 @@ impl Sim {
         None
     }
 
-    /// `NearestVisibleLivingEntities.contains(entity)`.
     pub fn visible_contains(&mut self, me: usize, uid: u64) -> bool {
         self.visible_entities(me).is_some_and(|l| l.contains(&uid)) && self.visible_test(me, uid)
     }
 }
 
-/// `NearestLivingEntitySensor`: the living entities within the follow range, nearest first.
 #[derive(Clone, Debug, Default)]
 pub struct NearestLivingEntitySensor;
 
@@ -182,7 +161,6 @@ impl Sensor for NearestLivingEntitySensor {
     }
 }
 
-/// `HurtBySensor`: the last damage source, and the living entity behind it while it lives.
 #[derive(Clone, Debug, Default)]
 pub struct HurtBySensor;
 
@@ -199,8 +177,8 @@ impl Sensor for HurtBySensor {
         match sim.last_damage_source(me).map(str::to_string) {
             Some(kind) => {
                 let causing = sim.brain(me).last_damage_entity;
-                // `getEntity() instanceof LivingEntity`: an entity gone since cannot be told,
-                // but it would be erased below at once as not alive.
+                // An entity that is gone cannot be checked for `instanceof LivingEntity`, but the
+                // code below would erase it as not alive anyway.
                 let living = causing.and_then(|u| sim.met(u)).is_some_and(|j| sim.is_living(j));
                 let b = sim.brain_mut(me);
                 b.set(Memory::HurtBy, MemoryValue::HurtBy(HurtBy { kind, causing }));
@@ -218,17 +196,15 @@ impl Sensor for HurtBySensor {
     }
 }
 
-/// `TemptingSensor`'s test of an item: given the simulator, the mob and the stack.
+/// Takes the simulator, the mob and the stack.
 pub type Temptation = fn(&Sim, usize, &Stack) -> bool;
 
-/// `TemptingSensor`: the nearest player within the tempt range holding something tempting.
 #[derive(Clone, Debug)]
 pub struct TemptingSensor {
     pub temptations: Temptation,
 }
 
 impl TemptingSensor {
-    /// `TemptingSensor.forAnimal` (`FOOD_TEMPTATIONS`): the animal's food.
     pub fn for_animal() -> TemptingSensor {
         TemptingSensor { temptations: |sim, me, st| sim.entity_is_class(me, "Animal") && sim.animal_is_food(me, st) }
     }
@@ -250,7 +226,7 @@ impl Sensor for TemptingSensor {
     }
 
     fn do_tick(&mut self, sim: &mut Sim, me: usize) {
-        // `TEMPT_TARGETING.copy().range((float)getAttributeValue(TEMPT_RANGE))`.
+        // The game casts the attribute to a float.
         let range = sim.living(me).attributes.value("minecraft:tempt_range") as f32 as f64;
         let t = Targeting::non_combat().ignore_line_of_sight().range(range);
         let mut players = Vec::new();
@@ -274,7 +250,6 @@ impl Sensor for TemptingSensor {
     }
 }
 
-/// `AdultSensor` (`NEAREST_ADULT`): the nearest visible adult of the mob's own type.
 #[derive(Clone, Debug, Default)]
 pub struct AdultSensor;
 
@@ -298,15 +273,12 @@ impl Sensor for AdultSensor {
     }
 }
 
-/// `MobSensor`: when the mob is ready, sets a flag for a while if any nearby living entity
-/// passes a test; when it is not, clears it.
 #[derive(Clone, Debug)]
 pub struct MobSensor {
     pub name: &'static str,
     pub scan_rate: i32,
-    /// `mobTest`: given the simulator, the mob and the other entity.
+    /// Takes the simulator, the mob and the other entity.
     pub mob_test: fn(&Sim, usize, usize) -> bool,
-    /// `readyTest`.
     pub ready_test: fn(&Sim, usize) -> bool,
     pub to_set: Memory,
     pub ttl: i64,
@@ -330,7 +302,7 @@ impl Sensor for MobSensor {
             sim.brain_mut(me).erase(self.to_set);
             return;
         }
-        // `checkForMobsNearby`: an entity gone since is not tested.
+        // An entity that is gone is not tested.
         let Some(MemoryValue::Entities(list)) = sim.brain(me).get(Memory::NearestLivingEntities).cloned() else {
             return;
         };

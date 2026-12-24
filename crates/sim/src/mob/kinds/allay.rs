@@ -1,7 +1,3 @@
-//! `Allay`: a flier that holds the item it is given, gathers more of the same into its
-//! one-slot inventory and throws them to the player it likes or to a note block it heard,
-//! dances by a playing jukebox (and then splits in two for an amethyst shard), and heals.
-
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::living::{DamageSource, Slot};
@@ -25,12 +21,9 @@ use crate::world::Stack;
 use rdk_core::Pos;
 use std::any::Any;
 
-/// `minecraft:allay`.
 #[derive(Debug)]
 pub struct Allay;
 
-/// What an `Allay` keeps: its inventory, `DATA_DANCING`, `jukeboxPos` and its
-/// `duplicationCooldown`.
 #[derive(Clone, Debug)]
 pub struct AllayExt {
     pub inventory: SimpleContainer,
@@ -56,10 +49,9 @@ fn ext_mut(sim: &mut Sim, i: usize) -> &mut AllayExt {
     sim.mob_ext_mut::<AllayExt>(i).expect("an allay")
 }
 
-/// `THROW_VELOCITY`.
 const THROW_VELOCITY: [f32; 3] = [0.2, 0.3, 0.2];
 
-/// `Allay.THROW_SOUND_PITCHES`: how many there are to draw from.
+/// The number of `Allay.THROW_SOUND_PITCHES` to draw from.
 const THROW_SOUND_PITCHES: i32 = 16;
 
 /// `GameEvent.JUKEBOX_PLAY.notificationRadius()`.
@@ -69,7 +61,6 @@ fn has_item_in_hand(sim: &Sim, i: usize) -> bool {
     sim.living(i).item(Slot::MainHand).is_some_and(|s| s.count > 0)
 }
 
-/// `AllayAi.getLikedPlayer`: the player it likes, while in survival or creative and within 64.
 fn liked_player(sim: &Sim, i: usize) -> Option<usize> {
     let Some(MemoryValue::Entity(uid)) = sim.brain(i).get(Memory::LikedPlayer) else { return None };
     let p = sim.index_of(*uid)?;
@@ -77,7 +68,6 @@ fn liked_player(sim: &Sim, i: usize) -> Option<usize> {
     ok.then_some(p)
 }
 
-/// `isLikedPlayer`.
 fn is_liked_player(sim: &Sim, i: usize, other: Option<u64>) -> bool {
     let Some(uid) = other else { return false };
     let Some(j) = sim.index_of(uid) else { return false };
@@ -91,14 +81,12 @@ fn liked_noteblock(sim: &Sim, i: usize) -> Option<Pos> {
     }
 }
 
-/// `GlobalPos.isCloseEnough(dimension, pos, 1024)` for a place in the same dimension: within 1024 blocks
-/// on every axis.
+/// `GlobalPos.isCloseEnough` for a place in the same dimension.
 fn close_enough(a: Pos, b: Pos) -> bool {
     (a.x - b.x).abs().max((a.y - b.y).abs()).max((a.z - b.z).abs()) <= 1024
 }
 
-/// `AllayAi.getItemDepositPosition`: above the note block it likes while that still plays to
-/// it, else the player it likes (forgetting the note block if it no longer counts).
+/// Forgets the note block once it no longer counts.
 fn item_deposit_position(sim: &mut Sim, i: usize) -> Option<PositionTracker> {
     if let Some(p) = liked_noteblock(sim, i) {
         let note_block = sim.id_is(sim.get(p), "minecraft:note_block");
@@ -112,13 +100,10 @@ fn item_deposit_position(sim: &mut Sim, i: usize) -> Option<PositionTracker> {
     Some(PositionTracker::entity(sim.entities[p].uid, true))
 }
 
-/// `AllayAi.hasItemToThrow`.
 fn has_item_to_throw(sim: &Sim, i: usize) -> bool {
     ext(sim, i).inventory.slot(0).is_some_and(|s| s.count > 0)
 }
 
-/// `AllayAi.hearNoteblock`: the first note block it hears it likes for 30 seconds; that one
-/// again renews them.
 fn hear_noteblock(sim: &mut Sim, i: usize, pos: Pos) {
     let b = sim.brain_mut(i);
     match b.get(Memory::LikedNoteblockPosition) {
@@ -133,21 +118,18 @@ fn hear_noteblock(sim: &mut Sim, i: usize, pos: Pos) {
     }
 }
 
-/// `AllayAi.throwItem`: one of what it gathered, toward a block above the target; on a game
-/// time divisible by 7 a throw sound is sometimes drawn.
 fn throw_item(sim: &mut Sim, i: usize, target: [f64; 3]) {
     let Some(mut one) = ext(sim, i).inventory.slot(0).cloned().filter(|s| s.count > 0) else { return };
     one.count = 1;
     ext_mut(sim, i).inventory.shrink(0, 1);
     let to = [target[0], target[1] + 1.0, target[2]];
     sim.behavior_throw_item_with(i, one, to, THROW_VELOCITY, 0.2);
-    // RANDOM: `level.getRandom().nextDouble() < 0.9`, then `Util.getRandom(THROW_SOUND_PITCHES)`.
+    // RANDOM: the second draw picks the pitch of the throw sound.
     if sim.time.is_multiple_of(7) && sim.random.next_double() < 0.9 {
         sim.random.next_int(THROW_SOUND_PITCHES);
     }
 }
 
-/// `allayConsidersItemEqual`: the same item, with the same potion if any.
 fn considers_equal(a: &Stack, b: &Stack) -> bool {
     a.item == b.item
         && crate::loot::component(a, "minecraft:potion_contents")
@@ -155,13 +137,11 @@ fn considers_equal(a: &Stack, b: &Stack) -> bool {
 }
 
 fn set_dancing(sim: &mut Sim, i: usize, dancing: bool) {
-    // `isEffectiveAi() && (!isDancing || !isPanicking())`.
     if !sim.mob(i).no_ai && (!dancing || !sim.is_panicking(i)) {
         ext_mut(sim, i).dancing = dancing;
     }
 }
 
-/// `setJukeboxPlaying`.
 fn set_jukebox_playing(sim: &mut Sim, i: usize, jukebox: Pos, playing: bool) {
     if playing {
         if !ext(sim, i).dancing {
@@ -177,7 +157,6 @@ fn set_jukebox_playing(sim: &mut Sim, i: usize, jukebox: Pos, playing: bool) {
     }
 }
 
-/// `shouldStopDancing`: no jukebox, too far from it, or it is gone.
 fn should_stop_dancing(sim: &Sim, i: usize) -> bool {
     let Some(j) = ext(sim, i).jukebox_pos else { return true };
     let p = sim.entities[i].pos;
@@ -186,10 +165,6 @@ fn should_stop_dancing(sim: &Sim, i: usize) -> bool {
     d >= (JUKEBOX_RADIUS * JUKEBOX_RADIUS) as f64 || !sim.id_is(sim.get(j), "minecraft:jukebox")
 }
 
-// --- behaviors ---------------------------------------------------------------------------------
-
-/// `GoAndGiveItemsToTarget`: with something to give and someone (or somewhere) to give it to,
-/// flies there and throws it from within 3 blocks, then rests from picking up.
 #[derive(Clone, Debug)]
 pub struct GoAndGiveItemsToTarget;
 
@@ -221,7 +196,7 @@ impl Task for GoAndGiveItemsToTarget {
         Self::can_throw(sim, me)
     }
 
-    /// `BehaviorUtils.setWalkAndLookTargetMemories(body, target, 2.25F, 3)`.
+    /// `BehaviorUtils.setWalkAndLookTargetMemories`.
     fn start(&mut self, sim: &mut Sim, me: usize, _time: i64) {
         if let Some(t) = item_deposit_position(sim, me) {
             let b = sim.brain_mut(me);
@@ -242,8 +217,6 @@ impl Task for GoAndGiveItemsToTarget {
     }
 }
 
-/// `StayCloseToTarget`: while it sees nothing it wants, it flies back to within 4 of its
-/// target once 16 or more away.
 #[derive(Clone, Debug)]
 pub struct StayCloseToTarget;
 
@@ -274,7 +247,6 @@ impl Trigger for StayCloseToTarget {
 }
 
 impl MobKind for Allay {
-    /// `Allay.isFlapping`: whenever it is off the ground.
     fn is_flapping(&self, sim: &Sim, i: usize) -> bool {
         !sim.entities[i].on_ground
     }
@@ -292,7 +264,6 @@ impl MobKind for Allay {
         }))
     }
 
-    /// The `FlyingPathNavigation`: no doors, floating, and paths of at least 48.
     fn construct(&self, sim: &mut Sim, i: usize) {
         let pm = sim.path_mob(i);
         if let Some(n) = sim.mob_mut(i).nav.as_mut() {
@@ -306,7 +277,6 @@ impl MobKind for Allay {
         NavKind::Flying
     }
 
-    /// `FlyingMoveControl(this, 20, true)`.
     fn move_kind(&self) -> MoveKind {
         MoveKind::Flying { max_turn: 20, hovers_in_place: true }
     }
@@ -315,7 +285,7 @@ impl MobKind for Allay {
         LookKind::Default { reset_x_rot: true }
     }
 
-    /// `travel`: `travelFlying(input, getSpeed())`, 0.02 in a fluid.
+    /// The game passes 0.02 as the speed in a fluid.
     fn travel(&self, sim: &mut Sim, i: usize, input: [f64; 3]) -> bool {
         let speed = sim.living(i).speed;
         sim.travel_flying(i, input, 0.02, speed);
@@ -326,8 +296,6 @@ impl MobKind for Allay {
         false
     }
 
-    /// `Allay.BRAIN_PROVIDER.makeBrain`: `AllayAi.getActivities()` (the `RunOne` seeding a
-    /// generator), then the sensors in order.
     fn make_brain(&self, sim: &mut Sim, i: usize) -> Option<Brain> {
         let core = priorities(
             0,
@@ -376,7 +344,6 @@ impl MobKind for Allay {
         Some(b)
     }
 
-    /// `Allay.customServerAiStep`: the brain, then `AllayAi.updateActivity`.
     fn custom_server_ai_step(&self, sim: &mut Sim, i: usize) {
         sim.brain_tick(i);
         if !sim.is_living(i) || sim.brain_of(i).is_none() {
@@ -385,8 +352,6 @@ impl MobKind for Allay {
         sim.brain_mut(i).set_active_activity_to_first_valid(&[Activity::Idle]);
     }
 
-    /// `Allay.aiStep` after `Mob`'s: it heals every half second, stops dancing once the music is
-    /// gone (checked every second), and its duplication cooldown runs down.
     fn ai_step_post(&self, sim: &mut Sim, i: usize) {
         let ticks = sim.entities[i].ticks;
         if sim.entities[i].alive && sim.living(i).health > 0.0 && ticks.is_multiple_of(10) {
@@ -402,8 +367,6 @@ impl MobKind for Allay {
         }
     }
 
-    /// `Allay.tick` on the server after `Mob`'s: the vibration ticker, and no dancing while it
-    /// panics.
     fn tick_post(&self, sim: &mut Sim, i: usize) {
         if !sim.entities[i].alive {
             return;
@@ -414,7 +377,6 @@ impl MobKind for Allay {
         }
     }
 
-    /// `hurtServer`: the player it likes cannot hurt it.
     fn hurt(&self, sim: &mut Sim, i: usize, src: &DamageSource, amount: f32) -> bool {
         if is_liked_player(sim, i, src.causing) {
             return false;
@@ -430,8 +392,6 @@ impl MobKind for Allay {
         false
     }
 
-    /// `canPickUpLoot`: holding something, and not resting from a throw.
-    /// `Allay.canDispenserEquipIntoSlot`: never.
     fn can_dispenser_equip_into_slot(&self, _sim: &Sim, _i: usize, _slot: Slot) -> bool {
         false
     }
@@ -445,13 +405,11 @@ impl MobKind for Allay {
         [1.0, 1.0, 1.0]
     }
 
-    /// `wantsToPickUp`: more of what it holds, with mob griefing on and room for it.
     fn wants_to_pick_up(&self, sim: &Sim, i: usize, stack: &Stack) -> bool {
         let Some(held) = sim.living(i).item(Slot::MainHand).filter(|s| s.count > 0) else { return false };
         sim.rule_on("mob_griefing", true) && ext(sim, i).inventory.can_add_item(stack) && considers_equal(held, stack)
     }
 
-    /// `InventoryCarrier.pickUpItem`.
     fn pick_up_item(&self, sim: &mut Sim, i: usize, item: usize) {
         let EntityKind::Item { stack, .. } = &sim.entities[item].kind else { return };
         let stack = stack.clone();
@@ -468,7 +426,6 @@ impl MobKind for Allay {
         }
     }
 
-    /// `Allay.dropEquipment`: what it gathered, then what it holds (unless cursed to vanish).
     fn drop_equipment(&self, sim: &mut Sim, i: usize) {
         for st in ext_mut(sim, i).inventory.remove_all_items() {
             sim.mob_spawn_at_location(i, st, 0.0);
@@ -481,9 +438,6 @@ impl MobKind for Allay {
         }
     }
 
-    /// `Allay.mobInteract`: a dancing allay splits in two for an amethyst shard; an empty-handed
-    /// one takes one of what the player holds and likes the player; a player with an empty main
-    /// hand takes back what it holds, and what it gathered drops.
     fn mob_interact(&self, sim: &mut Sim, i: usize, player: usize, hand: Slot) -> bool {
         let given = sim.living(player).item(hand).cloned().filter(|s| s.count > 0);
         let held = sim.living(i).item(Slot::MainHand).cloned().filter(|s| s.count > 0);
@@ -514,7 +468,6 @@ impl MobKind for Allay {
                 sim.behavior_throw_item(i, st, at);
             }
             sim.brain_mut(i).erase(Memory::LikedPlayer);
-            // `player.addItem`.
             let mut held = held;
             sim.inventory_add(player, &mut held);
             return true;
@@ -522,18 +475,15 @@ impl MobKind for Allay {
         false
     }
 
-    /// Its `VibrationSystem.User`: within 16.
     fn vibration_radius(&self) -> Option<i32> {
         Some(16)
     }
 
-    /// `#minecraft:allay_can_listen`.
+    /// `#minecraft:allay_can_listen` holds only this event.
     fn listens_to(&self, event: GameEvent) -> bool {
         event == GameEvent::NoteBlockPlay
     }
 
-    /// `VibrationUser.canReceiveVibration`: none with no AI; only from the note block it likes,
-    /// once it likes one.
     fn can_receive_vibration(&self, sim: &Sim, i: usize, at: Pos, _event: GameEvent, _ctx: Context) -> bool {
         if sim.mob(i).no_ai {
             return false;
@@ -557,7 +507,7 @@ impl MobKind for Allay {
         }
     }
 
-    /// The `JukeboxListener`.
+    /// The radius of the `JukeboxListener`.
     fn direct_listener_radius(&self) -> Option<i32> {
         Some(JUKEBOX_RADIUS)
     }
@@ -571,8 +521,6 @@ impl MobKind for Allay {
     }
 }
 
-/// `duplicateAllay`: a new allay where it is, kept for good, both resting from duplicating
-/// for five minutes.
 fn duplicate(sim: &mut Sim, i: usize) {
     let at = sim.entities[i].pos;
     let Some(uid) = sim.summon_mob("minecraft:allay", at, &MobOptions { reason: None, ..Default::default() }) else {
@@ -585,7 +533,7 @@ fn duplicate(sim: &mut Sim, i: usize) {
 }
 
 impl Sim {
-    /// Allay `uid`'s gathered items, whether it dances, and its duplication cooldown.
+    /// The gathered items, whether it dances, and its duplication cooldown.
     pub fn allay_state(&self, uid: u64) -> Option<(Vec<Stack>, bool, i64)> {
         let i = self.index_of(uid)?;
         let a = self.mob_ext::<AllayExt>(i)?;
@@ -593,7 +541,7 @@ impl Sim {
         Some((items, a.dancing, a.duplication_cooldown))
     }
 
-    /// `BehaviorUtils.throwItem(entity, stack, targetPos, throwVelocity, handYDistanceFromEye)`.
+    /// `hand` is `handYDistanceFromEye`.
     pub fn behavior_throw_item_with(&mut self, i: usize, st: Stack, target: [f64; 3], vel: [f32; 3], hand: f32) {
         let p = self.entities[i].pos;
         let at = [p[0], self.eye_y(i) - hand as f64, p[2]];

@@ -1,7 +1,3 @@
-//! Goals about blocks: `MoveToBlockGoal` (the shared part, [`MoveToBlock`], and a goal over a
-//! plain block test), `RemoveBlockGoal`, `CatLieOnBlockGoal`, `CatSitOnBlockGoal`,
-//! `EatBlockGoal`.
-
 use crate::Sim;
 use crate::blocks::P;
 use crate::goal_basics;
@@ -10,10 +6,9 @@ use crate::mob::util::{adjusted_tick_delay, reduced_tick_delay};
 use crate::path::closer_to_center_than;
 use rdk_core::Pos;
 
-/// `MoveToBlockGoal.isValidTarget(level, pos)`.
 pub type BlockTest = fn(&Sim, Pos) -> bool;
 
-/// `MoveToBlockGoal`'s state and its methods, for the goals built on it.
+/// The state and methods of `MoveToBlockGoal`, for the goals built on it.
 #[derive(Clone, Debug)]
 pub struct MoveToBlock {
     pub speed_modifier: f64,
@@ -25,17 +20,14 @@ pub struct MoveToBlock {
     pub search_range: i32,
     pub vertical_search_range: i32,
     pub vertical_search_start: i32,
-    /// `acceptedDistance`: 1 unless a subclass says otherwise.
     pub accepted_distance: f64,
 }
 
 impl MoveToBlock {
-    /// `new MoveToBlockGoal(mob, speedModifier, searchRange)`: vertical range 1.
     pub fn new(speed_modifier: f64, search_range: i32) -> MoveToBlock {
         MoveToBlock::with(speed_modifier, search_range, 1)
     }
 
-    /// `new MoveToBlockGoal(mob, speedModifier, searchRange, verticalSearchRange)`.
     pub fn with(speed_modifier: f64, search_range: i32, vertical_search_range: i32) -> MoveToBlock {
         MoveToBlock {
             speed_modifier,
@@ -51,13 +43,11 @@ impl MoveToBlock {
         }
     }
 
-    /// `MoveToBlockGoal.nextStartTick`: 100 to 199 goal updates.
     pub fn default_next_start_tick(sim: &mut Sim, me: usize) -> i32 {
-        // RANDOM: `reducedTickDelay(200 + mob.getRandom().nextInt(200))`.
         reduced_tick_delay(200 + sim.entities[me].random.next_int(200))
     }
 
-    /// `MoveToBlockGoal.canUse`, with the subclass's `nextStartTick` result.
+    /// `next` is the `nextStartTick` of the subclass.
     pub fn can_use(
         &mut self,
         sim: &mut Sim,
@@ -73,29 +63,24 @@ impl MoveToBlock {
         self.find_nearest_block(sim, me, &valid)
     }
 
-    /// `MoveToBlockGoal.canContinueToUse`.
     pub fn can_continue_to_use(&self, sim: &Sim, valid: &dyn Fn(&Sim, Pos) -> bool) -> bool {
         self.try_ticks >= -self.max_stay_ticks && self.try_ticks <= 1200 && valid(sim, self.block_pos)
     }
 
-    /// `MoveToBlockGoal.start`.
     pub fn start(&mut self, sim: &mut Sim, me: usize) {
         self.move_mob_to_block(sim, me);
         self.try_ticks = 0;
         let r = &mut sim.entities[me].random;
-        // RANDOM: `random.nextInt(random.nextInt(1200) + 1200) + 1200`, the inner draw first.
+        // RANDOM: the inner `nextInt` draws first.
         let inner = r.next_int(1200) + 1200;
         self.max_stay_ticks = r.next_int(inner) + 1200;
     }
 
-    /// `moveMobToBlock`: onto the block.
     pub fn move_mob_to_block(&self, sim: &mut Sim, me: usize) {
         let b = self.block_pos;
         sim.mob_move_to(me, [b.x as f64 + 0.5, (b.y + 1) as f64, b.z as f64 + 0.5], self.speed_modifier);
     }
 
-    /// `MoveToBlockGoal.tick` with `getMoveToTarget` the block above and `acceptedDistance` 1:
-    /// counts up while away (heading there again every 40), down while there.
     pub fn tick(&mut self, sim: &mut Sim, me: usize) {
         let target = self.block_pos.above();
         if !closer_to_center_than(target, sim.entities[me].pos, self.accepted_distance) {
@@ -111,18 +96,16 @@ impl MoveToBlock {
         }
     }
 
-    /// Sets `reachedTarget`, for a subclass's own `tick`.
     pub fn set_reached_target(&mut self, reached: bool) {
         self.reached_target = reached;
     }
 
-    /// `isReachedTarget`.
     pub fn is_reached_target(&self) -> bool {
         self.reached_target
     }
 
-    /// `findNearestBlock`: layers from `verticalSearchStart` outward (0, 1, -1, 2, ...), rings
-    /// outward in each, the block below each spot, within the mob's home.
+    /// The layers go from `verticalSearchStart` outward (0, 1, -1, 2, ...), and each spot tests the
+    /// block below it.
     pub fn find_nearest_block(&mut self, sim: &Sim, me: usize, valid: &dyn Fn(&Sim, Pos) -> bool) -> bool {
         let mob_pos = sim.entities[me].block_pos();
         let mut y = self.vertical_search_start;
@@ -148,8 +131,7 @@ impl MoveToBlock {
     }
 }
 
-/// A `MoveToBlockGoal` subclass that only says which blocks it wants: walks onto the nearest
-/// one and stays a while.
+/// A `MoveToBlockGoal` subclass that only says which blocks it wants.
 #[derive(Clone, Debug)]
 pub struct MoveToBlockGoal {
     pub base: MoveToBlock,
@@ -190,26 +172,20 @@ impl Goal for MoveToBlockGoal {
     }
 }
 
-/// A sound `RemoveBlockGoal` plays (`playDestroyProgressSound`, `playBreakSound`), which a
-/// subclass may draw a pitch for.
+/// A sound of `RemoveBlockGoal`; a subclass may draw its pitch.
 pub type BlockSound = fn(&mut Sim, usize, Pos);
 
-/// `RemoveBlockGoal`: with mob griefing on, walks to a block of a type within 24 blocks that
-/// has air above, bobs on it for 60 ticks and removes it.
 #[derive(Clone, Debug)]
 pub struct RemoveBlockGoal {
     pub base: MoveToBlock,
-    /// `blockToRemove`, by id.
+    /// By id.
     pub block_to_remove: &'static str,
     ticks_since_reached_goal: i32,
-    /// `playDestroyProgressSound`: nothing by default.
     pub play_destroy_progress_sound: BlockSound,
-    /// `playBreakSound`: nothing by default.
     pub play_break_sound: BlockSound,
 }
 
 impl RemoveBlockGoal {
-    /// `new RemoveBlockGoal(blockToRemove, mob, speedModifier, verticalSearchRange)`.
     pub fn new(block_to_remove: &'static str, speed_modifier: f64, vertical_search_range: i32) -> RemoveBlockGoal {
         RemoveBlockGoal {
             base: MoveToBlock::with(speed_modifier, 24, vertical_search_range),
@@ -224,7 +200,6 @@ impl RemoveBlockGoal {
         sim.id_is(sim.get(p), self.block_to_remove)
     }
 
-    /// `isValidTarget`: the block with air on the two blocks above.
     fn valid(id: &str, sim: &Sim, p: Pos) -> bool {
         sim.has_chunk_at(p)
             && sim.id_is(sim.get(p), id)
@@ -232,7 +207,6 @@ impl RemoveBlockGoal {
             && sim.p.is_air(sim.get(p.above().above()))
     }
 
-    /// `getPosWithBlock`: the block here or beside: below, west, east, north, south, two below.
     fn pos_with_block(&self, sim: &Sim, pos: Pos) -> Option<Pos> {
         if self.is(sim, pos) {
             return Some(pos);
@@ -294,8 +268,7 @@ impl Goal for RemoveBlockGoal {
         if self.ticks_since_reached_goal > 0 {
             sim.entities[me].vel[1] = 0.3;
             let r = &mut sim.entities[me].random;
-            // RANDOM: `(random.nextFloat() - 0.5) * 0.08` three times, the egg particles'
-            // spread.
+            // RANDOM: the draws spread the egg particles.
             r.next_float();
             r.next_float();
             r.next_float();
@@ -311,7 +284,7 @@ impl Goal for RemoveBlockGoal {
             sim.remove_block(eat, false);
             for _ in 0..20 {
                 let r = &mut sim.entities[me].random;
-                // RANDOM: `random.nextGaussian() * 0.02` three times, a poof particle's speed.
+                // RANDOM: the draws are the speed of a poof particle.
                 r.next_gaussian();
                 r.next_gaussian();
                 r.next_gaussian();
@@ -322,22 +295,18 @@ impl Goal for RemoveBlockGoal {
     }
 }
 
-/// `CatLieOnBlockGoal`: a tame cat not ordered to sit walks to a block it can lie on (a bed, a
-/// furnace...) within reach, from 2 layers down, and lies there.
 #[derive(Clone, Debug)]
 pub struct CatLieOnBlockGoal {
     pub base: MoveToBlock,
 }
 
 impl CatLieOnBlockGoal {
-    /// `new CatLieOnBlockGoal(cat, speedModifier, searchRange)`.
     pub fn new(speed_modifier: f64, search_range: i32) -> CatLieOnBlockGoal {
         let mut base = MoveToBlock::with(speed_modifier, search_range, 6);
         base.vertical_search_start = -2;
         CatLieOnBlockGoal { base }
     }
 
-    /// `isValidTarget`: nothing above, and in `#cats_can_lie_on`.
     pub fn valid(sim: &Sim, p: Pos) -> bool {
         sim.p.is_air(sim.get(p.above())) && sim.p.info(sim.get(p)).has_tag("minecraft:cats_can_lie_on")
     }
@@ -389,21 +358,18 @@ impl Goal for CatLieOnBlockGoal {
     }
 }
 
-/// `CatSitOnBlockGoal`: a tame cat not ordered to sit walks to a block it can sit on within 8
-/// blocks (a closed chest, a lit furnace, a bed's foot...) and sits there.
 #[derive(Clone, Debug)]
 pub struct CatSitOnBlockGoal {
     pub base: MoveToBlock,
 }
 
 impl CatSitOnBlockGoal {
-    /// `new CatSitOnBlockGoal(cat, speedModifier)`.
     pub fn new(speed_modifier: f64) -> CatSitOnBlockGoal {
         CatSitOnBlockGoal { base: MoveToBlock::new(speed_modifier, 8) }
     }
 
-    /// `isValidTarget`: nothing above, in `#cats_can_sit_on`, and then by `BLOCK_TYPE_VALIDATION`:
-    /// a chest nobody has open, a lit furnace, the foot of a bed; any other block in the tag.
+    /// `BLOCK_TYPE_VALIDATION` tests chests, furnaces and beds further; any other block in the tag
+    /// passes.
     pub fn valid(sim: &Sim, p: Pos) -> bool {
         let s = sim.get(p);
         if !sim.p.is_air(sim.get(p.above())) || !sim.p.info(s).has_tag("minecraft:cats_can_sit_on") {
@@ -459,9 +425,6 @@ impl Goal for CatSitOnBlockGoal {
     }
 }
 
-/// `EatBlockGoal`: now and then (more often as a baby), a mob on grass, or on a grass block,
-/// stops for 40 ticks and eats it: the grass goes, the grass block turns to dirt (with mob
-/// griefing on), and the mob has [`ate`](crate::mob::MobKind::ate).
 #[derive(Clone, Debug, Default)]
 pub struct EatBlockGoal {
     eat_animation_tick: i32,
@@ -472,7 +435,6 @@ impl EatBlockGoal {
         EatBlockGoal::default()
     }
 
-    /// `getEatAnimationTick`.
     pub fn eat_animation_tick(&self) -> i32 {
         self.eat_animation_tick
     }
@@ -491,8 +453,6 @@ impl Goal for EatBlockGoal {
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         let n = adjusted_tick_delay(false, if sim.mob(me).is_baby() { 50 } else { 1000 });
-        // RANDOM: `this.mob.getRandom().nextInt(this.adjustedTickDelay(this.mob.isBaby() ? 50 :
-        // 1000)) != 0`.
         if sim.entities[me].random.next_int(n) != 0 {
             return false;
         }
@@ -502,7 +462,6 @@ impl Goal for EatBlockGoal {
 
     fn start(&mut self, sim: &mut Sim, me: usize) {
         self.eat_animation_tick = adjusted_tick_delay(false, 40);
-        // `broadcastEntityEvent(mob, 10)` only tells clients.
         sim.mob_nav_stop(me);
     }
 
@@ -530,7 +489,7 @@ impl Goal for EatBlockGoal {
             let below = pos.below();
             if sim.id_is(sim.get(below), "minecraft:grass_block") {
                 if sim.rule_on("mob_griefing", true) {
-                    // Level event 2001, the grass breaking particles, is for clients.
+                    // Level event 2001, the particles of breaking grass, is only for clients.
                     if let Some(dirt) = sim.default_by_id("minecraft:dirt") {
                         sim.set_block(below, dirt, crate::level::flag::CLIENTS);
                     }

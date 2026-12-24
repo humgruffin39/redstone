@@ -1,6 +1,5 @@
-//! Goals of water and air: where `RandomSwimmingGoal` and `WaterAvoidingRandomFlyingGoal` go
-//! (both are [`RandomStrollGoal`](super::RandomStrollGoal)s), `TryFindLiquidGoal`,
-//! `BreathAirGoal`, `DolphinJumpGoal`.
+//! The positions of the swimming and flying strolls belong to
+//! [`RandomStrollGoal`](super::RandomStrollGoal).
 
 use crate::Sim;
 use crate::fluids::FluidKind;
@@ -10,8 +9,6 @@ use crate::mob::util::{cos, reduced_tick_delay, sin, wrap_degrees};
 use crate::path::{PathComputationType, containing, is_pathfindable};
 use rdk_core::Pos;
 
-/// `BehaviorUtils.getRandomSwimmablePos(mob, h, v)`: a `DefaultRandomPos` in a block a swimmer
-/// may path through, trying up to 10 more times.
 pub fn random_swimmable_pos(sim: &mut Sim, me: usize, h: i32, v: i32) -> Option<[f64; 3]> {
     let mut target = sim.mob_default_random_pos(me, h, v);
     let mut count = 0;
@@ -30,7 +27,7 @@ pub fn random_swimmable_pos(sim: &mut Sim, me: usize, h: i32, v: i32) -> Option<
     target
 }
 
-/// `Entity.getViewVector(0.0F)`: from `xRotO` and, for a living entity, `yHeadRotO`.
+/// `Entity.getViewVector(0.0F)` uses `xRotO` and, for a living entity, `yHeadRotO`.
 pub fn view_vector_old(sim: &Sim, me: usize) -> [f64; 3] {
     let l = sim.living(me);
     let x_rad = l.x_rot_o * (std::f32::consts::PI / 180.0);
@@ -40,8 +37,7 @@ pub fn view_vector_old(sim: &Sim, me: usize) -> [f64; 3] {
     [(y_sin * x_cos) as f64, -x_sin as f64, (y_cos * x_cos) as f64]
 }
 
-/// `WaterAvoidingRandomFlyingGoal.getPosition`: `HoverRandomPos.getPos(mob, 8, 7, x, z, PI / 2,
-/// 3, 1)` the way the mob looks, else `AirAndWaterRandomPos.getPos(mob, 8, 4, -2, x, z, PI / 2)`.
+/// `WaterAvoidingRandomFlyingGoal.getPosition`.
 pub fn flying_position(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
     let d = view_vector_old(sim, me);
     let dir = [d[0], d[2]];
@@ -59,8 +55,8 @@ pub fn flying_position(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
     })
 }
 
-/// Whether the fluid at `pos` is in a fluid tag: `minecraft:water`, `minecraft:lava`, or one
-/// of the tags of only still water (`FluidTagsProvider`).
+/// By `FluidTagsProvider`, the tags other than `minecraft:water` and `minecraft:lava` hold only
+/// still water.
 pub fn fluid_in_tag(sim: &Sim, pos: Pos, tag: &str) -> bool {
     let Some(f) = sim.fluid_at(pos) else { return false };
     match tag {
@@ -75,11 +71,9 @@ pub fn fluid_in_tag(sim: &Sim, pos: Pos, tag: &str) -> bool {
     }
 }
 
-/// `TryFindLiquidGoal`: a mob on the ground out of a fluid heads straight for the first block of
-/// it within 2 blocks across and 2 down.
 #[derive(Clone, Debug)]
 pub struct TryFindLiquidGoal {
-    /// `fluidTag`: `minecraft:water` or `minecraft:lava`.
+    /// `minecraft:water` or `minecraft:lava`.
     pub fluid_tag: &'static str,
 }
 
@@ -123,8 +117,6 @@ impl Goal for TryFindLiquidGoal {
     }
 }
 
-/// `BreathAirGoal`: a mob short of air (under 140) swims up to the nearest air in the column
-/// above it or beside it, within 8 blocks, and will not be interrupted.
 #[derive(Clone, Debug, Default)]
 pub struct BreathAirGoal;
 
@@ -133,15 +125,14 @@ impl BreathAirGoal {
         BreathAirGoal
     }
 
-    /// `givesAir`: no fluid (or a bubble column) and a block one may walk through.
     fn gives_air(sim: &Sim, pos: Pos) -> bool {
         let s = sim.get(pos);
         (sim.fluid_at(pos).is_none() || sim.id_is(s, "minecraft:bubble_column"))
             && is_pathfindable(sim, s, PathComputationType::Land)
     }
 
-    /// `findAirPosition`: `BlockPos.neighborColumn` up 8 blocks, the column itself first, then
-    /// north, east, south, west.
+    /// The order is that of `BlockPos.neighborColumn`: the column itself, then north, east, south,
+    /// west.
     fn find_air_position(sim: &mut Sim, me: usize) {
         let b = sim.entities[me].block_pos();
         let steps = [(0, 0), (0, -1), (1, 0), (0, 1), (-1, 0)];
@@ -191,7 +182,7 @@ impl Goal for BreathAirGoal {
     }
 }
 
-/// `Direction.fromYRot(yRot)`'s steps along x and z: south, west, north, east.
+/// `Direction.fromYRot(yRot)` as steps along x and z.
 pub fn motion_step(y_rot: f32) -> (i32, i32) {
     match ((y_rot as f64 / 90.0 + 0.5).floor() as i32) & 3 {
         0 => (0, 1),
@@ -201,8 +192,6 @@ pub fn motion_step(y_rot: f32) -> (i32, i32) {
     }
 }
 
-/// `DolphinJumpGoal`: now and then, with clear water ahead and air above it, leaps out of the
-/// water the way it swims, and noses down as it falls.
 #[derive(Clone, Debug)]
 pub struct DolphinJumpGoal {
     pub interval: i32,
@@ -210,12 +199,10 @@ pub struct DolphinJumpGoal {
 }
 
 impl DolphinJumpGoal {
-    /// `new DolphinJumpGoal(dolphin, interval)`.
     pub fn new(interval: i32) -> DolphinJumpGoal {
         DolphinJumpGoal { interval: reduced_tick_delay(interval), breached: false }
     }
 
-    /// `STEPS_TO_CHECK`.
     const STEPS: [i32; 6] = [0, 1, 4, 5, 6, 7];
 
     fn water_is_clear(sim: &Sim, at: Pos, sx: i32, sz: i32, step: i32) -> bool {
@@ -237,7 +224,6 @@ impl Goal for DolphinJumpGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // RANDOM: `this.dolphin.getRandom().nextInt(this.interval) != 0`.
         if sim.entities[me].random.next_int(self.interval) != 0 {
             return false;
         }
@@ -280,11 +266,10 @@ impl Goal for DolphinJumpGoal {
         let m = sim.entities[me].vel;
         let x = sim.living(me).x_rot;
         if m[1] * m[1] < 0.03f32 as f64 && x != 0.0 {
-            // `Mth.rotLerp(0.2F, xRot, 0.0F)`.
             sim.living_mut(me).x_rot = x + 0.2 * wrap_degrees(0.0 - x);
         } else if (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]).sqrt() > 1.0e-5f32 as f64 {
             let h = (m[0] * m[0] + m[2] * m[2]).sqrt();
-            // `Math.atan2`, not `Mth.atan2`.
+            // This is `Math.atan2`, not `Mth.atan2`.
             let rotation = (-m[1]).atan2(h) * 180.0f32 as f64 / std::f32::consts::PI as f64;
             sim.living_mut(me).x_rot = rotation as f32;
         }

@@ -1,7 +1,3 @@
-//! Goals of tame animals: `SitWhenOrderedToGoal`, `FollowOwnerGoal`,
-//! `LandOnOwnersShoulderGoal`, `BegGoal`, and the target goals `OwnerHurtByTargetGoal`,
-//! `OwnerHurtTargetGoal`, `NonTameRandomTargetGoal`.
-
 use super::{NearestAttackableTargetGoal, TargetGoal};
 use crate::Sim;
 use crate::goal_basics;
@@ -13,8 +9,6 @@ use crate::path::{PathType, path_type_static};
 use rdk_core::Pos;
 
 impl Sim {
-    /// `TamableAnimal.unableToMoveToOwner`: ordered to sit, riding, leashed, or its owner is a
-    /// spectator.
     pub fn tamable_unable_to_move_to_owner(&self, i: usize) -> bool {
         self.is_ordered_to_sit(i)
             || self.entities[i].vehicle.is_some()
@@ -22,23 +16,18 @@ impl Sim {
             || self.mob_owner(i).is_some_and(|o| self.is_spectator(o))
     }
 
-    /// `TamableAnimal.shouldTryTeleportToOwner`: 12 blocks or more from its owner.
     pub fn tamable_should_try_teleport_to_owner(&self, i: usize) -> bool {
         self.mob_owner(i).is_some_and(|o| self.dist_sqr_between(i, o) >= 144.0)
     }
 
-    /// `TamableAnimal.tryToTeleportToOwner`: up to 10 tries at a spot 2 or 3 blocks from the
-    /// owner's block, a block up or down.
     pub fn tamable_try_to_teleport_to_owner(&mut self, i: usize) {
         let Some(o) = self.mob_owner(i) else { return };
         let target = self.entities[o].block_pos();
         for _ in 0..10 {
             let r = &mut self.entities[i].random;
-            // RANDOM: `this.random.nextIntBetweenInclusive(-3, 3)` for x, then for z.
             let xd = r.next_int_between(-3, 3);
             let zd = r.next_int_between(-3, 3);
             if xd.abs() >= 2 || zd.abs() >= 2 {
-                // RANDOM: `this.random.nextIntBetweenInclusive(-1, 1)`.
                 let yd = self.entities[i].random.next_int_between(-1, 1);
                 if self.tamable_maybe_teleport_to(i, Pos::new(target.x + xd, target.y + yd, target.z + zd)) {
                     return;
@@ -47,12 +36,10 @@ impl Sim {
         }
     }
 
-    /// `maybeTeleportTo`.
     fn tamable_maybe_teleport_to(&mut self, i: usize, pos: Pos) -> bool {
         if !self.tamable_can_teleport_to(i, pos) {
             return false;
         }
-        // `snapTo(x + 0.5, y, z + 0.5, yRot, xRot)`.
         let at = [pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5];
         self.set_entity_pos(i, at);
         self.entities[i].old_pos = at;
@@ -63,7 +50,6 @@ impl Sim {
         true
     }
 
-    /// `canTeleportTo`: walkable, not onto leaves unless it flies, and room for it.
     fn tamable_can_teleport_to(&self, i: usize, pos: Pos) -> bool {
         if path_type_static(self, pos) != PathType::Walkable {
             return false;
@@ -80,8 +66,6 @@ impl Sim {
     }
 }
 
-/// `SitWhenOrderedToGoal`: a tame animal ordered to sit sits, on the ground out of water,
-/// unless its owner near it was just hurt.
 #[derive(Clone, Debug, Default)]
 pub struct SitWhenOrderedToGoal;
 
@@ -128,8 +112,6 @@ impl Goal for SitWhenOrderedToGoal {
     }
 }
 
-/// `FollowOwnerGoal`: walks to its owner once further than `startDistance`, until within
-/// `stopDistance`, wading through water on the way, and teleports to it when 12 blocks away.
 #[derive(Clone, Debug)]
 pub struct FollowOwnerGoal {
     owner: Option<u64>,
@@ -141,8 +123,7 @@ pub struct FollowOwnerGoal {
 }
 
 impl FollowOwnerGoal {
-    /// `new FollowOwnerGoal(tamable, speedModifier, startDistance, stopDistance)`; the game
-    /// refuses mobs without a ground or flying navigation.
+    /// The game refuses mobs without a ground or flying navigation.
     pub fn new(speed_modifier: f64, start_distance: f32, stop_distance: f32) -> FollowOwnerGoal {
         FollowOwnerGoal {
             owner: None,
@@ -214,8 +195,6 @@ impl Goal for FollowOwnerGoal {
     }
 }
 
-/// `LandOnOwnersShoulderGoal`: a parrot that may sit on a shoulder lands on its owner's when it
-/// touches them, and then cannot be interrupted.
 #[derive(Clone, Debug, Default)]
 pub struct LandOnOwnersShoulderGoal {
     is_sitting_on_shoulder: bool,
@@ -261,8 +240,6 @@ impl Goal for LandOnOwnersShoulderGoal {
     }
 }
 
-/// `BegGoal`: a wolf looks, interested, at the nearest player within reach holding a bone or
-/// its food.
 #[derive(Clone, Debug)]
 pub struct BegGoal {
     player: Option<u64>,
@@ -271,12 +248,10 @@ pub struct BegGoal {
 }
 
 impl BegGoal {
-    /// `new BegGoal(wolf, lookDistance)`.
     pub fn new(look_distance: f32) -> BegGoal {
         BegGoal { player: None, look_distance, look_time: 0 }
     }
 
-    /// `playerHoldingInteresting`.
     fn holding_interesting(sim: &Sim, me: usize, p: usize) -> bool {
         [Slot::MainHand, Slot::OffHand].into_iter().any(|h| {
             sim.living(p).item(h).is_some_and(|s| s.item == "minecraft:bone" || sim.animal_is_food(me, s))
@@ -313,7 +288,6 @@ impl Goal for BegGoal {
     fn start(&mut self, sim: &mut Sim, me: usize) {
         let kind = sim.mob_kind(me);
         kind.set_interested(sim, me, true);
-        // RANDOM: `this.adjustedTickDelay(40 + this.wolf.getRandom().nextInt(40))`.
         let t = 40 + sim.entities[me].random.next_int(40);
         self.look_time = adjusted_tick_delay(false, t);
     }
@@ -334,8 +308,7 @@ impl Goal for BegGoal {
     }
 }
 
-/// `OwnerHurtByTargetGoal`: a tame animal not sitting targets whoever last hurt its owner
-/// (within 100 ticks, not by damage in `#no_wolf_retaliation`), once per hurt.
+/// It targets once per hurt of the owner, which `timestamp` tells apart.
 #[derive(Clone, Debug)]
 pub struct OwnerHurtByTargetGoal {
     pub base: TargetGoal,
@@ -403,8 +376,7 @@ fn last_hurt_mob(sim: &Sim, j: usize) -> (Option<u64>, u32) {
     sim.last_hurt_mob_of(j)
 }
 
-/// `OwnerHurtTargetGoal`: a tame animal not sitting targets whatever its owner last hit, once
-/// per hit.
+/// It targets once per hit of the owner, which `timestamp` tells apart.
 #[derive(Clone, Debug)]
 pub struct OwnerHurtTargetGoal {
     pub base: TargetGoal,
@@ -462,15 +434,12 @@ impl Goal for OwnerHurtTargetGoal {
     }
 }
 
-/// `NonTameRandomTargetGoal`: a [`NearestAttackableTargetGoal`] (interval 10, need not reach)
-/// for an animal that is not tame, which keeps its target only while the conditions hold.
 #[derive(Clone, Debug)]
 pub struct NonTameRandomTargetGoal {
     pub base: NearestAttackableTargetGoal,
 }
 
 impl NonTameRandomTargetGoal {
-    /// `new NonTameRandomTargetGoal(mob, targetType, mustSee, selector)`.
     pub fn new(target_type: EntityFilter, must_see: bool, selector: Option<TargetSelector>) -> NonTameRandomTargetGoal {
         NonTameRandomTargetGoal { base: NearestAttackableTargetGoal::with(target_type, 10, must_see, false, selector) }
     }
@@ -488,8 +457,8 @@ impl Goal for NonTameRandomTargetGoal {
     }
 
     fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // `targetConditions.test(level, mob, target)`, the conditions as made: combat, within
-        // the follow range when the goal was made, taken as the follow range now.
+        // `targetConditions.test`. The game fixes the range when the goal is made; here it is the
+        // follow range now.
         let Some(t) = self.base.target.and_then(|u| sim.index_of(u)) else { return false };
         let c = self.base.conditions(sim, me);
         sim.targeting_test(&c, Some(me), t)

@@ -1,32 +1,20 @@
-//! The controls `Mob.serverAiStep` ticks last: `MoveControl` (and `FlyingMoveControl`,
-//! `SmoothSwimmingMoveControl`), `LookControl` (and `SmoothSwimmingLookControl`),
-//! `JumpControl`, and `BodyRotationControl`, which `Mob.tickHeadTurn` runs in place of
-//! `LivingEntity.tickHeadTurn`.
-//!
-//! Goals and behaviors set what the controls want (`set_look_at`, `set_wanted_position`,
-//! `jump`); the controls turn that into the mob's rotations and its `travel` input.
+//! `BodyRotationControl` runs from `Mob.tickHeadTurn` in place of `LivingEntity.tickHeadTurn`;
+//! `Mob.serverAiStep` ticks the other controls last.
 
 use super::util::{atan2, clamp, cos, rotate_if_necessary, rotate_towards, sin, wrap_degrees, yaw_toward};
 use crate::Sim;
 use crate::entity::CollCtx;
 use rdk_core::Pos;
 
-/// Which move control the mob made (`Mob.moveControl`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MoveKind {
-    /// `MoveControl`.
     Default,
-    /// `FlyingMoveControl(mob, maxTurn, hoversInPlace)`.
     Flying { max_turn: i32, hovers_in_place: bool },
-    /// `SmoothSwimmingMoveControl(mob, maxTurnX, maxTurnY, inWaterSpeedModifier,
-    /// outsideWaterSpeedModifier, applyGravity)`.
     SmoothSwimming { max_turn_x: i32, max_turn_y: i32, in_water_speed: f32, outside_water_speed: f32, gravity: bool },
-    /// A mob's own move control: [`MobKind::custom_move_tick`](super::MobKind::custom_move_tick)
-    /// runs it, with this state to keep.
+    /// [`MobKind::custom_move_tick`](super::MobKind::custom_move_tick) runs it.
     Custom,
 }
 
-/// `MoveControl.Operation`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Operation {
     #[default]
@@ -36,7 +24,6 @@ pub enum Operation {
     Jumping,
 }
 
-/// `MoveControl`'s state.
 #[derive(Clone, Debug)]
 pub struct MoveControl {
     pub kind: MoveKind,
@@ -59,12 +46,10 @@ impl MoveControl {
         }
     }
 
-    /// `hasWanted`.
     pub fn has_wanted(&self) -> bool {
         self.operation == Operation::MoveTo
     }
 
-    /// `setWantedPosition`.
     pub fn set_wanted_position(&mut self, x: f64, y: f64, z: f64, speed: f64) {
         self.wanted = [x, y, z];
         self.speed_modifier = speed;
@@ -73,7 +58,6 @@ impl MoveControl {
         }
     }
 
-    /// `strafe`.
     pub fn strafe(&mut self, forwards: f32, right: f32) {
         self.operation = Operation::Strafe;
         self.strafe_forwards = forwards;
@@ -81,24 +65,20 @@ impl MoveControl {
         self.speed_modifier = 0.25;
     }
 
-    /// `setWait`.
     pub fn set_wait(&mut self) {
         self.operation = Operation::Wait;
     }
 }
 
-/// Which look control the mob made (`Mob.lookControl`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LookKind {
-    /// `LookControl`; `reset_x_rot` is `resetXRotOnTick`, false for a few mobs that override it.
+    /// `reset_x_rot` is `resetXRotOnTick`, which a few mobs override to false.
     Default { reset_x_rot: bool },
-    /// `SmoothSwimmingLookControl(mob, maxYRotFromCenter)`.
     SmoothSwimming { max_y_rot_from_center: i32 },
-    /// A mob's own: [`MobKind::custom_look_tick`](super::MobKind::custom_look_tick) runs it.
+    /// [`MobKind::custom_look_tick`](super::MobKind::custom_look_tick) runs it.
     Custom,
 }
 
-/// `LookControl`'s state.
 #[derive(Clone, Debug)]
 pub struct LookControl {
     pub kind: LookKind,
@@ -113,7 +93,6 @@ impl LookControl {
         LookControl { kind, y_max_rot_speed: 0.0, x_max_rot_angle: 0.0, look_at_cooldown: 0, wanted: [0.0; 3] }
     }
 
-    /// `setLookAt(x, y, z, yMaxRotSpeed, xMaxRotAngle)`.
     pub fn set_look_at(&mut self, at: [f64; 3], y_max_rot_speed: f32, x_max_rot_angle: f32) {
         self.wanted = at;
         self.y_max_rot_speed = y_max_rot_speed;
@@ -121,20 +100,18 @@ impl LookControl {
         self.look_at_cooldown = 2;
     }
 
-    /// `isLookingAtTarget`.
     pub fn is_looking_at_target(&self) -> bool {
         self.look_at_cooldown > 0
     }
 }
 
-/// `BodyRotationControl`'s state.
 #[derive(Clone, Debug, Default)]
 pub struct BodyRotationControl {
     pub head_stable_time: i32,
     pub last_stable_y_head_rot: f32,
 }
 
-/// `MoveControl.rotlerp`: turns by at most `max`, kept within 0 to 360.
+/// `MoveControl.rotlerp`: keeps the result within 0 to 360.
 pub(crate) fn rotlerp(a: f32, b: f32, max: f32) -> f32 {
     let mut diff = wrap_degrees(b - a);
     if diff > max {
@@ -152,7 +129,7 @@ pub(crate) fn rotlerp(a: f32, b: f32, max: f32) -> f32 {
     result
 }
 
-/// `Mob.rotlerp` (used by `lookAt`), which does not wrap the result.
+/// `Mob.rotlerp`, which does not wrap the result.
 pub(crate) fn rotlerp_plain(a: f32, b: f32, max: f32) -> f32 {
     let mut diff = wrap_degrees(b - a);
     if diff > max {
@@ -164,44 +141,39 @@ pub(crate) fn rotlerp_plain(a: f32, b: f32, max: f32) -> f32 {
     a + diff
 }
 
-/// `CollisionContext.empty()`.
 pub(crate) fn empty_ctx() -> CollCtx {
     CollCtx { bottom: f64::INFINITY, falling_block: false, fall_distance: 0.0, who: None, walks_on_snow: false, stands_on_lava: false, ignored: [None; 2] }
 }
 
 impl Sim {
-    /// `Mob.setSpeed`: the speed, and `zza` too.
+    /// `Mob.setSpeed` sets `zza` too.
     pub fn mob_set_speed(&mut self, i: usize, speed: f32) {
         let l = self.living_mut(i);
         l.speed = speed;
         l.zza = speed;
     }
 
-    /// `JumpControl.jump`.
     pub fn mob_jump(&mut self, i: usize) {
         self.mob_mut(i).jump = true;
     }
 
-    /// `LookControl.setLookAt(Entity)`: at the entity's eyes, at the mob's own head speeds.
+    /// Looks at the entity's eyes.
     pub fn mob_look_at_entity(&mut self, i: usize, j: usize) {
         let (y, x) = (self.mob_head_rot_speed(i), self.mob_max_head_x_rot(i));
         self.mob_look_at_entity_with(i, j, y, x);
     }
 
-    /// `LookControl.setLookAt(Entity, yMaxRotSpeed, xMaxRotAngle)`.
     pub fn mob_look_at_entity_with(&mut self, i: usize, j: usize, y_speed: f32, x_angle: f32) {
         let e = &self.entities[j];
         let at = [e.pos[0], e.pos[1] + e.eye_height() as f64, e.pos[2]];
         self.mob_mut(i).look.set_look_at(at, y_speed, x_angle);
     }
 
-    /// `LookControl.setLookAt(x, y, z)`: at the mob's own head speeds.
     pub fn mob_look_at(&mut self, i: usize, at: [f64; 3]) {
         let (y, x) = (self.mob_head_rot_speed(i), self.mob_max_head_x_rot(i));
         self.mob_mut(i).look.set_look_at(at, y, x);
     }
 
-    /// `MoveControl.tick` of whichever kind the mob has.
     pub(crate) fn move_control_tick(&mut self, i: usize) {
         match self.mob(i).move_control.kind {
             MoveKind::Default => self.default_move_tick(i),
@@ -220,7 +192,6 @@ impl Sim {
         self.living(i).attributes.value("minecraft:movement_speed")
     }
 
-    /// `MoveControl.tick`.
     pub fn default_move_tick(&mut self, i: usize) {
         let mc = self.mob(i).move_control.clone();
         match mc.operation {
@@ -300,7 +271,6 @@ impl Sim {
         }
     }
 
-    /// `MoveControl.isWalkable`: the navigation's evaluator finds the block ahead walkable.
     fn move_is_walkable(&mut self, i: usize, dx: f32, dz: f32) -> bool {
         let e = &self.entities[i];
         let at =
@@ -310,7 +280,6 @@ impl Sim {
         nav.finder.evaluator.path_type(self, &pm, at) == crate::path::PathType::Walkable
     }
 
-    /// `FlyingMoveControl.tick`.
     fn flying_move_tick(&mut self, i: usize, max_turn: i32, hovers: bool) {
         let mc = self.mob(i).move_control.clone();
         if mc.operation == Operation::MoveTo {
@@ -350,7 +319,6 @@ impl Sim {
         }
     }
 
-    /// `SmoothSwimmingMoveControl.tick`.
     pub(crate) fn smooth_swimming_move_tick(
         &mut self,
         i: usize,
@@ -410,7 +378,6 @@ impl Sim {
         }
     }
 
-    /// `LookControl.tick` of whichever kind the mob has.
     pub(crate) fn look_control_tick(&mut self, i: usize) {
         match self.mob(i).look.kind {
             LookKind::Default { reset_x_rot } => self.default_look_tick(i, reset_x_rot),
@@ -424,7 +391,6 @@ impl Sim {
         }
     }
 
-    /// `LookControl.getYRotD`.
     pub(crate) fn look_y_rot_d(&self, i: usize) -> Option<f32> {
         let w = self.mob(i).look.wanted;
         let p = self.entities[i].pos;
@@ -435,7 +401,6 @@ impl Sim {
         Some(yaw_toward(xd, zd))
     }
 
-    /// `LookControl.getXRotD`.
     pub(crate) fn look_x_rot_d(&self, i: usize) -> Option<f32> {
         let w = self.mob(i).look.wanted;
         let e = &self.entities[i];
@@ -450,7 +415,6 @@ impl Sim {
         Some((-(atan2(yd, sd) * 180.0f32 as f64 / std::f32::consts::PI as f64)) as f32)
     }
 
-    /// `LookControl.tick`.
     pub fn default_look_tick(&mut self, i: usize, reset_x_rot: bool) {
         if reset_x_rot {
             self.living_mut(i).x_rot = 0.0;
@@ -470,7 +434,7 @@ impl Sim {
             let l = self.living_mut(i);
             l.y_head_rot = rotate_towards(l.y_head_rot, l.y_body_rot, 10.0);
         }
-        // `clampHeadRotationToBody`, through `setYHeadRot`.
+        // `clampHeadRotationToBody`, which goes through `setYHeadRot`.
         if !self.mob_nav_done(i) {
             let max = self.mob_max_head_y_rot(i);
             let l = self.living(i);
@@ -479,7 +443,6 @@ impl Sim {
         }
     }
 
-    /// `SmoothSwimmingLookControl.tick`.
     pub(crate) fn smooth_swimming_look_tick(&mut self, i: usize, max_from_center: i32) {
         let lc = self.mob(i).look.clone();
         if lc.look_at_cooldown > 0 {
@@ -509,19 +472,16 @@ impl Sim {
         }
     }
 
-    /// `jumpControl.tick` of whichever kind the mob has.
     pub(crate) fn jump_control_tick(&mut self, i: usize) {
         let kind = self.mob_kind(i);
         kind.jump_control_tick(self, i);
     }
 
-    /// `JumpControl.tick`.
     pub fn default_jump_control_tick(&mut self, i: usize) {
         let jump = std::mem::take(&mut self.mob_mut(i).jump);
         self.living_mut(i).jumping = jump;
     }
 
-    /// `BodyRotationControl.clientTick`, which `Mob.tickHeadTurn` runs.
     pub fn body_rotation_tick(&mut self, i: usize) {
         let e = &self.entities[i];
         let (xd, zd) = (e.pos[0] - e.old_pos[0], e.pos[2] - e.old_pos[2]);
@@ -563,7 +523,7 @@ impl Sim {
         }
     }
 
-    /// `Mob.lookAt(entity, yMax, xMax)`: turns the whole mob, not just its head.
+    /// `Mob.lookAt`: turns the whole mob, not just its head.
     pub fn mob_turn_to(&mut self, i: usize, j: usize, y_max: f32, x_max: f32) {
         let (a, b) = (&self.entities[i], &self.entities[j]);
         let xd = b.pos[0] - a.pos[0];
@@ -583,7 +543,6 @@ impl Sim {
         l.y_rot = rotlerp_plain(l.y_rot, y_rot_d, y_max);
     }
 
-    /// `Mob.clampHeadRotationToBody`.
     pub fn mob_clamp_head_to_body(&mut self, i: usize) {
         let limit = self.mob_max_head_y_rot(i);
         let l = self.living_mut(i);

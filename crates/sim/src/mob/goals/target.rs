@@ -1,13 +1,10 @@
-//! The target selector's goals: `TargetGoal`, `NearestAttackableTargetGoal`, `HurtByTargetGoal`,
-//! `ResetUniversalAngerTargetGoal`.
-
 use crate::Sim;
 use crate::goal_basics;
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::sensing::{EntityFilter, TargetSelector, Targeting, inflate};
 use crate::mob::util::reduced_tick_delay;
 
-/// `TargetGoal`'s state, which the target goals keep and share.
+/// The state that the target goals share.
 #[derive(Clone, Debug)]
 pub struct TargetGoal {
     pub must_see: bool,
@@ -15,7 +12,6 @@ pub struct TargetGoal {
     reach_cache: i32,
     reach_cache_time: i32,
     unseen_ticks: i32,
-    /// `targetMob`.
     pub target_mob: Option<u64>,
     pub unseen_memory_ticks: i32,
 }
@@ -33,12 +29,10 @@ impl TargetGoal {
         }
     }
 
-    /// `getFollowDistance`.
     pub fn follow_distance(sim: &Sim, me: usize) -> f64 {
         sim.living(me).attributes.value("minecraft:follow_range")
     }
 
-    /// `TargetGoal.canContinueToUse`.
     pub fn can_continue_to_use(&mut self, sim: &mut Sim, me: usize) -> bool {
         let target = sim.mob_target(me).or_else(|| self.target_mob.and_then(|u| sim.met(u)));
         let Some(t) = target else { return false };
@@ -66,20 +60,17 @@ impl TargetGoal {
         true
     }
 
-    /// `TargetGoal.start`.
     pub fn start(&mut self) {
         self.reach_cache = 0;
         self.reach_cache_time = 0;
         self.unseen_ticks = 0;
     }
 
-    /// `TargetGoal.stop`.
     pub fn stop(&mut self, sim: &mut Sim, me: usize) {
         sim.mob_set_target(me, None);
         self.target_mob = None;
     }
 
-    /// `TargetGoal.canAttack(target, conditions)`.
     pub fn can_attack(&mut self, sim: &mut Sim, me: usize, target: Option<usize>, t: &Targeting) -> bool {
         let Some(target) = target else { return false };
         if !sim.targeting_test(t, Some(me), target) {
@@ -103,9 +94,7 @@ impl TargetGoal {
         true
     }
 
-    /// `canReach`.
     fn can_reach(&mut self, sim: &mut Sim, me: usize, target: usize) -> bool {
-        // RANDOM: `reducedTickDelay(10 + this.mob.getRandom().nextInt(5))`.
         self.reach_cache_time = reduced_tick_delay(10 + sim.entities[me].random.next_int(5));
         let Some(path) = sim.mob_create_path_to(me, target, 0) else { return false };
         let Some(last) = path.end_node() else { return false };
@@ -115,8 +104,6 @@ impl TargetGoal {
     }
 }
 
-/// `NearestAttackableTargetGoal`: now and then, the nearest entity of a class (or player) it
-/// may attack within its follow range.
 #[derive(Clone, Debug)]
 pub struct NearestAttackableTargetGoal {
     pub base: TargetGoal,
@@ -124,17 +111,15 @@ pub struct NearestAttackableTargetGoal {
     pub random_interval: i32,
     pub target: Option<u64>,
     pub selector: Option<TargetSelector>,
-    /// `getTargetSearchArea` where it is not the follow range every way: how far on each axis.
+    /// `getTargetSearchArea` where it is not the follow range every way: the reach on each axis.
     pub search_area: Option<fn(&Sim, usize, f64) -> [f64; 3]>,
 }
 
 impl NearestAttackableTargetGoal {
-    /// `new NearestAttackableTargetGoal(mob, type, mustSee)`.
     pub fn new(target_type: EntityFilter, must_see: bool) -> NearestAttackableTargetGoal {
         NearestAttackableTargetGoal::with(target_type, 10, must_see, false, None)
     }
 
-    /// `new NearestAttackableTargetGoal(mob, type, randomInterval, mustSee, mustReach, selector)`.
     pub fn with(
         target_type: EntityFilter,
         random_interval: i32,
@@ -152,14 +137,12 @@ impl NearestAttackableTargetGoal {
         }
     }
 
-    /// `getTargetConditions`: for combat, within the follow range.
     pub(crate) fn conditions(&self, sim: &Sim, me: usize) -> Targeting {
         let mut t = Targeting::combat().range(TargetGoal::follow_distance(sim, me));
         t.selector = self.selector;
         t
     }
 
-    /// `findTarget`.
     pub(crate) fn find_target(&mut self, sim: &mut Sim, me: usize) {
         let t = self.conditions(sim, me);
         let p = sim.entities[me].pos;
@@ -185,7 +168,6 @@ impl Goal for NearestAttackableTargetGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // RANDOM: `this.mob.getRandom().nextInt(this.randomInterval) != 0`.
         if self.random_interval > 0 && sim.entities[me].random.next_int(self.random_interval) != 0 {
             return false;
         }
@@ -208,15 +190,14 @@ impl Goal for NearestAttackableTargetGoal {
     }
 }
 
-/// `HurtByTargetGoal`: targets whoever hurt it last, and may alert others of its class.
 #[derive(Clone, Debug)]
 pub struct HurtByTargetGoal {
     pub base: TargetGoal,
     alert_same_type: bool,
     timestamp: u32,
-    /// `toIgnoreDamage`: classes whose damage it ignores.
+    /// Classes whose damage it ignores.
     pub to_ignore_damage: Vec<&'static str>,
-    /// `toIgnoreAlert`: types it does not alert.
+    /// Types it does not alert.
     pub to_ignore_alert: Option<Vec<&'static str>>,
 }
 
@@ -231,20 +212,18 @@ impl HurtByTargetGoal {
         }
     }
 
-    /// `setAlertOthers(exceptTheseTypes)`.
     pub fn set_alert_others(mut self, except: Vec<&'static str>) -> HurtByTargetGoal {
         self.alert_same_type = true;
         self.to_ignore_alert = Some(except);
         self
     }
 
-    /// `alertOthers`.
     fn alert_others(&self, sim: &mut Sim, me: usize) {
         let within = TargetGoal::follow_distance(sim, me);
         let p = sim.entities[me].pos;
         let unit = [p[0], p[1], p[2], p[0] + 1.0, p[1] + 1.0, p[2] + 1.0];
         let area = inflate(&unit, within, 10.0, within);
-        // `getEntitiesOfClass(this.mob.getClass(), ...)`: subclasses too.
+        // `getEntitiesOfClass(this.mob.getClass(), ...)` finds subclasses too.
         let own_class = sim.type_classes(sim.living(me).info.id).first().cloned();
         let nearby: Vec<usize> = sim
             .living_in(&area, EntityFilter::Living)
@@ -271,7 +250,7 @@ impl HurtByTargetGoal {
             if t.is_some_and(|t| sim.is_allied_to(other, t)) {
                 continue;
             }
-            // `alertOther`, which a type's goal may override.
+            // The `alertOther` of a type may override the default.
             let kind = sim.mob_kind(me);
             kind.alert_other(sim, me, other, t);
         }
@@ -298,7 +277,7 @@ impl Goal for HurtByTargetGoal {
         if self.to_ignore_damage.iter().any(|c| sim.entity_is_class(by, c)) {
             return false;
         }
-        // `HURT_BY_TARGETING`: for combat, ignoring line of sight and invisibility.
+        // `HURT_BY_TARGETING`.
         let t = Targeting::combat().ignore_line_of_sight().ignore_invisibility_testing();
         self.base.can_attack(sim, me, Some(by), &t)
     }
@@ -324,9 +303,6 @@ impl Goal for HurtByTargetGoal {
     }
 }
 
-/// `ResetUniversalAngerTargetGoal`: with universal anger on, a neutral mob hurt by a player
-/// since it last looked forgets its target and is angry at everyone, and so may the others of
-/// its class within its follow range.
 #[derive(Clone, Debug)]
 pub struct ResetUniversalAngerTargetGoal {
     pub alert_others_of_same_type: bool,
@@ -334,7 +310,6 @@ pub struct ResetUniversalAngerTargetGoal {
 }
 
 impl ResetUniversalAngerTargetGoal {
-    /// `new ResetUniversalAngerTargetGoal(mob, alertOthersOfSameType)`.
     pub fn new(alert_others_of_same_type: bool) -> ResetUniversalAngerTargetGoal {
         ResetUniversalAngerTargetGoal { alert_others_of_same_type, last_hurt_by_player_timestamp: 0 }
     }

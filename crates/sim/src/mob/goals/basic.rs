@@ -1,15 +1,9 @@
-//! Goals of movement and looking: `FloatGoal`, `RandomStrollGoal` (and
-//! `WaterAvoidingRandomStrollGoal`), `RandomLookAroundGoal`, `LookAtPlayerGoal`, `PanicGoal`,
-//! `ClimbOnTopOfPowderSnowGoal`, `MoveTowardsRestrictionGoal`.
-
 use crate::Sim;
 use crate::goal_basics;
 use crate::mob::goal::{Flags, Goal};
 use crate::mob::sensing::{EntityFilter, Targeting, inflate};
 use crate::mob::util::{adjusted_tick_delay, manhattan_ordered, reduced_tick_delay};
 
-/// `FloatGoal`: jumps, mostly, when in water deeper than it can stand in, or in lava. Making it
-/// lets the navigation float (`setCanFloat(true)`): call [`FloatGoal::new`] with the mob.
 #[derive(Clone, Debug)]
 pub struct FloatGoal;
 
@@ -30,7 +24,6 @@ impl Goal for FloatGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // `isInFluidDeeperThan(getFluidJumpThreshold(), ENTITY_FLOATABLE) || isInLava()`.
         let e = &sim.entities[me];
         let lava = e.in_lava > 0.0;
         e.in_water.max(e.in_lava) > sim.fluid_jump_threshold(me) || lava
@@ -41,35 +34,23 @@ impl Goal for FloatGoal {
     }
 
     fn tick(&mut self, sim: &mut Sim, me: usize) {
-        // RANDOM: `this.mob.getRandom().nextFloat() < 0.8F`.
         if sim.entities[me].random.next_float() < 0.8 {
             sim.mob_jump(me);
         }
     }
 }
 
-/// Where a `RandomStrollGoal` looks for a place: its own `getPosition` or a subclass's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum StrollPosition {
-    /// `RandomStrollGoal.getPosition`: `DefaultRandomPos.getPos(mob, 10, 7)`.
     Default,
-    /// `WaterAvoidingRandomStrollGoal.getPosition` with its `probability`.
     WaterAvoiding { probability: f32 },
-    /// `RandomSwimmingGoal.getPosition`: `BehaviorUtils.getRandomSwimmablePos(mob, 10, 7)`.
     Swimming,
-    /// `WaterAvoidingRandomFlyingGoal.getPosition`: hovering ahead, or anywhere in the air or
-    /// water ahead.
     WaterAvoidingFlying,
-    /// `MoveBackToVillageGoal`: only outside a village, toward the nearest village section.
     BackToVillage,
-    /// `GolemRandomStrollInVillageGoal.getPosition`: toward a villager that wants a golem, a
-    /// village point of interest, or anywhere.
     GolemInVillage,
 }
 
-/// `RandomStrollGoal`, and by its [`StrollPosition`] the subclasses that only change where it
-/// goes: `WaterAvoidingRandomStrollGoal`, `RandomSwimmingGoal`, `WaterAvoidingRandomFlyingGoal`,
-/// `MoveBackToVillageGoal`, `GolemRandomStrollInVillageGoal`.
+/// Also covers the subclasses that only change where the goal goes, by [`StrollPosition`].
 #[derive(Clone, Debug)]
 pub struct RandomStrollGoal {
     pub wanted: [f64; 3],
@@ -81,12 +62,10 @@ pub struct RandomStrollGoal {
 }
 
 impl RandomStrollGoal {
-    /// `new RandomStrollGoal(mob, speedModifier)`: interval 120.
     pub fn new(speed_modifier: f64) -> RandomStrollGoal {
         RandomStrollGoal::with(speed_modifier, 120, true)
     }
 
-    /// `new RandomStrollGoal(mob, speedModifier, interval, checkNoActionTime)`.
     pub fn with(speed_modifier: f64, interval: i32, check_no_action_time: bool) -> RandomStrollGoal {
         RandomStrollGoal {
             wanted: [0.0; 3],
@@ -98,43 +77,34 @@ impl RandomStrollGoal {
         }
     }
 
-    /// `new WaterAvoidingRandomStrollGoal(mob, speedModifier)`: probability 0.001.
     pub fn water_avoiding(speed_modifier: f64) -> RandomStrollGoal {
         RandomStrollGoal::water_avoiding_with(speed_modifier, 0.001)
     }
 
-    /// `new WaterAvoidingRandomStrollGoal(mob, speedModifier, probability)`.
     pub fn water_avoiding_with(speed_modifier: f64, probability: f32) -> RandomStrollGoal {
         RandomStrollGoal { position: StrollPosition::WaterAvoiding { probability }, ..Self::new(speed_modifier) }
     }
 
-    /// `new RandomSwimmingGoal(mob, speedModifier, interval)`.
     pub fn swimming(speed_modifier: f64, interval: i32) -> RandomStrollGoal {
         RandomStrollGoal { position: StrollPosition::Swimming, ..Self::with(speed_modifier, interval, true) }
     }
 
-    /// `new WaterAvoidingRandomFlyingGoal(mob, speedModifier)`.
     pub fn water_avoiding_flying(speed_modifier: f64) -> RandomStrollGoal {
         RandomStrollGoal { position: StrollPosition::WaterAvoidingFlying, ..Self::new(speed_modifier) }
     }
 
-    /// `new MoveBackToVillageGoal(mob, speedModifier, checkNoActionTime)`: interval 10.
     pub fn back_to_village(speed_modifier: f64, check_no_action_time: bool) -> RandomStrollGoal {
         RandomStrollGoal { position: StrollPosition::BackToVillage, ..Self::with(speed_modifier, 10, check_no_action_time) }
     }
 
-    /// `new GolemRandomStrollInVillageGoal(mob, speedModifier)`: interval 240, whatever the
-    /// mob's idle time.
     pub fn golem_in_village(speed_modifier: f64) -> RandomStrollGoal {
         RandomStrollGoal { position: StrollPosition::GolemInVillage, ..Self::with(speed_modifier, 240, false) }
     }
 
-    /// `trigger`.
     pub fn trigger(&mut self) {
         self.force_trigger = true;
     }
 
-    /// `getPosition`.
     pub fn get_position(&self, sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
         match self.position {
             StrollPosition::Default => sim.mob_default_random_pos(me, 10, 7),
@@ -142,7 +112,6 @@ impl RandomStrollGoal {
                 if sim.is_in_water(me) {
                     return sim.mob_land_random_pos(me, 15, 7).or_else(|| sim.mob_default_random_pos(me, 10, 7));
                 }
-                // RANDOM: `this.mob.getRandom().nextFloat() >= this.probability`.
                 if sim.entities[me].random.next_float() >= probability {
                     sim.mob_land_random_pos(me, 10, 7)
                 } else {
@@ -182,7 +151,6 @@ impl Goal for RandomStrollGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // `MoveBackToVillageGoal.canUse`: nothing to do in a village.
         if self.position == StrollPosition::BackToVillage
             && super::village::is_village(sim, sim.entities[me].block_pos())
         {
@@ -195,7 +163,6 @@ impl Goal for RandomStrollGoal {
             if self.check_no_action_time && sim.living(me).no_action_time >= 100 {
                 return false;
             }
-            // RANDOM: `this.mob.getRandom().nextInt(reducedTickDelay(this.interval)) != 0`.
             if sim.entities[me].random.next_int(reduced_tick_delay(self.interval)) != 0 {
                 return false;
             }
@@ -219,7 +186,6 @@ impl Goal for RandomStrollGoal {
     }
 }
 
-/// `RandomLookAroundGoal`.
 #[derive(Clone, Debug, Default)]
 pub struct RandomLookAroundGoal {
     rel_x: f64,
@@ -241,7 +207,6 @@ impl Goal for RandomLookAroundGoal {
     }
 
     fn can_use(&mut self, sim: &mut Sim, me: usize) -> bool {
-        // RANDOM: `this.mob.getRandom().nextFloat() < 0.02F`.
         sim.entities[me].random.next_float() < 0.02
     }
 
@@ -251,11 +216,9 @@ impl Goal for RandomLookAroundGoal {
 
     fn start(&mut self, sim: &mut Sim, me: usize) {
         let r = &mut sim.entities[me].random;
-        // RANDOM: `(Math.PI * 2) * this.mob.getRandom().nextDouble()`.
         let rnd = std::f64::consts::TAU * r.next_double();
         self.rel_x = rnd.cos();
         self.rel_z = rnd.sin();
-        // RANDOM: `20 + this.mob.getRandom().nextInt(20)`.
         self.look_time = 20 + r.next_int(20);
     }
 
@@ -271,7 +234,7 @@ impl Goal for RandomLookAroundGoal {
     }
 }
 
-/// `EntitySelector.notRiding(mob)`: the target is not riding the mob, however indirectly.
+/// `EntitySelector.notRiding`: also false when the target rides the mob indirectly.
 fn not_riding(sim: &Sim, me: Option<usize>, target: usize) -> bool {
     let Some(me) = me else { return true };
     let mine = sim.entities[me].uid;
@@ -285,7 +248,6 @@ fn not_riding(sim: &Sim, me: Option<usize>, target: usize) -> bool {
     true
 }
 
-/// `LookAtPlayerGoal`, for players or another class of living entity.
 #[derive(Clone, Debug)]
 pub struct LookAtPlayerGoal {
     pub look_at: Option<u64>,
@@ -298,24 +260,20 @@ pub struct LookAtPlayerGoal {
     pub variant: LookVariant,
 }
 
-/// The `LookAtPlayerGoal` subclasses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LookVariant {
-    /// `LookAtPlayerGoal` itself.
     Plain,
-    /// `InteractGoal`: the same, but it also takes `MOVE`, keeping the mob still.
+    /// `InteractGoal`: also takes `MOVE`, which keeps the mob still.
     Interact,
-    /// `LookAtTradingPlayerGoal`: looks at the player trading with it, while there is one.
+    /// `LookAtTradingPlayerGoal`.
     TradingPlayer,
 }
 
 impl LookAtPlayerGoal {
-    /// `new LookAtPlayerGoal(mob, type, lookDistance)`: probability 0.02.
     pub fn new(look_at_type: EntityFilter, look_distance: f32) -> LookAtPlayerGoal {
         LookAtPlayerGoal::with(look_at_type, look_distance, 0.02, false)
     }
 
-    /// `new LookAtPlayerGoal(mob, type, lookDistance, probability, onlyHorizontal)`.
     pub fn with(look_at_type: EntityFilter, look_distance: f32, probability: f32, only_horizontal: bool) -> Self {
         let mut context = Targeting::non_combat().range(look_distance as f64);
         if look_at_type == EntityFilter::Player {
@@ -333,19 +291,15 @@ impl LookAtPlayerGoal {
         }
     }
 
-    /// `new InteractGoal(mob, lookAtType, lookDistance)`.
     pub fn interact(look_at_type: EntityFilter, look_distance: f32) -> LookAtPlayerGoal {
         LookAtPlayerGoal { variant: LookVariant::Interact, ..LookAtPlayerGoal::new(look_at_type, look_distance) }
     }
 
-    /// `new InteractGoal(mob, lookAtType, lookDistance, probability)`.
     pub fn interact_with(look_at_type: EntityFilter, look_distance: f32, probability: f32) -> LookAtPlayerGoal {
         let base = LookAtPlayerGoal::with(look_at_type, look_distance, probability, false);
         LookAtPlayerGoal { variant: LookVariant::Interact, ..base }
     }
 
-    /// `new LookAtTradingPlayerGoal(villager)`: players within 8, through
-    /// [`trading_player`](crate::mob::MobKind::trading_player).
     pub fn trading_player() -> LookAtPlayerGoal {
         LookAtPlayerGoal { variant: LookVariant::TradingPlayer, ..LookAtPlayerGoal::new(EntityFilter::Player, 8.0) }
     }
@@ -381,7 +335,6 @@ impl Goal for LookAtPlayerGoal {
             self.look_at = kind.trading_player(sim, me);
             return self.look_at.is_some();
         }
-        // RANDOM: `this.mob.getRandom().nextFloat() >= this.probability`.
         if sim.entities[me].random.next_float() >= self.probability {
             return false;
         }
@@ -414,7 +367,6 @@ impl Goal for LookAtPlayerGoal {
     }
 
     fn start(&mut self, sim: &mut Sim, me: usize) {
-        // RANDOM: `this.adjustedTickDelay(40 + this.mob.getRandom().nextInt(40))`.
         let t = 40 + sim.entities[me].random.next_int(40);
         self.look_time = adjusted_tick_delay(self.requires_update_every_tick(), t);
     }
@@ -434,14 +386,12 @@ impl Goal for LookAtPlayerGoal {
     }
 }
 
-/// `PanicGoal`: runs from damage of the types in a tag (`#panic_causes` by default), toward
-/// water when burning.
 #[derive(Clone, Debug)]
 pub struct PanicGoal {
     pub speed_modifier: f64,
     pub pos: [f64; 3],
     pub is_running: bool,
-    /// The damage type tag that makes it panic.
+    /// A damage type tag.
     pub causes: &'static str,
 }
 
@@ -454,13 +404,11 @@ impl PanicGoal {
         PanicGoal { speed_modifier, pos: [0.0; 3], is_running: false, causes }
     }
 
-    /// `shouldPanic`.
     pub fn should_panic(&self, sim: &Sim, me: usize) -> bool {
         sim.last_damage_source(me).is_some_and(|k| crate::living::damage_in_tag(k, self.causes))
     }
 
-    /// `lookForWater(level, mob, xzDist)`: the first water by Manhattan distance, unless the mob
-    /// stands in a block with collision.
+    /// The first water by Manhattan distance, unless the mob stands in a block with collision.
     pub fn look_for_water(sim: &Sim, me: usize, xz: i32) -> Option<rdk_core::Pos> {
         let at = sim.entities[me].block_pos();
         let s = sim.get(at);
@@ -472,7 +420,6 @@ impl PanicGoal {
             .find(|p| sim.fluid_at(*p).is_some_and(|f| f.kind == crate::fluids::FluidKind::Water))
     }
 
-    /// `findRandomPosition`.
     pub fn find_random_position(&mut self, sim: &mut Sim, me: usize) -> bool {
         match sim.mob_default_random_pos(me, 5, 4) {
             Some(p) => {
@@ -522,7 +469,6 @@ impl Goal for PanicGoal {
     }
 }
 
-/// `ClimbOnTopOfPowderSnowGoal`.
 #[derive(Clone, Debug, Default)]
 pub struct ClimbOnTopOfPowderSnowGoal;
 
@@ -554,7 +500,6 @@ impl Goal for ClimbOnTopOfPowderSnowGoal {
     }
 }
 
-/// `MoveTowardsRestrictionGoal`: back toward home when outside it.
 #[derive(Clone, Debug)]
 pub struct MoveTowardsRestrictionGoal {
     wanted: [f64; 3],

@@ -1,5 +1,3 @@
-//! Goals of animals: `BreedGoal`, `TemptGoal`, `FollowParentGoal`.
-
 use super::ItemTest;
 use crate::Sim;
 use crate::goal_basics;
@@ -9,14 +7,12 @@ use crate::mob::sensing::{EntityFilter, Targeting, inflate};
 use crate::mob::util::{adjusted_tick_delay, dist_sqr, reduced_tick_delay};
 use crate::world::Stack;
 
-/// `BreedGoal`: an animal in love finds a partner of its own class within 8 blocks, walks to it,
-/// and after 60 ticks together close by, they breed.
 #[derive(Clone, Debug)]
 pub struct BreedGoal {
     pub partner: Option<u64>,
     love_time: i32,
     pub speed_modifier: f64,
-    /// `partnerClass`: by default the animal's own class.
+    /// Set when `partnerClass` is not the animal's own class.
     pub partner_class: Option<&'static str>,
 }
 
@@ -25,9 +21,8 @@ impl BreedGoal {
         BreedGoal { partner: None, love_time: 0, speed_modifier, partner_class: None }
     }
 
-    /// `getFreePartner`.
     fn free_partner(&self, sim: &mut Sim, me: usize) -> Option<usize> {
-        // `PARTNER_TARGETING`: non-combat, range 8, ignoring line of sight.
+        // `PARTNER_TARGETING`.
         let t = Targeting::non_combat().range(8.0).ignore_line_of_sight();
         let area = inflate(&sim.entities[me].aabb(), 8.0, 8.0, 8.0);
         let filter = match self.partner_class {
@@ -47,7 +42,7 @@ impl BreedGoal {
     }
 }
 
-/// The entity type of mob `i` as a `'static` id, for class filters (`getClass()`).
+/// `getClass()` for class filters.
 fn own_type(sim: &Sim, i: usize) -> &'static str {
     sim.living(i).info.id
 }
@@ -90,8 +85,6 @@ impl Goal for BreedGoal {
     }
 }
 
-/// `TemptGoal`: follows the nearest player holding an item it likes, keeping 2.5 blocks off,
-/// and, if it may be scared, stops when the player moves or turns quickly nearby.
 #[derive(Clone, Debug)]
 pub struct TemptGoal {
     pub speed_modifier: f64,
@@ -102,26 +95,22 @@ pub struct TemptGoal {
     calm_down: i32,
     pub is_running: bool,
     pub items: ItemTest,
-    /// What tempts this mob when that depends on the mob (a lambda over `this` in Java): if
-    /// set, used in place of `items`.
+    /// Used in place of `items` when what tempts depends on the mob.
     pub mob_items: Option<fn(&Sim, usize, &Stack) -> bool>,
     pub can_scare: bool,
     pub stop_distance: f64,
-    /// How it stops and goes toward the player.
     pub nav: TemptNav,
     name: &'static str,
     flags: Flags,
 }
 
-/// How a [`TemptGoal`] stops and goes toward the player (`stopNavigation`, `navigateTowards`).
 #[derive(Clone, Copy, Debug)]
 pub enum TemptNav {
-    /// `TemptGoal`: its path navigation.
     Path,
-    /// `TemptGoal.ForNonPathfinders`: its move control waits, or heads for a point drawn
-    /// between it and the player's eyes.
+    /// `TemptGoal.ForNonPathfinders`: the move control heads for a random point between the mob and
+    /// the player's eyes.
     NonPathfinder,
-    /// A subclass's own `stopNavigation` and `navigateTowards(player)`.
+    /// The `stopNavigation` and `navigateTowards(player)` of a subclass.
     Custom { stop: fn(&mut Sim, usize), towards: fn(&mut Sim, usize, usize) },
 }
 
@@ -149,8 +138,6 @@ impl TemptGoal {
         }
     }
 
-    /// `new TemptGoal.ForNonPathfinders(mob, speedModifier, items, canScare, stopDistance)`,
-    /// with what tempts it depending on the mob.
     pub fn for_non_pathfinders(
         speed_modifier: f64,
         items: fn(&Sim, usize, &Stack) -> bool,
@@ -164,7 +151,6 @@ impl TemptGoal {
         g
     }
 
-    /// A subclass of `TemptGoal.ForNonPathfinders` with its own name, flags and movement.
     pub fn subclass(mut self, name: &'static str, flags: Flags, nav: TemptNav) -> Self {
         self.name = name;
         self.flags = flags;
@@ -179,7 +165,6 @@ impl TemptGoal {
         }
     }
 
-    /// `stopNavigation`.
     fn stop_navigation(&self, sim: &mut Sim, me: usize) {
         match self.nav {
             TemptNav::Path => sim.mob_nav_stop(me),
@@ -188,7 +173,6 @@ impl TemptGoal {
         }
     }
 
-    /// `navigateTowards(player)`.
     fn navigate_towards(&self, sim: &mut Sim, me: usize, j: usize) {
         match self.nav {
             TemptNav::Path => {
@@ -198,7 +182,6 @@ impl TemptGoal {
                 let e = &sim.entities[j];
                 let eye = [e.pos[0], e.pos[1] + e.eye_height() as f64, e.pos[2]];
                 let pos = sim.entities[me].pos;
-                // RANDOM: `.scale(this.mob.getRandom().nextDouble())`.
                 let f = sim.entities[me].random.next_double();
                 let t = [(eye[0] - pos[0]) * f + pos[0], (eye[1] - pos[1]) * f + pos[1], (eye[2] - pos[2]) * f + pos[2]];
                 let speed = self.speed_modifier;
@@ -237,8 +220,8 @@ impl Goal for TemptGoal {
         }
         let range = sim.living(me).attributes.value("minecraft:tempt_range");
         let t = Targeting::non_combat().ignore_line_of_sight().range(range);
-        // `getNearestPlayer(conditions, mob)`: from the mob's feet; the selector (`shouldFollow`)
-        // runs inside the test, so only players holding the item count.
+        // The selector (`shouldFollow`) runs inside the test, so only players holding the item
+        // count.
         let candidates: Vec<usize> = sim
             .player_indices()
             .into_iter()
@@ -303,7 +286,6 @@ impl Goal for TemptGoal {
     }
 }
 
-/// `FollowParentGoal`: a baby keeps within 3 to 16 blocks of the nearest adult of its class.
 #[derive(Clone, Debug)]
 pub struct FollowParentGoal {
     pub parent: Option<u64>,

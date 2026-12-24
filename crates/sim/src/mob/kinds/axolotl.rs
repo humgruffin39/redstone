@@ -1,7 +1,3 @@
-//! `Axolotl`: an amphibian that hunts fish and the always-hostile mobs in water, plays dead when
-//! hurt in water, dries out on land, helps the player who finishes its prey, and is scooped up
-//! with a water bucket.
-
 use super::fish::bucket_default_data;
 use crate::Sim;
 use crate::living::DamageSource;
@@ -37,15 +33,13 @@ use rdk_core::Pos;
 use rdk_core::nbt::{Nbt, to_snbt};
 use std::any::Any;
 
-/// `minecraft:axolotl`.
 #[derive(Debug)]
 pub struct Axolotl;
 
-/// `Axolotl.Variant`: id, name and whether it is common.
+/// The name, and whether it is common; the index is the id.
 pub const VARIANTS: [(&str, bool); 5] =
     [("lucy", true), ("wild", true), ("gold", true), ("cyan", true), ("blue", false)];
 
-/// What an `Axolotl` keeps: `DATA_VARIANT`, `DATA_PLAYING_DEAD` and `FROM_BUCKET`.
 #[derive(Clone, Debug, Default)]
 pub struct AxolotlExt {
     pub variant: usize,
@@ -74,13 +68,11 @@ fn playing_dead(sim: &Sim, i: usize) -> bool {
     sim.mob_ext::<AxolotlExt>(i).is_some_and(|a| a.playing_dead)
 }
 
-/// `Axolotl.Variant.getSpawnVariant`: `Util.getRandom` among the common or the rare ones.
 fn spawn_variant(r: &mut crate::random::LegacyRandom, common: bool) -> usize {
     let valid: Vec<usize> = (0..VARIANTS.len()).filter(|&v| VARIANTS[v].1 == common).collect();
     valid[r.next_int(valid.len() as i32) as usize]
 }
 
-/// `AxolotlAi.ADULT_FOLLOW_RANGE`.
 const ADULT_FOLLOW_RANGE: (i32, i32) = (5, 16);
 
 /// `getSpeedModifierChasing` and `getSpeedModifierFollowingAdult`.
@@ -88,17 +80,14 @@ fn speed_chasing(sim: &Sim, i: usize) -> f32 {
     if sim.is_in_water(i) { 0.6 } else { 0.15 }
 }
 
-/// `getSpeedModifier`.
 fn speed(sim: &Sim, i: usize) -> f32 {
     if sim.is_in_water(i) { 0.5 } else { 0.15 }
 }
 
-/// `BehaviorUtils.isBreeding`.
 fn is_breeding(sim: &mut Sim, i: usize) -> bool {
     sim.brain(i).has_memory(Memory::BreedTarget)
 }
 
-/// `AxolotlAi.findNearestValidAttackTarget`.
 fn nearest_valid_attack_target(sim: &mut Sim, i: usize) -> Option<usize> {
     if is_breeding(sim, i) {
         return None;
@@ -106,15 +95,12 @@ fn nearest_valid_attack_target(sim: &mut Sim, i: usize) -> Option<usize> {
     sim.brain_entity(i, Memory::NearestAttackable)
 }
 
-/// `AxolotlAi.canSetWalkTargetFromLookTarget`: only to where it is as wet as it is.
 fn can_set_walk_target_from_look_target(sim: &Sim, i: usize) -> bool {
     let Some(t) = sim.brain(i).look_target() else { return false };
     let p = t.current_block_position(sim);
     fluid_in_tag(sim, p, "minecraft:water") == sim.is_in_water(i)
 }
 
-/// `AxolotlAttackablesSensor.isMatchingEntity`: within 8, in water, always hostile or (when not
-/// resting from a hunt) prey, and attackable.
 fn attackable(sim: &mut Sim, me: usize, j: usize) -> bool {
     if sim.dist_sqr_between(j, me) > 64.0 || !sim.is_in_water(j) {
         return false;
@@ -125,8 +111,6 @@ fn attackable(sim: &mut Sim, me: usize, j: usize) -> bool {
     (hostile || hunt) && sim.sensor_entity_attackable(me, j)
 }
 
-/// `Axolotl.onStopAttacking`: when its target died at the hands of a player within 20 blocks,
-/// that player gets its support.
 fn on_stop_attacking(sim: &mut Sim, me: usize, target: Option<usize>) {
     let Some(t) = target else { return };
     if !sim.living(t).dead_or_dying() {
@@ -143,11 +127,9 @@ fn on_stop_attacking(sim: &mut Sim, me: usize, target: Option<usize>) {
     }
 }
 
-/// `Axolotl.applySupportingEffects`: regeneration for five seconds more, up to two minutes, and
-/// no more mining fatigue.
 fn apply_supporting_effects(sim: &mut Sim, player: usize) {
     let regen = sim.living(player).effect("minecraft:regeneration").map(|e| e.duration);
-    // `endsWithin(2399)`: an endless one never does.
+    // `endsWithin(2399)` is false for an endless effect, whose duration is -1.
     if regen.is_none_or(|d| d != -1 && d <= 2399) {
         let duration = 2400.min(100 + regen.unwrap_or(0));
         let uid = sim.entities[player].uid;
@@ -157,10 +139,6 @@ fn apply_supporting_effects(sim: &mut Sim, player: usize) {
     sim.remove_effect(uid, "minecraft:mining_fatigue");
 }
 
-// --- behaviors ---------------------------------------------------------------------------------
-
-/// `PlayDead`: an axolotl hurt by something in water lies still, regenerating, for up to ten
-/// seconds.
 #[derive(Clone, Debug)]
 pub struct PlayDead;
 
@@ -192,8 +170,6 @@ impl Task for PlayDead {
     }
 }
 
-/// `ValidatePlayDead`: counts the play dead time down, and at its end forgets who hurt it and
-/// goes back to its default activity.
 #[derive(Clone, Debug)]
 pub struct ValidatePlayDead;
 
@@ -220,9 +196,8 @@ impl Trigger for ValidatePlayDead {
     }
 }
 
-/// `TryFindLiquid.create(range, speedModifier, fluidTag)`: a mob out of the fluid walks to the
-/// first source of it with air above, by Manhattan distance (or else the first not right by it),
-/// no more often than every two seconds.
+/// The first source with air above, by Manhattan distance, or else the first that is not right
+/// beside the mob.
 #[derive(Clone, Debug)]
 pub struct TryFindLiquid {
     range: i32,
@@ -265,7 +240,6 @@ impl Trigger for TryFindLiquid {
             if p.x == here.x && p.z == here.z {
                 continue;
             }
-            // `state.getBlock() instanceof LiquidBlock && state.getFluidState().is(fluidTag)`.
             let s = sim.get(p);
             if !sim.p.info(s).is_a("LiquidBlock") || !fluid_in_tag(sim, p, self.fluid_tag) {
                 continue;
@@ -304,7 +278,6 @@ impl MobKind for Axolotl {
         true
     }
 
-    /// `Axolotl.applyImplicitComponent`: its variant.
     fn apply_item_component(&self, sim: &mut Sim, i: usize, key: &str, value: &Nbt) -> bool {
         if key != "minecraft:axolotl/variant" {
             return false;
@@ -317,8 +290,6 @@ impl MobKind for Axolotl {
         true
     }
 
-    /// `Axolotl.loadFromBucketTag`: its age, age lock and hunting cooldown; then
-    /// `setFromBucket(true)`.
     fn load_from_bucket(&self, sim: &mut Sim, i: usize, tag: &std::collections::HashMap<String, Nbt>) {
         let age = match tag.get("Age") {
             Some(Nbt::Int(a)) => *a,
@@ -338,7 +309,6 @@ impl MobKind for Axolotl {
         Some(Box::new(AxolotlExt::default()))
     }
 
-    /// `Axolotl`'s constructor: water costs nothing.
     fn construct(&self, sim: &mut Sim, i: usize) {
         sim.mob_mut(i).set_malus(PathType::Water, 0.0);
     }
@@ -347,8 +317,6 @@ impl MobKind for Axolotl {
         NavKind::Amphibious
     }
 
-    /// `AxolotlMoveControl`: `SmoothSwimmingMoveControl(85, 10, 0.1F, 0.5F, false)`, idle while
-    /// it plays dead.
     fn move_kind(&self) -> MoveKind {
         MoveKind::Custom
     }
@@ -359,7 +327,6 @@ impl MobKind for Axolotl {
         }
     }
 
-    /// `AxolotlLookControl`: `SmoothSwimmingLookControl(20)`, idle while it plays dead.
     fn look_kind(&self) -> LookKind {
         LookKind::Custom
     }
@@ -378,7 +345,6 @@ impl MobKind for Axolotl {
         1.0
     }
 
-    /// `getWalkTargetValue`: everywhere the same.
     fn walk_target_value(&self, _sim: &Sim, _i: usize, _pos: Pos) -> f32 {
         0.0
     }
@@ -387,13 +353,10 @@ impl MobKind for Axolotl {
         true
     }
 
-    /// `BABY_DIMENSIONS`.
     fn baby_dims(&self) -> Option<(f32, f32, f32)> {
         Some((0.375, 0.21, 0.09375))
     }
 
-    /// `Axolotl.BRAIN_PROVIDER.makeBrain`: `AxolotlAi.getActivities()` (the `RunOne` and the
-    /// `GateBehavior` each seeding a generator), then the sensors in order.
     fn make_brain(&self, sim: &mut Sim, i: usize) -> Option<Brain> {
         let core = priorities(
             0,

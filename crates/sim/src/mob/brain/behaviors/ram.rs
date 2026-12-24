@@ -1,7 +1,3 @@
-//! Ramming (goats): `PrepareRamNearestTarget`, which walks to a spot in line with the nearest
-//! target and waits there, and `RamTarget`, which charges, hurts and knocks back what it meets,
-//! or snaps a horn on a block that breaks horns.
-
 use super::jump::mob_malus;
 use crate::Sim;
 use crate::living::DamageSource;
@@ -11,8 +7,6 @@ use crate::mob::sensing::{EntityFilter, Targeting};
 use crate::path::{containing, path_type_static};
 use rdk_core::Pos;
 
-/// What a rammer does beside the behaviors: its time between rams (`getTimeBetweenRams`), the
-/// knockback (`getKnockbackForce`), and dropping a horn (`Goat.dropHorn`).
 #[derive(Clone, Copy, Debug)]
 pub struct Rammer {
     pub time_between_rams: fn(&Sim, usize) -> (i32, i32),
@@ -21,7 +15,7 @@ pub struct Rammer {
 }
 
 impl Sim {
-    /// `PrepareRamNearestTarget.isWalkableBlock`: a stable destination with no malus.
+    /// A stable destination with no malus.
     fn ram_walkable(&self, me: usize, pos: Pos) -> bool {
         let pm = self.path_mob(me);
         let stable = self.mob(me).nav.as_ref().is_some_and(|n| n.is_stable_destination(self, &pm, pos));
@@ -29,7 +23,6 @@ impl Sim {
     }
 }
 
-/// `PrepareRamNearestTarget.RamCandidate`.
 #[derive(Clone, Copy, Debug)]
 struct RamCandidate {
     start: Pos,
@@ -37,7 +30,6 @@ struct RamCandidate {
     target: u64,
 }
 
-/// `PrepareRamNearestTarget`.
 #[derive(Clone, Debug)]
 pub struct PrepareRamNearestTarget {
     cooldown_on_fail: fn(&Sim, usize) -> i32,
@@ -50,8 +42,6 @@ pub struct PrepareRamNearestTarget {
     ram_candidate: Option<RamCandidate>,
 }
 
-/// `new PrepareRamNearestTarget(getCooldownOnFail, minRamDistance, maxRamDistance, walkSpeed,
-/// ramTargeting, ramPrepareTime, getPrepareRamSound)`.
 pub fn prepare_ram_nearest_target(
     cooldown_on_fail: fn(&Sim, usize) -> i32,
     min_ram_distance: i32,
@@ -80,8 +70,8 @@ pub fn prepare_ram_nearest_target(
 }
 
 impl PrepareRamNearestTarget {
-    /// `calculateRammingStartPosition`: from the target's block, as far as the ground stays
-    /// walkable in each direction (up to the maximum), far enough away; the nearest it can reach.
+    /// The nearest reachable of the farthest walkable blocks in each direction from the target's
+    /// block.
     fn ramming_start(&self, sim: &mut Sim, me: usize, target: usize) -> Option<Pos> {
         let target_pos = sim.entities[target].block_pos();
         if !sim.ram_walkable(me, target_pos) {
@@ -102,7 +92,7 @@ impl PrepareRamNearestTarget {
                 possible.push(p);
             }
         }
-        // A stable sort by the squared distance from where it stands.
+        // The sort is stable, so ties keep the direction order.
         let here = sim.entities[me].block_pos();
         let dist = |p: &Pos| {
             let (dx, dy, dz) = ((p.x - here.x) as f64, (p.y - here.y) as f64, (p.z - here.z) as f64);
@@ -115,7 +105,6 @@ impl PrepareRamNearestTarget {
         })
     }
 
-    /// `chooseRamPosition`.
     fn choose_ram_position(&mut self, sim: &mut Sim, me: usize, target: usize) {
         self.reached_ram_position_timestamp = None;
         let target_pos = sim.entities[target].block_pos();
@@ -125,7 +114,7 @@ impl PrepareRamNearestTarget {
     }
 }
 
-/// `getEdgeOfBlock`: the bottom center of the target's block, half a block back toward the start.
+/// `getEdgeOfBlock`: half a block from the bottom centre of the target's block toward the start.
 fn edge_of_block(start: Pos, target: Pos) -> [f64; 3] {
     let sign = |v: i32| v.signum() as f64;
     let x = 0.5 * sign(target.x - start.x);
@@ -167,7 +156,7 @@ impl Task for PrepareRamNearestTarget {
             if time - since >= self.ram_prepare_time {
                 let at = edge_of_block(c.start, c.target_pos);
                 sim.brain_mut(me).set(Memory::RamTarget, MemoryValue::Vec3(at));
-                // `playSound(..., body.getVoicePitch())`.
+                // `playSound(..., body.getVoicePitch())` draws the pitch.
                 sim.voice_pitch(me);
                 self.ram_candidate = None;
             }
@@ -182,7 +171,6 @@ impl Task for PrepareRamNearestTarget {
     }
 }
 
-/// `RamTarget`.
 #[derive(Clone, Debug)]
 pub struct RamTarget {
     rammer: Rammer,
@@ -191,8 +179,6 @@ pub struct RamTarget {
     ram_direction: [f64; 3],
 }
 
-/// `new RamTarget(getTimeBetweenRams, ramTargeting, speed, getKnockbackForce, getImpactSound,
-/// getHornBreakSound)`: the sounds draw nothing.
 pub fn ram_target(rammer: Rammer, targeting: Targeting, speed: f32) -> Box<dyn BehaviorControl> {
     let entry =
         vec![(Memory::RamCooldownTicks, MemoryStatus::ValueAbsent), (Memory::RamTarget, MemoryStatus::ValuePresent)];
@@ -207,8 +193,7 @@ fn ram_target_pos(sim: &Sim, me: usize) -> Option<[f64; 3]> {
 }
 
 impl RamTarget {
-    /// `hasRammedHornBreakingBlock`: the block a step ahead along its horizontal motion, or the
-    /// one above that, snaps goat horns.
+    /// Tests the block a step ahead along the horizontal motion, and the one above it.
     fn rammed_horn_breaking_block(sim: &Sim, me: usize) -> bool {
         let v = sim.entities[me].vel;
         let len = (v[0] * v[0] + v[2] * v[2]).sqrt();
@@ -219,10 +204,9 @@ impl RamTarget {
         snaps(at) || snaps(at.above())
     }
 
-    /// `finishRam`: the next ram is a drawn time away (the level's generator).
     fn finish_ram(&self, sim: &mut Sim, me: usize) {
         let (lo, hi) = (self.rammer.time_between_rams)(sim, me);
-        // RANDOM: `getTimeBetweenRams.apply(body).sample(level.getRandom())`.
+        // RANDOM: this draws from the level's generator, not the mob's.
         let cooldown = super::idle::sample(&mut sim.random, lo, hi);
         let b = sim.brain_mut(me);
         b.set(Memory::RamCooldownTicks, MemoryValue::Int(cooldown));
@@ -254,7 +238,6 @@ impl Task for RamTarget {
     }
 
     fn tick(&mut self, sim: &mut Sim, me: usize, _time: i64) {
-        // `level.getNearbyEntities(LivingEntity.class, ramTargeting, body, body.getBoundingBox())`.
         let area = sim.entities[me].aabb();
         let targeting = self.targeting;
         let hit = sim
@@ -279,7 +262,8 @@ impl Task for RamTarget {
                 let boost = 0.25f32 * (level("minecraft:speed") - level("minecraft:slowness")) as f32;
                 let factor = (sim.living(me).speed * 1.65).clamp(0.2, 3.0) + boost;
                 let src = DamageSource { kind: "minecraft:mob_attack", ..src };
-                // A blocking target takes half the knockback; blocking it wears the shield again.
+                // A blocking target takes half the knockback, and blocking it wears the shield
+                // again.
                 let blocking = if sim.apply_item_blocking(j, &src, dmg).is_some() { 0.5f32 } else { 1.0 };
                 let force = (blocking * factor) as f64 * (self.rammer.knockback_force)(sim, me);
                 let [xd, _, zd] = self.ram_direction;

@@ -1,5 +1,3 @@
-//! `Brain.Packed.CODEC`: the memories a brain saves, by `MemoryMap.CODEC`.
-
 use super::memory::NEVER_EXPIRE;
 use super::{Brain, Memory, MemoryValue, PackedBrain};
 use crate::Sim;
@@ -8,24 +6,19 @@ use crate::saved::{block_pos, flag};
 use rdk_core::Pos;
 use rdk_core::nbt::Nbt;
 
-/// The codec a `MemoryModuleType` is registered with.
 #[derive(Clone, Copy)]
 enum Codec {
     Bool,
     Int,
     Long,
     Unit,
-    /// `UUIDUtil.CODEC`.
     Uuid,
-    /// `BlockPos.CODEC`.
     BlockPos,
-    /// `GlobalPos.CODEC`.
     GlobalPos,
-    /// A list of `GlobalPos.CODEC`.
     GlobalPosList,
 }
 
-/// The memories with a codec, as `MemoryModuleType` registers them.
+/// The codecs and names `MemoryModuleType` registers.
 const SAVED: &[(Memory, &str, Codec)] = &[
     (Memory::Home, "home", Codec::GlobalPos),
     (Memory::VisitedBlockPositions, "visited_block_positions", Codec::GlobalPosList),
@@ -82,8 +75,7 @@ const SAVED: &[(Memory, &str, Codec)] = &[
 ];
 
 impl Sim {
-    /// `Brain.pack()` of an entity with `brain`, written out; an entity without one has an empty
-    /// brain in the game.
+    /// `Brain.pack()`; an entity without a brain has an empty one in the game.
     pub(crate) fn saved_brain(&self, brain: Option<&Brain>) -> Nbt {
         let mut memories = Map::new();
         for (m, v, ttl) in brain.map(Brain::pack).unwrap_or_default() {
@@ -112,7 +104,6 @@ impl Sim {
         })
     }
 
-    /// `GlobalPos.CODEC` in the dimension of this level.
     fn global_pos(&self, p: Pos) -> Nbt {
         Nbt::Compound(Map::from([
             ("dimension".to_string(), Nbt::String(self.rules.dimension.id().into())),
@@ -120,14 +111,13 @@ impl Sim {
         ]))
     }
 
-    /// The memories of a saved `Brain`, for a brain to unpack. A place in another dimension is
-    /// not kept, though the game keeps it and finds it out of reach.
+    /// Drops places in another dimension; the game keeps them and finds them out of reach.
     pub(crate) fn packed_brain(&mut self, v: &Nbt, at: Pos) -> PackedBrain {
         let Nbt::Compound(m) = v else { return Vec::new() };
         let Some(Nbt::Compound(memories)) = m.get("memories") else { return Vec::new() };
         let mut packed = Vec::new();
         let mut elsewhere = false;
-        // In the order of the registry: a map has none.
+        // The order is the registry's, because a map has none.
         for (memory, name, codec) in SAVED {
             let slot = memories.get(&format!("minecraft:{name}")).or_else(|| memories.get(*name));
             let Some(Nbt::Compound(slot)) = slot else { continue };
@@ -143,7 +133,8 @@ impl Sim {
                 here.then_some(pos)
             };
             let value = match codec {
-                // `NbtOps.getBooleanValue` takes any number but 0, not the byte `getBoolean` takes.
+                // `NbtOps.getBooleanValue` takes any number but 0, unlike `getBoolean`, which takes
+                // a byte.
                 Codec::Bool => crate::load::number(value).map(|n| MemoryValue::Bool(n != 0.0)),
                 Codec::Int => crate::load::int(value).map(MemoryValue::Int),
                 Codec::Long => input.long("value").map(MemoryValue::Long),
@@ -169,7 +160,6 @@ impl Sim {
 mod tests {
     use super::*;
 
-    /// Every memory `Memory::can_serialize` names has its codec here, and no other.
     #[test]
     fn the_saved_memories_are_those_with_a_codec() {
         for m in Memory::ALL {
@@ -177,7 +167,7 @@ mod tests {
         }
     }
 
-    /// `Codec.BOOL` by `NbtOps.getBooleanValue`: `doubleValue() != 0.0`, whatever the low byte.
+    /// `NbtOps.getBooleanValue` tests `doubleValue() != 0.0`, whatever the low byte.
     #[test]
     fn a_saved_boolean_is_any_number_but_zero() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.rdk/instances/josanism/game.json");

@@ -1,6 +1,3 @@
-//! Goals of fighting: `MeleeAttackGoal` (and `ZombieAttackGoal`), `LeapAtTargetGoal`,
-//! `MoveTowardsTargetGoal`, `OcelotAttackGoal`.
-
 use crate::Sim;
 use crate::goal_basics;
 use crate::mob::goal::{Flags, Goal};
@@ -8,20 +5,17 @@ use crate::mob::util::{adjusted_tick_delay, dist_sqr, reduced_tick_delay};
 use crate::path::Path;
 
 impl Sim {
-    /// `navigation.createPath(entity, reach)`.
     pub fn mob_create_path_to(&mut self, i: usize, j: usize, reach: i32) -> Option<Path> {
         let target = self.entities[j].block_pos();
         let i = self.mob_steered(i);
         self.with_nav(i, |sim, nav, pm, r| nav.create_path_to_entity(sim, pm, r, target, reach))
     }
 
-    /// `navigation.moveTo(path, speed)`.
     pub fn mob_move_to_path(&mut self, i: usize, path: Option<Path>, speed: f64) -> bool {
         let i = self.mob_steered(i);
         self.with_nav(i, |sim, nav, pm, _| nav.move_to_path(sim, pm, path, speed))
     }
 
-    /// `navigation.moveTo(entity, reach, speed)`.
     pub fn mob_move_to_entity_within(&mut self, i: usize, j: usize, reach: i32, speed: f64) -> bool {
         let target = self.entities[j].block_pos();
         let i = self.mob_steered(i);
@@ -29,8 +23,6 @@ impl Sim {
     }
 }
 
-/// `MeleeAttackGoal`: chases the target along a path, recomputed now and then, and hits it when
-/// in reach and in sight, every `attack_interval` ticks (20 but for a frostbite's).
 #[derive(Clone, Debug)]
 pub struct MeleeAttackGoal {
     pub speed_modifier: f64,
@@ -57,7 +49,6 @@ impl MeleeAttackGoal {
         }
     }
 
-    /// `canPerformAttack`.
     fn can_perform_attack(&self, sim: &mut Sim, me: usize, t: usize) -> bool {
         self.ticks_until_next_attack <= 0 && sim.mob_within_melee_range(me, t) && sim.mob_has_line_of_sight(me, t)
     }
@@ -105,7 +96,7 @@ impl Goal for MeleeAttackGoal {
     }
 
     fn stop(&mut self, sim: &mut Sim, me: usize) {
-        // `EntitySelector.NO_CREATIVE_OR_SPECTATOR`: a creative or spectator player is let go.
+        // `EntitySelector.NO_CREATIVE_OR_SPECTATOR`.
         if let Some(t) = sim.mob_target(me)
             && sim.is_player(t)
             && (sim.is_spectator(t) || sim.is_creative(t))
@@ -128,12 +119,10 @@ impl Goal for MeleeAttackGoal {
         if seen && self.ticks_until_next_path_recalculation <= 0 {
             let tp = sim.entities[t].pos;
             let recalc = self.pathed_target == [0.0; 3] || dist_sqr(tp, self.pathed_target) >= 1.0 || {
-                // RANDOM: `this.mob.getRandom().nextFloat() < 0.05F`.
                 sim.entities[me].random.next_float() < 0.05
             };
             if recalc {
                 self.pathed_target = tp;
-                // RANDOM: `4 + this.mob.getRandom().nextInt(7)`.
                 self.ticks_until_next_path_recalculation = 4 + sim.entities[me].random.next_int(7);
                 let d = sim.dist_sqr_between(me, t);
                 if d > 1024.0 {
@@ -149,7 +138,6 @@ impl Goal for MeleeAttackGoal {
             }
         }
         self.ticks_until_next_attack = (self.ticks_until_next_attack - 1).max(0);
-        // `checkAndPerformAttack`.
         if self.can_perform_attack(sim, me, t) {
             self.ticks_until_next_attack = adjusted_tick_delay(true, self.attack_interval);
             sim.mob_do_hurt_target(me, t);
@@ -157,7 +145,6 @@ impl Goal for MeleeAttackGoal {
     }
 }
 
-/// `LeapAtTargetGoal`: jumps at a target 2 to 4 blocks away.
 #[derive(Clone, Debug)]
 pub struct LeapAtTargetGoal {
     target: Option<u64>,
@@ -191,7 +178,6 @@ impl Goal for LeapAtTargetGoal {
         if !sim.entities[me].on_ground {
             return false;
         }
-        // RANDOM: `this.mob.getRandom().nextInt(reducedTickDelay(5)) == 0`.
         sim.entities[me].random.next_int(reduced_tick_delay(5)) == 0
     }
 
@@ -213,8 +199,6 @@ impl Goal for LeapAtTargetGoal {
     }
 }
 
-/// `ZombieAttackGoal`: a [`MeleeAttackGoal`] that raises the zombie's arms (`setAggressive`)
-/// once it has chased 5 ticks and is past half its attack interval.
 #[derive(Clone, Debug)]
 pub struct ZombieAttackGoal {
     pub base: MeleeAttackGoal,
@@ -222,12 +206,10 @@ pub struct ZombieAttackGoal {
 }
 
 impl ZombieAttackGoal {
-    /// `new ZombieAttackGoal(zombie, speedModifier, trackTarget)`.
     pub fn new(speed_modifier: f64, track_target: bool) -> ZombieAttackGoal {
         ZombieAttackGoal { base: MeleeAttackGoal::new(speed_modifier, track_target), raise_arm_ticks: 0 }
     }
 
-    /// `new ZombieAttackGoal(zombie, speedModifier, trackTarget, attackInterval)`.
     pub fn with_interval(speed_modifier: f64, track_target: bool, attack_interval: i32) -> ZombieAttackGoal {
         let mut goal = ZombieAttackGoal::new(speed_modifier, track_target);
         goal.base.attack_interval = attack_interval;
@@ -273,8 +255,6 @@ impl Goal for ZombieAttackGoal {
     }
 }
 
-/// `MoveTowardsTargetGoal`: walks toward its target, when within `within`, a random spot at a
-/// time.
 #[derive(Clone, Debug)]
 pub struct MoveTowardsTargetGoal {
     target: Option<u64>,
@@ -284,7 +264,6 @@ pub struct MoveTowardsTargetGoal {
 }
 
 impl MoveTowardsTargetGoal {
-    /// `new MoveTowardsTargetGoal(mob, speedModifier, within)`.
     pub fn new(speed_modifier: f64, within: f32) -> MoveTowardsTargetGoal {
         MoveTowardsTargetGoal { target: None, wanted: [0.0; 3], speed_modifier, within }
     }
@@ -326,8 +305,6 @@ impl Goal for MoveTowardsTargetGoal {
     }
 }
 
-/// `OcelotAttackGoal`: runs at its target, faster when close, slower further off, and bites it
-/// every 20 ticks within twice its width.
 #[derive(Clone, Debug, Default)]
 pub struct OcelotAttackGoal {
     target: Option<u64>,

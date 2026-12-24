@@ -1,14 +1,9 @@
-//! Spears in a brain (piglins): `SpearApproach`, `SpearAttack` and `SpearRetreat`, which take
-//! turns by `SPEAR_STATUS`; and what they share with `SpearUseGoal`.
-
 use crate::Sim;
 use crate::living::Slot;
 use crate::mob::brain::behavior::{Behavior, BehaviorControl, Task};
 use crate::mob::brain::memory::{Memory, MemoryStatus, MemoryValue, PositionTracker, SpearStatus};
 
-/// `KineticWeapon.computeDamageUseDuration` of a spear: `(int)(delay * 20)` plus
-/// `(int)(damageTime * 20)`, from `Items`' `spear(...)` arguments; `None` for an item with no
-/// `KINETIC_WEAPON`.
+/// `KineticWeapon.computeDamageUseDuration`, from the `spear(...)` arguments in `Items`.
 pub fn kinetic_weapon_use_duration(item: &str) -> Option<i32> {
     let (delay, damage_time): (f32, f32) = match item {
         "minecraft:wooden_spear" => (0.75, 15.0),
@@ -24,12 +19,10 @@ pub fn kinetic_weapon_use_duration(item: &str) -> Option<i32> {
 }
 
 impl Sim {
-    /// Whether mob `i`'s main hand holds an item with `KINETIC_WEAPON` (a spear).
     pub fn mob_holds_kinetic_weapon(&self, i: usize) -> bool {
         self.living(i).item(Slot::MainHand).is_some_and(|s| kinetic_weapon_use_duration(&s.item).is_some())
     }
 
-    /// `getRootVehicle() instanceof Mob m ? m.chargeSpeedModifier() : 1.0F`.
     pub fn root_vehicle_charge_speed(&self, i: usize) -> f32 {
         let mut k = i;
         while let Some(v) = self.entities[k].vehicle.and_then(|u| self.index_of(u)) {
@@ -38,7 +31,6 @@ impl Sim {
         if k != i && self.is_mob(k) { self.mob_kind(k).charge_speed_modifier(self, k) } else { 1.0 }
     }
 
-    /// `LandRandomPos.getPosAway(mob, min, max, 7, from)`, from the mob's generator.
     pub fn spear_pos_away(&mut self, me: usize, min: f64, max: f64, from: [f64; 3]) -> Option<[f64; 3]> {
         self.with_nav(me, |s, nav, pm, r| {
             crate::path::land_pos_away_between(s, pm, nav, r, min, max, 7, from, &mut |p| s.walk_target_value(me, p) as f64)
@@ -59,16 +51,12 @@ impl Sim {
     }
 }
 
-/// `SpearApproach`: with a spear and an attack target, it walks up to the target until it is
-/// within `approachDistance`, then sets the status to charging.
 #[derive(Clone, Debug)]
 pub struct SpearApproach {
     pub speed: f64,
     pub approach_distance_sq: f32,
 }
 
-/// `new SpearApproach(speedModifierWhenRepositioning, approachDistance)`: `Behavior`'s default 60
-/// ticks, but it never times out.
 pub fn spear_approach(speed: f64, approach_distance: f32) -> Box<dyn BehaviorControl> {
     let entry = vec![(Memory::SpearStatus, MemoryStatus::ValueAbsent)];
     let t = SpearApproach { speed, approach_distance_sq: approach_distance * approach_distance };
@@ -111,8 +99,6 @@ impl Task for SpearApproach {
     }
 }
 
-/// `SpearAttack`: charging, it holds the spear down for the weapon's time and runs at the
-/// target, then off to a point six or seven blocks past it, and again; then it retreats.
 #[derive(Clone, Debug)]
 pub struct SpearAttack {
     pub charging_speed: f64,
@@ -120,8 +106,6 @@ pub struct SpearAttack {
     pub in_range_radius_sq: f32,
 }
 
-/// `new SpearAttack(speedWhenCharging, speedWhenRepositioning, targetInRangeRadius)`: never
-/// times out.
 pub fn spear_attack(charging_speed: f64, repositioning_speed: f64, in_range_radius: f32) -> Box<dyn BehaviorControl> {
     let entry = vec![(Memory::SpearStatus, MemoryStatus::ValuePresent)];
     let t = SpearAttack { charging_speed, repositioning_speed, in_range_radius_sq: in_range_radius * in_range_radius };
@@ -195,14 +179,11 @@ impl Task for SpearAttack {
     }
 }
 
-/// `SpearRetreat`: retreating, it runs to a point nine to eleven blocks from the target for up
-/// to 100 ticks, then the status is cleared for another approach.
 #[derive(Clone, Debug)]
 pub struct SpearRetreat {
     pub speed: f64,
 }
 
-/// `new SpearRetreat(speedModifierWhenRepositioning)`: 100 ticks.
 pub fn spear_retreat(speed: f64) -> Box<dyn BehaviorControl> {
     let entry = vec![(Memory::SpearStatus, MemoryStatus::ValuePresent)];
     Behavior::new(SpearRetreat { speed }, entry, 100, 100).boxed()

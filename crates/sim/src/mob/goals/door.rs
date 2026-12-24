@@ -1,6 +1,3 @@
-//! Goals of doors: `DoorInteractGoal` (the shared part, [`DoorInteract`]), `OpenDoorGoal`,
-//! `BreakDoorGoal`.
-
 use crate::Sim;
 use crate::blocks::{Kind, P};
 use crate::goal_basics;
@@ -10,7 +7,6 @@ use crate::path::closer_to_center_than;
 use crate::vibration::Source;
 use rdk_core::Pos;
 
-/// `DoorBlock.isWoodenDoor(level, pos)`: a door that opens by hand.
 pub fn is_wooden_door(sim: &Sim, pos: Pos) -> bool {
     let s = sim.get(pos);
     sim.p.kind(s) == Kind::Door
@@ -24,7 +20,6 @@ pub fn is_wooden_door(sim: &Sim, pos: Pos) -> bool {
             .unwrap_or(true)
 }
 
-/// `DoorInteractGoal`'s state: the door on the mob's path and which side of it the mob was.
 #[derive(Clone, Debug, Default)]
 pub struct DoorInteract {
     pub door_pos: Pos,
@@ -35,7 +30,7 @@ pub struct DoorInteract {
 }
 
 impl DoorInteract {
-    /// `isOpen`: forgets the door if it is gone.
+    /// Forgets the door if it is gone.
     pub fn is_open(&mut self, sim: &Sim) -> bool {
         if !self.has_door {
             return false;
@@ -48,8 +43,7 @@ impl DoorInteract {
         sim.p.flag(s, P::Open)
     }
 
-    /// `setOpen`: `DoorBlock.setOpen(mob, ...)`, which sets the block with flags 10, plays the
-    /// sound and sends `BLOCK_OPEN` or `BLOCK_CLOSE` from the mob.
+    /// `DoorBlock.setOpen`, with block flags 10.
     pub fn set_open(&self, sim: &mut Sim, me: usize, open: bool) {
         if !self.has_door {
             return;
@@ -64,8 +58,6 @@ impl DoorInteract {
         sim.open_sound(self.door_pos, open, Some(Source::Entity(uid)));
     }
 
-    /// `DoorInteractGoal.canUse`: bumping into something with a path, a wooden door on one of
-    /// the next nodes within 1.5 blocks across, or right above the mob's feet.
     pub fn can_use(&mut self, sim: &Sim, me: usize) -> bool {
         if !sim.mob_has_ground_nav(me) || !sim.entities[me].horizontal_collision {
             return false;
@@ -90,12 +82,10 @@ impl DoorInteract {
         self.has_door
     }
 
-    /// `DoorInteractGoal.canContinueToUse`.
     pub fn can_continue_to_use(&self) -> bool {
         !self.passed
     }
 
-    /// `DoorInteractGoal.start`: which way the door lies from the mob.
     pub fn start(&mut self, sim: &Sim, me: usize) {
         self.passed = false;
         let p = sim.entities[me].pos;
@@ -103,7 +93,6 @@ impl DoorInteract {
         self.door_open_dir_z = (self.door_pos.z as f64 + 0.5 - p[2]) as f32;
     }
 
-    /// `DoorInteractGoal.tick`: passed once the door lies the other way.
     pub fn tick(&mut self, sim: &Sim, me: usize) {
         let p = sim.entities[me].pos;
         let x = (self.door_pos.x as f64 + 0.5 - p[0]) as f32;
@@ -115,9 +104,8 @@ impl DoorInteract {
     }
 }
 
-/// `OpenDoorGoal`: opens a wooden door in the way, and with `closeDoorAfter`, closes it again 20
-/// ticks later. Its `start` does not call `DoorInteractGoal.start`, so the door's direction
-/// stays as it was (never set) and the mob never counts as past the door.
+/// In the game, `start` does not call `DoorInteractGoal.start`, so the door's direction is never
+/// set and the mob never counts as past the door.
 #[derive(Clone, Debug)]
 pub struct OpenDoorGoal {
     pub base: DoorInteract,
@@ -126,7 +114,6 @@ pub struct OpenDoorGoal {
 }
 
 impl OpenDoorGoal {
-    /// `new OpenDoorGoal(mob, closeDoorAfter)`.
     pub fn new(close_door_after: bool) -> OpenDoorGoal {
         OpenDoorGoal { base: DoorInteract::default(), close_door: close_door_after, forget_time: 0 }
     }
@@ -166,11 +153,9 @@ impl Goal for OpenDoorGoal {
     }
 }
 
-/// `Predicate<Difficulty>`, by `Difficulty.getId` (0 peaceful to 3 hard).
+/// Takes `Difficulty.getId`, 0 (peaceful) to 3 (hard).
 pub type DifficultyTest = fn(i32) -> bool;
 
-/// `BreakDoorGoal`: with mob griefing on and a difficulty it likes, hammers at a closed wooden
-/// door in the way for 240 ticks (or longer) and breaks it.
 #[derive(Clone, Debug)]
 pub struct BreakDoorGoal {
     pub base: DoorInteract,
@@ -181,7 +166,6 @@ pub struct BreakDoorGoal {
 }
 
 impl BreakDoorGoal {
-    /// `new BreakDoorGoal(mob, validDifficulties)`.
     pub fn new(valid_difficulties: DifficultyTest) -> BreakDoorGoal {
         BreakDoorGoal {
             base: DoorInteract::default(),
@@ -192,12 +176,11 @@ impl BreakDoorGoal {
         }
     }
 
-    /// `new BreakDoorGoal(mob, seconds, validDifficulties)`: the "seconds" are ticks.
+    /// The `seconds` of the game are in fact ticks.
     pub fn with_time(seconds: i32, valid_difficulties: DifficultyTest) -> BreakDoorGoal {
         BreakDoorGoal { door_break_time: seconds, ..BreakDoorGoal::new(valid_difficulties) }
     }
 
-    /// `getDoorBreakTime`.
     pub fn door_break_time(&self) -> i32 {
         240.max(self.door_break_time)
     }
@@ -246,8 +229,8 @@ impl Goal for BreakDoorGoal {
 
     fn tick(&mut self, sim: &mut Sim, me: usize) {
         self.base.tick(sim, me);
-        // RANDOM: `this.mob.getRandom().nextInt(20) == 0`: the hammering sound (level event
-        // 1019) and an arm swing, neither of which draws.
+        // RANDOM: the draw decides on a sound (level event 1019) and an arm swing, which draw
+        // nothing more.
         let _ = sim.entities[me].random.next_int(20) == 0;
         self.break_time += 1;
         // `destroyBlockProgress` only tells clients how far along the door is.
@@ -257,7 +240,7 @@ impl Goal for BreakDoorGoal {
         }
         if self.break_time == self.door_break_time() && self.valid_difficulty(sim) {
             sim.remove_block(self.base.door_pos, false);
-            // Level events 1021 and 2001: the break sound and particles, for clients.
+            // Level events 1021 and 2001, the break sound and particles, are only for clients.
         }
     }
 }

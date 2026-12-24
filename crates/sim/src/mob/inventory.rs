@@ -1,15 +1,10 @@
-//! What a player keeps and takes in: its `Inventory` (36 slots, the selected one being the main
-//! hand, then the armor and the off hand), its `FoodData`, its experience, and what its own
-//! tick touches (`Player.aiStep`'s `touch`): items and arrows it picks up, experience orbs it
-//! takes (mending first), cube mobs and pufferfish that hurt it.
-
 use crate::Sim;
 use crate::entity::EntityKind;
 use crate::living::{DamageSource, Slot};
 use crate::world::Stack;
 
-/// `Inventory`: the 36 slots of `items` (the hotbar is 0 to 8) and the selected one. The
-/// selected slot's item is kept as the player's main hand item; its place here stays empty.
+/// The hotbar is 0 to 8. The selected item is kept as the player's main hand item, and its place
+/// here stays empty.
 #[derive(Clone, Debug)]
 pub struct Inventory {
     pub items: Vec<Option<Stack>>,
@@ -22,7 +17,6 @@ impl Default for Inventory {
     }
 }
 
-/// `FoodData`: food level, saturation, exhaustion and the regeneration timer.
 #[derive(Clone, Copy, Debug)]
 pub struct FoodData {
     pub food_level: i32,
@@ -38,25 +32,20 @@ impl Default for FoodData {
 }
 
 impl FoodData {
-    /// `eat(foodLevelModifier, saturationModifier)`: the saturation is twice their product.
     pub fn eat(&mut self, food: i32, saturation_modifier: f32) {
         self.add(food, food as f32 * saturation_modifier * 2.0);
     }
 
-    /// `add(food, saturation)`: up to 20, with no more saturation than food.
     pub fn add(&mut self, food: i32, saturation: f32) {
         self.food_level = (food + self.food_level).clamp(0, 20);
         self.saturation = (saturation + self.saturation).clamp(0.0, self.food_level as f32);
     }
 
-    /// `addExhaustion`: at most 40.
     pub fn add_exhaustion(&mut self, amount: f32) {
         self.exhaustion = (self.exhaustion + amount).min(40.0);
     }
 }
 
-/// A player's experience: `experienceLevel`, `experienceProgress`, `totalExperience` and its
-/// score.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Experience {
     pub level: i32,
@@ -66,7 +55,6 @@ pub struct Experience {
 }
 
 impl Experience {
-    /// `getXpNeededForNextLevel`.
     pub fn needed_for_next_level(&self) -> i32 {
         if self.level >= 30 {
             112 + (self.level - 30) * 9
@@ -77,7 +65,6 @@ impl Experience {
         }
     }
 
-    /// `giveExperienceLevels`: below nothing it all goes. (The level-up sound has no draw.)
     pub(crate) fn give_levels(&mut self, amount: i32) {
         self.level = self.level.saturating_add(amount);
         if self.level < 0 {
@@ -87,11 +74,10 @@ impl Experience {
         }
     }
 
-    /// `giveExperiencePoints`.
     pub fn give_points(&mut self, i: i32) {
         self.score = self.score.wrapping_add(i);
         self.progress += i as f32 / self.needed_for_next_level() as f32;
-        // `Mth.clamp` of a sum that has already gone round.
+        // The game clamps the sum after it has overflowed.
         self.total = self.total.wrapping_add(i).max(0);
         while self.progress < 0.0 {
             let remaining = self.progress * self.needed_for_next_level() as f32;
@@ -111,7 +97,7 @@ impl Experience {
     }
 }
 
-/// `Inventory.EQUIPMENT_SLOT_MAPPING`: the slots past the 36.
+/// `Inventory.EQUIPMENT_SLOT_MAPPING`.
 fn equipment_slot(slot: usize) -> Option<Slot> {
     match slot {
         36 => Some(Slot::Feet),
@@ -125,13 +111,12 @@ fn equipment_slot(slot: usize) -> Option<Slot> {
     }
 }
 
-/// `ItemStack.isSameItemSameComponents`.
 pub(crate) fn same_item_same_components(a: &Stack, b: &Stack) -> bool {
     a.item == b.item && crate::mob::equipment::components(a) == crate::mob::equipment::components(b)
 }
 
 impl Sim {
-    /// `Inventory.getItem(slot)` of player `i`: the selected slot is the main hand.
+    /// The selected slot is the main hand.
     pub(crate) fn inv_get(&self, i: usize, slot: usize) -> Option<Stack> {
         let l = self.living(i);
         let p = l.player.as_ref()?;
@@ -145,7 +130,6 @@ impl Sim {
         .filter(|s| s.count > 0)
     }
 
-    /// `Inventory.setItem(slot, stack)` of player `i`.
     pub(crate) fn inv_set(&mut self, i: usize, slot: usize, st: Option<Stack>) {
         let st = st.filter(|s| s.count > 0);
         let selected = self.living(i).player.as_ref().map_or(0, |p| p.inventory.selected);
@@ -166,13 +150,13 @@ impl Sim {
         }
     }
 
-    /// The 36 slots and then 36 to 42, as `Inventory.getItem` gives them, of player `uid`.
+    /// The 36 slots and then slots 36 to 42 of [`equipment_slot`].
     pub fn player_inventory(&self, uid: u64) -> Vec<Option<Stack>> {
         let Some(i) = self.index_of(uid).filter(|&i| self.is_player(i)) else { return Vec::new() };
         (0..43).map(|s| self.inv_get(i, s)).collect()
     }
 
-    /// Puts `st` in slot `slot` (0 to 42) of player `uid`'s inventory.
+    /// `slot` is 0 to 42.
     pub fn set_player_inventory_slot(&mut self, uid: u64, slot: usize, st: Option<Stack>) -> bool {
         let Some(i) = self.index_of(uid).filter(|&i| self.is_player(i)) else { return false };
         if slot > 42 {
@@ -182,7 +166,6 @@ impl Sim {
         true
     }
 
-    /// Player `uid`'s food data and experience.
     pub fn player_food(&self, uid: u64) -> Option<FoodData> {
         self.living_by_id(uid)?.player.as_ref().map(|p| p.food)
     }
@@ -191,24 +174,20 @@ impl Sim {
         self.living_by_id(uid)?.player.as_ref().map(|p| p.experience)
     }
 
-    /// Sets player `uid`'s food data, as `/data` would.
     pub fn set_player_food(&mut self, uid: u64, food: FoodData) -> bool {
         let Some(p) = self.living_by_id_mut(uid).and_then(|l| l.player.as_mut()) else { return false };
         p.food = food;
         true
     }
 
-    /// `Container.getMaxStackSize(stack)`: the stack's, and at most 99.
     fn inv_max_stack(st: &Stack) -> u32 {
         st.max.min(99)
     }
 
-    /// `ItemStack.isStackable`.
     pub(crate) fn stackable(&self, st: &Stack) -> bool {
         st.max > 1 && !(crate::mob::equipment::damageable(self, st) && self.damage_value(st) > 0)
     }
 
-    /// `hasRemainingSpaceForItem`.
     fn inv_has_room_for(&self, slot: &Option<Stack>, new: &Stack) -> bool {
         slot.as_ref().is_some_and(|s| {
             same_item_same_components(s, new) && self.stackable(s) && s.count < Self::inv_max_stack(s)
@@ -227,19 +206,17 @@ impl Sim {
         (0..36).find(|&s| self.inv_has_room_for(&self.inv_get(i, s), new))
     }
 
-    /// `getFreeSlot`: the first empty of the 36.
     pub(crate) fn inv_free_slot(&self, i: usize) -> Option<usize> {
         (0..36).find(|&s| self.inv_get(i, s).is_none())
     }
 
-    /// `addResource(slot, stack)`: what does not fit.
+    /// Returns the count that does not fit.
     pub(crate) fn inv_add_resource_at(&mut self, i: usize, slot: usize, st: &Stack) -> u32 {
         let mut count = st.count;
         let mut there = self.inv_get(i, slot).unwrap_or_else(|| Stack { count: 0, ..st.clone() });
         let room = Self::inv_max_stack(&there).saturating_sub(there.count);
         let add = count.min(room);
         if add == 0 {
-            // An empty slot was filled with nothing: it stays empty.
             return count;
         }
         count -= add;
@@ -248,7 +225,6 @@ impl Sim {
         count
     }
 
-    /// `addResource(stack)`: a slot with room, else a free one.
     fn inv_add_resource(&mut self, i: usize, st: &Stack) -> u32 {
         match self.inv_slot_with_room(i, st).or_else(|| self.inv_free_slot(i)) {
             Some(slot) => self.inv_add_resource_at(i, slot, st),
@@ -256,9 +232,8 @@ impl Sim {
         }
     }
 
-    /// `Inventory.add(stack)` of player `i`: a damaged item goes whole into a free slot; any
-    /// other fills slots with room, then free ones, as long as some goes in. What went in leaves
-    /// `st`; a creative player takes all. Whether any went in.
+    /// `Inventory.add`: takes what goes in out of `st`, and returns whether any did. A creative
+    /// player takes all.
     pub(crate) fn inventory_add(&mut self, i: usize, st: &mut Stack) -> bool {
         if st.count == 0 || st.item == "minecraft:air" {
             return false;
@@ -292,14 +267,12 @@ impl Sim {
         st.count < last
     }
 
-    /// `FoodData.eat` of player `i`.
     pub(crate) fn player_eat(&mut self, i: usize, food: i32, saturation_modifier: f32) {
         if let Some(p) = self.living_mut(i).player.as_mut() {
             p.food.eat(food, saturation_modifier);
         }
     }
 
-    /// `Player.causeFoodExhaustion`: none for an invulnerable (creative) player.
     pub(crate) fn player_exhaust(&mut self, i: usize, amount: f32) {
         if self.is_creative(i) {
             return;
@@ -309,15 +282,12 @@ impl Sim {
         }
     }
 
-    /// `DamageSource.getFoodExhaustion`: the damage type's `exhaustion`.
     pub(crate) fn damage_exhaustion(&self, kind: &str) -> f32 {
         self.p.data.damage_types.get(kind).and_then(|t| t.get("exhaustion")).and_then(|v| v.as_f64()).unwrap_or(0.0)
             as f32
     }
 
-    /// `ServerPlayer.tickRegeneration`, at the start of `Player.aiStep`: on peaceful with
-    /// natural regeneration, a heart and a point of saturation every second, and food every
-    /// half second it is wanted.
+    /// `ServerPlayer.tickRegeneration`, at the start of `Player.aiStep`.
     pub(crate) fn player_tick_regeneration(&mut self, i: usize) {
         if self.difficulty_id() != 0 || !self.rules.natural_health_regeneration {
             return;
@@ -342,9 +312,7 @@ impl Sim {
         }
     }
 
-    /// `FoodData.tick`, after `Player.tick` in `ServerPlayer.doTick`: exhaustion wears
-    /// saturation then food; a hurt player heals from saturation when full, slowly when well
-    /// fed, and starves at nothing.
+    /// `FoodData.tick`, after `Player.tick` in `ServerPlayer.doTick`.
     pub(crate) fn player_food_tick(&mut self, i: usize) {
         let peaceful = self.difficulty_id() == 0;
         let hard = self.difficulty_id() == 3;
@@ -390,7 +358,7 @@ impl Sim {
         } else {
             f.tick_timer = 0;
         }
-        // The heal comes before the exhaustion it costs is kept, as `heal` then `addExhaustion`.
+        // The heal comes before the exhaustion it costs is kept, as in the game.
         if heal > 0.0 {
             self.living_heal(i, heal);
         }
@@ -403,9 +371,8 @@ impl Sim {
         }
     }
 
-    /// The end of `Player.aiStep`: a living, non-spectator player touches what is near it
-    /// (`touch`, which is `playerTouch`), and one experience orb among those near, drawn from
-    /// its generator.
+    /// The end of `Player.aiStep`: the player touches everything near it, but only one of the
+    /// experience orbs.
     pub(crate) fn player_touch_around(&mut self, i: usize) {
         if self.living(i).health <= 0.0 || self.is_spectator(i) {
             return;
@@ -438,7 +405,6 @@ impl Sim {
             }
         }
         if !orbs.is_empty() {
-            // RANDOM: `Util.getRandom(orbs, this.random)`.
             let n = self.entities[i].random.next_int(orbs.len() as i32) as usize;
             if let Some(j) = self.index_of(orbs[n]) {
                 self.orb_player_touch(j, i);
@@ -446,7 +412,7 @@ impl Sim {
         }
     }
 
-    /// `Entity.playerTouch` of entity `j` by player `i`, for the types that do anything.
+    /// Covers only the types that do anything.
     fn player_touch(&mut self, i: usize, j: usize) {
         match &self.entities[j].kind {
             EntityKind::Item { .. } => self.item_player_touch(j, i),
@@ -463,8 +429,6 @@ impl Sim {
         }
     }
 
-    /// `ItemEntity.playerTouch`: with no pickup delay left, what fits goes into the inventory;
-    /// an emptied item entity is gone.
     fn item_player_touch(&mut self, j: usize, i: usize) {
         let EntityKind::Item { stack, pickup_delay, .. } = &self.entities[j].kind else { return };
         let mine = self.entities[j].target.is_none_or(|u| u == self.entities[i].uid);
@@ -474,7 +438,7 @@ impl Sim {
         let mut st = stack.clone();
         let (item, count) = (st.item.clone(), st.count);
         let added = self.inventory_add(i, &mut st);
-        // `Inventory.add` works on the entity's own stack, and is false when only a part fitted.
+        // `Inventory.add` changes the entity's own stack even when it returns false.
         if let EntityKind::Item { stack, .. } = &mut self.entities[j].kind {
             stack.count = st.count;
         }
@@ -486,9 +450,8 @@ impl Sim {
         }
     }
 
-    /// `AbstractArrow.playerTouch`: an arrow in the ground (or passing through blocks) and done
-    /// shaking is picked up as its `pickup` allows (`tryPickup`); a trident only by its owner or
-    /// when it has none, and a returning one by its owner whatever its `pickup`.
+    /// `AbstractArrow.playerTouch`. Only its owner picks up a trident that has one, and the owner
+    /// takes a returning trident whatever its `pickup`.
     fn arrow_player_touch(&mut self, j: usize, i: usize) {
         let EntityKind::Arrow { in_ground, shake, pickup, stack, trident, .. } = &self.entities[j].kind else { return };
         let (in_ground, shake, pickup, stack, is_trident) = (*in_ground, *shake, *pickup, stack.clone(), trident.is_some());
@@ -515,9 +478,6 @@ impl Sim {
         }
     }
 
-    /// `ExperienceOrb.playerTouch`: once the player's `takeXpDelay` is out, it is set to 2, one
-    /// of the orb's count is taken, mending repairs with it first, and what is left is the
-    /// player's experience.
     pub(crate) fn orb_player_touch(&mut self, j: usize, i: usize) {
         let EntityKind::ExperienceOrb { value, .. } = self.entities[j].kind else { return };
         let Some(p) = self.living_mut(i).player.as_mut() else { return };
@@ -539,10 +499,6 @@ impl Sim {
         }
     }
 
-    /// `ExperienceOrb.repairPlayerItems`: a damaged item with `repair_with_xp` worn in a slot
-    /// its enchantment covers, drawn from the player's generator, is repaired by what the
-    /// experience is worth to it (`modifyDurabilityToRepairFromXp`); what that left over goes
-    /// round again.
     fn repair_player_items(&mut self, i: usize, amount: i32) -> i32 {
         let mut picks = Vec::new();
         for slot in Slot::ALL {
@@ -559,7 +515,6 @@ impl Sim {
         if picks.is_empty() {
             return amount;
         }
-        // RANDOM: `Util.getRandomSafe(items, source.getRandom())`.
         let n = self.entities[i].random.next_int(picks.len() as i32) as usize;
         let slot = picks[n];
         let mut st = self.living(i).item(slot).cloned().expect("a damaged item");

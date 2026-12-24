@@ -1,10 +1,5 @@
-//! Goals of villages: where `MoveBackToVillageGoal` and `GolemRandomStrollInVillageGoal` go (both
-//! are [`RandomStrollGoal`](super::RandomStrollGoal)s), `MoveThroughVillageGoal`,
-//! `StrollThroughVillageGoal`, `OfferFlowerGoal`, `DefendVillageTargetGoal`,
-//! `TradeWithPlayerGoal`.
-//!
-//! Villages come from the points of interest the simulator keeps ([`crate::poi`]):
-//! [`sections_to_village`] is `PoiManager.sectionsToVillage`, 0 to 7.
+//! The positions of the village strolls belong to [`RandomStrollGoal`](super::RandomStrollGoal).
+//! Villages come from the points of interest in [`crate::poi`].
 
 use super::TargetGoal;
 use crate::Sim;
@@ -17,18 +12,16 @@ use crate::mob::util::{adjusted_tick_delay, reduced_tick_delay};
 use crate::path::{Path, closer_to_center_than, containing};
 use rdk_core::Pos;
 
-/// `ServerLevel.sectionsToVillage(section)`: how many sections (Chebyshev) away the nearest
-/// section with an occupied village point of interest is, 7 for none within 6.
+/// The Chebyshev distance to the nearest section with an occupied village point of interest, or 7
+/// for none within 6.
 pub fn sections_to_village(sim: &Sim, section: Pos) -> i32 {
     sim.poi_section_distance_to_village((section.x, section.y, section.z))
 }
 
-/// `ServerLevel.isVillage(pos)`: `isCloseToVillage(pos, 1)`.
 pub fn is_village(sim: &Sim, pos: Pos) -> bool {
     is_close_to_village(sim, pos, 1)
 }
 
-/// `ServerLevel.isCloseToVillage(pos, sections)`.
 pub fn is_close_to_village(sim: &Sim, pos: Pos, sections: i32) -> bool {
     sections <= 6 && sections_to_village(sim, section_of(pos)) <= sections
 }
@@ -38,14 +31,12 @@ fn section_bottom_center(s: (i32, i32, i32)) -> [f64; 3] {
     [(s.0 * 16 + 8) as f64 + 0.5, (s.1 * 16 + 8) as f64, (s.2 * 16 + 8) as f64 + 0.5]
 }
 
-/// `SectionPos.of(pos)`.
 fn section_of(pos: Pos) -> Pos {
     Pos::new(pos.x >> 4, pos.y >> 4, pos.z >> 4)
 }
 
-/// `Level.getHeightmapPos(MOTION_BLOCKING_NO_LEAVES, pos)`: the block above the highest one in
-/// the column that blocks motion (not cobwebs or bamboo saplings) or holds a fluid, and is not
-/// leaves.
+/// `Level.getHeightmapPos(MOTION_BLOCKING_NO_LEAVES, pos)`. Cobwebs and bamboo saplings are solid
+/// but do not block motion.
 pub fn motion_blocking_no_leaves(sim: &Sim, pos: Pos) -> Pos {
     let mut y = sim.max_y();
     while y >= sim.min_y() {
@@ -63,8 +54,7 @@ pub fn motion_blocking_no_leaves(sim: &Sim, pos: Pos) -> Pos {
     Pos::new(pos.x, sim.min_y(), pos.z)
 }
 
-/// `MoveBackToVillageGoal.getPosition`: toward the section nearest a village within 2, if it is
-/// not this one.
+/// `MoveBackToVillageGoal.getPosition`.
 pub fn back_to_village_position(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
     let b = sim.entities[me].block_pos();
     let section = (b.x >> 4, b.y >> 4, b.z >> 4);
@@ -72,18 +62,15 @@ pub fn back_to_village_position(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
     if best == section {
         return None;
     }
-    // RANDOM: `DefaultRandomPos.getPosTowards(this.mob, 10, 7, center, PI / 2)`, from the mob's
-    // generator.
     sim.mob_default_random_pos_towards(me, 10, 7, section_bottom_center(best), std::f32::consts::FRAC_PI_2 as f64)
 }
 
-/// `GolemRandomStrollInVillageGoal.getPosition`, drawing from the level's generator.
+/// `GolemRandomStrollInVillageGoal.getPosition`.
 pub fn golem_position(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
-    // RANDOM: `random.nextFloat() < 0.3F` (`this.mob.level().getRandom()`).
+    // RANDOM: these two draws come from the level's generator, not the mob's.
     if sim.random.next_float() < 0.3 {
         return sim.mob_land_random_pos(me, 10, 7);
     }
-    // RANDOM: `random.nextFloat() < 0.7F` (`this.mob.level().getRandom()`).
     let target = if sim.random.next_float() < 0.7 {
         golem_towards_villager(sim, me).or_else(|| golem_towards_poi(sim, me))
     } else {
@@ -92,8 +79,7 @@ pub fn golem_position(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
     target.or_else(|| sim.mob_land_random_pos(me, 10, 7))
 }
 
-/// `getPositionTowardsVillagerWhoWantsGolem`: toward a random villager within 32 that
-/// [`wants_to_spawn_golem`](crate::mob::MobKind::wants_to_spawn_golem).
+/// `getPositionTowardsVillagerWhoWantsGolem`.
 fn golem_towards_villager(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
     let area = inflate(&sim.entities[me].aabb(), 32.0, 32.0, 32.0);
     let time = sim.time;
@@ -102,16 +88,15 @@ fn golem_towards_villager(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
     if villagers.is_empty() {
         return None;
     }
-    // RANDOM: `this.mob.level().getRandom().nextInt(villagers.size())`.
+    // RANDOM: this draws from the level's generator.
     let j = villagers[sim.random.next_int(villagers.len() as i32) as usize];
     let at = sim.entities[j].pos;
     sim.mob_land_random_pos_towards(me, 10, 7, at)
 }
 
-/// `getPositionTowardsPoi`: toward a random occupied point of interest near the center of a
-/// random village section within 2.
+/// `getPositionTowardsPoi`.
 fn golem_towards_poi(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
-    // `getRandomVillageSection`: `SectionPos.cube`, x fastest, then y, then z.
+    // `getRandomVillageSection`: the order is that of `SectionPos.cube`, x fastest, then y, then z.
     let b = sim.entities[me].block_pos();
     let c = (b.x >> 4, b.y >> 4, b.z >> 4);
     let mut sections = Vec::new();
@@ -127,7 +112,7 @@ fn golem_towards_poi(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
     if sections.is_empty() {
         return None;
     }
-    // RANDOM: `level.getRandom().nextInt(villageSections.size())`.
+    // RANDOM: this and the draw below come from the level's generator.
     let s = sections[sim.random.next_int(sections.len() as i32) as usize];
     // `getRandomPoiWithinSection`.
     let center = Pos::new(s.0 * 16 + 8, s.1 * 16 + 8, s.2 * 16 + 8);
@@ -136,14 +121,10 @@ fn golem_towards_poi(sim: &mut Sim, me: usize) -> Option<[f64; 3]> {
     if pois.is_empty() {
         return None;
     }
-    // RANDOM: `level.getRandom().nextInt(pois.size())`.
     let t = pois[sim.random.next_int(pois.len() as i32) as usize];
-    // RANDOM: `LandRandomPos.getPosTowards(this.mob, 10, 7, atBottomCenterOf(targetPos))`.
     sim.mob_land_random_pos_towards(me, 10, 7, [t.x as f64 + 0.5, t.y as f64, t.z as f64 + 0.5])
 }
 
-/// `MoveThroughVillageGoal`: at night if asked, near a village, walks to a village point of
-/// interest it has not been to lately.
 #[derive(Clone, Debug)]
 pub struct MoveThroughVillageGoal {
     pub speed_modifier: f64,
@@ -152,13 +133,11 @@ pub struct MoveThroughVillageGoal {
     pub only_at_night: bool,
     visited: Vec<Pos>,
     pub distance_to_poi: i32,
-    /// `canDealWithDoors`.
     pub can_deal_with_doors: fn(&Sim, usize) -> bool,
 }
 
 impl MoveThroughVillageGoal {
-    /// `new MoveThroughVillageGoal(mob, speedModifier, onlyAtNight, distanceToPoi,
-    /// canDealWithDoors)`; the game refuses mobs without a ground navigation.
+    /// The game refuses mobs without a ground navigation.
     pub fn new(
         speed_modifier: f64,
         only_at_night: bool,
@@ -199,8 +178,9 @@ impl Goal for MoveThroughVillageGoal {
         if !is_close_to_village(sim, pos, 6) {
             return false;
         }
-        // The weight is minus infinity outside a village, and minus the squared distance to the
-        // first unvisited occupied village point of interest within 10 of the spot inside one.
+        // `find` gives the first unvisited occupied village point of interest within 10 blocks. The
+        // weight of a spot is minus the squared distance to it, or minus infinity outside a
+        // village.
         let visited = self.visited.clone();
         let find = |s: &Sim, at: Pos| -> Option<Pos> {
             s.poi_in_range(|t| t.is_village(), at, 10, crate::poi::Occupancy::IsOccupied)
@@ -232,7 +212,6 @@ impl Goal for MoveThroughVillageGoal {
         });
         if path.is_none() {
             let towards = [target.x as f64 + 0.5, target.y as f64, target.z as f64 + 0.5];
-            // RANDOM: `DefaultRandomPos.getPosTowards(this.mob, 10, 7, poi, PI / 2)`.
             let Some(step) = sim.mob_default_random_pos_towards(me, 10, 7, towards, std::f32::consts::FRAC_PI_2 as f64)
             else {
                 return false;
@@ -283,8 +262,6 @@ impl Goal for MoveThroughVillageGoal {
     }
 }
 
-/// `StrollThroughVillageGoal`: at night, near a village, now and then heads for a place nearer
-/// its middle, 10 blocks at a time.
 #[derive(Clone, Debug)]
 pub struct StrollThroughVillageGoal {
     pub interval: i32,
@@ -292,15 +269,12 @@ pub struct StrollThroughVillageGoal {
 }
 
 impl StrollThroughVillageGoal {
-    /// `new StrollThroughVillageGoal(mob, interval)`.
     pub fn new(interval: i32) -> StrollThroughVillageGoal {
         StrollThroughVillageGoal { interval: reduced_tick_delay(interval), wanted_pos: None }
     }
 
-    /// `moveRandomly`.
     fn move_randomly(sim: &mut Sim, me: usize) {
         let r = &mut sim.entities[me].random;
-        // RANDOM: `-8 + random.nextInt(16)` for x, then for z.
         let dx = -8 + r.next_int(16);
         let dz = -8 + r.next_int(16);
         let b = sim.entities[me].block_pos();
@@ -320,7 +294,6 @@ impl Goal for StrollThroughVillageGoal {
         if sim.mob_has_controlling_passenger(me) || super::bright_outside(sim) {
             return false;
         }
-        // RANDOM: `this.mob.getRandom().nextInt(this.interval) != 0`.
         if sim.entities[me].random.next_int(self.interval) != 0 {
             return false;
         }
@@ -360,9 +333,6 @@ impl Goal for StrollThroughVillageGoal {
     }
 }
 
-/// `OfferFlowerGoal`: an iron golem, by day and very rarely, holds out a poppy to the nearest
-/// villager or copper golem within 6 for 400 ticks; a copper golem without an antenna item
-/// still in reach gets it.
 #[derive(Clone, Debug, Default)]
 pub struct OfferFlowerGoal {
     entity: Option<u64>,
@@ -374,7 +344,6 @@ impl OfferFlowerGoal {
         OfferFlowerGoal::default()
     }
 
-    /// `getGolemBoundingBox`.
     fn golem_box(sim: &Sim, me: usize) -> crate::entity::Aabb {
         inflate(&sim.entities[me].aabb(), 6.0, 2.0, 6.0)
     }
@@ -395,7 +364,6 @@ impl Goal for OfferFlowerGoal {
         if sim.entities[me].random.next_int(8000) != 0 {
             return false;
         }
-        // `getNearestEntity(tag, conditions, golem, x, y, z, box)`, by the golem's feet.
         let area = OfferFlowerGoal::golem_box(sim, me);
         let list = sim.living_in(&area, EntityFilter::Tag("minecraft:candidate_for_iron_golem_gift"));
         let t = Targeting::non_combat().range(6.0);
@@ -425,7 +393,7 @@ impl Goal for OfferFlowerGoal {
             && sim.living(j).equipment[Slot::Saddle as usize].is_none()
             && crate::entity::intersects(&OfferFlowerGoal::golem_box(sim, me), &sim.entities[j].aabb())
         {
-            // `setItemSlot(EQUIPMENT_SLOT_ANTENNA, poppy)` and `setGuaranteedDrop`.
+            // `EQUIPMENT_SLOT_ANTENNA` is the saddle slot, and 2 is `setGuaranteedDrop`.
             sim.living_mut(j).equipment[Slot::Saddle as usize] = Some(sim.stack_of("minecraft:poppy"));
             sim.mob_mut(j).drop_chances[Slot::Saddle as usize] = 2.0;
         }
@@ -440,8 +408,6 @@ impl Goal for OfferFlowerGoal {
     }
 }
 
-/// `DefendVillageTargetGoal`: an iron golem targets a player within reach whom a villager near
-/// it holds in very low regard (reputation -100 or less).
 #[derive(Clone, Debug)]
 pub struct DefendVillageTargetGoal {
     pub base: TargetGoal,
@@ -471,7 +437,7 @@ impl Goal for DefendVillageTargetGoal {
         let grow = inflate(&sim.entities[me].aabb(), 10.0, 8.0, 10.0);
         let t = Targeting::combat().range(64.0);
         let villagers = sim.nearby_targeted(EntityFilter::Type("minecraft:villager"), &t, me, &grow);
-        // `getNearbyPlayers`: players whose feet are in the box.
+        // `getNearbyPlayers` takes players whose feet are in the box.
         let players: Vec<usize> = sim
             .player_indices()
             .into_iter()
@@ -507,8 +473,6 @@ impl Goal for DefendVillageTargetGoal {
     }
 }
 
-/// `TradeWithPlayerGoal`: a villager on the ground, out of water and not just hurt, keeps still
-/// while a player within 4 trades with it.
 #[derive(Clone, Debug, Default)]
 pub struct TradeWithPlayerGoal;
 

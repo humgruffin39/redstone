@@ -1,5 +1,4 @@
-//! Goals of shooting and using items: `RangedAttackGoal`, `RangedBowAttackGoal`,
-//! `RangedCrossbowAttackGoal`, `UseItemGoal`. The shot itself is the kind's
+//! The shot itself is the kind's
 //! [`MobKind::perform_ranged_attack`](crate::mob::MobKind::perform_ranged_attack).
 
 use crate::Sim;
@@ -9,8 +8,6 @@ use crate::mob::goal::{Flags, Goal};
 use crate::mob::using::crossbow_charge_duration;
 use crate::world::Stack;
 
-/// `RangedAttackGoal`: chases the target until it is within `attackRadius` and seen for 5
-/// ticks, and shoots every `attackIntervalMin` to `attackIntervalMax` ticks, sooner when close.
 #[derive(Clone, Debug)]
 pub struct RangedAttackGoal {
     target: Option<u64>,
@@ -21,18 +18,14 @@ pub struct RangedAttackGoal {
     pub attack_interval_max: i32,
     pub attack_radius: f32,
     attack_radius_sqr: f32,
-    /// `stopWhenInRange`.
     pub stop_when_in_range: bool,
 }
 
 impl RangedAttackGoal {
-    /// `new RangedAttackGoal(mob, speedModifier, attackInterval, attackRadius)`.
     pub fn new(speed_modifier: f64, attack_interval: i32, attack_radius: f32) -> RangedAttackGoal {
         RangedAttackGoal::with(speed_modifier, attack_interval, attack_interval, attack_radius)
     }
 
-    /// `new RangedAttackGoal(mob, speedModifier, attackIntervalMin, attackIntervalMax,
-    /// attackRadius)`.
     pub fn with(speed_modifier: f64, min: i32, max: i32, attack_radius: f32) -> RangedAttackGoal {
         RangedAttackGoal {
             target: None,
@@ -47,7 +40,6 @@ impl RangedAttackGoal {
         }
     }
 
-    /// The second half of `canContinueToUse`: the last target lives and the path goes on.
     pub(crate) fn still_going_to_target(&self, sim: &Sim, me: usize) -> bool {
         let alive = self.target.and_then(|u| sim.index_of(u)).is_some_and(|t| sim.is_alive(t));
         alive && !sim.mob_nav_done(me)
@@ -119,15 +111,12 @@ impl Goal for RangedAttackGoal {
     }
 }
 
-/// `BowItem.getPowerForTime`.
 pub fn bow_power_for_time(time_held: i32) -> f32 {
     let mut pow = time_held as f32 / 20.0;
     pow = (pow * pow + pow * 2.0) / 3.0;
     if pow > 1.0 { 1.0 } else { pow }
 }
 
-/// `RangedBowAttackGoal`: a monster holding a bow closes in, then strafes about its target,
-/// drawing the bow for 20 ticks before each shot.
 #[derive(Clone, Debug)]
 pub struct RangedBowAttackGoal {
     pub speed_modifier: f64,
@@ -154,12 +143,10 @@ impl RangedBowAttackGoal {
         }
     }
 
-    /// `setMinAttackInterval`.
     pub fn set_min_attack_interval(&mut self, ticks: i32) {
         self.attack_interval_min = ticks;
     }
 
-    /// `isHoldingBow`.
     fn holding_bow(sim: &Sim, me: usize) -> bool {
         sim.mob_is_holding(me, "minecraft:bow")
     }
@@ -217,11 +204,9 @@ impl Goal for RangedBowAttackGoal {
         }
         if self.strafing_time >= 20 {
             let r = &mut sim.entities[me].random;
-            // RANDOM: `this.mob.getRandom().nextFloat() < 0.3`.
             if (r.next_float() as f64) < 0.3 {
                 self.strafing_clockwise = !self.strafing_clockwise;
             }
-            // RANDOM: `this.mob.getRandom().nextFloat() < 0.3`.
             if (r.next_float() as f64) < 0.3 {
                 self.strafing_backwards = !self.strafing_backwards;
             }
@@ -266,7 +251,6 @@ impl Goal for RangedBowAttackGoal {
     }
 }
 
-/// `RangedCrossbowAttackGoal.CrossbowState`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CrossbowState {
     Uncharged,
@@ -275,8 +259,6 @@ pub enum CrossbowState {
     ReadyToAttack,
 }
 
-/// `RangedCrossbowAttackGoal`: a monster holding a crossbow walks up to its target, charges the
-/// crossbow, waits 20 to 39 ticks and shoots once it sees the target.
 #[derive(Clone, Debug)]
 pub struct RangedCrossbowAttackGoal {
     pub crossbow_state: CrossbowState,
@@ -307,7 +289,6 @@ impl RangedCrossbowAttackGoal {
         sim.mob_target(me).is_some_and(|t| sim.is_alive(t))
     }
 
-    /// `canRun`.
     fn can_run(&self) -> bool {
         self.crossbow_state == CrossbowState::Uncharged
     }
@@ -338,8 +319,8 @@ impl Goal for RangedCrossbowAttackGoal {
             sim.mob_stop_using_item(me);
             let kind = sim.mob_kind(me);
             kind.set_charging_crossbow(sim, me, false);
-            // `getUseItem().set(CHARGED_PROJECTILES, EMPTY)`: the use item is already empty
-            // once the use stopped, so this changes nothing.
+            // The game also clears `CHARGED_PROJECTILES` of the use item, which is already empty
+            // once the use has stopped.
         }
     }
 
@@ -366,8 +347,7 @@ impl Goal for RangedCrossbowAttackGoal {
             if self.update_path_delay <= 0 {
                 let speed = if self.can_run() { self.speed_modifier } else { self.speed_modifier * 0.5 };
                 sim.mob_move_to_entity(me, t, speed);
-                // RANDOM: `PATHFINDING_DELAY_RANGE.sample(this.mob.getRandom())`:
-                // `UniformInt.of(20, 40)`, `nextInt(21) + 20`.
+                // `PATHFINDING_DELAY_RANGE`.
                 self.update_path_delay = sim.entities[me].random.next_int_between(20, 40);
             }
         } else {
@@ -394,7 +374,6 @@ impl Goal for RangedCrossbowAttackGoal {
                 if pull >= crossbow_charge_duration(sim, me, used.as_ref()) {
                     sim.mob_release_using_item(me);
                     self.crossbow_state = CrossbowState::Charged;
-                    // RANDOM: `20 + this.mob.getRandom().nextInt(20)`.
                     self.attack_delay = 20 + sim.entities[me].random.next_int(20);
                     kind.set_charging_crossbow(sim, me, false);
                 }
@@ -415,14 +394,10 @@ impl Goal for RangedCrossbowAttackGoal {
     }
 }
 
-/// `UseItemGoal`: when the selector says so, takes an item into the main hand and uses it; when
-/// the use ends, the hand is emptied (and the finishing sound, if any, draws its pitch).
 #[derive(Clone, Debug)]
 pub struct UseItemGoal {
     pub item: Stack,
-    /// Whether there is a `finishUsingSound`.
     pub finish_using_sound: bool,
-    /// `canUseSelector`.
     pub can_use_selector: fn(&Sim, usize) -> bool,
 }
 
@@ -448,7 +423,7 @@ impl Goal for UseItemGoal {
     }
 
     fn start(&mut self, sim: &mut Sim, me: usize) {
-        // `setItemSlot(MAINHAND, item.copy())`: a drink is not equippable, so no equip sound.
+        // The slot is set directly: a drink is not equippable, so it makes no equip sound.
         sim.living_mut(me).equipment[Slot::MainHand as usize] = Some(self.item.clone());
         sim.mob_start_using_item(me, Slot::MainHand);
     }
@@ -456,7 +431,7 @@ impl Goal for UseItemGoal {
     fn stop(&mut self, sim: &mut Sim, me: usize) {
         sim.living_mut(me).equipment[Slot::MainHand as usize] = None;
         if self.finish_using_sound {
-            // RANDOM: `this.mob.getRandom().nextFloat() * 0.2F + 0.9F`, the sound's pitch.
+            // RANDOM: the draw is the pitch of the sound.
             sim.entities[me].random.next_float();
         }
     }

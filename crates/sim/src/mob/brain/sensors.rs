@@ -1,8 +1,3 @@
-//! More sensors (`net.minecraft.world.entity.ai.sensing`): `PlayerSensor`, `NearestItemSensor`,
-//! `NearestBedSensor`, `SecondaryPoiSensor`, `NearestVisibleLivingEntitySensor` and its
-//! `VillagerHostilesSensor`, `VillagerBabiesSensor`, `GolemSensor`, `AdultSensorAnyType`,
-//! `IsInWaterSensor` and `DummySensor`; and `Sensor.isEntityAttackable`.
-
 use super::memory::{Memory, MemoryValue};
 use super::sensor::Sensor;
 use crate::Sim;
@@ -12,8 +7,6 @@ use crate::poi::{Occupancy, PoiType};
 use rdk_core::Pos;
 
 impl Sim {
-    /// `Sensor.isEntityAttackable`: `ATTACK_TARGET_CONDITIONS` at the shared range, without
-    /// testing invisibility for the mob's attack target.
     pub fn sensor_entity_attackable(&mut self, me: usize, j: usize) -> bool {
         let uid = self.entities[j].uid;
         let attacking =
@@ -25,7 +18,6 @@ impl Sim {
         self.targeting_test(&t, Some(me), j)
     }
 
-    /// `Sensor.isEntityAttackableIgnoringLineOfSight`.
     pub fn sensor_entity_attackable_ignoring_line_of_sight(&mut self, me: usize, j: usize) -> bool {
         let uid = self.entities[j].uid;
         let attacking =
@@ -37,8 +29,7 @@ impl Sim {
         self.targeting_test(&t, Some(me), j)
     }
 
-    /// `NearestVisibleLivingEntities.findAll(predicate)`: those passing the predicate and then
-    /// the line of sight test, nearest first.
+    /// Nearest first; the predicate runs before the line of sight test.
     pub fn visible_find_all(&mut self, me: usize, mut filter: impl FnMut(&mut Sim, usize) -> bool) -> Vec<usize> {
         let mut out = Vec::new();
         for uid in self.visible_entities(me).unwrap_or_default() {
@@ -50,14 +41,12 @@ impl Sim {
         out
     }
 
-    /// `Mob.wantsToPickUp` of mob `i`, false for a type whose own is not copied.
+    /// False for a type whose own override is not copied.
     pub fn mob_wants_to_pick_up(&self, i: usize, stack: &crate::world::Stack) -> bool {
         self.mob_kind(i).wants_to_pick_up(self, i, stack)
     }
 }
 
-/// `PlayerSensor`: the players within the follow range (not spectators), nearest first; the
-/// nearest the mob can see, and those it could attack.
 #[derive(Clone, Debug, Default)]
 pub struct PlayerSensor;
 
@@ -97,7 +86,6 @@ impl Sensor for PlayerSensor {
     }
 }
 
-/// `NearestItemSensor`: the nearest item entity within 32 blocks that the mob wants and can see.
 #[derive(Clone, Debug, Default)]
 pub struct NearestItemSensor;
 
@@ -123,11 +111,10 @@ impl Sensor for NearestItemSensor {
     }
 }
 
-/// `NearestBedSensor`: a baby's nearest reachable bed, asking about at most four beds a scan
-/// and not asking again about one for 40 ticks.
+/// Asks about at most four beds a scan, and not again about the same one for 40 ticks.
 #[derive(Clone, Debug, Default)]
 pub struct NearestBedSensor {
-    /// `batchCache`: when each bed asked about may be asked about again.
+    /// The time each bed may be asked about again.
     batch_cache: Vec<(Pos, i64)>,
     tried_count: i32,
     last_update: i64,
@@ -147,12 +134,10 @@ impl Sensor for NearestBedSensor {
             return;
         }
         self.tried_count = 0;
-        // RANDOM: `level.getGameTime() + level.getRandom().nextInt(20)`.
         self.last_update = sim.time as i64 + sim.random.next_int(20) as i64;
         let center = sim.entities[me].block_pos();
         let mut pois = Vec::new();
         for r in sim.poi_in_range(|t| t == PoiType::Home, center, 48, Occupancy::Any) {
-            // `cacheTest`.
             if self.batch_cache.iter().any(|(p, _)| *p == r.pos) {
                 continue;
             }
@@ -176,11 +161,9 @@ impl Sensor for NearestBedSensor {
     }
 }
 
-/// `SecondaryPoiSensor`: the blocks of the villager's profession's `secondaryPoi` within 4
-/// blocks across and 2 up or down (a farmer's farmland), every 40 ticks.
 #[derive(Clone, Debug)]
 pub struct SecondaryPoiSensor {
-    /// The profession's secondary blocks, given the simulator and the villager.
+    /// The `secondaryPoi` blocks of the profession, given the simulator and the villager.
     pub secondary: fn(&Sim, usize) -> &'static [&'static str],
 }
 
@@ -220,13 +203,11 @@ impl Sensor for SecondaryPoiSensor {
     }
 }
 
-/// `NearestVisibleLivingEntitySensor`: the nearest visible living entity that matches, or none.
 #[derive(Clone, Debug)]
 pub struct NearestVisibleLivingEntitySensor {
     pub name: &'static str,
-    /// `isMatchingEntity`: given the simulator, the mob and the other entity.
+    /// Takes the simulator, the mob and the other entity.
     pub matching: fn(&mut Sim, usize, usize) -> bool,
-    /// `getMemoryToSet`.
     pub memory: Memory,
 }
 
@@ -247,7 +228,7 @@ impl Sensor for NearestVisibleLivingEntitySensor {
     }
 }
 
-/// `VillagerHostilesSensor.ACCEPTABLE_DISTANCE_FROM_HOSTILES`.
+/// `VillagerHostilesSensor.ACCEPTABLE_DISTANCE_FROM_HOSTILES`, in blocks.
 pub const VILLAGER_HOSTILES: &[(&str, f32)] = &[
     ("minecraft:drowned", 8.0),
     ("minecraft:evoker", 12.0),
@@ -263,8 +244,6 @@ pub const VILLAGER_HOSTILES: &[(&str, f32)] = &[
     ("minecraft:zombie_villager", 8.0),
 ];
 
-/// `VillagerHostilesSensor` (`NEAREST_HOSTILE`): the nearest visible hostile within its type's
-/// distance.
 pub fn villager_hostiles_sensor() -> NearestVisibleLivingEntitySensor {
     NearestVisibleLivingEntitySensor {
         name: "VillagerHostilesSensor",
@@ -279,7 +258,6 @@ pub fn villager_hostiles_sensor() -> NearestVisibleLivingEntitySensor {
     }
 }
 
-/// `VillagerBabiesSensor`: the visible baby villagers.
 #[derive(Clone, Debug, Default)]
 pub struct VillagerBabiesSensor;
 
@@ -299,21 +277,18 @@ impl Sensor for VillagerBabiesSensor {
     }
 }
 
-/// `GolemSensor`: remembers for 599 ticks that an iron golem is among the nearby entities.
 #[derive(Clone, Debug)]
 pub struct GolemSensor {
     pub scan_rate: i32,
 }
 
 impl Default for GolemSensor {
-    /// `new GolemSensor()`: every 200 ticks.
     fn default() -> GolemSensor {
         GolemSensor { scan_rate: 200 }
     }
 }
 
 impl Sim {
-    /// `GolemSensor.checkForNearbyGolem`.
     pub fn check_for_nearby_golem(&mut self, me: usize) {
         let Some(list) = self.brain(me).get_entities(Memory::NearestLivingEntities).cloned() else { return };
         let present = list
@@ -324,7 +299,6 @@ impl Sim {
         }
     }
 
-    /// `GolemSensor.golemDetected`.
     pub fn golem_detected(&mut self, me: usize) {
         if let Some(b) = self.brain_of_mut(me) {
             b.set_with_expiry(Memory::GolemDetectedRecently, MemoryValue::Bool(true), 599);
@@ -350,8 +324,6 @@ impl Sensor for GolemSensor {
     }
 }
 
-/// `AdultSensorAnyType`: the nearest visible adult of any type in
-/// `followable_friendly_mobs`.
 #[derive(Clone, Debug, Default)]
 pub struct AdultSensorAnyType;
 
@@ -376,7 +348,6 @@ impl Sensor for AdultSensorAnyType {
     }
 }
 
-/// `IsInWaterSensor`.
 #[derive(Clone, Debug, Default)]
 pub struct IsInWaterSensor;
 
@@ -398,7 +369,6 @@ impl Sensor for IsInWaterSensor {
     }
 }
 
-/// `DummySensor`: senses nothing.
 #[derive(Clone, Debug, Default)]
 pub struct DummySensor;
 

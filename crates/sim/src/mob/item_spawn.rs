@@ -1,7 +1,3 @@
-//! Mobs made from an item: `EntityType.spawn` with a stack's settings, as a spawn egg does
-//! from a dispenser, and `MobBucketItem.spawn`, as a bucket of fish, axolotl, tadpole or
-//! sulfur cube lets its mob out.
-
 use super::{MobOptions, SpawnReason};
 use crate::Sim;
 use crate::living::Slot;
@@ -10,19 +6,17 @@ use rdk_core::Pos;
 use rdk_core::nbt::{Nbt, from_snbt};
 use std::collections::HashMap;
 
-/// What the stack does to the mob after `finalizeSpawn` (`EntityType.createDefaultStackConfig`,
-/// and for a bucket `Bucketable.loadFromBucketTag`).
+/// What the stack does to the mob after `finalizeSpawn` (`EntityType.createDefaultStackConfig`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum FromItem<'a> {
-    /// A spawn egg: its components, then its `ENTITY_DATA` loaded into the mob.
+    /// Its components, then its `ENTITY_DATA`.
     Egg(&'a Stack),
-    /// A mob bucket: as an egg, then its `BUCKET_ENTITY_DATA`.
+    /// As an egg, then its `BUCKET_ENTITY_DATA`.
     Bucket(&'a Stack),
     /// No item: `EntityType.spawn(level, pos, reason)`.
     Nothing,
 }
 
-/// A stack's components, by id.
 fn components(st: &Stack) -> HashMap<String, Nbt> {
     match st.components.as_deref().and_then(|c| from_snbt(c).ok()) {
         Some(Nbt::Compound(m)) => m.into_iter().collect(),
@@ -30,14 +24,14 @@ fn components(st: &Stack) -> HashMap<String, Nbt> {
     }
 }
 
-/// What a stack's `ENTITY_DATA` holds besides the type.
+/// Leaves out the type (`id`).
 pub(crate) fn entity_data(st: &Stack) -> Option<Nbt> {
     let Some(Nbt::Compound(mut data)) = components(st).remove("minecraft:entity_data") else { return None };
     data.remove("id");
     Some(Nbt::Compound(data))
 }
 
-/// `Component.getString` of a text component: its text and that of its `extra` parts.
+/// `Component.getString`.
 fn plain_text(name: &Nbt) -> String {
     match name {
         Nbt::String(s) => s.to_string(),
@@ -48,11 +42,7 @@ fn plain_text(name: &Nbt) -> String {
 }
 
 impl Sim {
-    /// `EntityType.spawn(level, config, pos, reason, tryMoveDown, movedUp)` for a mob type made
-    /// from an item, as `EntityType.create` does it: the mob is made, raised by
-    /// `getYOffset` when `try_move_down`, set at the block's middle facing a yaw from the level's
-    /// generator, given `finalizeSpawn`, then what the item sets; it plays its ambient sound.
-    /// Returns the mob.
+    /// `EntityType.spawn` for a mob made from an item.
     pub(crate) fn spawn_mob_from_item(
         &mut self,
         type_id: &str,
@@ -62,17 +52,15 @@ impl Sim {
         moved_up: bool,
         from: FromItem,
     ) -> Option<usize> {
-        // `this.create(level, reason)`, then `setPos` a block up for its box.
+        // The game measures `getYOffset` with the mob a block up.
         let start = [pos.x as f64 + 0.5, pos.y as f64 + 1.0, pos.z as f64 + 0.5];
         let opts = MobOptions { reason: None, ..Default::default() };
         let uid = self.summon_mob(type_id, start, &opts)?;
         let g = self.index_of(uid)?;
         let y_off = if try_move_down { self.spawn_y_offset(pos, moved_up, &self.entities[g].aabb()) } else { 0.0 };
-        // `snapTo(x + 0.5, y + yOff, z + 0.5, Mth.wrapDegrees(random.nextFloat() * 360.0F), 0.0F)`.
         let at = [pos.x as f64 + 0.5, pos.y as f64 + y_off, pos.z as f64 + 0.5];
         self.set_entity_pos(g, at);
         self.entities[g].old_pos = at;
-        // RANDOM: `Mth.wrapDegrees(level.getRandom().nextFloat() * 360.0F)`.
         let yaw = crate::minecart::wrap_degrees(self.random.next_float() * 360.0);
         {
             let l = self.living_mut(g);
@@ -86,8 +74,8 @@ impl Sim {
         kind.finalize_spawn(self, g, reason);
         match from {
             FromItem::Egg(st) => {
-                // An egg's `ENTITY_DATA` is no more than its type unless set otherwise; the mob is
-                // loaded again even so.
+                // The `ENTITY_DATA` of an egg usually holds only its type, but the game loads the
+                // mob again even so.
                 if !self.apply_stack_config(g, st) {
                     let kind = self.mob_kind(g);
                     kind.loaded(self, g);
@@ -105,14 +93,13 @@ impl Sim {
                 kind.load_from_bucket(self, g, &data);
             }
         }
-        // `addFreshEntityWithPassengers`, then `playAmbientSound`.
         let kind = self.mob_kind(g);
         kind.play_ambient_sound(self, g);
         Some(g)
     }
 
-    /// `EntityType.getYOffset`: how far above the block a box dropped from a block up settles,
-    /// against what collides in the block (and the one below when `moved_up`).
+    /// `EntityType.getYOffset`: how far above the block a box dropped from a block up settles.
+    /// `moved_up` includes the block below.
     pub(crate) fn spawn_y_offset(&self, pos: Pos, moved_up: bool, entity_box: &crate::entity::Aabb) -> f64 {
         let (x, y, z) = (pos.x as f64, pos.y as f64, pos.z as f64);
         let area = [x, if moved_up { y - 1.0 } else { y }, z, x + 1.0, y + 1.0, z + 1.0];
@@ -121,7 +108,6 @@ impl Sim {
         1.0 + crate::solid::collide_axis(1, entity_box, &solids, if moved_up { -2.0 } else { -1.0 })
     }
 
-    /// `setCustomName`: the mob counts as named, and a vindicator named Johnny is one for good.
     pub(crate) fn mob_set_custom_name(&mut self, i: usize, name: &Nbt) {
         self.mob_mut(i).named = true;
         self.entities[i].rest.insert("CustomName".into(), name.clone());
@@ -133,8 +119,6 @@ impl Sim {
         }
     }
 
-    /// `Entity.applyComponentsFromItemStack`: the components an entity's type takes from the item
-    /// (its name, its custom data and a mob's variant), by `applyImplicitComponents`.
     pub(crate) fn apply_item_components(&mut self, i: usize, st: &Stack) {
         let comps = components(st);
         let mut keys: Vec<&String> = comps.keys().collect();
@@ -170,16 +154,14 @@ impl Sim {
         }
     }
 
-    /// `EntityType.createDefaultStackConfig`: the item's components, then
-    /// `updateCustomEntityTag`, which merges its `ENTITY_DATA` into what the entity saves and
-    /// loads that again (`TypedEntityData.loadInto`). Whether it loaded any.
+    /// Returns whether it loaded any `ENTITY_DATA`.
     pub(crate) fn apply_stack_config(&mut self, i: usize, st: &Stack) -> bool {
         self.apply_item_components(i, st);
         let Some(Nbt::Compound(mut data)) = components(st).remove("minecraft:entity_data") else { return false };
         let Some(Nbt::String(id)) = data.remove("id") else { return false };
         let id = id.to_string();
         let id = if id.contains(':') { id } else { format!("minecraft:{id}") };
-        // `OP_ONLY_CUSTOM_DATA`; a dispenser is no operator.
+        // `OP_ONLY_CUSTOM_DATA`.
         let guarded = matches!(
             id.as_str(),
             "minecraft:falling_block" | "minecraft:command_block_minecart" | "minecraft:spawner_minecart"
@@ -197,7 +179,6 @@ impl Sim {
         true
     }
 
-    /// `st` with the custom name of entity `i`, which drops it.
     pub(crate) fn with_entity_name(&self, i: usize, mut st: Stack) -> Stack {
         if let Some(name) = self.entities[i].rest.get("CustomName") {
             crate::loot::set_component(&mut st, "minecraft:custom_name", name.clone());
@@ -205,7 +186,6 @@ impl Sim {
         st
     }
 
-    /// `Bucketable.loadDefaultDataFromBucketTag`: the flags and the health a bucket kept.
     fn load_default_bucket_data(&mut self, i: usize, tag: &HashMap<String, Nbt>) {
         let flag = |k: &str| match tag.get(k) {
             Some(Nbt::Byte(b)) => Some(*b != 0),
@@ -231,8 +211,6 @@ impl Sim {
         }
     }
 
-    /// `MobBucketItem.checkExtraContent`: the bucket's mob comes out in `pos` (moved down onto
-    /// what is there, as a bucket reason) and an `entity_place` game event comes from there.
     pub(crate) fn mob_bucket_spawn(&mut self, st: &Stack, pos: Pos) {
         let type_id = match st.item.as_str() {
             "minecraft:pufferfish_bucket" => "minecraft:pufferfish",
@@ -249,7 +227,6 @@ impl Sim {
         self.game_event_at(crate::vibration::GameEvent::EntityPlace, pos, crate::vibration::Context::of(by, None));
     }
 
-    /// `SpawnEggItem.getType`: the type its `ENTITY_DATA` names, by default the one in its name.
     pub(crate) fn spawn_egg_type(&self, st: &Stack) -> Option<String> {
         let id = st.item.strip_suffix("_spawn_egg")?;
         let full = match components(st).get("minecraft:entity_data") {
@@ -263,8 +240,6 @@ impl Sim {
         self.p.data.entities.iter().any(|(e, _)| *e == full).then_some(full)
     }
 
-    /// The slot `getEquipmentSlotForItem` gives an item on entity `i`: its equippable slot when
-    /// the entity can use it, else the main hand.
     pub(crate) fn equipment_slot_for_item(&self, i: usize, st: &Stack) -> Slot {
         match crate::mob::equipment::equippable_slot(&st.item) {
             Some(s) if self.living_can_use_slot(i, s) => s,

@@ -1,7 +1,3 @@
-//! Goals of following others: `FollowMobGoal`, `FollowFlockLeaderGoal` (with the
-//! `AbstractSchoolingFish` methods it calls), `FollowPlayerRiddenEntityGoal`,
-//! `LlamaFollowCaravanGoal`.
-
 use crate::Sim;
 use crate::goal_basics;
 use crate::mob::goal::{Flags, Goal};
@@ -10,8 +6,6 @@ use crate::mob::util::{adjusted_tick_delay, reduced_tick_delay};
 use crate::path::PathType;
 use rdk_core::Pos;
 
-/// `FollowMobGoal`: follows the first visible mob of another class within `areaSize`, keeping
-/// `stopDistance` off, wading through water.
 #[derive(Clone, Debug)]
 pub struct FollowMobGoal {
     following_mob: Option<u64>,
@@ -23,8 +17,7 @@ pub struct FollowMobGoal {
 }
 
 impl FollowMobGoal {
-    /// `new FollowMobGoal(mob, speedModifier, stopDistance, areaSize)`; the game refuses mobs
-    /// without a ground or flying navigation.
+    /// The game refuses mobs without a ground or flying navigation.
     pub fn new(speed_modifier: f64, stop_distance: f32, area_size: f32) -> FollowMobGoal {
         FollowMobGoal {
             following_mob: None,
@@ -48,7 +41,6 @@ impl Goal for FollowMobGoal {
         let a = self.area_size as f64;
         let area = inflate(&sim.entities[me].aabb(), a, a, a);
         let mobs = sim.living_in(&area, crate::mob::sensing::EntityFilter::Living);
-        // `getEntitiesOfClass(Mob.class, box, input -> mob.getClass() != input.getClass())`.
         let found = mobs.into_iter().find(|&j| sim.is_mob(j) && !sim.same_class(me, j) && !sim.living(j).has_effect("minecraft:invisibility"));
         self.following_mob = found.map(|j| sim.entities[j].uid);
         found.is_some()
@@ -92,7 +84,7 @@ impl Goal for FollowMobGoal {
             sim.mob_move_to_entity(me, j, self.speed_modifier);
         } else {
             sim.mob_nav_stop(me);
-            // The followed mob's look control wanting to look at this mob's feet.
+            // `looks_here` is true when the look control of the followed mob wants this mob's feet.
             let looks_here = sim.is_mob(j) && {
                 let l = &sim.mob(j).look;
                 l.wanted == p
@@ -106,28 +98,23 @@ impl Goal for FollowMobGoal {
 }
 
 impl Sim {
-    /// `AbstractSchoolingFish.isFollower`: it has a living leader.
     pub fn fish_is_follower(&self, i: usize) -> bool {
         self.mob(i).school_leader.and_then(|u| self.index_of(u)).is_some_and(|l| self.is_alive(l))
     }
 
-    /// `hasFollowers`.
     pub fn fish_has_followers(&self, i: usize) -> bool {
         self.mob(i).school_size > 1
     }
 
-    /// `canBeFollowed`: has followers, with room for more.
     pub fn fish_can_be_followed(&self, i: usize) -> bool {
         self.fish_has_followers(i) && self.mob(i).school_size < self.mob_kind(i).max_school_size()
     }
 
-    /// `startFollowing`.
     pub fn fish_start_following(&mut self, i: usize, leader: usize) {
         self.mob_mut(i).school_leader = Some(self.entities[leader].uid);
         self.mob_mut(leader).school_size += 1;
     }
 
-    /// `stopFollowing`.
     pub fn fish_stop_following(&mut self, i: usize) {
         if let Some(l) = self.mob(i).school_leader.and_then(|u| self.index_of(u)) {
             self.mob_mut(l).school_size -= 1;
@@ -136,8 +123,6 @@ impl Sim {
     }
 }
 
-/// `FollowFlockLeaderGoal`: a schooling fish without followers follows its leader, and now and
-/// then forms a school with the fish of its class within 8.
 #[derive(Clone, Debug)]
 pub struct FollowFlockLeaderGoal {
     time_to_recalc_path: i32,
@@ -145,14 +130,12 @@ pub struct FollowFlockLeaderGoal {
 }
 
 impl FollowFlockLeaderGoal {
-    /// `new FollowFlockLeaderGoal(mob)`, which draws its first wait.
+    /// RANDOM: this draws the first wait.
     pub fn new(sim: &mut Sim, i: usize) -> FollowFlockLeaderGoal {
         FollowFlockLeaderGoal { time_to_recalc_path: 0, next_start_tick: FollowFlockLeaderGoal::next_start_tick(sim, i) }
     }
 
-    /// `nextStartTick`.
     fn next_start_tick(sim: &mut Sim, i: usize) -> i32 {
-        // RANDOM: `reducedTickDelay(200 + mob.getRandom().nextInt(200) % 20)`.
         reduced_tick_delay(200 + sim.entities[i].random.next_int(200) % 20)
     }
 }
@@ -183,7 +166,7 @@ impl Goal for FollowFlockLeaderGoal {
         });
         // `findAny` of a sequential stream is the first.
         let leader = fish.iter().copied().find(|&j| sim.fish_can_be_followed(j)).unwrap_or(me);
-        // `addFollowers`: those not following, the first `max - schoolSize` of them, but itself.
+        // `addFollowers`: the limit counts the leader itself.
         let limit = (sim.mob_kind(leader).max_school_size() - sim.mob(leader).school_size).max(0) as usize;
         let mut taken = 0;
         for f in fish {
@@ -234,12 +217,10 @@ fn moved_horizontally_recently(_sim: &Sim, _player: usize) -> bool {
     false
 }
 
-/// `FollowPlayerRiddenEntityGoal`: a dolphin swims behind, then ahead of, a boat (or other
-/// vehicle of a class) a moving player steers within 5 blocks.
 #[derive(Clone, Debug)]
 pub struct FollowPlayerRiddenEntityGoal {
     time_to_recalc_path: i32,
-    /// `entityTypeToFollow`, by entity type.
+    /// Takes an entity index and tests its type.
     pub entity_type_to_follow: fn(&Sim, usize) -> bool,
     following: Option<u64>,
     /// `GO_IN_ENTITY_DIRECTION` rather than `GO_TO_ENTITY`.
@@ -247,12 +228,11 @@ pub struct FollowPlayerRiddenEntityGoal {
 }
 
 impl FollowPlayerRiddenEntityGoal {
-    /// `new FollowPlayerRiddenEntityGoal(mob, entityTypeToFollow)`.
     pub fn new(entity_type_to_follow: fn(&Sim, usize) -> bool) -> FollowPlayerRiddenEntityGoal {
         FollowPlayerRiddenEntityGoal { time_to_recalc_path: 0, entity_type_to_follow, following: None, ahead: false }
     }
 
-    /// The entities of the class within 5, and the player steering each.
+    /// The player steering each vehicle nearby, if any.
     fn ridden_near(&self, sim: &Sim, me: usize) -> Vec<Option<usize>> {
         let area = inflate(&sim.entities[me].aabb(), 5.0, 5.0, 5.0);
         let test = self.entity_type_to_follow;
@@ -315,7 +295,6 @@ impl Goal for FollowPlayerRiddenEntityGoal {
         let pb = sim.entities[p].block_pos();
         let (sx, sz) = super::water::motion_step(sim.living(p).y_rot);
         if !self.ahead {
-            // Behind it, a block down: `relative(getDirection().getOpposite())`.
             let behind = Pos::new(pb.x - sx, pb.y - 1, pb.z - sz);
             sim.mob_move_to(me, [behind.x as f64, behind.y as f64, behind.z as f64], 1.0);
             if sim.distance_to(me, p) < 4.0 {
@@ -334,23 +313,19 @@ impl Goal for FollowPlayerRiddenEntityGoal {
 }
 
 impl Sim {
-    /// `Llama.inCaravan`.
     pub fn llama_in_caravan(&self, i: usize) -> bool {
         self.mob(i).caravan_head.is_some()
     }
 
-    /// `Llama.getCaravanHead`.
     pub fn llama_caravan_head(&self, i: usize) -> Option<usize> {
         self.mob(i).caravan_head.and_then(|u| self.index_of(u))
     }
 
-    /// `Llama.joinCaravan(head)`.
     pub fn llama_join_caravan(&mut self, i: usize, head: usize) {
         self.mob_mut(i).caravan_head = Some(self.entities[head].uid);
         self.mob_mut(head).caravan_tail = Some(self.entities[i].uid);
     }
 
-    /// `Llama.leaveCaravan`.
     pub fn llama_leave_caravan(&mut self, i: usize) {
         if let Some(h) = self.llama_caravan_head(i) {
             self.mob_mut(h).caravan_tail = None;
@@ -359,8 +334,6 @@ impl Sim {
     }
 }
 
-/// `LlamaFollowCaravanGoal`: a llama joins the end of the nearest caravan (or a leashed llama)
-/// within reach that leads to a leashed llama, and walks 2 blocks behind the one ahead.
 #[derive(Clone, Debug)]
 pub struct LlamaFollowCaravanGoal {
     pub speed_modifier: f64,
@@ -368,12 +341,11 @@ pub struct LlamaFollowCaravanGoal {
 }
 
 impl LlamaFollowCaravanGoal {
-    /// `new LlamaFollowCaravanGoal(llama, speedModifier)`.
     pub fn new(speed_modifier: f64) -> LlamaFollowCaravanGoal {
         LlamaFollowCaravanGoal { speed_modifier, dist_check_counter: 0 }
     }
 
-    /// `firstIsLeashed`: the caravan leads to a leashed llama within 8.
+    /// `counter` limits the search to 8 llamas up the caravan.
     fn first_is_leashed(sim: &Sim, current: usize, counter: i32) -> bool {
         if counter > 8 || !sim.llama_in_caravan(current) {
             return false;
